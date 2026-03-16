@@ -37,7 +37,9 @@ type GameFeedback = {
   selectedIntent: CommunicationIntent;
 };
 
-/* AAC-style symbols (symbol set, not emoji): light blue (want), red (stop), amber (distress), teal (help) */
+const ASL_DICTIONARY_BASE = "https://www.signasl.org/sign";
+
+/* Real ASL: each phrase links to SignASL.org video dictionary for the actual sign */
 const communicationCards: Array<{
   intent: CommunicationIntent;
   label: string;
@@ -46,6 +48,7 @@ const communicationCards: Array<{
   color: string;
   shadowColor: string;
   icon: React.ReactNode;
+  aslSignUrl: string; // link to real ASL sign video (American Sign Language)
 }> = [
   {
     intent: "need",
@@ -55,6 +58,7 @@ const communicationCards: Array<{
     color: "bg-sky-400",
     shadowColor: "shadow-sky-500/30",
     icon: <FaHeart className="w-24 h-24 mb-4 text-white" />,
+    aslSignUrl: `${ASL_DICTIONARY_BASE}/want`,
   },
   {
     intent: "refusal",
@@ -64,6 +68,7 @@ const communicationCards: Array<{
     color: "bg-red-500",
     shadowColor: "shadow-red-500/30",
     icon: <FaHandPaper className="w-24 h-24 mb-4 text-white" />,
+    aslSignUrl: `${ASL_DICTIONARY_BASE}/stop`,
   },
   {
     intent: "distress",
@@ -73,6 +78,7 @@ const communicationCards: Array<{
     color: "bg-amber-500",
     shadowColor: "shadow-amber-500/30",
     icon: <FaExclamationCircle className="w-24 h-24 mb-4 text-white" />,
+    aslSignUrl: `${ASL_DICTIONARY_BASE}/sick`,
   },
   {
     intent: "help",
@@ -82,7 +88,36 @@ const communicationCards: Array<{
     color: "bg-teal-600",
     shadowColor: "shadow-teal-600/30",
     icon: <FaHandsHelping className="w-24 h-24 mb-4 text-white" />,
+    aslSignUrl: `${ASL_DICTIONARY_BASE}/help`,
   },
+];
+
+/* American Sign Language – common signs (links to real ASL videos on SignASL.org) */
+const ASL_COMMON_SIGNS: Array<{ label: string; signPath: string }> = [
+  { label: "Want", signPath: "want" },
+  { label: "Help", signPath: "help" },
+  { label: "Stop", signPath: "stop" },
+  { label: "Sick / Feel bad", signPath: "sick" },
+  { label: "More", signPath: "more" },
+  { label: "Done / Finish", signPath: "finish" },
+  { label: "Yes", signPath: "yes" },
+  { label: "No", signPath: "no" },
+  { label: "Please", signPath: "please" },
+  { label: "Thank you", signPath: "thank-you" },
+  { label: "Bathroom", signPath: "bathroom" },
+  { label: "Hungry", signPath: "hungry" },
+  { label: "Thirsty", signPath: "thirsty" },
+  { label: "Hurt / Pain", signPath: "hurt" },
+  { label: "Happy", signPath: "happy" },
+  { label: "Sad", signPath: "sad" },
+  { label: "Scared", signPath: "scared" },
+  { label: "Tired", signPath: "tired" },
+  { label: "Sorry", signPath: "sorry" },
+  { label: "Water", signPath: "water" },
+  { label: "Food", signPath: "food" },
+  { label: "Mom", signPath: "mother" },
+  { label: "Dad", signPath: "father" },
+  { label: "I love you", signPath: "i-love-you" },
 ];
 
 const gameChallenges: GameChallenge[] = [
@@ -377,8 +412,9 @@ export default function ChildTablet() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.2 }}
-              className="h-full grid grid-cols-2 grid-rows-2 gap-6"
+              className="h-full flex flex-col"
             >
+              <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
               {communicationCards.map((card) => (
                 <CommunicationButton
                   key={card.intent}
@@ -386,11 +422,32 @@ export default function ChildTablet() {
                   label={card.label}
                   color={card.color}
                   shadowColor={card.shadowColor}
+                  aslSignUrl={card.aslSignUrl}
                   disabled={isLogging}
                   onClick={() => handleCommunicate(card.intent)}
                 />
               ))}
-            </motion.div>
+              </div>
+            <div className="mt-4 w-full max-w-3xl mx-auto px-2 shrink-0">
+              <p className="text-center text-sm font-semibold text-foreground mb-2">American Sign Language (ASL) – watch real signs</p>
+              <div className="flex flex-wrap justify-center gap-2">
+                {ASL_COMMON_SIGNS.map(({ label, signPath }) => (
+                  <a
+                    key={signPath}
+                    href={`${ASL_DICTIONARY_BASE}/${signPath}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-sm font-medium hover:bg-sky-50 hover:border-sky-200 transition-colors"
+                  >
+                    {label} (ASL)
+                  </a>
+                ))}
+              </div>
+              <p className="text-center text-xs text-muted-foreground mt-2">
+                Opens SignASL.org – video dictionary of American Sign Language
+              </p>
+            </div>
+          </motion.div>
           )}
 
           {activeMode === "prompts" && (
@@ -643,6 +700,7 @@ function CommunicationButton({
   label,
   color,
   shadowColor,
+  aslSignUrl,
   onClick,
   disabled,
 }: {
@@ -650,27 +708,41 @@ function CommunicationButton({
   label: string;
   color: string;
   shadowColor: string;
+  aslSignUrl?: string;
   onClick: () => void;
   disabled?: boolean;
 }) {
   return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`
-        w-full h-full rounded-3xl ${color} ${shadowColor}
-        shadow-xl flex flex-col items-center justify-center tablet-button-press
-        border-4 border-white/20 relative overflow-hidden
-        disabled:cursor-not-allowed disabled:opacity-60
-      `}
-    >
-      
-      <motion.div whileTap={{ scale: 0.9 }}>
-        {icon}
-      </motion.div>
-      <span className="text-white font-display font-bold text-4xl md:text-5xl drop-shadow-md tracking-wide">
-        {label}
-      </span>
-    </button>
+    <div className="flex flex-col h-full gap-1">
+      <button
+        onClick={onClick}
+        disabled={disabled}
+        className={`
+          flex-1 w-full min-h-0 rounded-3xl ${color} ${shadowColor}
+          shadow-xl flex flex-col items-center justify-center tablet-button-press
+          border-4 border-white/20 relative overflow-hidden
+          disabled:cursor-not-allowed disabled:opacity-60
+        `}
+        aria-label={label}
+      >
+        <motion.div whileTap={{ scale: 0.9 }} className="flex flex-col items-center">
+          {icon}
+        </motion.div>
+        <span className="text-white font-display font-bold text-3xl md:text-4xl drop-shadow-md tracking-wide">
+          {label}
+        </span>
+      </button>
+      {aslSignUrl && (
+        <a
+          href={aslSignUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-center text-white/95 text-xs font-semibold py-1.5 rounded-lg bg-black/20 hover:bg-black/30 transition-colors"
+          onClick={(e) => e.stopPropagation()}
+        >
+          Watch ASL sign
+        </a>
+      )}
+    </div>
   );
 }
