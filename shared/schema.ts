@@ -19,20 +19,20 @@ export const users = pgTable("users", {
 
 export const sessions = pgTable("sessions", {
   id: serial("id").primaryKey(),
-  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-  token: text("token").notNull().unique(),
+  userId: integer("user_id").notNull().references(() => users.id),
+  token: text("token").notNull(),
   expiresAt: timestamp("expires_at").notNull(),
   createdAt: timestamp("created_at").defaultNow(),
 });
 
 export const childProfiles = pgTable("child_profiles", {
   id: serial("id").primaryKey(),
-  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+  userId: integer("user_id").references(() => users.id),
   name: text("name").notNull(),
-  avatar: text("avatar").notNull().default("default-avatar.png"),
-  theme: text("theme").notNull().default("calm"),
+  avatar: text("avatar").notNull().default('default-avatar.png'),
+  theme: text("theme").notNull().default('calm'),
   complexityLevel: integer("complexity_level").notNull().default(1),
-  interfaceType: text("interface_type").notNull().default("hybrid"),
+  interfaceType: text("interface_type").notNull().default('hybrid'),
   sensoryPreferences: jsonb("sensory_preferences")
     .$type<SensoryPreferences>()
     .default({ sound: true, vibration: true, visualFeedback: true }),
@@ -65,8 +65,8 @@ export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id:
 export const insertPromptSchema = createInsertSchema(prompts).omit({ id: true });
 
 export type User = typeof users.$inferSelect;
-export type InsertUser = z.infer<typeof insertUserSchema>;
 export type Session = typeof sessions.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type ChildProfile = typeof childProfiles.$inferSelect;
 export type InsertChildProfile = z.infer<typeof insertChildProfileSchema>;
@@ -75,7 +75,7 @@ export type InsertSessionLog = z.infer<typeof insertSessionLogSchema>;
 export type Prompt = typeof prompts.$inferSelect;
 export type InsertPrompt = z.infer<typeof insertPromptSchema>;
 
-export type UpdateChildProfileRequest = Partial<InsertChildProfile>;
+export type UpdateChildProfileRequest = Partial<Omit<InsertChildProfile, "userId">>;
 
 // ABA-aligned skill assessment: core + physical + advanced; support tier is descriptive
 export type AssessmentDomainScores = {

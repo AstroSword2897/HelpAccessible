@@ -22,7 +22,6 @@ import {
   type AssessmentDomainScores,
 } from "@shared/schema";
 import { desc, eq } from "drizzle-orm";
-import { hashToken } from "./security/token";
 
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
@@ -40,9 +39,8 @@ export interface IStorage {
   getFirstUser(): Promise<User | undefined>;
 
   createSessionLog(log: InsertSessionLog): Promise<SessionLog>;
-  createSessionLogBatch(logs: InsertSessionLog[]): Promise<SessionLog[]>;
-  getSessionLogs(childId: number, limit?: number, offset?: number): Promise<SessionLog[]>;
-
+  getSessionLogs(childId: number): Promise<SessionLog[]>;
+  
   getPrompts(): Promise<Prompt[]>;
   createPrompt(prompt: InsertPrompt): Promise<Prompt>;
 
@@ -117,17 +115,17 @@ export class DatabaseStorage implements IStorage {
 
   async createSession(session: InsertSession): Promise<Session> {
     const database = requireDatabase();
-    const [newSession] = await database.insert(sessions).values({
-      ...session,
-      token: hashToken(session.token), // store only the hash
-    }).returning();
+    const [newSession] = await database.insert(sessions).values(session).returning();
     return newSession;
   }
 
   async getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined> {
     const database = requireDatabase();
-    const tokenHash = hashToken(token);
-    const rows = await database.select().from(sessions).innerJoin(users, eq(sessions.userId, users.id)).where(eq(sessions.token, tokenHash));
+    const rows = await database
+      .select()
+      .from(sessions)
+      .innerJoin(users, eq(sessions.userId, users.id))
+      .where(eq(sessions.token, token));
     const row = rows[0];
     if (!row) return undefined;
     const sess = row.sessions;
@@ -137,8 +135,7 @@ export class DatabaseStorage implements IStorage {
 
   async deleteSession(token: string): Promise<void> {
     const database = requireDatabase();
-    const tokenHash = hashToken(token);
-    await database.delete(sessions).where(eq(sessions.token, tokenHash));
+    await database.delete(sessions).where(eq(sessions.token, token));
   }
 
   async getFirstUser(): Promise<User | undefined> {
@@ -153,21 +150,13 @@ export class DatabaseStorage implements IStorage {
     return newLog;
   }
 
-  async createSessionLogBatch(logs: InsertSessionLog[]): Promise<SessionLog[]> {
-    if (logs.length === 0) return [];
-    const database = requireDatabase();
-    return await database.insert(sessionLogs).values(logs).returning();
-  }
-
-  async getSessionLogs(childId: number, limit = 100, offset = 0): Promise<SessionLog[]> {
+  async getSessionLogs(childId: number): Promise<SessionLog[]> {
     const database = requireDatabase();
     return await database
       .select()
       .from(sessionLogs)
       .where(eq(sessionLogs.childId, childId))
-      .orderBy(desc(sessionLogs.createdAt), desc(sessionLogs.id))
-      .limit(limit)
-      .offset(offset);
+      .orderBy(desc(sessionLogs.createdAt), desc(sessionLogs.id));
   }
 
   async getPrompts(): Promise<Prompt[]> {
@@ -266,7 +255,6 @@ export class MemoryStorage implements IStorage {
           visualFeedback: true,
         },
     };
-
     this.childProfiles.set(newProfile.id, newProfile);
     return newProfile;
   }
@@ -306,28 +294,25 @@ export class MemoryStorage implements IStorage {
   async createSession(session: InsertSession): Promise<Session> {
     const user = this.users.get(session.userId);
     if (!user) throw new Error("User not found");
-    const tokenHash = hashToken(session.token);
     const newSession: Session = {
       id: this.nextSessionId++,
       userId: session.userId,
-      token: tokenHash,
+      token: session.token,
       expiresAt: new Date(session.expiresAt),
       createdAt: new Date(),
     };
-    this.sessions.set(tokenHash, { ...newSession, user });
+    this.sessions.set(session.token, { ...newSession, user });
     return newSession;
   }
 
   async getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined> {
-    const tokenHash = hashToken(token);
-    const s = this.sessions.get(tokenHash);
+    const s = this.sessions.get(token);
     if (!s || new Date(s.expiresAt) < new Date()) return undefined;
     return s;
   }
 
   async deleteSession(token: string): Promise<void> {
-    const tokenHash = hashToken(token);
-    this.sessions.delete(tokenHash);
+    this.sessions.delete(token);
   }
 
   async getFirstUser(): Promise<User | undefined> {
@@ -344,18 +329,13 @@ export class MemoryStorage implements IStorage {
       responseTimeMs: log.responseTimeMs ?? null,
       createdAt: new Date(),
     };
+
     this.sessionLogs.unshift(newLog);
     return newLog;
   }
 
-  async createSessionLogBatch(logs: InsertSessionLog[]): Promise<SessionLog[]> {
-    return Promise.all(logs.map((l) => this.createSessionLog(l)));
-  }
-
-  async getSessionLogs(childId: number, limit = 100, offset = 0): Promise<SessionLog[]> {
-    return this.sessionLogs
-      .filter((log) => log.childId === childId)
-      .slice(offset, offset + limit);
+  async getSessionLogs(childId: number): Promise<SessionLog[]> {
+    return this.sessionLogs.filter((log) => log.childId === childId);
   }
 
   async getPrompts(): Promise<Prompt[]> {

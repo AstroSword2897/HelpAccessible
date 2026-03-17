@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { User, Key, Users, Loader2 } from "lucide-react";
+import { User, Key, Users, Loader2, LogOut } from "lucide-react";
 
 export default function Account() {
   const { user, children, refetch, logout } = useAuth();
@@ -12,12 +12,12 @@ export default function Account() {
   const [newPassword, setNewPassword] = useState("");
   const [newChildName, setNewChildName] = useState("");
   const [updatingName, setUpdatingName] = useState(false);
+  const [changingPassword, setChangingPassword] = useState(false);
+  const [addingChild, setAddingChild] = useState(false);
 
   useEffect(() => {
     if (user?.name != null) setName(user.name);
   }, [user?.name]);
-  const [changingPassword, setChangingPassword] = useState(false);
-  const [addingChild, setAddingChild] = useState(false);
 
   const handleUpdateName = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -32,9 +32,13 @@ export default function Account() {
       });
       if (!res.ok) throw new Error((await res.json()).message ?? "Update failed");
       await refetch();
-      toast({ title: "Profile updated", description: "Your name has been saved." });
+      toast({ title: "Saved", description: "Your display name has been updated." });
     } catch (err) {
-      toast({ title: "Error", description: err instanceof Error ? err.message : "Update failed", variant: "destructive" });
+      toast({
+        title: "Couldn’t save",
+        description: err instanceof Error ? err.message : "Update failed",
+        variant: "destructive",
+      });
     } finally {
       setUpdatingName(false);
     }
@@ -54,9 +58,16 @@ export default function Account() {
       if (!res.ok) throw new Error((await res.json()).message ?? "Change password failed");
       setCurrentPassword("");
       setNewPassword("");
-      toast({ title: "Password updated", description: "You can now sign in with your new password." });
+      toast({
+        title: "Password updated",
+        description: "Use your new password the next time you sign in.",
+      });
     } catch (err) {
-      toast({ title: "Error", description: err instanceof Error ? err.message : "Change password failed", variant: "destructive" });
+      toast({
+        title: "Couldn’t change password",
+        description: err instanceof Error ? err.message : "Change password failed",
+        variant: "destructive",
+      });
     } finally {
       setChangingPassword(false);
     }
@@ -74,76 +85,128 @@ export default function Account() {
         body: JSON.stringify({ name: newChildName.trim() }),
       });
       if (!res.ok) throw new Error((await res.json()).message ?? "Failed to add child");
+      const addedName = newChildName.trim();
       setNewChildName("");
       await refetch();
-      toast({ title: "Child added", description: `${newChildName.trim()} has been added to your account.` });
+      toast({
+        title: "Child added",
+        description: `${addedName} now has a profile. You can set up their tablet and assessments in Configuration.`,
+      });
     } catch (err) {
-      toast({ title: "Error", description: err instanceof Error ? err.message : "Failed to add child", variant: "destructive" });
+      toast({
+        title: "Couldn’t add child",
+        description: err instanceof Error ? err.message : "Failed to add child",
+        variant: "destructive",
+      });
     } finally {
       setAddingChild(false);
     }
   };
 
   const handleSignOut = () => {
-    logout.mutate(undefined, { onSuccess: () => { window.location.href = "/"; } });
+    logout.mutate(undefined, {
+      onSuccess: () => {
+        window.location.href = "/";
+      },
+    });
   };
 
   return (
     <DashboardLayout>
       <div className="space-y-8 max-w-2xl">
-        <h1 className="text-2xl font-display font-bold text-foreground">Account management</h1>
+        <div>
+          <h1 className="text-2xl font-display font-bold text-foreground">
+            Your account
+          </h1>
+          <p className="text-muted-foreground mt-1 text-sm">
+            Manage your profile, password, and the children you’re caring for. Changes save here and apply across the app.
+          </p>
+        </div>
 
         {/* Profile */}
-        <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 font-display font-semibold text-lg mb-4">
-            <User className="w-5 h-5" /> Profile
+        <section
+          className="rounded-2xl border bg-card p-6 shadow-sm"
+          aria-labelledby="profile-heading"
+        >
+          <h2
+            id="profile-heading"
+            className="flex items-center gap-2 font-display font-semibold text-lg text-foreground mb-1"
+          >
+            <User className="w-5 h-5 text-muted-foreground" aria-hidden /> Profile
           </h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Your email is used to sign in and can’t be changed here. The display name is what we show in the app.
+          </p>
           <div className="space-y-4">
             <div>
-              <label className="block text-sm font-medium text-muted-foreground mb-1">Email</label>
+              <label className="block text-sm font-medium text-muted-foreground mb-0.5">
+                Email (sign-in)
+              </label>
               <p className="text-foreground font-medium">{user?.email}</p>
             </div>
             <form onSubmit={handleUpdateName} className="flex flex-wrap items-end gap-3">
               <div className="flex-1 min-w-[200px]">
-                <label htmlFor="account-name" className="block text-sm font-medium mb-1">Display name</label>
+                <label htmlFor="account-name" className="block text-sm font-medium text-foreground mb-1">
+                  Display name
+                </label>
                 <input
                   id="account-name"
                   type="text"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2"
+                  placeholder="e.g. Parent or your first name"
+                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
                 />
               </div>
               <button
                 type="submit"
-                disabled={updatingName || name === (user?.name ?? "")}
+                disabled={updatingName || !name.trim() || name === (user?.name ?? "")}
                 className="px-4 py-2 rounded-xl font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
               >
-                {updatingName ? <Loader2 className="w-4 h-4 animate-spin inline" /> : "Save"}
+                {updatingName ? (
+                  <Loader2 className="w-4 h-4 animate-spin inline" aria-hidden />
+                ) : (
+                  "Save"
+                )}
               </button>
             </form>
           </div>
         </section>
 
         {/* Change password */}
-        <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 font-display font-semibold text-lg mb-4">
-            <Key className="w-5 h-5" /> Change password
+        <section
+          className="rounded-2xl border bg-card p-6 shadow-sm"
+          aria-labelledby="password-heading"
+        >
+          <h2
+            id="password-heading"
+            className="flex items-center gap-2 font-display font-semibold text-lg text-foreground mb-1"
+          >
+            <Key className="w-5 h-5 text-muted-foreground" aria-hidden /> Change password
           </h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Enter your current password, then choose a new one. Use at least 8 characters. You’ll sign in with the new password next time.
+          </p>
           <form onSubmit={handleChangePassword} className="space-y-4">
             <div>
-              <label htmlFor="current-password" className="block text-sm font-medium mb-1">Current password</label>
+              <label htmlFor="current-password" className="block text-sm font-medium text-foreground mb-1">
+                Current password
+              </label>
               <input
                 id="current-password"
                 type="password"
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
                 required
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2"
+                autoComplete="current-password"
+                placeholder="Enter current password"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
               />
             </div>
             <div>
-              <label htmlFor="new-password" className="block text-sm font-medium mb-1">New password (min 8 characters)</label>
+              <label htmlFor="new-password" className="block text-sm font-medium text-foreground mb-1">
+                New password
+              </label>
               <input
                 id="new-password"
                 type="password"
@@ -151,7 +214,9 @@ export default function Account() {
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
                 minLength={8}
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2"
+                autoComplete="new-password"
+                placeholder="At least 8 characters"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
               />
             </div>
             <button
@@ -159,54 +224,84 @@ export default function Account() {
               disabled={changingPassword || !currentPassword || newPassword.length < 8}
               className="px-4 py-2 rounded-xl font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
-              {changingPassword ? <Loader2 className="w-4 h-4 animate-spin inline" /> : "Change password"}
+              {changingPassword ? (
+                <Loader2 className="w-4 h-4 animate-spin inline" aria-hidden />
+              ) : (
+                "Change password"
+              )}
             </button>
           </form>
         </section>
 
         {/* Children */}
-        <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="flex items-center gap-2 font-display font-semibold text-lg mb-4">
-            <Users className="w-5 h-5" /> Children
+        <section
+          className="rounded-2xl border bg-card p-6 shadow-sm"
+          aria-labelledby="children-heading"
+        >
+          <h2
+            id="children-heading"
+            className="flex items-center gap-2 font-display font-semibold text-lg text-foreground mb-1"
+          >
+            <Users className="w-5 h-5 text-muted-foreground" aria-hidden /> Children you’re supporting
           </h2>
-          <ul className="space-y-2 mb-4">
+          <p className="text-sm text-muted-foreground mb-4">
+            Each child has their own profile: tablet settings, skill assessments, and activity logs. Add a child here, then customize their experience in Configuration.
+          </p>
+          <ul className="space-y-2 mb-4" role="list">
             {children.length === 0 ? (
-              <li className="text-muted-foreground text-sm">No children added yet. Add one below.</li>
+              <li className="text-muted-foreground text-sm py-2">
+                No children yet. Add one below to get started.
+              </li>
             ) : (
               children.map((c) => (
-                <li key={c.id} className="flex items-center gap-2 py-2 px-3 rounded-lg bg-muted/50">
+                <li
+                  key={c.id}
+                  className="flex items-center gap-2 py-2 px-3 rounded-lg bg-muted/50 text-foreground"
+                >
                   <span className="font-medium">{c.name}</span>
-                  <span className="text-muted-foreground text-sm">(ID: {c.id})</span>
                 </li>
               ))
             )}
           </ul>
           <form onSubmit={handleAddChild} className="flex flex-wrap gap-3">
-            <input
-              type="text"
-              value={newChildName}
-              onChange={(e) => setNewChildName(e.target.value)}
-              placeholder="Child's name"
-              className="flex-1 min-w-[140px] rounded-xl border-2 border-border bg-background px-4 py-2"
-            />
+            <div className="flex-1 min-w-[140px]">
+              <label htmlFor="new-child-name" className="sr-only">
+                Child’s name
+              </label>
+              <input
+                id="new-child-name"
+                type="text"
+                value={newChildName}
+                onChange={(e) => setNewChildName(e.target.value)}
+                placeholder="Child’s name"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+              />
+            </div>
             <button
               type="submit"
               disabled={addingChild || !newChildName.trim()}
               className="px-4 py-2 rounded-xl font-medium bg-accent text-accent-foreground hover:bg-accent/90 disabled:opacity-50"
             >
-              {addingChild ? <Loader2 className="w-4 h-4 animate-spin inline" /> : "Add child"}
+              {addingChild ? (
+                <Loader2 className="w-4 h-4 animate-spin inline" aria-hidden />
+              ) : (
+                "Add child"
+              )}
             </button>
           </form>
         </section>
 
         {/* Sign out */}
-        <div className="pt-4">
+        <div className="pt-2">
+          <p className="text-sm text-muted-foreground mb-3">
+            Sign out of this device. You can sign back in anytime with your email and password.
+          </p>
           <button
             type="button"
             onClick={handleSignOut}
-            className="px-6 py-3 rounded-xl font-medium border-2 border-destructive text-destructive hover:bg-destructive/10"
+            className="inline-flex items-center gap-2 px-6 py-3 rounded-xl font-medium border-2 border-destructive text-destructive hover:bg-destructive/10 transition-colors"
           >
-            Sign out
+            <LogOut className="w-4 h-4" aria-hidden /> Sign out
           </button>
         </div>
       </div>

@@ -1,7 +1,8 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, Stethoscope, UserCircle } from "lucide-react";
-import { useState, useEffect } from "react";
+import { LayoutDashboard, Settings, Activity, TabletSmartphone, Menu, X, ClipboardList, UserCircle } from "lucide-react";
+import { useAuth } from "@/hooks/use-auth";
+import { useState } from "react";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -13,35 +14,20 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
-    { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
-    { name: "Diagnose", path: "/dashboard/diagnose", icon: Stethoscope },
-    { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
+    { name: "Analytics", path: "/dashboard/analytics", icon: Activity },
+    { name: "Skill Assessment", path: "/assessment", icon: ClipboardList },
+    { name: "Configuration", path: "/dashboard/config", icon: Settings },
     { name: "Account", path: "/dashboard/account", icon: UserCircle },
   ];
 
-  const [scrollY, setScrollY] = useState(0);
-  useEffect(() => {
-    const onScroll = () => setScrollY(window.scrollY);
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
-
   return (
-    <div className="min-h-screen flex relative">
-      {/* Polka background: slides up when scrolling down, down when scrolling up */}
-      <div
-        className="fixed inset-0 z-0 bg-polka-dots transition-transform duration-100 will-change-transform"
-        style={{ transform: `translateY(${-scrollY * 0.25}px)` }}
-        aria-hidden
-      />
-      <div className="fixed inset-0 z-0 bg-background/30 pointer-events-none" aria-hidden />
+    <div className="min-h-screen bg-muted/30 flex">
       {/* Sidebar - Desktop */}
-      <aside className="hidden md:flex w-64 flex-col bg-card border-r shadow-sm z-10 relative">
+      <aside className="hidden md:flex w-64 flex-col bg-card border-r shadow-sm z-10">
         <div className="p-6 border-b">
-          <Link href="/" className="flex items-center gap-2 cursor-pointer group">
-            <div className="w-9 h-9 rounded-xl bg-primary flex items-center justify-center shadow-sm group-hover:shadow-md transition-shadow ring-2 ring-primary/20">
-              <span className="text-primary-foreground font-display font-bold text-lg">A</span>
+          <Link href="/" className="flex items-center gap-2 cursor-pointer">
+            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
+              <span className="text-primary-foreground font-display font-bold text-xl">A</span>
             </div>
             <h1 className="font-display font-bold text-xl text-foreground">AuXel</h1>
           </Link>
@@ -70,9 +56,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         <div className="p-4 border-t">
           <Link 
             href="/child" 
-            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-accent text-accent-foreground font-semibold shadow-sm hover:bg-accent/90 transition-all hover:-translate-y-0.5 ring-2 ring-accent/20"
+            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-accent text-accent-foreground font-semibold shadow-sm hover:bg-accent/90 transition-all hover:-translate-y-0.5"
           >
-            <TabletSmartphone className="w-5 h-5" strokeWidth={1.8} />
+            <TabletSmartphone className="w-5 h-5" />
             Launch Tablet
           </Link>
         </div>
@@ -91,7 +77,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Mobile Menu */}
       {isMobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 top-16 bg-polka-dots z-40 p-4">
+        <div className="md:hidden fixed inset-0 top-16 bg-background z-40 p-4">
           <nav className="space-y-2">
             {navItems.map((item) => (
               <Link 
@@ -115,7 +101,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 flex flex-col min-w-0 md:pt-0 pt-16 relative z-10">
+      <main className="flex-1 flex flex-col min-w-0 md:pt-0 pt-16">
         <div className="flex-1 p-6 md:p-8 max-w-6xl mx-auto w-full">
           {children}
         </div>

@@ -165,6 +165,46 @@ export const api = {
   },
 };
 
+export const authApi = {
+  signup: {
+    path: '/api/auth/signup' as const,
+    input: z.object({
+      email: z.string().email(),
+      password: z.string().min(8),
+      name: z.string().optional(),
+      recaptchaToken: z.string().optional(),
+      recaptchaV2Token: z.string().optional(),
+    }),
+  },
+  login: {
+    path: '/api/auth/login' as const,
+    input: z.object({
+      email: z.string().email(),
+      password: z.string(),
+      recaptchaToken: z.string().optional(),
+      recaptchaV2Token: z.string().optional(),
+    }),
+  },
+  logout: { path: '/api/auth/logout' as const },
+  me: { path: '/api/auth/me' as const },
+  updateProfile: {
+    path: '/api/auth/me' as const,
+    input: z.object({ name: z.string().min(1).max(200) }),
+  },
+  changePassword: {
+    path: '/api/auth/change-password' as const,
+    input: z.object({
+      currentPassword: z.string(),
+      newPassword: z.string().min(8),
+    }),
+  },
+  listChildren: { path: '/api/children' as const },
+  createChild: {
+    path: '/api/children' as const,
+    input: z.object({ name: z.string().min(1).max(200) }),
+  },
+};
+
 export function buildUrl(path: string, params?: Record<string, string | number>): string {
   let url = path;
   if (params) {

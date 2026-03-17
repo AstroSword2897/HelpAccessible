@@ -1,8 +1,23 @@
-/**
- * Auth utilities — now delegates password work to the security module.
- * Kept as a thin re-export layer so existing imports continue to work.
- */
-export { hashPassword, verifyPassword } from "./security/password";
+import { scryptSync, randomBytes, timingSafeEqual } from "crypto";
+
+const SALT_LEN = 16;
+const KEY_LEN = 64;
+
+export function hashPassword(password: string): string {
+  const salt = randomBytes(SALT_LEN);
+  const hash = scryptSync(password, salt, KEY_LEN);
+  return `${salt.toString("hex")}.${hash.toString("hex")}`;
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const parts = stored.split(".");
+  if (parts.length !== 2) return false;
+  const [saltHex, hashHex] = parts;
+  const salt = Buffer.from(saltHex, "hex");
+  const hash = scryptSync(password, salt, KEY_LEN);
+  const storedHash = Buffer.from(hashHex, "hex");
+  return hash.length === storedHash.length && timingSafeEqual(hash, storedHash);
+}
 
 const RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 
@@ -23,8 +38,7 @@ export async function verifyRecaptchaV3(
   if (!secret) return { success: true };
   try {
     const data = await verifyRecaptcha(secret, token, action);
-    const error = data["error-codes"]?.[0];
-    if (!data.success) return { success: false, error };
+    if (!data.success) return { success: false, error: data["error-codes"]?.[0] };
     if (action && data.score != null && data.score < 0.5) return { success: false, error: "low_score" };
     return { success: true, score: data.score };
   } catch {
@@ -32,16 +46,12 @@ export async function verifyRecaptchaV3(
   }
 }
 
-/** reCAPTCHA v2 checkbox – verify with v2 secret. */
-export async function verifyRecaptchaV2(
-  token: string
-): Promise<{ success: boolean; error?: string }> {
+export async function verifyRecaptchaV2(token: string): Promise<{ success: boolean; error?: string }> {
   const secret = process.env.RECAPTCHA_V2_SECRET_KEY;
   if (!secret) return { success: true };
   try {
     const data = await verifyRecaptcha(secret, token);
-    const error = data["error-codes"]?.[0];
-    return { success: !!data.success, error };
+    return { success: !!data.success, error: data["error-codes"]?.[0] };
   } catch {
     return { success: false, error: "verify_failed" };
   }
