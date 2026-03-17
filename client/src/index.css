@@ -9,36 +9,41 @@
     --font-display: 'Fredoka', sans-serif;
     --font-sans: 'Nunito', sans-serif;
 
-    /* Blue & white schematic – clean, trustworthy. Accessible contrast. */
-    --background: 210 40% 98%;
-    --foreground: 222 47% 11%;
+    /* Polka dot theme – yellow, blue, green. Cheerful and accessible. */
+    --background: 55 30% 97%;
+    --foreground: 220 25% 18%;
     
-    /* Primary – light blue (trust, calm, accessible) */
-    --primary: 199 89% 48%;
+    /* Primary – friendly blue */
+    --primary: 207 90% 54%;
     --primary-foreground: 0 0% 100%;
     
-    /* Secondary – emerald (growth, positive action) */
-    --secondary: 160 84% 39%;
+    /* Secondary – green (growth, positive) */
+    --secondary: 142 71% 45%;
     --secondary-foreground: 0 0% 100%;
     
-    --muted: 210 40% 96%;
-    --muted-foreground: 215 16% 47%;
+    /* Accent – yellow (warm, cheerful) */
+    --accent: 45 93% 53%;
+    --accent-foreground: 220 25% 18%;
     
-    /* Accent – slate (professional, analytics) */
-    --accent: 215 28% 17%;
-    --accent-foreground: 0 0% 100%;
+    --muted: 55 25% 93%;
+    --muted-foreground: 220 15% 45%;
     
     /* Destructive – clear red for refusal/stop */
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
     
-    --border: 214 32% 91%;
-    --input: 214 32% 91%;
-    --ring: 199 89% 48%;
+    --border: 55 20% 88%;
+    --input: 55 20% 88%;
+    --ring: 207 90% 54%;
     
     --card: 0 0% 100%;
-    --card-foreground: 222 47% 11%;
-    --card-border: 214 32% 91%;
+    --card-foreground: 220 25% 18%;
+    --card-border: 55 20% 90%;
+
+    /* Polka dot colors (for patterns) */
+    --polka-yellow: 45 93% 53%;
+    --polka-blue: 207 90% 54%;
+    --polka-green: 142 71% 45%;
 
     --radius: 1rem;
   }
@@ -114,5 +119,40 @@
   .dark .bg-grid-pattern {
     background-image: linear-gradient(to right, rgba(255, 255, 255, 0.04) 1px, transparent 1px),
                       linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  }
+
+  /* Polka dot theme – creative, colorful blue, yellow, green on warm cream */
+  .bg-polka {
+    --gap: 36px;
+    background-color: hsl(48 40% 96%);
+    background-image:
+      radial-gradient(circle at center, hsl(45 95% 55% / 0.35) 0%, transparent 55%),
+      radial-gradient(circle at center, hsl(207 88% 58% / 0.3) 0%, transparent 55%),
+      radial-gradient(circle at center, hsl(142 52% 48% / 0.32) 0%, transparent 55%);
+    background-size: var(--gap) var(--gap), calc(var(--gap) * 1.12) calc(var(--gap) * 1.12), calc(var(--gap) * 0.92) calc(var(--gap) * 0.92);
+    background-position: 0 0, calc(var(--gap) / 2) calc(var(--gap) / 2), calc(var(--gap) / 4) calc(var(--gap) / 4);
+  }
+
+  /* Polka-dots: bold blue, yellow, green – varied sizes and offset grids for a lively, colorful look */
+  .bg-polka-dots {
+    background-color: hsl(48 38% 96%);
+    background-image:
+      radial-gradient(circle at 50% 50%, hsl(142 52% 45%) 0%, hsl(142 48% 55% / 0.9) 35%, transparent 55%),
+      radial-gradient(circle at 50% 50%, hsl(145 55% 42% / 0.45) 0%, transparent 48%),
+      radial-gradient(circle at 50% 50%, hsl(207 88% 58%) 0%, hsl(207 85% 68% / 0.88) 38%, transparent 60%),
+      radial-gradient(circle at 50% 50%, hsl(207 90% 54% / 0.5) 0%, transparent 50%),
+      radial-gradient(circle at 50% 50%, hsl(48 98% 58%) 0%, hsl(48 95% 65% / 0.85) 40%, transparent 65%),
+      radial-gradient(circle at 50% 50%, hsl(45 95% 55% / 0.55) 0%, transparent 52%);
+    background-size: 40px 40px, 28px 28px, 44px 44px, 32px 32px, 52px 52px, 38px 38px;
+    background-position: 24px 4px, 6px 22px, 12px 28px, 28px 8px, 0 0, 26px 18px;
+  }
+
+  .card-polka {
+    background: linear-gradient(145deg, hsl(0 0% 100% / 0.97) 0%, hsl(48 35% 97% / 0.98) 100%);
+    border: 2px solid hsl(48 25% 90%);
+    box-shadow:
+      0 6px 24px -6px hsl(48 95% 55% / 0.18),
+      0 6px 24px -6px hsl(207 88% 58% / 0.15),
+      0 6px 24px -6px hsl(142 52% 45% / 0.16);
   }
 }

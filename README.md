@@ -24,7 +24,12 @@ Assessments and all app data are stored in PostgreSQL when `DATABASE_URL` is set
    ```bash
    npm run db:push
    ```
-   This creates `child_profiles`, `session_logs`, `prompts`, and `skill_assessments`.
+   This creates `users`, `sessions`, `child_profiles`, `session_logs`, `prompts`, and `skill_assessments`. All app data (accounts, sessions, profiles, assessments, logs) is then stored in PostgreSQL.
+
+- **Optional indexes**: For better performance, run `migrations/001_add_indexes.sql` against your database after `db:push` (see `migrations/README.md`).
+
+- **Authentication** – Multiple accounts are supported. Sign up or sign in from the home page. Sessions are stored in cookies. Without a session, the app uses a default in-memory/default user so you can still use the app.
+- **reCAPTCHA v3** – Optional. Set `RECAPTCHA_SECRET_KEY` (server) and `VITE_RECAPTCHA_SITE_KEY` (client) to enable reCAPTCHA on signup and login. If unset, those steps are not verified by reCAPTCHA.
 
 Without `DATABASE_URL`, the app runs with in-memory storage (data is lost on restart).
 
