@@ -9,13 +9,30 @@ export type SensoryPreferences = {
   visualFeedback: boolean;
 };
 
+export const users = pgTable("users", {
+  id: serial("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  name: text("name").notNull().default("Caregiver"),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
+export const sessions = pgTable("sessions", {
+  id: serial("id").primaryKey(),
+  userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+  token: text("token").notNull().unique(),
+  expiresAt: timestamp("expires_at").notNull(),
+  createdAt: timestamp("created_at").defaultNow(),
+});
+
 export const childProfiles = pgTable("child_profiles", {
   id: serial("id").primaryKey(),
+  userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
   name: text("name").notNull(),
-  avatar: text("avatar").notNull().default('default-avatar.png'),
-  theme: text("theme").notNull().default('calm'),
+  avatar: text("avatar").notNull().default("default-avatar.png"),
+  theme: text("theme").notNull().default("calm"),
   complexityLevel: integer("complexity_level").notNull().default(1),
-  interfaceType: text("interface_type").notNull().default('hybrid'),
+  interfaceType: text("interface_type").notNull().default("hybrid"),
   sensoryPreferences: jsonb("sensory_preferences")
     .$type<SensoryPreferences>()
     .default({ sound: true, vibration: true, visualFeedback: true }),
@@ -41,10 +58,16 @@ export const prompts = pgTable("prompts", {
   isActive: boolean("is_active").default(true),
 });
 
+export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
+export const insertSessionSchema = createInsertSchema(sessions).omit({ id: true, createdAt: true });
 export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({ id: true });
 export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id: true, createdAt: true });
 export const insertPromptSchema = createInsertSchema(prompts).omit({ id: true });
 
+export type User = typeof users.$inferSelect;
+export type InsertUser = z.infer<typeof insertUserSchema>;
+export type Session = typeof sessions.$inferSelect;
+export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type ChildProfile = typeof childProfiles.$inferSelect;
 export type InsertChildProfile = z.infer<typeof insertChildProfileSchema>;
 export type SessionLog = typeof sessionLogs.$inferSelect;

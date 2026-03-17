@@ -55,8 +55,8 @@ const communicationCards: Array<{
     label: "I WANT...",
     message: "I want that",
     details: "I want something",
-    color: "bg-sky-400",
-    shadowColor: "shadow-sky-500/30",
+    color: "bg-blue-500",
+    shadowColor: "shadow-blue-500/35",
     icon: <FaHeart className="w-24 h-24 mb-4 text-white" />,
     aslSignUrl: `${ASL_DICTIONARY_BASE}/want`,
   },
@@ -66,7 +66,7 @@ const communicationCards: Array<{
     message: "No thank you",
     details: "No or Stop",
     color: "bg-red-500",
-    shadowColor: "shadow-red-500/30",
+    shadowColor: "shadow-red-500/35",
     icon: <FaHandPaper className="w-24 h-24 mb-4 text-white" />,
     aslSignUrl: `${ASL_DICTIONARY_BASE}/stop`,
   },
@@ -75,9 +75,9 @@ const communicationCards: Array<{
     label: "I FEEL BAD",
     message: "I don't feel good",
     details: "Feeling bad/distress",
-    color: "bg-amber-500",
-    shadowColor: "shadow-amber-500/30",
-    icon: <FaExclamationCircle className="w-24 h-24 mb-4 text-white" />,
+    color: "bg-amber-400",
+    shadowColor: "shadow-amber-500/35",
+    icon: <FaExclamationCircle className="w-24 h-24 mb-4 text-foreground" />,
     aslSignUrl: `${ASL_DICTIONARY_BASE}/sick`,
   },
   {
@@ -85,8 +85,8 @@ const communicationCards: Array<{
     label: "HELP ME",
     message: "Help me please",
     details: "Need help",
-    color: "bg-teal-600",
-    shadowColor: "shadow-teal-600/30",
+    color: "bg-green-500",
+    shadowColor: "shadow-green-500/35",
     icon: <FaHandsHelping className="w-24 h-24 mb-4 text-white" />,
     aslSignUrl: `${ASL_DICTIONARY_BASE}/help`,
   },
@@ -364,7 +364,7 @@ export default function ChildTablet() {
   const isCalm = profile?.theme === 'calm';
 
   return (
-    <div className={`h-screen w-screen overflow-hidden flex flex-col ${isCalm ? 'theme-calm bg-background' : 'bg-slate-50'}`}>
+    <div className={`h-screen w-screen overflow-hidden flex flex-col ${isCalm ? 'theme-calm bg-background' : 'bg-polka-dots'}`}>
       {/* Top Navigation Bar */}
       <header className="h-20 bg-card border-b shadow-sm flex items-center justify-between px-6 z-20">
         <Link href="/" className="w-14 h-14 rounded-full bg-muted flex items-center justify-center text-muted-foreground hover:bg-secondary/20 hover:text-secondary-foreground transition-colors tablet-button-press">

@@ -18,6 +18,7 @@ import {
 import { useSubmitSkillAssessment, useAssessmentAnalyze } from "@/hooks/use-skill-assessment";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useToast } from "@/hooks/use-toast";
+import { PolkaBackground } from "@/components/PolkaBackground";
 import type { AssessmentDomainScores } from "@shared/schema";
 
 const DOMAINS: Array<{
@@ -149,6 +150,9 @@ const DOMAINS: Array<{
   },
 ];
 
+/** Domains included in each beta-test run. Vocal abilities is excluded from beta tests. */
+const BETA_TEST_DOMAINS = DOMAINS;
+
 const SCALE_LABELS = ["Limited / rarely", "Sometimes / emerging", "Often / consistently"];
 
 // Detailed support tier descriptions (no numeric level labels in UI)
@@ -188,8 +192,13 @@ function computeRecommendedComplexity(supportLevel: number): number {
 
 const FREE_RESPONSE_PROMPT = "Anything else you'd like to add about this area (observations, examples, or context for the assessor)?";
 
+/** Test flow steps: intro → domain (0..n) → gateway between each → results. Vocal abilities excluded from beta. */
+export type AssessmentStep = "intro" | "domain" | "gateway" | "results";
+
+const ASSESSMENT_STEPS: AssessmentStep[] = ["intro", "domain", "gateway", "results"];
+
 export default function SkillAssessment() {
-  const [step, setStep] = useState<"intro" | "domain" | "results">("intro");
+  const [step, setStep] = useState<AssessmentStep>("intro");
   const [domainIndex, setDomainIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [freeResponses, setFreeResponses] = useState<Record<string, string>>({});
@@ -211,12 +220,13 @@ export default function SkillAssessment() {
   const { mutate: updateProfile } = useUpdateChildProfile();
   const { toast } = useToast();
 
-  const domain = DOMAINS[domainIndex];
-  const isLastDomain = domainIndex === DOMAINS.length - 1;
+  const domain = BETA_TEST_DOMAINS[domainIndex];
+  const isLastDomain = domainIndex === BETA_TEST_DOMAINS.length - 1;
+  const nextDomain = !isLastDomain ? BETA_TEST_DOMAINS[domainIndex + 1] : null;
 
   const allDomainScores = (): AssessmentDomainScores | null => {
     const scores: Partial<AssessmentDomainScores> = {};
-    for (const d of DOMAINS) {
+    for (const d of BETA_TEST_DOMAINS) {
       const qs = d.questions.map((_, i) => answers[`${d.key}-${i}`]);
       if (qs.some((v) => v == null)) return null;
       const avg = qs.reduce((a, b) => a! + b!, 0)! / qs.length;
@@ -252,8 +262,19 @@ export default function SkillAssessment() {
         });
       });
     } else {
-      setDomainIndex((i) => i + 1);
+      setStep("gateway");
     }
+  };
+
+  /** Test flow: gateway is the only path between domain runs. Continue advances to next domain. */
+  const handleGatewayContinue = () => {
+    setDomainIndex((i) => i + 1);
+    setStep("domain");
+  };
+
+  /** Test flow: Back from gateway returns to the domain just completed. */
+  const handleGatewayBack = () => {
+    setStep("domain");
   };
 
   const handleRunAIAnalysis = () => {
@@ -294,8 +315,22 @@ export default function SkillAssessment() {
 
   const canAdvance = domain?.questions.every((_, i) => answers[`${domain.key}-${i}`] != null);
 
+  /** Delegated handler: one listener for all scale-option clicks in the domain. */
+  const handleScaleOptionClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    const option = (e.target as HTMLElement).closest("[data-scale-option]");
+    if (!option || !domain) return;
+    const questionIndex = option.getAttribute("data-question-index");
+    const value = option.getAttribute("data-value");
+    if (questionIndex == null || value == null) return;
+    const i = parseInt(questionIndex, 10);
+    const v = parseInt(value, 10);
+    if (Number.isNaN(i) || Number.isNaN(v) || v < 1 || v > 3) return;
+    setAnswers((prev) => ({ ...prev, [`${domain.key}-${i}`]: v }));
+  };
+
   return (
-    <div className="min-h-screen bg-[#eff6ff] flex flex-col">
+    <PolkaBackground scrollEffect>
+    <div className="min-h-screen flex flex-col">
       <header className="border-b border-border bg-card/95 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 text-foreground font-display font-bold">
@@ -338,7 +373,8 @@ export default function SkillAssessment() {
               <div className="rounded-2xl border bg-card p-6 shadow-sm">
                 <h2 className="font-display font-semibold text-lg mb-2">What to expect</h2>
                 <ul className="space-y-2 text-muted-foreground">
-                  <li>• 6 domains with multiple in-depth questions each</li>
+                  <li>• 6 domains with multiple in-depth questions each (vocal abilities not included in this assessment)</li>
+                  <li>• A gateway screen between each section so you can pause or go back before continuing</li>
                   <li>• Rate each item: Limited / rarely → Sometimes / emerging → Often / consistently</li>
                   <li>• Optional free-response per domain: describe performance, examples, strengths, or challenges (an LLM can use this later for deeper analysis)</li>
                   <li>• Results show support tier and recommended tablet complexity; you can apply to profile</li>
@@ -365,13 +401,17 @@ export default function SkillAssessment() {
             >
               <div className="flex items-center gap-3 text-muted-foreground text-sm">
                 <button
-                  onClick={() => setDomainIndex((i) => (i > 0 ? i - 1 : i))}
+                  onClick={() =>
+                    domainIndex > 0
+                      ? (setDomainIndex(domainIndex - 1), setStep("gateway"))
+                      : (setStep("intro"), setDomainIndex(0))
+                  }
                   className="flex items-center gap-1 hover:text-foreground"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back
                 </button>
                 <span className="flex-1 text-center">
-                  Domain {domainIndex + 1} of {DOMAINS.length}
+                  Domain {domainIndex + 1} of {BETA_TEST_DOMAINS.length}
                 </span>
               </div>
               <div className="rounded-2xl border bg-card p-6 shadow-sm max-h-[60vh] overflow-y-auto">
@@ -384,7 +424,12 @@ export default function SkillAssessment() {
                     <p className="text-sm text-muted-foreground">{domain.description}</p>
                   </div>
                 </div>
-                <div className="mt-6 space-y-6">
+                <div
+                  className="mt-6 space-y-6"
+                  role="group"
+                  aria-label="Scale options for this domain"
+                  onClick={handleScaleOptionClick}
+                >
                   {domain.questions.map((q, i) => (
                     <div key={i}>
                       <p className="font-medium text-foreground mb-3">{q}</p>
@@ -392,6 +437,9 @@ export default function SkillAssessment() {
                         {[1, 2, 3].map((value) => (
                           <label
                             key={value}
+                            data-scale-option
+                            data-question-index={i}
+                            data-value={value}
                             className={`flex-1 min-w-[120px] rounded-xl border-2 px-4 py-3 text-center text-sm font-medium cursor-pointer transition-all ${
                               answers[`${domain.key}-${i}`] === value
                                 ? "border-primary bg-primary/10 text-primary"
@@ -407,6 +455,7 @@ export default function SkillAssessment() {
                                 setAnswers((prev) => ({ ...prev, [`${domain.key}-${i}`]: value }))
                               }
                               className="sr-only"
+                              aria-label={SCALE_LABELS[value - 1]}
                             />
                             {SCALE_LABELS[value - 1]}
                           </label>
@@ -445,6 +494,50 @@ export default function SkillAssessment() {
                   {isSubmitting ? "Saving…" : isLastDomain ? "See results" : "Next domain"}{" "}
                   <ArrowRight className="w-5 h-5" />
                 </button>
+              </div>
+            </motion.div>
+          )}
+
+          {step === "gateway" && domain && nextDomain && (
+            <motion.div
+              key="gateway"
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="space-y-8"
+            >
+              <div className="text-center">
+                <div className="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-primary/10 mb-6">
+                  <CheckCircle2 className="w-8 h-8 text-primary" />
+                </div>
+                <h1 className="text-2xl font-display font-bold text-foreground mb-2">
+                  Section complete
+                </h1>
+                <p className="text-muted-foreground mb-1">
+                  <strong className="text-foreground">{domain.title}</strong> is done.
+                </p>
+                <p className="text-muted-foreground">
+                  Next: <strong className="text-foreground">{nextDomain.title}</strong>
+                </p>
+              </div>
+              <div className="rounded-2xl border bg-card p-6 shadow-sm text-center">
+                <p className="text-sm text-muted-foreground mb-6">
+                  Continue to the next section when you’re ready. You can go back to edit your answers if needed.
+                </p>
+                <div className="flex flex-col sm:flex-row gap-3 justify-center">
+                  <button
+                    onClick={handleGatewayBack}
+                    className="px-6 py-3 rounded-xl font-medium border-2 border-border text-foreground hover:bg-muted transition-all flex items-center justify-center gap-2"
+                  >
+                    <ArrowLeft className="w-4 h-4" /> Back to section
+                  </button>
+                  <button
+                    onClick={handleGatewayContinue}
+                    className="px-8 py-4 rounded-2xl font-semibold bg-primary text-primary-foreground shadow-md hover:bg-primary/90 transition-all flex items-center justify-center gap-2"
+                  >
+                    Continue to {nextDomain.title} <ArrowRight className="w-5 h-5" />
+                  </button>
+                </div>
               </div>
             </motion.div>
           )}
@@ -555,5 +648,6 @@ export default function SkillAssessment() {
         </AnimatePresence>
       </main>
     </div>
+    </PolkaBackground>
   );
 }

@@ -86,6 +86,16 @@ app.use((req, res, next) => {
   }
 
   const port = parseInt(process.env.PORT || "5000", 10);
+
+  const { isDatabaseConfigured, checkDatabase } = await import("./db");
+  if (isDatabaseConfigured) {
+    const ok = await checkDatabase();
+    if (ok) log("Database connected (PostgreSQL)");
+    else console.warn("WARN: DATABASE_URL set but connection failed; check your database.");
+  } else {
+    log("Using in-memory storage (set DATABASE_URL for PostgreSQL)");
+  }
+
   httpServer.listen(
     { port, host: "0.0.0.0", reusePort: true },
     () => log(`serving on http://localhost:${port}`),

@@ -1,0 +1,75 @@
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+
+const AUTH_ME_KEY = ["auth", "me"] as const;
+
+export type AuthUser = { id: number; email: string; name: string };
+export type AuthMe = {
+  user: AuthUser;
+  children: { id: number; name: string }[];
+  defaultChildId: number | null;
+};
+
+async function fetchMe(): Promise<AuthMe | null> {
+  const res = await fetch("/api/auth/me", { credentials: "include" });
+  if (res.status === 401) return null;
+  if (!res.ok) throw new Error("Failed to fetch auth");
+  return res.json();
+}
+
+export function useAuth() {
+  const q = useQuery({ queryKey: AUTH_ME_KEY, queryFn: fetchMe, retry: false });
+  const queryClient = useQueryClient();
+
+  const login = useMutation({
+    mutationFn: async (body: { email: string; password: string; recaptchaToken?: string; recaptchaV2Token?: string }) => {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message ?? "Login failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: AUTH_ME_KEY }),
+  });
+
+  const signup = useMutation({
+    mutationFn: async (body: { email: string; password: string; name?: string; recaptchaToken?: string; recaptchaV2Token?: string }) => {
+      const res = await fetch("/api/auth/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.message ?? "Signup failed");
+      }
+      return res.json();
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: AUTH_ME_KEY }),
+  });
+
+  const logout = useMutation({
+    mutationFn: async () => {
+      await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
+    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: AUTH_ME_KEY }),
+  });
+
+  return {
+    user: q.data?.user ?? null,
+    children: q.data?.children ?? [],
+    defaultChildId: q.data?.defaultChildId ?? null,
+    isLoading: q.isLoading,
+    isAuthenticated: Boolean(q.data?.user),
+    login,
+    signup,
+    logout,
+    refetch: q.refetch,
+  };
+}

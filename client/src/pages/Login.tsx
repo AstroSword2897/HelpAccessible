@@ -1,0 +1,76 @@
+import { useState } from "react";
+import { Link } from "wouter";
+import { useAuth } from "@/hooks/use-auth";
+import { getRecaptchaToken } from "@/lib/recaptcha";
+import { RecaptchaV2, getRecaptchaV2Token, resetRecaptchaV2 } from "@/components/RecaptchaV2";
+import { PolkaBackground } from "@/components/PolkaBackground";
+
+export default function Login() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const { login } = useAuth();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const recaptchaToken = await getRecaptchaToken("login");
+    const recaptchaV2Token = getRecaptchaV2Token();
+    login.mutate(
+      { email, password, recaptchaToken, recaptchaV2Token },
+      {
+        onSuccess: () => window.location.href = "/dashboard",
+        onError: () => resetRecaptchaV2(),
+      }
+    );
+  };
+
+  return (
+    <PolkaBackground scrollEffect>
+      <div className="min-h-screen flex flex-col items-center justify-center p-4">
+        <div className="w-full max-w-sm rounded-2xl border bg-card p-8 shadow-lg">
+          <h1 className="text-2xl font-display font-bold text-center mb-6">Sign in to AuXel</h1>
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div>
+              <label htmlFor="email" className="block text-sm font-medium mb-1">Email</label>
+              <input
+                id="email"
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                required
+                autoComplete="email"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-3"
+              />
+            </div>
+            <div>
+              <label htmlFor="password" className="block text-sm font-medium mb-1">Password</label>
+              <input
+                id="password"
+                type="password"
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                required
+                autoComplete="current-password"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-3"
+              />
+            </div>
+            <RecaptchaV2 />
+            {login.isError && (
+              <p className="text-sm text-destructive">{login.error?.message}</p>
+            )}
+            <button
+              type="submit"
+              disabled={login.isPending}
+              className="w-full py-3 rounded-xl font-semibold bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {login.isPending ? "Signing in…" : "Sign in"}
+            </button>
+          </form>
+          <p className="text-center text-sm text-muted-foreground mt-4">
+            Don’t have an account? <Link href="/signup" className="text-primary font-medium hover:underline">Sign up</Link>
+          </p>
+        </div>
+        <Link href="/" className="mt-6 text-muted-foreground hover:text-foreground text-sm">← Back to home</Link>
+      </div>
+    </PolkaBackground>
+  );
+}

@@ -4,7 +4,7 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import { Save, User, Settings2, ClipboardList, ArrowRight } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight } from "lucide-react";
 import type { AssessmentDomainScores } from "@shared/schema";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
@@ -148,9 +148,11 @@ export default function Configuration() {
 
         <form onSubmit={handleSubmit} className="space-y-6">
           {/* Profile Card */}
-          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
-              <User className="text-primary w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <UserCircle className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
               <h2 className="font-semibold text-lg">Basic Information</h2>
             </div>
             <div className="p-6">
@@ -166,9 +168,11 @@ export default function Configuration() {
           </div>
 
           {/* Experience Card */}
-          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
-              <Settings2 className="text-primary w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <SlidersHorizontal className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
               <h2 className="font-semibold text-lg">Tablet Experience</h2>
             </div>
             
@@ -292,9 +296,11 @@ export default function Configuration() {
           </div>
 
           {/* Skill assessment (spectrum placement) */}
-          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
-              <ClipboardList className="text-primary w-5 h-5" />
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <FileCheck className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
               <h2 className="font-semibold text-lg">Skill assessment (spectrum placement)</h2>
             </div>
             <div className="p-6 space-y-6">
