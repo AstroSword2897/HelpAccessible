@@ -1,75 +1,6 @@
 import { z } from 'zod';
 import { insertChildProfileSchema, insertSessionLogSchema, insertPromptSchema, insertSkillAssessmentSchema, childProfiles, sessionLogs, prompts, skillAssessments } from './schema';
 
-export const authApi = {
-  signup: {
-    method: 'POST' as const,
-    path: '/api/auth/signup' as const,
-    input: z.object({
-      email: z.string().email(),
-      password: z.string().min(8),
-      name: z.string().optional(),
-      recaptchaToken: z.string().optional(),
-      recaptchaV2Token: z.string().optional(),
-    }),
-    responses: { 201: z.object({ user: z.any(), token: z.string() }), 400: z.object({ message: z.string() }) },
-  },
-  login: {
-    method: 'POST' as const,
-    path: '/api/auth/login' as const,
-    input: z.object({
-      email: z.string().email(),
-      password: z.string(),
-      recaptchaToken: z.string().optional(),
-      recaptchaV2Token: z.string().optional(),
-    }),
-    responses: { 200: z.object({ user: z.any(), token: z.string() }), 401: z.object({ message: z.string() }) },
-  },
-  changePassword: {
-    method: 'POST' as const,
-    path: '/api/auth/change-password' as const,
-    input: z.object({
-      currentPassword: z.string(),
-      newPassword: z.string().min(8),
-    }),
-    responses: { 200: z.object({ ok: z.boolean() }), 400: z.object({ message: z.string() }) },
-  },
-  updateProfile: {
-    method: 'PATCH' as const,
-    path: '/api/auth/me' as const,
-    input: z.object({ name: z.string().min(1).optional() }),
-    responses: { 200: z.object({ user: z.any() }) },
-  },
-  listChildren: {
-    method: 'GET' as const,
-    path: '/api/children' as const,
-    responses: { 200: z.array(z.object({ id: z.number(), name: z.string() })) },
-  },
-  createChild: {
-    method: 'POST' as const,
-    path: '/api/children' as const,
-    input: z.object({ name: z.string().min(1) }),
-    responses: { 201: z.object({ id: z.number(), name: z.string() }) },
-  },
-  logout: {
-    method: 'POST' as const,
-    path: '/api/auth/logout' as const,
-    responses: { 200: z.object({ ok: z.boolean() }) },
-  },
-  me: {
-    method: 'GET' as const,
-    path: '/api/auth/me' as const,
-    responses: {
-      200: z.object({
-        user: z.object({ id: z.number(), email: z.string(), name: z.string() }),
-        children: z.array(z.object({ id: z.number(), name: z.string() })),
-        defaultChildId: z.number().nullable(),
-      }),
-      401: z.object({ message: z.string() }),
-    },
-  },
-};
-
 export const errorSchemas = {
   validation: z.object({
     message: z.string(),
@@ -107,6 +38,13 @@ export const api = {
     list: {
       method: 'GET' as const,
       path: '/api/session-logs' as const,
+      query: z
+        .object({
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          offset: z.coerce.number().int().min(0).default(0),
+        })
+        .partial()
+        .optional(),
       responses: {
         200: z.array(z.custom<typeof sessionLogs.$inferSelect>()),
       },

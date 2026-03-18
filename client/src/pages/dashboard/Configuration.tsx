@@ -76,6 +76,23 @@ export default function Configuration() {
     }
   }, [profile]);
 
+  // Instant preview of theme choice (without needing to Save).
+  // On exit, restore the saved profile theme.
+  useEffect(() => {
+    const root = document.documentElement;
+    const next = formData.theme === "calm" ? "calm" : "playful";
+    root.classList.toggle("theme-calm", next === "calm");
+    root.classList.toggle("theme-playful", next === "playful");
+    root.dataset.visualTheme = next;
+
+    return () => {
+      const saved = profile?.theme === "calm" ? "calm" : "playful";
+      root.classList.toggle("theme-calm", saved === "calm");
+      root.classList.toggle("theme-playful", saved === "playful");
+      root.dataset.visualTheme = saved;
+    };
+  }, [formData.theme, profile?.theme]);
+
   useEffect(() => {
     if (latestAssessment) {
       setAssessmentForm({

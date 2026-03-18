@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, Settings, Activity, TabletSmartphone, Menu, X, ClipboardList, UserCircle } from "lucide-react";
+import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, UserCircle, Stethoscope } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useState } from "react";
 
@@ -14,14 +14,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { name: "Analytics", path: "/dashboard/analytics", icon: Activity },
-    { name: "Skill Assessment", path: "/assessment", icon: ClipboardList },
-    { name: "Configuration", path: "/dashboard/config", icon: Settings },
+    { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
+    { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
+    { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
+    { name: "Diagnose", path: "/dashboard/diagnose", icon: Stethoscope },
     { name: "Account", path: "/dashboard/account", icon: UserCircle },
   ];
 
   return (
-    <div className="min-h-screen bg-muted/30 flex">
+    <div className="min-h-screen flex">
       {/* Sidebar - Desktop */}
       <aside className="hidden md:flex w-64 flex-col bg-card border-r shadow-sm z-10">
         <div className="p-6 border-b">
@@ -77,7 +78,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       {/* Mobile Menu */}
       {isMobileMenuOpen && (
-        <div className="md:hidden fixed inset-0 top-16 bg-background z-40 p-4">
+        <div className="md:hidden fixed inset-0 top-16 bg-background z-40 p-4 overflow-auto">
           <nav className="space-y-2">
             {navItems.map((item) => (
               <Link 
@@ -96,6 +97,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
                 {item.name}
               </Link>
             ))}
+            <div className="pt-4 mt-4 border-t">
+              <Link
+                href="/child"
+                onClick={() => setIsMobileMenuOpen(false)}
+                className="flex items-center gap-3 px-4 py-4 rounded-xl text-lg bg-accent text-accent-foreground font-semibold"
+              >
+                <TabletSmartphone className="w-5 h-5" />
+                Launch Tablet
+              </Link>
+            </div>
           </nav>
         </div>
       )}

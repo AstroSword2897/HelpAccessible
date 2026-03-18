@@ -1,3 +1,4 @@
+import React from "react";
 import { Switch, Route } from "wouter";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -12,9 +13,13 @@ import Overview from "./pages/dashboard/Overview";
 import Configuration from "./pages/dashboard/Configuration";
 import Logs from "./pages/dashboard/Logs";
 import Account from "./pages/dashboard/Account";
+import Diagnose from "./pages/dashboard/Diagnose";
 import SkillAssessment from "./pages/assessment/SkillAssessment";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import { useChildProfile } from "@/hooks/use-child-profile";
+import { PolkaBackground } from "@/components/PolkaBackground";
+import { ProtectedRoute } from "@/components/ProtectedRoute";
 
 function Router() {
   return (
@@ -22,14 +27,43 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
       <Route path="/signup" component={Signup} />
-      <Route path="/child" component={ChildTablet} />
-      <Route path="/assessment" component={SkillAssessment} />
+      <Route path="/child">
+        <ProtectedRoute>
+          <ChildTablet />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/assessment">
+        <ProtectedRoute>
+          <SkillAssessment />
+        </ProtectedRoute>
+      </Route>
 
       {/* Dashboard Routes */}
-      <Route path="/dashboard" component={Overview} />
-      <Route path="/dashboard/config" component={Configuration} />
-      <Route path="/dashboard/analytics" component={Logs} />
-      <Route path="/dashboard/account" component={Account} />
+      <Route path="/dashboard">
+        <ProtectedRoute>
+          <Overview />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/config">
+        <ProtectedRoute>
+          <Configuration />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/analytics">
+        <ProtectedRoute>
+          <Logs />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/diagnose">
+        <ProtectedRoute>
+          <Diagnose />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/account">
+        <ProtectedRoute>
+          <Account />
+        </ProtectedRoute>
+      </Route>
 
       {/* Fallback to 404 */}
       <Route component={NotFound} />
@@ -37,12 +71,32 @@ function Router() {
   );
 }
 
+function ThemeSync() {
+  const { data: profile } = useChildProfile();
+
+  const theme = profile?.theme === "calm" ? "calm" : "playful";
+
+  // Apply theme at document root so the whole app picks it up.
+  // This keeps colors consistent across Home, Assessment, Dashboard, and Tablet.
+  React.useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle("theme-calm", theme === "calm");
+    root.classList.toggle("theme-playful", theme === "playful");
+    root.dataset.visualTheme = theme;
+  }, [theme]);
+
+  return null;
+}
+
 function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
+        <ThemeSync />
         <Toaster />
-        <Router />
+        <PolkaBackground scrollEffect variant="dots">
+          <Router />
+        </PolkaBackground>
       </TooltipProvider>
     </QueryClientProvider>
   );

@@ -244,7 +244,7 @@ export default function Account() {
           >
             <Users className="w-5 h-5 text-muted-foreground" aria-hidden /> Children you’re supporting
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
+          <p className="sr-only">
             Each child has their own profile: tablet settings, skill assessments, and activity logs. Add a child here, then customize their experience in Configuration.
           </p>
           <ul className="space-y-2 mb-4" role="list">

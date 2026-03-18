@@ -2,6 +2,7 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { storage } from "./storage";
 
 const app = express();
 const httpServer = createServer(app);
@@ -100,6 +101,19 @@ app.use((req, res, next) => {
     { port, host: "0.0.0.0", reusePort: true },
     () => log(`serving on http://localhost:${port}`),
   );
+
+  // Periodic cleanup of expired sessions (best-effort).
+  // Keeps the sessions table/map from growing unbounded over time.
+  setInterval(() => {
+    storage
+      .deleteExpiredSessions()
+      .then((n) => {
+        if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
+      })
+      .catch(() => {
+        // ignore cleanup errors
+      });
+  }, 60 * 60 * 1000);
   httpServer.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);

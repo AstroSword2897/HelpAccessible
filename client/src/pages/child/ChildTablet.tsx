@@ -361,10 +361,8 @@ export default function ChildTablet() {
     setGameStartedAt(Date.now());
   }
 
-  const isCalm = profile?.theme === 'calm';
-
   return (
-    <div className={`h-screen w-screen overflow-hidden flex flex-col ${isCalm ? 'theme-calm bg-background' : 'bg-polka-dots'}`}>
+    <div className="h-screen w-screen overflow-hidden flex flex-col">
       {/* Top Navigation Bar */}
       <header className="h-20 bg-card border-b shadow-sm flex items-center justify-between px-6 z-20">
         <Link href="/" className="w-14 h-14 rounded-full bg-muted flex items-center justify-center text-muted-foreground hover:bg-secondary/20 hover:text-secondary-foreground transition-colors tablet-button-press">

@@ -81,10 +81,17 @@ async function sessionMiddleware(req: Request, _res: Response, next: NextFunctio
   next();
 }
 
+function requireAuth(req: Request, res: Response): req is Request & { sessionUser: NonNullable<Request["sessionUser"]> } {
+  if (!req.sessionUser) {
+    res.status(401).json({ message: "Not signed in" });
+    return false;
+  }
+  return true;
+}
+
 async function resolveChildId(req: Request): Promise<number> {
   if (req.sessionUser && req.defaultChildId != null) return req.defaultChildId;
-  const { id } = await ensureMvpData();
-  return id;
+  throw Object.assign(new Error("No child profile found"), { status: 404 });
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -106,23 +113,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
       const existing = await storage.getUserByEmail(email);
       if (existing) return res.status(409).json({ message: "An account with this email already exists." });
-      const user = await storage.createUser({
-        email: email.toLowerCase(),
-        passwordHash: hashPassword(password),
-        name: name ?? "Caregiver",
-      });
-      await storage.createChildProfile({
-        userId: user.id,
-        name: "My child",
-        avatar: "default-avatar.png",
-        theme: "calm",
-        complexityLevel: 1,
-        interfaceType: "hybrid",
-        sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
-      });
       const token = randomBytes(32).toString("hex");
       const expiresAt = new Date(Date.now() + SESSION_DAYS * 24 * 60 * 60 * 1000);
-      await storage.createSession({ userId: user.id, token, expiresAt });
+      const { user } = await storage.createUserWithChildAndSession({
+        user: {
+          email: email.toLowerCase(),
+          passwordHash: hashPassword(password),
+          name: name ?? "Caregiver",
+        },
+        childProfile: {
+          name: "My child",
+          avatar: "default-avatar.png",
+          theme: "calm",
+          complexityLevel: 1,
+          interfaceType: "hybrid",
+          sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+        },
+        session: { userId: 0, token, expiresAt },
+      });
       res.cookie(SESSION_COOKIE, token, {
         httpOnly: true,
         secure: process.env.NODE_ENV === "production",
@@ -181,7 +189,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.get(authApi.me.path, async (req, res) => {
-    if (!req.sessionUser) return res.status(401).json({ message: "Not signed in" });
+    if (!requireAuth(req, res)) return;
     const children = await storage.getChildProfilesByUserId(req.sessionUser.id);
     res.json({
       user: req.sessionUser,
@@ -191,7 +199,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.patch(authApi.updateProfile.path, async (req, res) => {
-    if (!req.sessionUser) return res.status(401).json({ message: "Not signed in" });
+    if (!requireAuth(req, res)) return;
     try {
       const input = authApi.updateProfile.input.parse(req.body);
       const updated = await storage.updateUser(req.sessionUser.id, input);
@@ -204,7 +212,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.post(authApi.changePassword.path, async (req, res) => {
-    if (!req.sessionUser) return res.status(401).json({ message: "Not signed in" });
+    if (!requireAuth(req, res)) return;
     try {
       const { currentPassword, newPassword } = authApi.changePassword.input.parse(req.body);
       const user = await storage.getUserById(req.sessionUser.id);
@@ -220,13 +228,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   app.get(authApi.listChildren.path, async (req, res) => {
-    if (!req.sessionUser) return res.status(401).json({ message: "Not signed in" });
+    if (!requireAuth(req, res)) return;
     const children = await storage.getChildProfilesByUserId(req.sessionUser.id);
     res.json(children.map((c) => ({ id: c.id, name: c.name })));
   });
 
   app.post(authApi.createChild.path, async (req, res) => {
-    if (!req.sessionUser) return res.status(401).json({ message: "Not signed in" });
+    if (!requireAuth(req, res)) return;
     try {
       const { name } = authApi.createChild.input.parse(req.body);
       const child = await storage.createChildProfile({
@@ -247,6 +255,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // —— Child profile (session-aware) ——
   app.get(api.childProfile.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
     const childId = await resolveChildId(req);
     const profile = await storage.getChildProfile(childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
@@ -255,6 +264,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.put(api.childProfile.update.path, async (req, res) => {
     try {
+      if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
       const input = api.childProfile.update.input.parse(req.body);
       const profile = await storage.updateChildProfile(childId, input);
@@ -270,13 +280,18 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // —— Session logs (session-aware) ——
   app.get(api.sessionLogs.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
     const childId = await resolveChildId(req);
-    const logs = await storage.getSessionLogs(childId);
+    const parsed = api.sessionLogs.list.query?.safeParse(req.query);
+    const limit = parsed?.success ? parsed.data?.limit : undefined;
+    const offset = parsed?.success ? parsed.data?.offset : undefined;
+    const logs = await storage.getSessionLogs(childId, { limit, offset });
     res.json(logs);
   });
 
   app.post(api.sessionLogs.create.path, async (req, res) => {
     try {
+      if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
       const input = api.sessionLogs.create.input.parse(req.body);
       const log = await storage.createSessionLog({ ...input, childId });
@@ -289,8 +304,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  // —— Prompts ——
-  app.get(api.prompts.list.path, async (_req, res) => {
+  // —— Prompts (session-aware) ——
+  app.get(api.prompts.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
     await ensureMvpData();
     const promptsList = await storage.getPrompts();
     res.json(promptsList);
@@ -298,6 +314,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // —— Skill assessment (session-aware) ——
   app.get(api.skillAssessment.getLatest.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
     const childId = await resolveChildId(req);
     const latest = await storage.getLatestSkillAssessment(childId);
     res.json(latest ?? null);
@@ -305,6 +322,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   app.post(api.skillAssessment.submit.path, async (req, res) => {
     try {
+      if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
       const input = api.skillAssessment.submit.input.parse(req.body);
       const assessment = await storage.createSkillAssessment({ ...input, childId });
@@ -322,6 +340,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // —— Assessment analyze ——
   app.post(api.assessmentAnalyze.path, async (req, res) => {
     try {
+      if (!requireAuth(req, res)) return;
       const { scaleAnswers, freeResponses } = api.assessmentAnalyze.input.parse(req.body);
       const apiKey = process.env.OPENAI_API_KEY;
       let summary: string;

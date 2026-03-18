@@ -1,24 +1,20 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type SessionLogInput } from "@shared/routes";
-import { z } from "zod";
+import { apiFetch } from "@/lib/apiFetch";
 
-export function useSessionLogs() {
+export function useSessionLogs(options?: { limit?: number; offset?: number }) {
+  const limit = options?.limit ?? 50;
+  const offset = options?.offset ?? 0;
+
   return useQuery({
-    queryKey: [api.sessionLogs.list.path],
+    queryKey: ["sessionLogs", limit, offset],
     queryFn: async () => {
-      const res = await fetch(api.sessionLogs.list.path, { credentials: "include" });
-      if (!res.ok) throw new Error("Failed to fetch session logs");
-      
-      const data = await res.json();
-      // Handle potential date string to Date object coercion issues explicitly if needed,
-      // but assuming the shared schema parses correctly if it uses z.coerce.date()
-      try {
-        return api.sessionLogs.list.responses[200].parse(data);
-      } catch (err) {
-        console.error("[Zod] sessionLogs.list validation failed:", err);
-        throw err;
-      }
+      const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+      const data = await apiFetch<unknown>(`${api.sessionLogs.list.path}?${qs}`, { on401: "redirect" });
+      return api.sessionLogs.list.responses[200].parse(data);
     },
+    staleTime: 30 * 1000,
+    retry: 2,
   });
 }
 
@@ -42,7 +38,7 @@ export function useCreateSessionLog() {
         body: JSON.stringify(validated),
         credentials: "include",
       });
-      
+
       if (!res.ok) {
         if (res.status === 400) {
           const error = api.sessionLogs.create.responses[400].parse(await res.json());
@@ -53,7 +49,7 @@ export function useCreateSessionLog() {
       return api.sessionLogs.create.responses[201].parse(await res.json());
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: [api.sessionLogs.list.path] });
+      queryClient.invalidateQueries({ queryKey: ["sessionLogs"] });
     },
   });
 }

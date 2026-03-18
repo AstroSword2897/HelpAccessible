@@ -22,12 +22,17 @@ export function useAuth() {
 
   const login = useMutation({
     mutationFn: async (body: { email: string; password: string; recaptchaToken?: string; recaptchaV2Token?: string }) => {
-      const res = await fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(body),
-      });
+      let res: Response;
+      try {
+        res = await fetch("/api/auth/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(body),
+        });
+      } catch {
+        throw new Error("Couldn’t reach the server. Make sure `npm run dev` is running, then try again.");
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message ?? "Login failed");
@@ -39,12 +44,17 @@ export function useAuth() {
 
   const signup = useMutation({
     mutationFn: async (body: { email: string; password: string; name?: string; recaptchaToken?: string; recaptchaV2Token?: string }) => {
-      const res = await fetch("/api/auth/signup", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(body),
-      });
+      let res: Response;
+      try {
+        res = await fetch("/api/auth/signup", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify(body),
+        });
+      } catch {
+        throw new Error("Couldn’t reach the server. Make sure `npm run dev` is running, then try again.");
+      }
       if (!res.ok) {
         const data = await res.json().catch(() => ({}));
         throw new Error(data.message ?? "Signup failed");

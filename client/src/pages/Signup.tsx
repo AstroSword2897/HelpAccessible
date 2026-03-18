@@ -24,7 +24,7 @@ export default function Signup() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4 bg-muted/30">
+    <div className="min-h-screen flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg">
         <h1 className="text-2xl font-display font-bold text-center text-foreground">
           Create your AuXel account

@@ -18,7 +18,6 @@ import {
 import { useSubmitSkillAssessment, useAssessmentAnalyze } from "@/hooks/use-skill-assessment";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useToast } from "@/hooks/use-toast";
-import { PolkaBackground } from "@/components/PolkaBackground";
 import type { AssessmentDomainScores } from "@shared/schema";
 
 const DOMAINS: Array<{
@@ -329,7 +328,6 @@ export default function SkillAssessment() {
   };
 
   return (
-    <PolkaBackground scrollEffect>
     <div className="min-h-screen flex flex-col">
       <header className="border-b border-border bg-card/95 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
@@ -363,21 +361,16 @@ export default function SkillAssessment() {
                   ABA Skill Assessment
                 </h1>
                 <p className="text-muted-foreground text-lg max-w-md mx-auto">
-                  Autism is on a spectrum. This in-depth assessment is aligned with applied behavior
-                  analysis (ABA) and tools like ABLLS-R and VB-MAPP. It covers six domains:{" "}
-                  <strong>communication</strong>, <strong>social</strong>, <strong>adaptive</strong>,{" "}
-                  <strong>play</strong>, <strong>physical &amp; sensory-motor</strong>, and{" "}
-                  <strong>advanced</strong> (executive function). Results inform support tier and tablet complexity in AuXel.
+                  A short, structured questionnaire across key domains to help you choose the right tablet complexity.
                 </p>
               </div>
               <div className="rounded-2xl border bg-card p-6 shadow-sm">
                 <h2 className="font-display font-semibold text-lg mb-2">What to expect</h2>
                 <ul className="space-y-2 text-muted-foreground">
-                  <li>• 6 domains with multiple in-depth questions each (vocal abilities not included in this assessment)</li>
-                  <li>• A gateway screen between each section so you can pause or go back before continuing</li>
-                  <li>• Rate each item: Limited / rarely → Sometimes / emerging → Often / consistently</li>
-                  <li>• Optional free-response per domain: describe performance, examples, strengths, or challenges (an LLM can use this later for deeper analysis)</li>
-                  <li>• Results show support tier and recommended tablet complexity; you can apply to profile</li>
+                  <li>• 6 domains, multiple questions each</li>
+                  <li>• Quick 3-point scale per item</li>
+                  <li>• Optional notes per domain</li>
+                  <li>• Results recommend a support tier and tablet complexity</li>
                 </ul>
               </div>
               <div className="flex justify-center">
@@ -467,9 +460,6 @@ export default function SkillAssessment() {
                     <label className="block font-medium text-foreground mb-2">
                       Optional: Free response about performance
                     </label>
-                    <p className="text-sm text-muted-foreground mb-2">
-                      Describe how your child typically performs in this area—examples, strengths, or challenges. An LLM can use this later for deeper analysis.
-                    </p>
                     <textarea
                       placeholder="e.g. strengths in X, struggles with Y, recent progress…"
                       value={freeResponses[`${domain.key}-performance`] ?? ""}
@@ -648,6 +638,5 @@ export default function SkillAssessment() {
         </AnimatePresence>
       </main>
     </div>
-    </PolkaBackground>
   );
 }

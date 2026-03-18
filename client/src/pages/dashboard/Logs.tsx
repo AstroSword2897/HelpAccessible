@@ -2,9 +2,21 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs } from "@/hooks/use-session-logs";
 import { format } from "date-fns";
 import { MessageSquare, Star, Gamepad2, AlertCircle } from "lucide-react";
+import { useMemo, useState } from "react";
 
 export default function Logs() {
-  const { data: logs, isLoading } = useSessionLogs();
+  const PAGE_SIZE = 50;
+  const [page, setPage] = useState(0);
+  const offset = page * PAGE_SIZE;
+  const { data: logs, isLoading } = useSessionLogs({ limit: PAGE_SIZE, offset });
+
+  const hasPrev = page > 0;
+  const hasNext = (logs?.length ?? 0) === PAGE_SIZE;
+  const rangeLabel = useMemo(() => {
+    const start = offset + 1;
+    const end = offset + (logs?.length ?? 0);
+    return end >= start ? `${start}–${end}` : "0";
+  }, [logs?.length, offset]);
 
   const getIcon = (type: string) => {
     if (type === 'communication') return <MessageSquare className="w-4 h-4 text-blue-500" />;
@@ -15,10 +27,29 @@ export default function Logs() {
 
   return (
     <DashboardLayout>
-      <div className="mb-8 flex justify-between items-end">
+      <div className="mb-8 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
         <div>
           <h1 className="text-3xl font-display font-bold text-foreground">Activity Logs</h1>
-          <p className="text-muted-foreground mt-1">History of AAC communications, ABA lesson responses, and game rounds from the child tablet.</p>
+          <p className="sr-only">History of AAC communications, ABA lesson responses, and game rounds from the child tablet.</p>
+        </div>
+        <div className="flex items-center justify-between sm:justify-end gap-3">
+          <span className="text-sm text-muted-foreground">Showing {rangeLabel}</span>
+          <button
+            type="button"
+            disabled={!hasPrev}
+            onClick={() => setPage((p) => Math.max(0, p - 1))}
+            className="px-3 py-2 rounded-xl border bg-card text-sm font-medium disabled:opacity-50"
+          >
+            Prev
+          </button>
+          <button
+            type="button"
+            disabled={!hasNext}
+            onClick={() => setPage((p) => p + 1)}
+            className="px-3 py-2 rounded-xl border bg-card text-sm font-medium disabled:opacity-50"
+          >
+            Next
+          </button>
         </div>
       </div>
 
