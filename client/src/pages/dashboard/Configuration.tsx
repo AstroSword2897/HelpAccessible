@@ -1,11 +1,27 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
+import { useVoiceSampleUpload } from "@/hooks/use-voice-sample-upload";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight } from "lucide-react";
-import type { AssessmentDomainScores } from "@shared/schema";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Mic, Volume2 } from "lucide-react";
+import {
+  COMMUNICATION_CARD_COPY,
+  COMMUNICATION_ICON_PRESET_IDS,
+  COMMUNICATION_INTENTS,
+  COMMUNICATION_INTENT_TITLES,
+  normalizeCommunicationBoard,
+  resolvedIconId,
+} from "@shared/communicationBoard";
+import { CommunicationIntentIconPreview } from "@/lib/communicationIcons";
+import { api } from "@shared/routes";
+import type {
+  AssessmentDomainScores,
+  CommunicationBoardSettings,
+  CommunicationIntentKey,
+  VoiceCloneTtsMode,
+} from "@shared/schema";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
   "communication",
@@ -36,7 +52,11 @@ export default function Configuration() {
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
   const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment();
   const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
+  const { mutateAsync: uploadVoiceSample, isPending: voiceUploading } = useVoiceSampleUpload();
   const { toast } = useToast();
+  const mediaRef = useRef<MediaRecorder | null>(null);
+  const chunksRef = useRef<Blob[]>([]);
+  const [recording, setRecording] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -48,6 +68,8 @@ export default function Configuration() {
       vibration: true,
       visualFeedback: true,
     },
+    voiceConsentChecked: false,
+    communicationBoard: normalizeCommunicationBoard({}) as CommunicationBoardSettings,
   });
 
   const [assessmentForm, setAssessmentForm] = useState<{
@@ -62,6 +84,7 @@ export default function Configuration() {
 
   useEffect(() => {
     if (profile) {
+      const board = normalizeCommunicationBoard(profile.communicationBoard);
       setFormData({
         name: profile.name,
         theme: profile.theme,
@@ -72,6 +95,8 @@ export default function Configuration() {
           vibration: profile.sensoryPreferences?.vibration ?? true,
           visualFeedback: profile.sensoryPreferences?.visualFeedback ?? true,
         },
+        voiceConsentChecked: Boolean(board.voice?.caregiverConsentAt),
+        communicationBoard: board,
       });
     }
   }, [profile]);
@@ -103,9 +128,76 @@ export default function Configuration() {
     }
   }, [latestAssessment]);
 
+  const previewBoard = normalizeCommunicationBoard(formData.communicationBoard);
+
+  function blobToBase64(blob: Blob): Promise<string> {
+    return new Promise((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => {
+        const s = r.result as string;
+        resolve(s.split(",")[1] ?? "");
+      };
+      r.onerror = reject;
+      r.readAsDataURL(blob);
+    });
+  }
+
+  async function startVoiceRecording() {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const mr = new MediaRecorder(stream);
+      chunksRef.current = [];
+      mr.ondataavailable = (ev) => {
+        if (ev.data.size) chunksRef.current.push(ev.data);
+      };
+      mr.onstop = async () => {
+        stream.getTracks().forEach((t) => t.stop());
+        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
+        chunksRef.current = [];
+        try {
+          const b64 = await blobToBase64(blob);
+          const mime: "audio/webm" | "audio/mp4" = blob.type.includes("webm") ? "audio/webm" : "audio/mp4";
+          await uploadVoiceSample({ audioBase64: b64, mimeType: mime });
+          toast({ title: "Voice sample saved", description: "Reference audio is stored for future neural TTS." });
+        } catch (err) {
+          toast({
+            title: "Upload failed",
+            description: err instanceof Error ? err.message : "Could not upload",
+            variant: "destructive",
+          });
+        }
+      };
+      mediaRef.current = mr;
+      mr.start();
+      setRecording(true);
+    } catch {
+      toast({
+        title: "Microphone unavailable",
+        description: "Allow microphone access to record a sample.",
+        variant: "destructive",
+      });
+    }
+  }
+
+  function stopVoiceRecording() {
+    mediaRef.current?.stop();
+    setRecording(false);
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    updateProfile(formData, {
+    const { voiceConsentChecked, communicationBoard: prevBoard, ...rest } = formData;
+    const communicationBoard = normalizeCommunicationBoard({
+      ...prevBoard,
+      voice: {
+        ...formData.communicationBoard.voice,
+        ttsMode: (formData.communicationBoard.voice?.ttsMode ?? "off") as VoiceCloneTtsMode,
+        caregiverConsentAt: voiceConsentChecked
+          ? formData.communicationBoard.voice?.caregiverConsentAt ?? new Date().toISOString()
+          : undefined,
+      },
+    });
+    updateProfile({ ...rest, communicationBoard }, {
       onSuccess: () => {
         toast({
           title: "Profile Updated",
@@ -123,9 +215,13 @@ export default function Configuration() {
   };
 
   const handleSaveAssessment = async () => {
+    if (!profile?.id) {
+      toast({ title: "No profile", description: "Load configuration with an active child profile.", variant: "destructive" });
+      return;
+    }
     try {
       await submitAssessment({
-        childId: 1,
+        childId: profile.id,
         domainScores: assessmentForm.domainScores,
         supportLevel: assessmentForm.supportLevel,
         recommendedComplexity: assessmentForm.recommendedComplexity,
@@ -307,6 +403,200 @@ export default function Configuration() {
                       />
                     </label>
                   ))}
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* AAC communication board */}
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
+            <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <MessageSquare className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
+              <h2 className="font-semibold text-lg">Child tablet — communication buttons</h2>
+            </div>
+            <div className="p-6 space-y-6">
+              <p className="text-sm text-muted-foreground">
+                Choose icons and optional short labels for each core message on the Talk screen. Order of buttons on the tablet can follow the skill assessment (lower domain scores surface first). Default text is shown if you leave a label blank.
+              </p>
+              <div className="space-y-5">
+                {COMMUNICATION_INTENTS.map((intent) => (
+                  <div
+                    key={intent}
+                    className="rounded-xl border border-border bg-background p-4 space-y-3"
+                  >
+                    <div className="font-medium text-foreground">
+                      {COMMUNICATION_INTENT_TITLES[intent]}
+                      <span className="text-muted-foreground font-normal text-sm ml-2">
+                        (default: {COMMUNICATION_CARD_COPY[intent].defaultLabel})
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">Icon</label>
+                        <select
+                          value={formData.communicationBoard.icons[intent] ?? ""}
+                          onChange={(e) => {
+                            const v = e.target.value;
+                            setFormData((prev) => {
+                              const nextIcons = { ...prev.communicationBoard.icons };
+                              if (v) nextIcons[intent] = v;
+                              else delete nextIcons[intent];
+                              return {
+                                ...prev,
+                                communicationBoard: { ...prev.communicationBoard, icons: nextIcons },
+                              };
+                            });
+                          }}
+                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
+                        >
+                          <option value="">App default</option>
+                          {COMMUNICATION_ICON_PRESET_IDS.map((id) => (
+                            <option key={id} value={id}>
+                              {id.replace(/-/g, " ")}
+                            </option>
+                          ))}
+                        </select>
+                        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
+                          <span>Preview:</span>
+                          <CommunicationIntentIconPreview iconId={resolvedIconId(intent, previewBoard)} />
+                        </div>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                          Button label <span className="font-normal">(optional, max 40 characters)</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={40}
+                          placeholder={COMMUNICATION_CARD_COPY[intent].defaultLabel}
+                          value={formData.communicationBoard.labels?.[intent] ?? ""}
+                          onChange={(e) => {
+                            const t = e.target.value;
+                            setFormData((prev) => {
+                              const nextLabels = { ...(prev.communicationBoard.labels ?? {}) };
+                              if (t.trim()) nextLabels[intent] = t;
+                              else delete nextLabels[intent];
+                              const communicationBoard: CommunicationBoardSettings = {
+                                icons: { ...prev.communicationBoard.icons },
+                              };
+                              if (Object.keys(nextLabels).length > 0) {
+                                communicationBoard.labels = nextLabels;
+                              }
+                              return { ...prev, communicationBoard };
+                            });
+                          }}
+                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
+                          Spoken phrase <span className="font-normal">(Speak button, optional)</span>
+                        </label>
+                        <input
+                          type="text"
+                          maxLength={200}
+                          placeholder={COMMUNICATION_CARD_COPY[intent].message}
+                          value={formData.communicationBoard.voice?.speakPhraseByIntent?.[intent] ?? ""}
+                          onChange={(e) => {
+                            const t = e.target.value;
+                            setFormData((prev) => {
+                              const vPrev = prev.communicationBoard.voice ?? {};
+                              const nextPhrases = { ...(vPrev.speakPhraseByIntent ?? {}) };
+                              if (t.trim()) nextPhrases[intent] = t;
+                              else delete nextPhrases[intent];
+                              const voice = {
+                                ...vPrev,
+                                ...(Object.keys(nextPhrases).length > 0 ? { speakPhraseByIntent: nextPhrases } : { speakPhraseByIntent: undefined }),
+                              };
+                              return {
+                                ...prev,
+                                communicationBoard: {
+                                  ...prev.communicationBoard,
+                                  voice,
+                                },
+                              };
+                            });
+                          }}
+                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4 mt-6">
+                <div className="flex items-center gap-2 font-medium text-foreground">
+                  <Volume2 className="w-5 h-5 text-primary" />
+                  Voice enrollment & TTS
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  Store a short reference recording. Use <strong>Browser</strong> for Web Speech on the tablet, or <strong>Server</strong> when <code className="text-xs">VOICE_TTS_SERVICE_URL</code> points at the Coqui XTTS microservice (see <strong>docs/VOICE_COQUI_STACK.md</strong> and <strong>docs/VOICE.md</strong>).
+                </p>
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1 h-5 w-5 rounded border-border accent-primary"
+                    checked={formData.voiceConsentChecked}
+                    onChange={(e) =>
+                      setFormData((prev) => ({ ...prev, voiceConsentChecked: e.target.checked }))
+                    }
+                  />
+                  <span className="text-sm">
+                    I consent to storing a caregiver voice sample for this child&apos;s communication board (required before upload).
+                  </span>
+                </label>
+                <div>
+                  <label className="block text-xs font-medium text-muted-foreground mb-1.5">Speak button output</label>
+                  <select
+                    value={formData.communicationBoard.voice?.ttsMode ?? "off"}
+                    onChange={(e) => {
+                      const v = e.target.value as VoiceCloneTtsMode;
+                      setFormData((prev) => ({
+                        ...prev,
+                        communicationBoard: {
+                          ...prev.communicationBoard,
+                          voice: { ...prev.communicationBoard.voice, ttsMode: v },
+                        },
+                      }));
+                    }}
+                    className="w-full max-w-md rounded-xl border bg-background px-3 py-2.5 text-sm"
+                  >
+                    <option value="off">Off — hide Speak</option>
+                    <option value="browser">Browser — Web Speech (works offline in many browsers)</option>
+                    <option value="server">Server — neural clone (requires voice service)</option>
+                  </select>
+                </div>
+                <div className="flex flex-wrap items-center gap-3">
+                  {!recording ? (
+                    <button
+                      type="button"
+                      onClick={startVoiceRecording}
+                      disabled={!formData.voiceConsentChecked || voiceUploading}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50"
+                    >
+                      <Mic className="w-4 h-4" />
+                      Record & upload sample
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={stopVoiceRecording}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-sm font-medium"
+                    >
+                      Stop & upload
+                    </button>
+                  )}
+                  {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" && (
+                    <audio
+                      controls
+                      className="h-9 max-w-xs"
+                      src={api.communicationVoice.get.path}
+                      title="Reference voice"
+                    />
+                  )}
                 </div>
               </div>
             </div>

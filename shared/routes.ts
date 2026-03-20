@@ -14,6 +14,21 @@ export const errorSchemas = {
   }),
 };
 
+/** Body for neural TTS (buffering + streaming). Forwarded to Coqui as inference knobs where supported. */
+export const voiceSpeakBodySchema = z.object({
+  text: z.string().min(1).max(500),
+  /** XTTS `inference(..., speed=)` — length scaling (0.5–2). */
+  speed: z.number().min(0.5).max(2).optional(),
+  /** Sampling temperature; higher = more variable prosody. */
+  temperature: z.number().min(0.1).max(1.5).optional(),
+  lengthPenalty: z.number().min(0.5).max(2).optional(),
+  repetitionPenalty: z.number().min(0.5).max(20).optional(),
+  topK: z.number().int().min(1).max(100).optional(),
+  topP: z.number().min(0.05).max(1).optional(),
+  /** Heuristic preset mapped to temperature on the Python side if `temperature` is unset. */
+  emotion: z.enum(['neutral', 'happy', 'serious']).optional(),
+});
+
 export const api = {
   childProfile: {
     get: {
@@ -86,6 +101,37 @@ export const api = {
       },
     },
   },
+  communicationVoice: {
+    upload: {
+      method: 'POST' as const,
+      path: '/api/communication/voice-sample' as const,
+      input: z.object({
+        audioBase64: z.string().max(10_000_000),
+        mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
+      }),
+      responses: {
+        200: z.custom<typeof childProfiles.$inferSelect>(),
+        400: errorSchemas.validation,
+        403: z.object({ message: z.string() }),
+      },
+    },
+    get: {
+      method: 'GET' as const,
+      path: '/api/communication/voice-sample' as const,
+    },
+  },
+  /** Proxies to VOICE_TTS_SERVICE_URL (e.g. Coqui XTTS FastAPI) when configured. */
+  voiceSpeak: {
+    method: 'POST' as const,
+    path: '/api/voice/speak' as const,
+    input: voiceSpeakBodySchema,
+  },
+  /** Same body as `voiceSpeak`; streams framed WAV chunks (see docs/VOICE_ELITE.md). */
+  voiceSpeakStream: {
+    method: 'POST' as const,
+    path: '/api/voice/speak/stream' as const,
+    input: voiceSpeakBodySchema,
+  },
   assessmentAnalyze: {
     method: 'POST' as const,
     path: '/api/assessment/analyze' as const,
@@ -136,6 +182,17 @@ export const authApi = {
       newPassword: z.string().min(8),
     }),
   },
+  forgotPassword: {
+    path: '/api/auth/forgot-password' as const,
+    input: z.object({ email: z.string().email() }),
+  },
+  resetPassword: {
+    path: '/api/auth/reset-password' as const,
+    input: z.object({
+      token: z.string().min(32),
+      newPassword: z.string().min(8),
+    }),
+  },
   listChildren: { path: '/api/children' as const },
   createChild: {
     path: '/api/children' as const,
@@ -164,3 +221,4 @@ export type SkillAssessmentResponse = z.infer<typeof api.skillAssessment.getLate
 export type SkillAssessmentInput = z.infer<typeof api.skillAssessment.submit.input>;
 export type AssessmentAnalyzeInput = z.infer<typeof api.assessmentAnalyze.input>;
 export type AssessmentAnalyzeResponse = z.infer<typeof api.assessmentAnalyze.responses[200]>;
+export type VoiceSpeakInput = z.infer<typeof voiceSpeakBodySchema>;

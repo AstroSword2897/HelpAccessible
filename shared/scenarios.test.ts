@@ -528,12 +528,17 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
   // Lazy imports so the storage module's token import resolves
   let MemoryStorage: typeof import("../HelpAccessible/server/storage").MemoryStorage;
   let hashToken: (t: string) => string;
+  let hashPassword: (p: string) => string;
+  let verifyPassword: (p: string, stored: string) => boolean;
 
   beforeEach(async () => {
     const storageModule = await import("./../../HelpAccessible/server/storage");
     MemoryStorage = storageModule.MemoryStorage;
     const tokenModule = await import("./../../HelpAccessible/server/security/token");
     hashToken = tokenModule.hashToken;
+    const authModule = await import("./../../HelpAccessible/server/auth");
+    hashPassword = authModule.hashPassword;
+    verifyPassword = authModule.verifyPassword;
   });
 
   it("creates a user and retrieves it by email (case-insensitive)", async () => {
@@ -612,6 +617,29 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
     expect(updated?.name).toBe("New Name");
     expect(updated?.email).toBe("update@test.com");
     expect(updated?.passwordHash).toBe("original_hash");
+  });
+
+  it("password reset token can update password, then token is one-time", async () => {
+    const store = new MemoryStorage();
+    const user = await store.createUser({
+      email: "reset-flow@test.com",
+      passwordHash: hashPassword("before-reset"),
+    });
+    const rawToken = "a".repeat(64);
+    const expiresAt = new Date(Date.now() + 60_000);
+    await store.createPasswordResetToken({
+      userId: user.id,
+      tokenHash: hashToken(rawToken),
+      expiresAt,
+    });
+    const row = await store.getPasswordResetByTokenHash(hashToken(rawToken));
+    expect(row?.userId).toBe(user.id);
+    await store.updateUser(user.id, { passwordHash: hashPassword("after-reset") });
+    await store.deletePasswordResetToken(row!.id);
+    const u = await store.getUserById(user.id);
+    expect(verifyPassword("after-reset", u!.passwordHash)).toBe(true);
+    expect(verifyPassword("before-reset", u!.passwordHash)).toBe(false);
+    expect(await store.getPasswordResetByTokenHash(hashToken(rawToken))).toBeUndefined();
   });
 });
 

@@ -1,124 +1,304 @@
-# AuXel
+# AuXel (HelpAccessible)
 
-Evidence-based support across the autism spectrum: AAC-style child tablet, ABA-aligned skill assessment, and caregiver dashboard. The app is designed so that **display and content adapt for people all over the spectrum** (complexity, sensory preferences, and interface type are driven by profile and skill assessment).
+**AuXel** is a full-stack web application for **evidence-informed autism support**: an **AAC-style child tablet**, an **ABA-aligned skill assessment**, and a **caregiver dashboard** with analytics, configuration, and activity logs. Display and interaction patterns are meant to adapt across the spectrum—**theme** (playful / calm), **complexity**, **interface type**, and **sensory preferences** are driven by the child profile and assessment results.
 
-See **[ARCHITECTURE.md](./ARCHITECTURE.md)** for the system flowchart (Tablet → Application Layer → Data Layer → Dashboard) and spectrum-wide display guidelines.
+This repository contains the **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** persistence (with an in-memory fallback for local dev), and a growing **automated test suite** (Vitest).
+
+---
+
+## Table of contents
+
+1. [Why AuXel](#why-auxel)
+2. [What ships in this repo](#what-ships-in-this-repo)
+3. [Architecture at a glance](#architecture-at-a-glance)
+4. [Tech stack](#tech-stack)
+5. [Prerequisites](#prerequisites)
+6. [Quickstart](#quickstart-hosted-postgresql)
+7. [Environment variables (complete reference)](#environment-variables-complete-reference)
+8. [Database & storage](#database--storage)
+9. [Authentication & sessions](#authentication--sessions)
+10. [API behavior & limits](#api-behavior--limits)
+11. [Security](#security)
+12. [Theming & Polka background](#theming--polka-background)
+13. [Branding & logo](#branding--logo)
+14. [Testing](#testing)
+15. [Manual QA & beta](#manual-qa--beta)
+16. [Documentation index](#documentation-index)
+17. [Project structure](#project-structure)
+18. [Common commands](#common-commands)
+19. [Troubleshooting](#troubleshooting)
+20. [Production build & run](#production-build--run)
+
+---
+
+## Why AuXel
+
+- **Child-centered communication** — Big-button intents (needs, distress, refusal, help) with optional ASL links, plus lesson and play modes whose difficulty tracks profile and assessment.
+- **Caregiver clarity** — One place for profile, spectrum placement, recommended tablet complexity, and **session logs** tied to the child.
+- **No substitute for clinicians** — Screening and “Diagnose” content is educational and preparatory; formal diagnosis and medical decisions stay with professionals (see [Diagnose](client/src/pages/dashboard/Diagnose.tsx) disclaimers).
+
+---
+
+## What ships in this repo
+
+| Surface | Purpose |
+| --------|--------|
+| **Home (`/`)** | Entry, feature overview, auth links, **AppLogo** branding |
+| **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` |
+| **Dashboard** | `/dashboard`, `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
+| **Child tablet** | `/child` — Talk / Learn / Play |
+| **Skill assessment** | `/assessment` — multi-step questionnaire + optional AI summary |
+
+Protected routes use **`ProtectedRoute`** and redirect to `/login` when unauthenticated.
+
+---
+
+## Architecture at a glance
+
+```
+Browser (React + Vite)
+    → HTTP / WebSocket (dev: Vite HMR)
+    → Express (API + static in production)
+        → Storage abstraction
+            → PostgreSQL (recommended) OR in-memory (dev / no DATABASE_URL)
+```
+
+A diagram and narrative flow live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+
+---
+
+## Tech stack
+
+| Layer | Choices |
+| ----- | -------- |
+| **UI** | React 18, Wouter, TanStack Query, Tailwind CSS, Radix UI, Framer Motion (tablet), Recharts (dashboard) |
+| **API** | Express, Zod validation, typed routes in `shared/routes.ts` |
+| **Data** | Drizzle ORM, Postgres; optional in-memory storage for tests / quick start |
+| **Auth** | HTTP-only cookie `auxel_session`, server stores **SHA-256** of session token only |
+| **Passwords** | scrypt-based hashing in `server/auth.ts` |
+| **Tests** | Vitest, MSW (client), scenario tests in `shared/` |
+
+---
 
 ## Prerequisites
 
-- **Node.js**: 20+ recommended
-- **PostgreSQL**: hosted database (recommended: Neon or Supabase)
-- **npm**: comes with Node
+- **Node.js** 20+ recommended  
+- **npm** (bundled with Node)  
+- **PostgreSQL** for durable data (Neon, Supabase, or local). Without it, the app still runs with **in-memory** storage (data lost on restart).
 
-## Quickstart (hosted Postgres)
+---
+
+## Quickstart (hosted PostgreSQL)
 
 ```bash
 git clone <your-fork-or-repo-url>
 cd HelpAccessible
 
 cp .env.example .env
-# Set DATABASE_URL in .env (copy from Neon/Supabase)
+# Set DATABASE_URL in .env (from Neon/Supabase or local Postgres)
 
 npm install
-npm run db:push
-npm run dev
+npm run db:push    # apply schema
+npm run dev        # default PORT=3000 in package script; override with PORT=5001 npm run dev
 ```
 
-Open the URL printed in the terminal (for example `http://localhost:3000`).
+Open the URL printed in the terminal (typically **`http://localhost:3000`**).
 
-## Environment variables
+---
 
-Copy `.env.example` to `.env`. Only `DATABASE_URL` is required for persistence.
+## Environment variables (complete reference)
 
-- **`DATABASE_URL`**: PostgreSQL connection string (required for persistence)
-  - Example: `postgresql://user:password@host:5432/dbname`
-- **`OPENAI_API_KEY`**: optional, enables richer skill-assessment analysis
-  - If unset, the app uses a deterministic fallback summary.
-- **reCAPTCHA (optional)**: protects signup/login from abuse
-  - **v3 (invisible)**: `RECAPTCHA_SECRET_KEY`, `VITE_RECAPTCHA_SITE_KEY`
-  - **v2 (checkbox)**: `RECAPTCHA_V2_SECRET_KEY`, `VITE_RECAPTCHA_V2_SITE_KEY`
-  - If unset, auth works without captcha.
+Copy **`.env.example`** → **`.env`**. Below is the full list used by this codebase.
 
-## Features
+| Variable | Required? | Role |
+| -------- | ---------- | ---- |
+| **`DATABASE_URL`** | For real persistence | PostgreSQL connection string. If unset, storage is **in-memory**. |
+| **`OPENAI_API_KEY`** | No | Enables LLM-based **assessment analysis**; otherwise a deterministic summary is used. |
+| **`RECAPTCHA_SECRET_KEY`** | No | Server-side **reCAPTCHA v3** verification for signup/login. |
+| **`VITE_RECAPTCHA_SITE_KEY`** | No | Browser **reCAPTCHA v3** site key (must pair with secret). |
+| **`RECAPTCHA_V2_SECRET_KEY`** | No | **reCAPTCHA v2** (checkbox) server secret. |
+| **`VITE_RECAPTCHA_V2_SITE_KEY`** | No | **reCAPTCHA v2** site key. |
+| **`PUBLIC_APP_URL`** | No | Canonical base URL for **password-reset** links in emails (behind reverse proxies). |
+| **`RESEND_API_KEY`** | No | Send **password-reset** emails via Resend. |
+| **`EMAIL_FROM`** | No | Sender address for Resend (required if using Resend). |
+| **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
+| **`PORT`** | No | HTTP port for the dev server (see `package.json` `dev` script default). |
+| **`VOICE_TTS_SERVICE_URL`** | No | Base URL of the **Python Coqui XTTS** (or compatible) service — enables **`POST /api/voice/speak`**. See [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md). |
 
-- **Child Tablet** – Communication board (needs, distress, refusal, help), ABA lesson prompts, and recognition games; complexity and theme follow the child’s profile and skill assessment.
-- **Skill Assessment** – In-depth, ABA-aligned questionnaire (communication, social, adaptive, play) to map support needs and recommend tablet complexity; results editable in Configuration.
-- **Caregiver Dashboard** – Overview and analytics, skill assessment and spectrum placement, configuration (profile, theme, complexity, sensory preferences), and activity logs.
+If reCAPTCHA vars are **unset**, signup/login still work (development-friendly). For production abuse protection, configure v3 and/or v2.
+
+---
+
+## Database & storage
+
+- **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `child_profiles`, `session_logs`, `prompts`, `skill_assessments`.
+- **Without `DATABASE_URL`:** `MemoryStorage` — good for CI and quick UI work; **no** durability.
+
+Optional SQL files under **`migrations/`** for operators who prefer raw migrations alongside Drizzle.
+
+---
+
+## Authentication & sessions
+
+- **Signup / login** create a session; **logout** clears it server-side and clears the cookie.
+- **Forgot password** issues a **one-hour** reset token (hashed in DB); successful reset **invalidates all sessions** for that user.
+- **Account** page: display name, password change, **multiple children** (profiles).
+
+Cookies: **httpOnly**, **SameSite=lax**, **Secure** when `NODE_ENV=production`.
+
+---
+
+## API behavior & limits
+
+- **Global:** `apiRateLimit` — **300 requests / minute / IP** on `/api/*`.
+- **Auth POSTs:** `authRateLimit` — **10 requests / 15 minutes / IP** on signup, login, forgot-password, reset-password.
+
+See **`server/security/rateLimit.ts`** and **`docs/SECURITY.md`**.
+
+---
+
+## Security
+
+Security levels **L1–L4** (transport, authorization, abuse prevention, secret handling), automated checks, and manual protocols are documented in **[docs/SECURITY.md](./docs/SECURITY.md)**.
+
+Host-level topics (antivirus, pen-test process) are in **[docs/OPERATIONS.md](./docs/OPERATIONS.md)**.
+
+---
 
 ## Theming & Polka background
 
-- **Where it lives**: `client/src/components/PolkaBackground.tsx` (dot generation + motion) and `client/src/index.css` (colors + keyframes).
-- **Theme palette**: tweak `--polka-yellow`, `--polka-blue`, `--polka-green` in `client/src/index.css`.
-- **Motion**: dots drift in a random direction with a synchronized cycle (set via `floatDuration` in `PolkaBackground`). Movement uses `vw`/`vh` so it scales with screen size.
+- **Themes:** `playful` vs `calm` on the child profile; applied globally via `ThemeSync` and CSS variables (`theme-calm` / `theme-playful` on `<html>`).
+- **Polka background:** `client/src/components/PolkaBackground.tsx` + `client/src/index.css` — layered dots, viewport-relative motion, scroll parallax optional.
 
-## Project structure (high level)
+Tune **`--polka-yellow`**, **`--polka-blue`**, **`--polka-green`** in `client/src/index.css` for palette work.
 
-- **`client/`**: React app (routes, UI components, hooks)
-- **`server/`**: Express API + storage layer
-- **`shared/`**: shared schema + typed routes (Drizzle + Zod)
-- **`migrations/`**: SQL migrations and optional indexes
-- **`test/`**: Vitest/MSW test setup for client integration tests
+---
 
-## Storage & database (PostgreSQL vs in-memory)
+## Branding & logo
 
-The app supports two storage backends:
+The system logo is **`AppLogoMark` / `AppLogoWordmark`** in **`client/src/components/AppLogo.tsx`**, with a matching **`client/public/favicon.svg`**. The old Compass / plain “A” tile has been replaced across Home, Dashboard, and Assessment headers.
 
-- **PostgreSQL** (recommended): used when `DATABASE_URL` is set
-- **In-memory** (fallback): used when `DATABASE_URL` is not set (data resets on restart)
+---
 
-1. Create a database (local or e.g. [Neon](https://neon.tech) / [Supabase](https://supabase.com)).
-2. Set the connection string in `.env`:
-   ```bash
-   cp .env.example .env
-   # Edit .env: DATABASE_URL=postgresql://user:password@host:5432/dbname
-   ```
-3. Create tables (run once):
-   ```bash
-   npm run db:push
-   ```
-   This creates `users`, `sessions`, `child_profiles`, `session_logs`, `prompts`, and `skill_assessments`.
+## Testing
 
-Without `DATABASE_URL`, the app runs with in-memory storage (data is lost on restart).
+See **[docs/TESTING.md](./docs/TESTING.md)** for the **test pyramid** (unit → property → functional → stress → k6 load), CI tiers, and limits of loop-based vs system testing.
 
-## Authentication
+```bash
+npm run check   # TypeScript
+npm test        # Unit, security, **fast-check property**, functional UI — fast (~2s)
+npm run test:stress      # In-process stress: 150k deterministic loops + concurrent Promise.all + memory (skip w/o --expose-gc)
+npm run test:stress:gc   # Same with `NODE_OPTIONS=--expose-gc` (enables heap bound test)
+npm run test:nightly     # Full unit suite + stress:gc (nightly / pre-prod)
+npm run test:all         # `test` + `test:stress` (no GC)
+npm run test:watch
+# HTTP load (k6): see test/load/README.md — requires running server + session cookie
+```
 
-- **Sign up / Sign in** – Create an account from the home page. When signed in, data is scoped to your account.
-- **Protected routes** – `/dashboard/*`, `/child`, and `/assessment` require authentication and redirect to `/login` when signed out.
-- **Sessions** – Stored in an HTTP-only cookie. The server stores **only a hash** of the session token (raw token is never persisted).
-- **Account** – From the dashboard sidebar, **Account** lets you change your display name, password, and manage children (add more profiles).
-- **reCAPTCHA** – If you set `RECAPTCHA_SECRET_KEY` and/or `RECAPTCHA_V2_SECRET_KEY` (and the matching `VITE_RECAPTCHA_SITE_KEY` / `VITE_RECAPTCHA_V2_SITE_KEY`) in `.env`, signup and login will require reCAPTCHA. If unset, auth works without it.
+- **~2800+ default tests** including **`shared/configExhaustive.test.ts`** and **`test/property/communication-board.property.test.ts`** (fast-check invariants).
+- **`test/stress/`** — deterministic high iteration counts, **async concurrency** (`communication-board.concurrent.test.ts`), optional **heap** test (`communication-board.memory.test.ts` with `--expose-gc`). These complement but do **not** replace **k6** load tests.
+- **`test/load/k6-session-logs.js`** — optional **parallel HTTP** load against `POST /api/session-logs` (see `test/load/README.md`).
+- **`client/src/pages/child/ChildTablet.functional.test.tsx`** — RTL + MSW; writes **`test-results/frontend-functional-flow.jsonl`** (gitignored).
+- **`server/security/hackingAttempts.test.ts`** — “red team” style checks: malformed emails, oversize API query params, IDOR-style `assertOwnsChild`, session/password/token abuse patterns, rate-limit bursts, and `MemoryStorage` lookups with injection-like strings (DB uses parameterized queries; no live penetration of external hosts).
+- Client hooks use **MSW** where applicable (`test/setup.ts`).
+
+---
+
+## Manual QA & beta
+
+| Doc | Use |
+| --- | --- |
+| **[docs/INTEGRATION.md](./docs/INTEGRATION.md)** | End-to-end smoke: auth → profile → tablet → logs → assessment |
+| **[docs/VISUAL_QA.md](./docs/VISUAL_QA.md)** | **Route-by-route** visual checklist (logo, layouts, themes) |
+| **[docs/BETA_TESTING.md](./docs/BETA_TESTING.md)** | Beta cohort structure and feedback template |
+
+---
+
+## Documentation index
+
+| File | Contents |
+| ---- | -------- |
+| **README.md** (this file) | Project hub |
+| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
+| **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
+| **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment, TTS modes, `VOICE_TTS_SERVICE_URL` proxy |
+| **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (~85–90% commercial-like OSS path) |
+| **[docs/VOICE_ELITE.md](./docs/VOICE_ELITE.md)** | Streaming TTS, prosody, latent cache, scaling notes |
+| **[docs/INTEGRATION.md](./docs/INTEGRATION.md)** | Integration contract & smoke checklist |
+| **[docs/SECURITY.md](./docs/SECURITY.md)** | Security levels & verification |
+| **[docs/OPERATIONS.md](./docs/OPERATIONS.md)** | Host security, pen tests, safety ops |
+| **[docs/BETA_TESTING.md](./docs/BETA_TESTING.md)** | Beta protocol |
+| **[docs/VISUAL_QA.md](./docs/VISUAL_QA.md)** | Visual regression checklist |
+| **[docs/RESEARCH_ROADMAP.md](./docs/RESEARCH_ROADMAP.md)** | Research & innovation backlog |
+| **[docs/BACKLOG.md](./docs/BACKLOG.md)** | AUX / TODO completion matrix |
+
+---
+
+## Project structure
+
+```
+HelpAccessible/
+├── client/                 # React app (Vite root)
+│   ├── public/             # favicon.svg, static assets
+│   └── src/
+│       ├── components/     # AppLogo, PolkaBackground, layouts, UI
+│       ├── hooks/
+│       ├── lib/
+│       └── pages/
+├── server/                 # Express, routes, storage, security
+├── shared/                 # Drizzle schema, routes, config, tests
+├── migrations/             # Optional raw SQL
+├── test/                   # Vitest setup (MSW, etc.)
+├── docs/                   # Deep-dive documentation
+├── drizzle.config.ts
+├── vite.config.ts
+└── package.json
+```
+
+---
 
 ## Common commands
 
 ```bash
-npm run dev        # start server + Vite (development)
-npm run check      # TypeScript typecheck
-npm test           # full test suite (Vitest + MSW + server scenarios)
-npm run test:watch # watch mode
-npm run db:push    # apply schema to Postgres
-npm run build      # production build
-npm start          # run the production build
+npm run dev        # Dev server + Vite (see package.json for PORT)
+npm run check      # TypeScript
+npm test           # Full Vitest suite
+npm run test:watch
+npm run db:push    # Push Drizzle schema to Postgres
+npm run build      # Production bundle
+npm start          # Run production build (see package.json)
 ```
 
-## Integration checklist
-
-See **[docs/INTEGRATION.md](./docs/INTEGRATION.md)** for a manual smoke test (auth → profile/theme → tablet → logs → assessment) and the automated checks that cover core flows.
+---
 
 ## Troubleshooting
 
-- **“Failed to fetch” in the browser**: the client couldn’t reach the server.
-  - Ensure `npm run dev` is running and you’re using the printed URL.
-- **Port already in use**: set `PORT` when starting dev.
-  - Example: `PORT=5001 npm run dev`
-- **DB errors / empty data**: confirm `DATABASE_URL` is correct and rerun `npm run db:push`.
-- **Redirected to `/login` unexpectedly**: your session cookie is missing/expired.
-  - Re-authenticate; if running behind a proxy, verify cookies are preserved.
+| Symptom | What to check |
+| --------|---------------|
+| **“Failed to fetch”** | `npm run dev` running; correct origin; no mixed-content blocking HTTPS API from HTTP page. |
+| **Port in use** | `PORT=5001 npm run dev` (or any free port). |
+| **DB errors** | `DATABASE_URL` correct; database reachable; `npm run db:push` run once. |
+| **Redirect to `/login`** | Session expired or cookie blocked; sign in again. |
+| **401 spam in logs when logged out** | Expected for `/api/auth/me` — client treats as signed-out; see INTEGRATION. |
+| **Password reset email missing** | Set `RESEND_API_KEY` + `EMAIL_FROM`, or in dev read the **server console** for the link. |
 
-## Run
+---
+
+## Production build & run
 
 ```bash
-npm install
-npm run dev
+npm run build
+npm start
 ```
 
-Open the app at the URL shown (e.g. http://localhost:5000).
+Serve behind HTTPS termination at your reverse proxy; set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Configure **`PUBLIC_APP_URL`** for correct password-reset links.
+
+---
+
+## License
+
+MIT (see **package.json** / repository policy).
+
+---
+
+*Last expanded for immersive onboarding: features, env, security, testing, QA, and doc map.*

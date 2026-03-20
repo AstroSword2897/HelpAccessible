@@ -26,12 +26,9 @@ export default function Signup() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg">
-        <h1 className="text-2xl font-display font-bold text-center text-foreground">
+        <h1 className="text-2xl font-display font-bold text-center text-foreground mb-6">
           Create your AuXel account
         </h1>
-        <p className="text-center text-muted-foreground mt-2 mb-6 text-sm">
-          A few details and you’re in. You can add your first child’s profile right after.
-        </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="name" className="block text-sm font-medium text-foreground mb-1">
@@ -46,9 +43,6 @@ export default function Signup() {
               placeholder="e.g. Alex or Parent"
               className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              This is what we’ll show in the app. You can change it anytime in Account.
-            </p>
           </div>
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-foreground mb-1">
@@ -64,9 +58,6 @@ export default function Signup() {
               placeholder="you@example.com"
               className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              You’ll use this to sign in. We don’t share it with anyone.
-            </p>
           </div>
           <div>
             <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1">
@@ -83,12 +74,6 @@ export default function Signup() {
               placeholder="At least 8 characters"
               className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
-            <p className="text-xs text-muted-foreground mt-1">
-              Pick something only you know. We store it securely and never see the actual password.
-            </p>
-          </div>
-          <div className="text-xs text-muted-foreground">
-            The checkbox below helps us block fake signups. Just tick it and continue.
           </div>
           <RecaptchaV2 />
           {signup.isError && (
@@ -115,7 +100,7 @@ export default function Signup() {
         href="/"
         className="mt-6 text-muted-foreground hover:text-foreground text-sm font-medium"
       >
-        ← Back to home
+        ← Home
       </Link>
     </div>
   );

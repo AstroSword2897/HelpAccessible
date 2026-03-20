@@ -6,6 +6,7 @@ import {
   skillAssessments,
   users,
   sessions,
+  passwordResetTokens,
   type InsertChildProfile,
   type InsertSessionLog,
   type InsertPrompt,
@@ -20,6 +21,7 @@ import {
   type Session,
   type UpdateChildProfileRequest,
   type AssessmentDomainScores,
+  type CommunicationBoardSettings,
 } from "@shared/schema";
 import { desc, eq } from "drizzle-orm";
 import { lt } from "drizzle-orm";
@@ -43,8 +45,20 @@ export interface IStorage {
   createSession(session: InsertSession): Promise<Session>;
   getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined>;
   deleteSession(token: string): Promise<void>;
+  deleteSessionsForUser(userId: number): Promise<void>;
   deleteExpiredSessions(now?: Date): Promise<number>;
   getFirstUser(): Promise<User | undefined>;
+
+  deletePasswordResetTokensForUser(userId: number): Promise<void>;
+  createPasswordResetToken(args: {
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }>;
+  getPasswordResetByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
+  deletePasswordResetToken(id: number): Promise<void>;
 
   createSessionLog(log: InsertSessionLog): Promise<SessionLog>;
   getSessionLogs(childId: number, limit?: number, offset?: number): Promise<SessionLog[]>;
@@ -77,8 +91,10 @@ export class DatabaseStorage implements IStorage {
 
   async updateChildProfile(id: number, updates: UpdateChildProfileRequest): Promise<ChildProfile | undefined> {
     const database = requireDatabase();
-    const [profile] = await database.update(childProfiles)
-      .set(updates)
+    /** drizzle-zod infers jsonb nested fields as `unknown`; column type is CommunicationBoardSettings */
+    const [profile] = await database
+      .update(childProfiles)
+      .set(updates as Partial<ChildProfile>)
       .where(eq(childProfiles.id, id))
       .returning();
     return profile;
@@ -89,6 +105,7 @@ export class DatabaseStorage implements IStorage {
     const [newProfile] = await database.insert(childProfiles).values({
       ...profile,
       userId: profile.userId ?? null,
+      communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
     }).returning();
     return newProfile;
   }
@@ -114,7 +131,11 @@ export class DatabaseStorage implements IStorage {
       const [newUser] = await tx.insert(users).values(args.user).returning();
       const [newChild] = await tx
         .insert(childProfiles)
-        .values({ ...args.childProfile, userId: newUser.id })
+        .values({
+          ...args.childProfile,
+          userId: newUser.id,
+          communicationBoard: (args.childProfile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
+        })
         .returning();
       const [newSession] = await tx
         .insert(sessions)
@@ -171,6 +192,11 @@ export class DatabaseStorage implements IStorage {
     await database.delete(sessions).where(eq(sessions.token, hashToken(token)));
   }
 
+  async deleteSessionsForUser(userId: number): Promise<void> {
+    const database = requireDatabase();
+    await database.delete(sessions).where(eq(sessions.userId, userId));
+  }
+
   async deleteExpiredSessions(now?: Date): Promise<number> {
     const database = requireDatabase();
     const cutoff = now ?? new Date();
@@ -185,6 +211,48 @@ export class DatabaseStorage implements IStorage {
     const database = requireDatabase();
     const [u] = await database.select().from(users).limit(1);
     return u;
+  }
+
+  async deletePasswordResetTokensForUser(userId: number): Promise<void> {
+    const database = requireDatabase();
+    await database.delete(passwordResetTokens).where(eq(passwordResetTokens.userId, userId));
+  }
+
+  async createPasswordResetToken(args: {
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    const database = requireDatabase();
+    const [row] = await database
+      .insert(passwordResetTokens)
+      .values({
+        userId: args.userId,
+        tokenHash: args.tokenHash,
+        expiresAt: args.expiresAt,
+      })
+      .returning({ id: passwordResetTokens.id });
+    return row;
+  }
+
+  async getPasswordResetByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined> {
+    const database = requireDatabase();
+    const [row] = await database
+      .select({
+        id: passwordResetTokens.id,
+        userId: passwordResetTokens.userId,
+        expiresAt: passwordResetTokens.expiresAt,
+      })
+      .from(passwordResetTokens)
+      .where(eq(passwordResetTokens.tokenHash, tokenHash));
+    return row;
+  }
+
+  async deletePasswordResetToken(id: number): Promise<void> {
+    const database = requireDatabase();
+    await database.delete(passwordResetTokens).where(eq(passwordResetTokens.id, id));
   }
 
   async createSessionLog(log: InsertSessionLog): Promise<SessionLog> {
@@ -269,6 +337,12 @@ export class MemoryStorage implements IStorage {
   private nextSessionId = 1;
   private skillAssessments: SkillAssessment[] = [];
   private nextSkillAssessmentId = 1;
+  /** tokenHash -> { id, userId, expiresAt } */
+  private passwordResets = new Map<
+    string,
+    { id: number; userId: number; expiresAt: Date }
+  >();
+  private nextPasswordResetId = 1;
 
   async getChildProfile(id: number): Promise<ChildProfile | undefined> {
     return this.childProfiles.get(id);
@@ -288,6 +362,9 @@ export class MemoryStorage implements IStorage {
       ...updates,
       sensoryPreferences:
         updates.sensoryPreferences ?? existing.sensoryPreferences ?? null,
+      communicationBoard: (updates.communicationBoard !== undefined
+        ? updates.communicationBoard
+        : (existing.communicationBoard ?? { icons: {} })) as CommunicationBoardSettings,
     };
 
     this.childProfiles.set(id, updated);
@@ -309,6 +386,7 @@ export class MemoryStorage implements IStorage {
           vibration: true,
           visualFeedback: true,
         },
+      communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
     };
     this.childProfiles.set(newProfile.id, newProfile);
     return newProfile;
@@ -381,6 +459,12 @@ export class MemoryStorage implements IStorage {
     this.sessions.delete(hashToken(token));
   }
 
+  async deleteSessionsForUser(userId: number): Promise<void> {
+    for (const [key, sess] of Array.from(this.sessions.entries())) {
+      if (sess.userId === userId) this.sessions.delete(key);
+    }
+  }
+
   async deleteExpiredSessions(now?: Date): Promise<number> {
     const cutoff = now ?? new Date();
     let removed = 0;
@@ -395,6 +479,41 @@ export class MemoryStorage implements IStorage {
 
   async getFirstUser(): Promise<User | undefined> {
     return Array.from(this.users.values())[0];
+  }
+
+  async deletePasswordResetTokensForUser(userId: number): Promise<void> {
+    for (const [hash, row] of Array.from(this.passwordResets.entries())) {
+      if (row.userId === userId) this.passwordResets.delete(hash);
+    }
+  }
+
+  async createPasswordResetToken(args: {
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    const id = this.nextPasswordResetId++;
+    this.passwordResets.set(args.tokenHash, {
+      id,
+      userId: args.userId,
+      expiresAt: new Date(args.expiresAt),
+    });
+    return { id };
+  }
+
+  async getPasswordResetByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined> {
+    return this.passwordResets.get(tokenHash);
+  }
+
+  async deletePasswordResetToken(id: number): Promise<void> {
+    for (const [hash, row] of Array.from(this.passwordResets.entries())) {
+      if (row.id === id) {
+        this.passwordResets.delete(hash);
+        return;
+      }
+    }
   }
 
   async createSessionLog(log: InsertSessionLog): Promise<SessionLog> {

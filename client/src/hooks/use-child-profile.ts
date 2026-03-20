@@ -8,16 +8,25 @@ export function useChildProfile() {
   return useQuery({
     queryKey: CHILD_PROFILE_QUERY_KEY,
     queryFn: async () => {
-      try {
-        const data = await apiFetch<unknown>(api.childProfile.get.path, { on401: "redirect" });
-        return api.childProfile.get.responses[200].parse(data);
-      } catch (e) {
-        if (e instanceof ApiError && e.status === 404) return null;
-        throw e instanceof Error ? e : new Error("Failed to fetch child profile");
+      // Do not redirect on 401: this hook runs from ThemeSync on public routes (/,
+      // /login, /signup). Redirecting to /login while already there caused a reload loop
+      // and a flood of API requests.
+      const res = await fetch(api.childProfile.get.path, { credentials: "include" });
+      if (res.status === 401) return null;
+      if (res.status === 404) return null;
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        const message =
+          typeof body === "object" && body && "message" in body && typeof (body as { message?: string }).message === "string"
+            ? (body as { message: string }).message
+            : `Request failed: ${res.status}`;
+        throw new Error(message);
       }
+      const data = await res.json();
+      return api.childProfile.get.responses[200].parse(data);
     },
     staleTime: 5 * 60 * 1000,
-    retry: 2,
+    retry: false,
   });
 }
 

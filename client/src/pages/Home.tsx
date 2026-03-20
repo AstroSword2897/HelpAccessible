@@ -1,5 +1,6 @@
 import { Link } from "wouter";
-import { Sparkles, BookOpenCheck, LayoutGrid, Compass, ArrowRight, LogIn, UserPlus, LogOut, Stethoscope } from "lucide-react";
+import { Sparkles, BookOpenCheck, LayoutGrid, ArrowRight, LogIn, UserPlus, LogOut, Stethoscope } from "lucide-react";
+import { AppLogoMark } from "@/components/AppLogo";
 import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/use-auth";
 
@@ -41,9 +42,7 @@ export default function Home() {
         className="text-center mb-12"
       >
         <div className="flex items-center justify-center gap-3 mb-4">
-          <div className="w-14 h-14 rounded-2xl flex items-center justify-center shadow-md bg-sky-400 text-white">
-            <Compass className="w-7 h-7" />
-          </div>
+          <AppLogoMark size="xl" className="drop-shadow-md rounded-xl" />
           <h1 className="text-4xl md:text-5xl font-display font-bold text-slate-800">
             AuXel
           </h1>

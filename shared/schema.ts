@@ -9,6 +9,40 @@ export type SensoryPreferences = {
   visualFeedback: boolean;
 };
 
+/** AAC core intents — keys for customizable icons/labels on the child tablet. */
+export type CommunicationIntentKey = "need" | "distress" | "refusal" | "help";
+
+/** How the tablet speaks AAC messages (neural clone is a future server integration). */
+export type VoiceCloneTtsMode = "off" | "browser" | "server";
+
+/**
+ * Voice enrollment + TTS for the communication board (optional).
+ * Reference audio is stored server-side; neural cloning is pluggable via `server` mode + env.
+ */
+export type CommunicationBoardVoiceSettings = {
+  /** ISO timestamp when caregiver acknowledged consent to store voice data */
+  caregiverConsentAt?: string;
+  enrollmentStatus?: "none" | "uploaded";
+  /** Path returned by API after upload (e.g. /api/communication/voice-sample) */
+  referenceAudioUrl?: string | null;
+  ttsMode?: VoiceCloneTtsMode;
+  /** Spoken line when child uses “Speak” (defaults to card message) */
+  speakPhraseByIntent?: Partial<Record<CommunicationIntentKey, string>>;
+};
+
+/**
+ * Caregiver-configurable communication board (stored on child profile).
+ * Icons are string ids from the app's preset list (validated server-side via normalization).
+ */
+export type CommunicationBoardSettings = {
+  /** Preset icon id per intent (e.g. heart, life-buoy) */
+  icons: Partial<Record<CommunicationIntentKey, string>>;
+  /** Optional short label overrides (max length enforced in normalization) */
+  labels?: Partial<Record<CommunicationIntentKey, string>>;
+  /** Voice sample enrollment + TTS mode (see docs/VOICE.md) */
+  voice?: CommunicationBoardVoiceSettings;
+};
+
 export const users = pgTable(
   "users",
   {
@@ -40,6 +74,21 @@ export const sessions = pgTable(
   }),
 );
 
+/** One-time tokens for forgot-password flow; only SHA-256 hash is stored. */
+export const passwordResetTokens = pgTable(
+  "password_reset_tokens",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: timestamp("expires_at").notNull(),
+    createdAt: timestamp("created_at").defaultNow(),
+  },
+  (t) => ({
+    passwordResetTokensUserIdIdx: index("idx_password_reset_tokens_user_id").on(t.userId),
+  }),
+);
+
 export const childProfiles = pgTable(
   "child_profiles",
   {
@@ -53,6 +102,9 @@ export const childProfiles = pgTable(
     sensoryPreferences: jsonb("sensory_preferences")
       .$type<SensoryPreferences>()
       .default({ sound: true, vibration: true, visualFeedback: true }),
+    communicationBoard: jsonb("communication_board")
+      .$type<CommunicationBoardSettings>()
+      .default({ icons: {} }),
   },
   (t) => ({
     childProfilesUserIdIdx: index("idx_child_profiles_user_id").on(t.userId),

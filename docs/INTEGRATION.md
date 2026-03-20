@@ -15,6 +15,7 @@ It is split into:
 
 - **Auth**
   - Signup / login / logout
+  - Forgot password (`/forgot-password` → email or dev server log → `/reset-password?token=…`)
   - Session cookie (`auxel_session`) with hashed token stored server‑side
   - `/api/auth/me` for current user + children
 - **Child Profile & Theming**
@@ -66,6 +67,12 @@ flowchart TD
 When `DATABASE_URL` is **not** set, `MemoryStorage` is used and data is kept only in memory for the process lifetime.
 
 ---
+
+For a structured breakdown of controls and manual/automated verification steps, see **[SECURITY.md](./SECURITY.md)** (levels L1–L4).
+
+- **[VISUAL_QA.md](./VISUAL_QA.md)** — route-by-route visual checklist after UI changes.
+- **[BETA_TESTING.md](./BETA_TESTING.md)** — beta cohort protocol.
+- **[OPERATIONS.md](./OPERATIONS.md)** — host security and pen-test guidance.
 
 ## Security invariants
 

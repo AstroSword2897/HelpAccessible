@@ -27,7 +27,18 @@ export async function apiFetch<T>(url: string, options?: ApiFetchOptions): Promi
 
   if (res.status === 401) {
     const behavior = options?.on401 ?? "redirect";
-    if (behavior === "redirect") window.location.href = "/login";
+    if (behavior === "redirect") {
+      const path = window.location.pathname;
+      // Avoid reload loop when already on auth pages
+      if (
+        path !== "/login" &&
+        path !== "/signup" &&
+        path !== "/forgot-password" &&
+        path !== "/reset-password"
+      ) {
+        window.location.href = "/login";
+      }
+    }
     throw new ApiError(401, "Unauthorized");
   }
 

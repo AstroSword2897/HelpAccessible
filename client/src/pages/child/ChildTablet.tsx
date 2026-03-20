@@ -7,19 +7,30 @@ import {
   ArrowLeft,
   Star,
   CheckCircle2,
-  RotateCcw,
   Trophy,
+  Volume2,
 } from "lucide-react";
-import { FaHeart, FaHandPaper, FaExclamationCircle, FaHandsHelping } from "react-icons/fa";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { usePrompts } from "@/hooks/use-prompts";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import type { Prompt } from "@shared/schema";
+import { CommunicationIntentIcon } from "@/lib/communicationIcons";
+import {
+  assessmentFocusSummary,
+  aslUrlForIntent,
+  COMMUNICATION_CARD_COPY,
+  normalizeCommunicationBoard,
+  orderIntentsForAssessment,
+  resolvedIconId,
+  resolvedLabel,
+  resolvedSpeakPhrase,
+} from "@shared/communicationBoard";
+import { speakCommunicationPhrase } from "@/lib/voiceTts";
+import type { CommunicationIntentKey, Prompt } from "@shared/schema";
 
 type Mode = "communicate" | "prompts" | "games";
-type CommunicationIntent = "need" | "distress" | "refusal" | "help";
+type CommunicationIntent = CommunicationIntentKey;
 
 type PromptFeedback = {
   isCorrect: boolean;
@@ -38,59 +49,6 @@ type GameFeedback = {
 };
 
 const ASL_DICTIONARY_BASE = "https://www.signasl.org/sign";
-
-/* Real ASL: each phrase links to SignASL.org video dictionary for the actual sign */
-const communicationCards: Array<{
-  intent: CommunicationIntent;
-  label: string;
-  message: string;
-  details: string;
-  color: string;
-  shadowColor: string;
-  icon: React.ReactNode;
-  aslSignUrl: string; // link to real ASL sign video (American Sign Language)
-}> = [
-  {
-    intent: "need",
-    label: "I WANT...",
-    message: "I want that",
-    details: "I want something",
-    color: "bg-blue-500",
-    shadowColor: "shadow-blue-500/35",
-    icon: <FaHeart className="w-24 h-24 mb-4 text-white" />,
-    aslSignUrl: `${ASL_DICTIONARY_BASE}/want`,
-  },
-  {
-    intent: "refusal",
-    label: "NO / STOP",
-    message: "No thank you",
-    details: "No or Stop",
-    color: "bg-red-500",
-    shadowColor: "shadow-red-500/35",
-    icon: <FaHandPaper className="w-24 h-24 mb-4 text-white" />,
-    aslSignUrl: `${ASL_DICTIONARY_BASE}/stop`,
-  },
-  {
-    intent: "distress",
-    label: "I FEEL BAD",
-    message: "I don't feel good",
-    details: "Feeling bad/distress",
-    color: "bg-amber-400",
-    shadowColor: "shadow-amber-500/35",
-    icon: <FaExclamationCircle className="w-24 h-24 mb-4 text-foreground" />,
-    aslSignUrl: `${ASL_DICTIONARY_BASE}/sick`,
-  },
-  {
-    intent: "help",
-    label: "HELP ME",
-    message: "Help me please",
-    details: "Need help",
-    color: "bg-green-500",
-    shadowColor: "shadow-green-500/35",
-    icon: <FaHandsHelping className="w-24 h-24 mb-4 text-white" />,
-    aslSignUrl: `${ASL_DICTIONARY_BASE}/help`,
-  },
-];
 
 /* American Sign Language – common signs (links to real ASL videos on SignASL.org) */
 const ASL_COMMON_SIGNS: Array<{ label: string; signPath: string }> = [
@@ -169,7 +127,42 @@ export default function ChildTablet() {
   // Learn & Play are only usable after an assessment is done (they are driven by it)
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
-  const domainScores = assessment?.domainScores as Record<string, number> | undefined;
+  const domainScores = assessment?.domainScores;
+
+  const board = useMemo(
+    () => normalizeCommunicationBoard(profile?.communicationBoard),
+    [profile?.communicationBoard],
+  );
+  const orderedIntents = useMemo(
+    () => orderIntentsForAssessment(domainScores),
+    [domainScores],
+  );
+  const voiceTtsMode = board.voice?.ttsMode ?? "off";
+  const soundPrefOn = profile?.sensoryPreferences?.sound !== false;
+
+  const communicationCards = useMemo(() => {
+    return orderedIntents.map((intent) => {
+      const copy = COMMUNICATION_CARD_COPY[intent];
+      const iconId = resolvedIconId(intent, board);
+      return {
+        intent,
+        label: resolvedLabel(intent, board),
+        message: copy.message,
+        speakPhrase: resolvedSpeakPhrase(intent, board),
+        details: copy.details,
+        color: copy.color,
+        shadowColor: copy.shadowColor,
+        iconClassName: copy.iconClassName,
+        aslSignUrl: aslUrlForIntent(intent),
+        iconId,
+      };
+    });
+  }, [board, orderedIntents]);
+
+  const communicateHint = useMemo(
+    () => assessmentFocusSummary(domainScores),
+    [domainScores],
+  );
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -178,7 +171,8 @@ export default function ChildTablet() {
     });
     // Prioritize prompts in domains where the child needs more support (lower score)
     if (domainScores && filtered.length > 0) {
-      const scoreFor = (cat: string) => domainScores[cat] ?? 2;
+      const scoreFor = (cat: string) =>
+        (domainScores as Record<string, number | undefined>)[cat] ?? 2;
       return [...filtered].sort((a, b) => {
         const aScore = scoreFor(a.skillCategory);
         const bScore = scoreFor(b.skillCategory);
@@ -203,15 +197,24 @@ export default function ChildTablet() {
     details: string,
     options?: { isCorrect?: boolean; responseTimeMs?: number },
   ) {
+    const childId = profile?.id;
+    if (childId == null) {
+      toast({
+        title: "Profile not ready",
+        description: "Load the tablet from a signed-in session with a child profile.",
+        variant: "destructive",
+      });
+      return;
+    }
     try {
       await logSession({
-        childId: 1,
+        childId,
         eventType,
         details,
         isCorrect: options?.isCorrect,
         responseTimeMs: options?.responseTimeMs,
       });
-    } catch (error) {
+    } catch {
       toast({
         title: "Unable to save progress",
         description: "Check the server connection and try again.",
@@ -412,17 +415,39 @@ export default function ChildTablet() {
               transition={{ duration: 0.2 }}
               className="h-full flex flex-col"
             >
+              {communicateHint && hasAssessment && (
+                <p className="text-center text-sm text-muted-foreground mb-3 px-2 shrink-0 max-w-2xl mx-auto">
+                  {communicateHint}
+                </p>
+              )}
               <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
               {communicationCards.map((card) => (
                 <CommunicationButton
                   key={card.intent}
-                  icon={card.icon}
+                  icon={
+                    <CommunicationIntentIcon
+                      iconId={card.iconId}
+                      className={card.iconClassName}
+                    />
+                  }
                   label={card.label}
                   color={card.color}
                   shadowColor={card.shadowColor}
                   aslSignUrl={card.aslSignUrl}
                   disabled={isLogging}
                   onClick={() => handleCommunicate(card.intent)}
+                  speakPhrase={card.speakPhrase}
+                  voiceTtsMode={voiceTtsMode}
+                  soundEnabled={soundPrefOn}
+                  onSpeak={async () => {
+                    await speakCommunicationPhrase(card.speakPhrase, voiceTtsMode, () => {
+                      toast({
+                        title: "Neural voice",
+                        description:
+                          "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
+                      });
+                    });
+                  }}
                 />
               ))}
               </div>
@@ -681,6 +706,9 @@ export default function ChildTablet() {
 function TabButton({ active, onClick, icon, label, color }: { active: boolean, onClick: () => void, icon: React.ReactNode, label: string, color: string }) {
   return (
     <button
+      type="button"
+      aria-label={label}
+      aria-pressed={active}
       onClick={onClick}
       className={`
         px-6 py-2 rounded-2xl flex items-center gap-3 transition-all duration-300 tablet-button-press
@@ -701,6 +729,10 @@ function CommunicationButton({
   aslSignUrl,
   onClick,
   disabled,
+  speakPhrase,
+  voiceTtsMode,
+  soundEnabled,
+  onSpeak,
 }: {
   icon: React.ReactNode;
   label: string;
@@ -709,7 +741,13 @@ function CommunicationButton({
   aslSignUrl?: string;
   onClick: () => void;
   disabled?: boolean;
+  speakPhrase: string;
+  voiceTtsMode: "off" | "browser" | "server";
+  soundEnabled: boolean;
+  onSpeak: () => void | Promise<void>;
 }) {
+  const showSpeak = voiceTtsMode !== "off" && soundEnabled;
+
   return (
     <div className="flex flex-col h-full gap-1">
       <button
@@ -730,6 +768,20 @@ function CommunicationButton({
           {label}
         </span>
       </button>
+      {showSpeak && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            void Promise.resolve(onSpeak());
+          }}
+          className="text-center text-white/95 text-xs font-semibold py-1.5 rounded-lg bg-black/35 hover:bg-black/45 transition-colors flex items-center justify-center gap-1.5"
+          aria-label={`Speak: ${speakPhrase}`}
+        >
+          <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
+          Speak
+        </button>
+      )}
       {aslSignUrl && (
         <a
           href={aslSignUrl}

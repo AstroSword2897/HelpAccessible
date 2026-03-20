@@ -25,12 +25,9 @@ export default function Login() {
   return (
     <div className="min-h-screen flex flex-col items-center justify-center p-4">
       <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg">
-        <h1 className="text-2xl font-display font-bold text-center text-foreground">
+        <h1 className="text-2xl font-display font-bold text-center text-foreground mb-6">
           Sign in to AuXel
         </h1>
-        <p className="text-center text-muted-foreground mt-2 mb-6 text-sm">
-          Enter your email and password to open your caregiver dashboard.
-        </p>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
             <label htmlFor="email" className="block text-sm font-medium text-foreground mb-1">
@@ -61,9 +58,11 @@ export default function Login() {
               placeholder="Enter your password"
               className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
-          </div>
-          <div className="text-xs text-muted-foreground">
-            The checkbox below helps us prevent automated sign‑ins. It only takes a second.
+            <div className="text-right mt-1">
+              <Link href="/forgot-password" className="text-sm text-primary font-medium hover:underline">
+                Forgot password?
+              </Link>
+            </div>
           </div>
           <RecaptchaV2 />
           {login.isError && (
@@ -82,7 +81,7 @@ export default function Login() {
         <p className="text-center text-sm text-muted-foreground mt-6">
           Don’t have an account?{" "}
           <Link href="/signup" className="text-primary font-medium hover:underline">
-            Sign up — it’s free
+            Sign up
           </Link>
         </p>
       </div>
@@ -90,7 +89,7 @@ export default function Login() {
         href="/"
         className="mt-6 text-muted-foreground hover:text-foreground text-sm font-medium"
       >
-        ← Back to home
+        ← Home
       </Link>
     </div>
   );

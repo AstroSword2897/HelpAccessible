@@ -11,6 +11,14 @@ interface WindowEntry {
 
 const windows = new Map<string, WindowEntry>();
 
+/** Clear all windows (Vitest only) — keeps security tests isolated. */
+export function resetRateLimitStateForTests(): void {
+  if (process.env.NODE_ENV !== "test" && !process.env.VITEST) {
+    throw new Error("resetRateLimitStateForTests is only for automated tests");
+  }
+  windows.clear();
+}
+
 /** Purge stale entries every 5 minutes to prevent unbounded memory growth. */
 setInterval(() => {
   const now = Date.now();

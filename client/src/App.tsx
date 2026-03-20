@@ -17,6 +17,8 @@ import Diagnose from "./pages/dashboard/Diagnose";
 import SkillAssessment from "./pages/assessment/SkillAssessment";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
+import ForgotPassword from "./pages/ForgotPassword";
+import ResetPassword from "./pages/ResetPassword";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -27,6 +29,8 @@ function Router() {
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
       <Route path="/signup" component={Signup} />
+      <Route path="/forgot-password" component={ForgotPassword} />
+      <Route path="/reset-password" component={ResetPassword} />
       <Route path="/child">
         <ProtectedRoute>
           <ChildTablet />

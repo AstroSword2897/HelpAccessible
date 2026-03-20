@@ -1,6 +1,7 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
 import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, UserCircle, Stethoscope } from "lucide-react";
+import { AppLogoWordmark } from "@/components/AppLogo";
 import { useAuth } from "@/hooks/use-auth";
 import { useState } from "react";
 
@@ -27,10 +28,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       <aside className="hidden md:flex w-64 flex-col bg-card border-r shadow-sm z-10">
         <div className="p-6 border-b">
           <Link href="/" className="flex items-center gap-2 cursor-pointer">
-            <div className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center">
-              <span className="text-primary-foreground font-display font-bold text-xl">A</span>
-            </div>
-            <h1 className="font-display font-bold text-xl text-foreground">AuXel</h1>
+            <AppLogoWordmark size="md" wordClassName="text-xl" />
           </Link>
         </div>
         <nav className="flex-1 p-4 space-y-2">
@@ -68,8 +66,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       {/* Mobile Header */}
       <div className="md:hidden fixed top-0 left-0 right-0 h-16 bg-card border-b flex items-center justify-between px-4 z-50">
         <Link href="/" className="font-display font-bold text-lg flex items-center gap-2">
-          <div className="w-6 h-6 rounded bg-primary flex items-center justify-center text-primary-foreground text-sm">A</div>
-          AuXel
+          <AppLogoWordmark size="sm" wordClassName="text-lg" />
         </Link>
         <button onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)} className="p-2">
           {isMobileMenuOpen ? <X /> : <Menu />}

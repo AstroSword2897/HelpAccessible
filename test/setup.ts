@@ -27,6 +27,7 @@ let profile = {
   complexityLevel: 1,
   interfaceType: "hybrid",
   sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+  communicationBoard: { icons: {} as Record<string, string> },
 };
 
 const childProfileHandlers = [
@@ -41,6 +42,9 @@ const childProfileHandlers = [
       ...(typeof body.interfaceType === "string" ? { interfaceType: body.interfaceType } : {}),
       ...(typeof body.sensoryPreferences === "object" && body.sensoryPreferences
         ? { sensoryPreferences: body.sensoryPreferences as any }
+        : {}),
+      ...(typeof body.communicationBoard === "object" && body.communicationBoard
+        ? { communicationBoard: body.communicationBoard as any }
         : {}),
     };
     return HttpResponse.json(profile, { status: 200 });

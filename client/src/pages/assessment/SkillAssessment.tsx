@@ -18,6 +18,7 @@ import {
 import { useSubmitSkillAssessment, useAssessmentAnalyze } from "@/hooks/use-skill-assessment";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useToast } from "@/hooks/use-toast";
+import { AppLogoWordmark } from "@/components/AppLogo";
 import type { AssessmentDomainScores } from "@shared/schema";
 
 const DOMAINS: Array<{
@@ -247,8 +248,16 @@ export default function SkillAssessment() {
             Object.entries(freeResponses).filter(([, v]) => v != null && String(v).trim() !== "")
           )
         : undefined;
+      if (!profile?.id) {
+        toast({
+          title: "No child profile",
+          description: "Sign in and select a child profile before saving the assessment.",
+          variant: "destructive",
+        });
+        return;
+      }
       submitAssessment({
-        childId: 1,
+        childId: profile.id,
         domainScores: scores,
         supportLevel,
         recommendedComplexity,
@@ -332,10 +341,7 @@ export default function SkillAssessment() {
       <header className="border-b border-border bg-card/95 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 text-foreground font-display font-bold">
-            <span className="w-8 h-8 rounded-lg bg-primary flex items-center justify-center text-primary-foreground text-sm">
-              A
-            </span>
-            AuXel
+            <AppLogoWordmark size="md" wordClassName="text-lg" />
           </Link>
           <span className="text-sm text-muted-foreground font-medium">
             Skill Assessment

@@ -5,6 +5,14 @@ import { storage } from "./storage";
 import { api, authApi } from "@shared/routes";
 import { z } from "zod";
 import { hashPassword, verifyPassword, verifyRecaptchaV3, verifyRecaptchaV2 } from "./auth";
+import { hashToken } from "./security/token";
+import { sendPasswordResetEmail } from "./passwordResetEmail";
+import { apiRateLimit, authRateLimit } from "./security/rateLimit";
+import { assertOwnsChild } from "./security/authMiddleware";
+import { normalizeCommunicationBoard } from "@shared/communicationBoard";
+import { getVoiceSample, storeVoiceSample } from "./voiceSamples";
+import { pipeline } from "node:stream/promises";
+import { proxyVoiceSynthesis, proxyVoiceSynthesisStream } from "./voiceTtsProxy";
 
 const SESSION_COOKIE = "auxel_session";
 const SESSION_DAYS = 30;
@@ -96,9 +104,11 @@ async function resolveChildId(req: Request): Promise<number> {
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   app.use(sessionMiddleware);
+  /** L3 — abuse prevention: global API throttle (per IP). */
+  app.use("/api", apiRateLimit);
 
   // —— Auth: signup ——
-  app.post(authApi.signup.path, async (req, res) => {
+  app.post(authApi.signup.path, authRateLimit, async (req, res) => {
     try {
       const { email, password, name, recaptchaToken, recaptchaV2Token } = authApi.signup.input.parse(req.body);
       const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
@@ -146,7 +156,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   // —— Auth: login ——
-  app.post(authApi.login.path, async (req, res) => {
+  app.post(authApi.login.path, authRateLimit, async (req, res) => {
     try {
       const { email, password, recaptchaToken, recaptchaV2Token } = authApi.login.input.parse(req.body);
       const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
@@ -227,6 +237,60 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  const RESET_TOKEN_HOURS = 1;
+
+  app.post(authApi.forgotPassword.path, authRateLimit, async (req, res) => {
+    try {
+      const { email } = authApi.forgotPassword.input.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+      if (user) {
+        await storage.deletePasswordResetTokensForUser(user.id);
+        const raw = randomBytes(32).toString("hex");
+        const expiresAt = new Date(Date.now() + RESET_TOKEN_HOURS * 60 * 60 * 1000);
+        await storage.createPasswordResetToken({
+          userId: user.id,
+          tokenHash: hashToken(raw),
+          expiresAt,
+        });
+        const host = req.get("host") ?? "localhost";
+        const base =
+          process.env.PUBLIC_APP_URL?.replace(/\/$/, "") ??
+          `${req.protocol}://${host}`;
+        const link = `${base}/reset-password?token=${encodeURIComponent(raw)}`;
+        await sendPasswordResetEmail(user.email, link);
+        if (!process.env.RESEND_API_KEY && process.env.NODE_ENV === "development") {
+          console.log(`[password reset] link for ${user.email}: ${link}`);
+        }
+      }
+      res.json({
+        message:
+          "If an account exists for that email, you’ll get reset instructions shortly.",
+      });
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      res.status(500).json({ message: "Could not process request" });
+    }
+  });
+
+  app.post(authApi.resetPassword.path, authRateLimit, async (req, res) => {
+    try {
+      const { token, newPassword } = authApi.resetPassword.input.parse(req.body);
+      const row = await storage.getPasswordResetByTokenHash(hashToken(token));
+      if (!row || new Date(row.expiresAt) < new Date()) {
+        return res.status(400).json({
+          message: "This reset link is invalid or has expired. Request a new one.",
+        });
+      }
+      await storage.updateUser(row.userId, { passwordHash: hashPassword(newPassword) });
+      await storage.deletePasswordResetToken(row.id);
+      await storage.deleteSessionsForUser(row.userId);
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      res.status(500).json({ message: "Could not reset password" });
+    }
+  });
+
   app.get(authApi.listChildren.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const children = await storage.getChildProfilesByUserId(req.sessionUser.id);
@@ -245,6 +309,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         complexityLevel: 1,
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+        communicationBoard: { icons: {} },
       });
       res.status(201).json({ id: child.id, name: child.name });
     } catch (err) {
@@ -259,6 +324,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const childId = await resolveChildId(req);
     const profile = await storage.getChildProfile(childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, profile.userId, res)) return;
     res.json(profile);
   });
 
@@ -266,10 +332,138 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
       const input = api.childProfile.update.input.parse(req.body);
-      const profile = await storage.updateChildProfile(childId, input);
+      const payload = { ...input };
+      if (input.communicationBoard !== undefined) {
+        payload.communicationBoard = normalizeCommunicationBoard(input.communicationBoard);
+      }
+      const profile = await storage.updateChildProfile(childId, payload);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       res.json(profile);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  // —— Communication board: voice sample (enrollment for future neural TTS) ——
+  app.post(api.communicationVoice.upload.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const childId = await resolveChildId(req);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const input = api.communicationVoice.upload.input.parse(req.body);
+      const buf = Buffer.from(input.audioBase64, "base64");
+      if (buf.length < 800) {
+        return res.status(400).json({ message: "Recording too short — try at least a few seconds." });
+      }
+      if (buf.length > 6 * 1024 * 1024) {
+        return res.status(400).json({ message: "Audio file too large (max 6 MB)." });
+      }
+      const board = normalizeCommunicationBoard(existing.communicationBoard);
+      if (!board.voice?.caregiverConsentAt) {
+        return res.status(403).json({ message: "Enable caregiver consent for voice features before uploading." });
+      }
+      storeVoiceSample(childId, buf, input.mimeType);
+      const voice = {
+        ...board.voice,
+        enrollmentStatus: "uploaded" as const,
+        referenceAudioUrl: api.communicationVoice.get.path,
+      };
+      const profile = await storage.updateChildProfile(childId, {
+        communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
+      });
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      res.json(profile);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.communicationVoice.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const childId = await resolveChildId(req);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const sample = getVoiceSample(childId);
+      if (!sample) return res.status(404).json({ message: "No voice sample" });
+      res.setHeader("Content-Type", sample.mime);
+      res.setHeader("Cache-Control", "private, max-age=3600");
+      res.send(sample.buffer);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  /** Neural TTS: proxies to Coqui/XTTS (or compatible) when VOICE_TTS_SERVICE_URL is set */
+  app.post(api.voiceSpeak.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const childId = await resolveChildId(req);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const input = api.voiceSpeak.input.parse(req.body);
+      const board = normalizeCommunicationBoard(existing.communicationBoard);
+      if (!board.voice?.caregiverConsentAt) {
+        return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
+      }
+      const result = await proxyVoiceSynthesis({ childId, ...input });
+      if ("error" in result) {
+        return res.status(result.status).json({ message: result.error });
+      }
+      res.setHeader("Content-Type", result.contentType);
+      res.setHeader("Cache-Control", "no-store");
+      res.send(result.buffer);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  /** Neural TTS streaming: pipes AUX1-framed WAV chunks from the voice microservice */
+  app.post(api.voiceSpeakStream.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const childId = await resolveChildId(req);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const input = api.voiceSpeakStream.input.parse(req.body);
+      const board = normalizeCommunicationBoard(existing.communicationBoard);
+      if (!board.voice?.caregiverConsentAt) {
+        return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
+      }
+      const result = await proxyVoiceSynthesisStream({ childId, ...input });
+      if ("error" in result) {
+        return res.status(result.status).json({ message: result.error });
+      }
+      res.setHeader("Content-Type", result.contentType);
+      res.setHeader("X-AuXel-Tts-Stream", "auxel-v1");
+      res.setHeader("Cache-Control", "no-store");
+      try {
+        await pipeline(result.stream, res);
+      } catch {
+        if (!res.headersSent) {
+          res.status(500).json({ message: "Stream failed" });
+        } else {
+          res.end();
+        }
+      }
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
@@ -282,6 +476,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.sessionLogs.list.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const childId = await resolveChildId(req);
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
     const parsed = api.sessionLogs.list.query?.safeParse(req.query);
     const limit = parsed?.success ? parsed.data?.limit : undefined;
     const offset = parsed?.success ? parsed.data?.offset : undefined;
@@ -293,6 +490,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const input = api.sessionLogs.create.input.parse(req.body);
       const log = await storage.createSessionLog({ ...input, childId });
       res.status(201).json(log);
@@ -316,6 +516,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.skillAssessment.getLatest.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const childId = await resolveChildId(req);
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
     const latest = await storage.getLatestSkillAssessment(childId);
     res.json(latest ?? null);
   });
@@ -324,6 +527,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (!requireAuth(req, res)) return;
       const childId = await resolveChildId(req);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const input = api.skillAssessment.submit.input.parse(req.body);
       const assessment = await storage.createSkillAssessment({ ...input, childId });
       res.status(201).json(assessment);
