@@ -5,6 +5,8 @@
 import { Readable } from "node:stream";
 import { getVoiceSample } from "./voiceSamples";
 import type { VoiceSpeakInput } from "@shared/routes";
+import { storage } from "./storage";
+import { recordSystemVoiceEvent } from "./voiceTelemetry";
 
 const MAX_TEXT = 500;
 
@@ -49,6 +51,12 @@ export async function proxyVoiceSynthesis(
 ): Promise<{ buffer: Buffer; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "provider_unavailable",
+      provider: "server",
+      failureCode: "voice_service_not_configured",
+    });
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
@@ -58,14 +66,28 @@ export async function proxyVoiceSynthesis(
 
   const url = `${base.replace(/\/$/, "")}/synthesize`;
   let upstream: Response;
+  const startedAt = Date.now();
   try {
     upstream = await fetch(url, { method: "POST", body: form });
   } catch (e) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      failureCode: "fetch_failed",
+    });
     const msg = e instanceof Error ? e.message : "Upstream fetch failed";
     return { error: msg, status: 502 };
   }
 
   if (!upstream.ok) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      statusCode: upstream.status,
+      failureCode: "upstream_status_not_ok",
+    });
     const errText = await upstream.text();
     return {
       error: errText.slice(0, 500) || `Voice service returned ${upstream.status}`,
@@ -75,6 +97,13 @@ export async function proxyVoiceSynthesis(
 
   const buf = Buffer.from(await upstream.arrayBuffer());
   const contentType = upstream.headers.get("content-type") ?? "audio/wav";
+  await recordSystemVoiceEvent(storage, {
+    component: "node_proxy",
+    eventType: "request_completed",
+    provider: "server",
+    latencyMs: Date.now() - startedAt,
+    statusCode: upstream.status,
+  });
   return { buffer: buf, contentType };
 }
 
@@ -84,6 +113,12 @@ export async function proxyVoiceSynthesisStream(
 ): Promise<{ stream: Readable; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "provider_unavailable",
+      provider: "server",
+      failureCode: "voice_service_not_configured",
+    });
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
@@ -93,14 +128,28 @@ export async function proxyVoiceSynthesisStream(
 
   const url = `${base.replace(/\/$/, "")}/synthesize/stream`;
   let upstream: Response;
+  const startedAt = Date.now();
   try {
     upstream = await fetch(url, { method: "POST", body: form });
   } catch (e) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "stream_failed",
+      provider: "server",
+      failureCode: "stream_fetch_failed",
+    });
     const msg = e instanceof Error ? e.message : "Upstream fetch failed";
     return { error: msg, status: 502 };
   }
 
   if (!upstream.ok) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      statusCode: upstream.status,
+      failureCode: "stream_status_not_ok",
+    });
     const errText = await upstream.text();
     return {
       error: errText.slice(0, 500) || `Voice service returned ${upstream.status}`,
@@ -109,10 +158,24 @@ export async function proxyVoiceSynthesisStream(
   }
 
   if (!upstream.body) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "stream_failed",
+      provider: "server",
+      statusCode: upstream.status,
+      failureCode: "empty_stream_body",
+    });
     return { error: "Voice service returned empty body.", status: 502 };
   }
 
   const stream = Readable.fromWeb(upstream.body as import("stream/web").ReadableStream<Uint8Array>);
   const contentType = upstream.headers.get("content-type") ?? "application/octet-stream";
+  await recordSystemVoiceEvent(storage, {
+    component: "node_proxy",
+    eventType: "request_completed",
+    provider: "server",
+    latencyMs: Date.now() - startedAt,
+    statusCode: upstream.status,
+  });
   return { stream, contentType };
 }
