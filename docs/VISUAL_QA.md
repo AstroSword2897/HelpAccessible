@@ -7,7 +7,7 @@ Use this after UI or branding changes. **Route** = path; **Verify** = what you s
 | 1 | `/` | AuXel title, **AppLogo** mark (blue tile + A), three feature cards, Sign in / Sign up when logged out |
 | 2 | `/login` | Email/password, **Forgot password?**, reCAPTCHA widget if keys set, **← Home** |
 | 3 | `/signup` | Name/email/password fields, **← Home** |
-| 4 | `/forgot-password` | Email field, success message after submit |
+| 4 | `/forgot-password` | Email → OTP entry → new password steps; toasts on send/verify/success |
 | 5 | `/reset-password?token=bad` | Invalid link message |
 | 6 | `/dashboard` | Sidebar **AppLogo wordmark**, Overview content (charts or empty state) |
 | 7 | `/dashboard/config` | Configuration form, spectrum section |
@@ -32,7 +32,7 @@ When a dev server is available on **`http://127.0.0.1:3000`**, these routes were
 | ----- | ------ |
 | `/` | AuXel heading, Sign in / Sign up, feature links present |
 | `/login` | Email, password, Forgot password?, Sign up |
-| `/forgot-password` | Email, Send reset link, Back to sign in |
+| `/forgot-password` | Email, 6-digit code, new password, Back to sign in |
 | `/dashboard/diagnose` (unauthenticated) | Redirects to `/login` (ProtectedRoute) |
 
 *Authenticated surfaces (tablet, full dashboard, new Diagnose content) require signing in; re-run after login on a fresh dev server with latest build.*

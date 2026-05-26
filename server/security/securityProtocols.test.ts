@@ -104,6 +104,15 @@ describe("Security L2: tenant isolation (assertOwnsChild)", () => {
     expect(assertOwnsChild(1, 99, res2)).toBe(false);
     expect(res2.status).toHaveBeenCalledWith(403);
   });
+
+  it("can be reused for voice analytics child-scoped reads", () => {
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+    } as unknown as Response;
+    expect(assertOwnsChild(42, 7, res)).toBe(false);
+    expect(res.status).toHaveBeenCalledWith(403);
+  });
 });
 
 describe("Security L4: opaque tokens (hashToken)", () => {
