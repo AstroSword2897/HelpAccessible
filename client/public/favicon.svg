@@ -1,5 +1,60 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 40 40" role="img" aria-label="AuXel">
-  <rect width="40" height="40" rx="10" fill="#2296f3"/>
-  <path d="M12 28 L20 11 L28 28" stroke="#ffffff" stroke-width="2.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M14.5 23.5h11" stroke="#ffffff" stroke-width="2.6" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="AuXel">
+  <defs>
+    <mask id="piece-blue">
+      <rect width="128" height="128" fill="black" />
+      <rect x="18" y="18" width="40" height="40" rx="10" fill="white" />
+      <circle cx="18" cy="38" r="8" fill="white" />
+      <path d="M18 45 L4 56 L18 56 Z" fill="white" />
+      <circle cx="58" cy="38" r="8" fill="black" />
+      <circle cx="38" cy="58" r="8" fill="black" />
+    </mask>
+    <mask id="piece-yellow">
+      <rect width="128" height="128" fill="black" />
+      <rect x="58" y="18" width="40" height="40" rx="10" fill="white" />
+      <circle cx="78" cy="10" r="8" fill="white" />
+      <path d="M64 18 L92 2 L98 18 Z" fill="white" />
+      <circle cx="58" cy="38" r="8" fill="black" />
+      <circle cx="78" cy="58" r="8" fill="black" />
+    </mask>
+    <mask id="piece-cyan">
+      <rect width="128" height="128" fill="black" />
+      <rect x="18" y="58" width="40" height="40" rx="10" fill="white" />
+      <circle cx="38" cy="58" r="8" fill="black" />
+      <circle cx="58" cy="78" r="8" fill="black" />
+      <path d="M18 90 L8 102 L18 102 Z" fill="white" />
+      <path d="M18 98 L44 118 L56 98 Z" fill="white" />
+    </mask>
+    <mask id="piece-pink">
+      <rect width="128" height="128" fill="black" />
+      <rect x="58" y="58" width="40" height="40" rx="10" fill="white" />
+      <circle cx="58" cy="78" r="8" fill="black" />
+      <circle cx="78" cy="58" r="8" fill="black" />
+      <circle cx="98" cy="98" r="8" fill="white" />
+      <path d="M92 58 L122 48 L98 82 Z" fill="white" />
+    </mask>
+    <linearGradient id="blue" x1="18" y1="18" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1873d4" />
+      <stop offset="1" stop-color="#0a4d98" />
+    </linearGradient>
+    <linearGradient id="yellow" x1="58" y1="18" x2="104" y2="64" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ffd94a" />
+      <stop offset="1" stop-color="#f8b817" />
+    </linearGradient>
+    <linearGradient id="cyan" x1="18" y1="58" x2="64" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#30d6ee" />
+      <stop offset="1" stop-color="#0ea4c1" />
+    </linearGradient>
+    <linearGradient id="pink" x1="58" y1="58" x2="110" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#ff4fb0" />
+      <stop offset="1" stop-color="#d60076" />
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="128" height="128" fill="url(#blue)" mask="url(#piece-blue)" />
+  <rect x="0" y="0" width="128" height="128" fill="url(#yellow)" mask="url(#piece-yellow)" />
+  <rect x="0" y="0" width="128" height="128" fill="url(#cyan)" mask="url(#piece-cyan)" />
+  <rect x="0" y="0" width="128" height="128" fill="url(#pink)" mask="url(#piece-pink)" />
+  <circle cx="12" cy="40" r="8" fill="url(#blue)" />
+  <circle cx="80" cy="10" r="8" fill="url(#yellow)" />
+  <circle cx="38" cy="118" r="8" fill="url(#cyan)" />
+  <circle cx="110" cy="78" r="8" fill="url(#pink)" />
 </svg>
