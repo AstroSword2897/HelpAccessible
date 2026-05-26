@@ -2,7 +2,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import type { ChildProfileResponse } from "@shared/routes";
 
-export function useVoiceSampleUpload() {
+export function useVoiceSampleUpload(childId?: number | null) {
   const qc = useQueryClient();
 
   return useMutation({
@@ -11,7 +11,7 @@ export function useVoiceSampleUpload() {
         method: api.communicationVoice.upload.method,
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, childId: childId ?? undefined }),
       });
       if (!res.ok) {
         const body = (await res.json().catch(() => ({}))) as { message?: string };
@@ -20,7 +20,7 @@ export function useVoiceSampleUpload() {
       return (await res.json()) as ChildProfileResponse;
     },
     onSuccess: (data) => {
-      qc.setQueryData(["childProfile"], data);
+      qc.setQueryData(["childProfile", childId ?? null], data);
     },
   });
 }

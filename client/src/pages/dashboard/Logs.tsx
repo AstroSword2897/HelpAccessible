@@ -1,14 +1,21 @@
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs } from "@/hooks/use-session-logs";
+import { useActiveChild } from "@/hooks/use-active-child";
 import { format } from "date-fns";
 import { MessageSquare, Star, Gamepad2, AlertCircle } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Link } from "wouter";
 
 export default function Logs() {
   const PAGE_SIZE = 50;
+  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const [page, setPage] = useState(0);
   const offset = page * PAGE_SIZE;
-  const { data: logs, isLoading } = useSessionLogs({ limit: PAGE_SIZE, offset });
+  const { data: logs, isLoading } = useSessionLogs({ childId: activeChildId, limit: PAGE_SIZE, offset });
+
+  useEffect(() => {
+    setPage(0);
+  }, [activeChildId]);
 
   const hasPrev = page > 0;
   const hasNext = (logs?.length ?? 0) === PAGE_SIZE;
@@ -30,9 +37,31 @@ export default function Logs() {
       <div className="mb-8 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
         <div>
           <h1 className="text-3xl font-display font-bold text-foreground">Activity Logs</h1>
-          <p className="sr-only">History of AAC communications, ABA lesson responses, and game rounds from the child tablet.</p>
+          <p className="text-muted-foreground mt-1">
+            History of AAC communications, ABA lesson responses, and game rounds for {activeChild?.name ?? "the active child"}.
+          </p>
         </div>
-        <div className="flex items-center justify-between sm:justify-end gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end gap-3">
+          <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+            <span>Child context</span>
+            <select
+              value={activeChildId ?? ""}
+              onChange={(e) => setActiveChildId(Number(e.target.value))}
+              className="h-11 rounded-xl border bg-card px-3 text-foreground"
+              disabled={children.length === 0}
+            >
+              {children.length === 0 ? (
+                <option value="">No child profiles</option>
+              ) : (
+                children.map((child) => (
+                  <option key={child.id} value={child.id}>
+                    {child.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+          <div className="flex items-center justify-between sm:justify-end gap-3">
           <span className="text-sm text-muted-foreground">Showing {rangeLabel}</span>
           <button
             type="button"
@@ -50,6 +79,7 @@ export default function Logs() {
           >
             Next
           </button>
+          </div>
         </div>
       </div>
 
@@ -58,7 +88,20 @@ export default function Logs() {
           <div className="p-8 flex justify-center"><div className="animate-spin w-8 h-8 border-2 border-primary rounded-full"></div></div>
         ) : !logs || logs.length === 0 ? (
           <div className="p-12 text-center text-muted-foreground">
-            No activity logs found.
+            <p className="text-base font-medium text-foreground">
+              No activity logs yet for {activeChild?.name ?? "this child"}.
+            </p>
+            <p className="mt-2 text-sm">
+              Launch the child tablet, run the assessment, or interact with learning activities to create a visible history here.
+            </p>
+            <div className="mt-6 flex flex-wrap justify-center gap-3">
+              <Link href="/child" className="rounded-2xl bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90">
+                Open tablet
+              </Link>
+              <Link href="/assessment" className="rounded-2xl border border-border px-4 py-2 font-medium text-foreground hover:bg-muted">
+                Run assessment
+              </Link>
+            </div>
           </div>
         ) : (
           <div className="overflow-x-auto">

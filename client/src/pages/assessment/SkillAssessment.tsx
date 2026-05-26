@@ -17,6 +17,7 @@ import {
 } from "lucide-react";
 import { useSubmitSkillAssessment, useAssessmentAnalyze } from "@/hooks/use-skill-assessment";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
+import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { AppLogoWordmark } from "@/components/AppLogo";
 import type { AssessmentDomainScores } from "@shared/schema";
@@ -214,9 +215,10 @@ export default function SkillAssessment() {
     suggestedDomainScores?: Record<string, number>;
     suggestedSupportLevel?: number;
   } | null>(null);
+  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { mutateAsync: submitAssessment, isPending: isSubmitting } = useSubmitSkillAssessment();
   const { mutateAsync: runAnalyze, isPending: isAnalyzing } = useAssessmentAnalyze();
-  const { data: profile } = useChildProfile();
+  const { data: profile } = useChildProfile(activeChildId);
   const { mutate: updateProfile } = useUpdateChildProfile();
   const { toast } = useToast();
 
@@ -305,10 +307,10 @@ export default function SkillAssessment() {
   };
 
   const handleApplyToProfile = () => {
-    if (!lastResult) return;
+    if (!lastResult || !profile?.id) return;
     const { recommendedComplexity } = lastResult;
     updateProfile(
-      { complexityLevel: recommendedComplexity },
+      { complexityLevel: recommendedComplexity, childId: profile.id },
       {
         onSuccess: () => {
           setSubmitted(true);
@@ -367,8 +369,30 @@ export default function SkillAssessment() {
                   ABA Skill Assessment
                 </h1>
                 <p className="text-muted-foreground text-lg max-w-md mx-auto">
-                  A short, structured questionnaire across key domains to help you choose the right tablet complexity.
+                  A short, structured questionnaire across key domains for {activeChild?.name ?? "the active child"} to
+                  help you choose the right tablet complexity.
                 </p>
+              </div>
+              <div className="rounded-2xl border bg-card p-4 shadow-sm">
+                <label className="flex flex-col gap-2 text-sm text-muted-foreground">
+                  <span>Child context</span>
+                  <select
+                    value={activeChildId ?? ""}
+                    onChange={(e) => setActiveChildId(Number(e.target.value))}
+                    className="h-11 rounded-xl border bg-background px-3 text-foreground"
+                    disabled={children.length === 0}
+                  >
+                    {children.length === 0 ? (
+                      <option value="">No child profiles</option>
+                    ) : (
+                      children.map((child) => (
+                        <option key={child.id} value={child.id}>
+                          {child.name}
+                        </option>
+                      ))
+                    )}
+                  </select>
+                </label>
               </div>
               <div className="rounded-2xl border bg-card p-6 shadow-sm">
                 <h2 className="font-display font-semibold text-lg mb-2">What to expect</h2>

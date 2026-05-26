@@ -2,16 +2,22 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type ChildProfileResponse, type ChildProfileUpdateInput } from "@shared/routes";
 import { apiFetch, ApiError } from "@/lib/apiFetch";
 
-const CHILD_PROFILE_QUERY_KEY = ["childProfile"] as const;
+function childProfileQueryKey(childId?: number | null) {
+  return ["childProfile", childId ?? null] as const;
+}
 
-export function useChildProfile() {
+export function useChildProfile(childId?: number | null) {
   return useQuery({
-    queryKey: CHILD_PROFILE_QUERY_KEY,
+    queryKey: childProfileQueryKey(childId),
     queryFn: async () => {
       // Do not redirect on 401: this hook runs from ThemeSync on public routes (/,
       // /login, /signup). Redirecting to /login while already there caused a reload loop
       // and a flood of API requests.
-      const res = await fetch(api.childProfile.get.path, { credentials: "include" });
+      const qs =
+        childId != null
+          ? `?${new URLSearchParams({ childId: String(childId) }).toString()}`
+          : "";
+      const res = await fetch(`${api.childProfile.get.path}${qs}`, { credentials: "include" });
       if (res.status === 401) return null;
       if (res.status === 404) return null;
       if (!res.ok) {
@@ -34,7 +40,7 @@ export function useUpdateChildProfile() {
   const queryClient = useQueryClient();
   
   return useMutation({
-    mutationFn: async (updates: ChildProfileUpdateInput) => {
+    mutationFn: async (updates: ChildProfileUpdateInput & { childId?: number }) => {
       const validated = api.childProfile.update.input.parse(updates);
       try {
         const data = await apiFetch<unknown>(api.childProfile.update.path, {
@@ -53,11 +59,13 @@ export function useUpdateChildProfile() {
       }
     },
     onMutate: async (updates) => {
-      await queryClient.cancelQueries({ queryKey: CHILD_PROFILE_QUERY_KEY });
-      const previous = queryClient.getQueryData<ChildProfileResponse | null>(CHILD_PROFILE_QUERY_KEY);
+      const childId = (updates as { childId?: number }).childId ?? null;
+      const queryKey = childProfileQueryKey(childId);
+      await queryClient.cancelQueries({ queryKey });
+      const previous = queryClient.getQueryData<ChildProfileResponse | null>(queryKey);
 
       if (previous) {
-        queryClient.setQueryData(CHILD_PROFILE_QUERY_KEY, {
+        queryClient.setQueryData(queryKey, {
           ...previous,
           ...updates,
           sensoryPreferences:
@@ -65,15 +73,17 @@ export function useUpdateChildProfile() {
         });
       }
 
-      return { previous };
+      return { previous, queryKey };
     },
     onError: (_err, _updates, context) => {
       if (context?.previous !== undefined) {
-        queryClient.setQueryData(CHILD_PROFILE_QUERY_KEY, context.previous);
+        queryClient.setQueryData(context.queryKey, context.previous);
       }
     },
-    onSettled: () => {
-      queryClient.invalidateQueries({ queryKey: CHILD_PROFILE_QUERY_KEY });
+    onSettled: (_data, _error, updates) => {
+      queryClient.invalidateQueries({
+        queryKey: childProfileQueryKey((updates as { childId?: number } | undefined)?.childId ?? null),
+      });
     },
   });
 }

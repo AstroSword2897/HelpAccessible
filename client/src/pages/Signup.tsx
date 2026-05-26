@@ -3,6 +3,8 @@ import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { getRecaptchaToken } from "@/lib/recaptcha";
 import { RecaptchaV2, getRecaptchaV2Token, resetRecaptchaV2 } from "@/components/RecaptchaV2";
+import { AuthShell } from "@/components/AuthShell";
+import { Sparkles, HeartHandshake, ShieldCheck } from "lucide-react";
 
 export default function Signup() {
   const [email, setEmail] = useState("");
@@ -17,22 +19,45 @@ export default function Signup() {
     signup.mutate(
       { email, password, name: name || undefined, recaptchaToken, recaptchaV2Token },
       {
-        onSuccess: () => (window.location.href = "/dashboard"),
+        onSuccess: () => (window.location.href = "/welcome?setup=1"),
         onError: () => resetRecaptchaV2(),
       }
     );
   };
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg">
-        <h1 className="text-2xl font-display font-bold text-center text-foreground mb-6">
-          Create your AuXel account
-        </h1>
-        <form onSubmit={handleSubmit} className="space-y-4">
+    <AuthShell
+      eyebrow="Create account"
+      title="Start with guided caregiver onboarding"
+      description="Create your account, confirm the first child context, and choose whether to begin with the tablet, the assessment, or dashboard setup."
+      highlights={[
+        {
+          title: "A clear first-run path",
+          description: "New accounts go through a lightweight welcome flow instead of dropping directly into the dashboard.",
+          icon: <Sparkles className="h-5 w-5 text-primary" aria-hidden />,
+        },
+        {
+          title: "Consent-sensitive features stay bounded",
+          description: "Voice enrollment remains disabled until a caregiver explicitly enables it for a child profile.",
+          icon: <HeartHandshake className="h-5 w-5 text-primary" aria-hidden />,
+        },
+        {
+          title: "Child data remains scoped",
+          description: "Profiles, assessments, and logs stay attached to the caregiver account that created or manages them.",
+          icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
+        },
+      ]}
+    >
+      <div className="mx-auto w-full max-w-md">
+        <h2 className="text-2xl font-display font-bold text-foreground">Create your AuXel account</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          You’ll confirm your caregiver name, review the first child profile, and pick the best next setup step right after signup.
+        </p>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
           <div>
-            <label htmlFor="name" className="block text-sm font-medium text-foreground mb-1">
-              Your name <span className="text-muted-foreground font-normal">(optional)</span>
+            <label htmlFor="name" className="mb-1 block text-sm font-medium text-foreground">
+              Your name <span className="font-normal text-muted-foreground">(optional)</span>
             </label>
             <input
               id="name"
@@ -41,11 +66,11 @@ export default function Signup() {
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
               placeholder="e.g. Alex or Parent"
-              className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
           </div>
           <div>
-            <label htmlFor="email" className="block text-sm font-medium text-foreground mb-1">
+            <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
               Email address
             </label>
             <input
@@ -56,11 +81,11 @@ export default function Signup() {
               required
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
           </div>
           <div>
-            <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1">
+            <label htmlFor="password" className="mb-1 block text-sm font-medium text-foreground">
               Password
             </label>
             <input
@@ -72,36 +97,36 @@ export default function Signup() {
               minLength={8}
               autoComplete="new-password"
               placeholder="At least 8 characters"
-              className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
+            <p className="mt-2 text-xs leading-5 text-muted-foreground">
+              Use a password only you control. Recovery codes expire quickly and we rate-limit reset attempts.
+            </p>
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+            By creating an account, you acknowledge you are setting up caregiver-managed support tools for child-specific profiles.
           </div>
           <RecaptchaV2 />
           {signup.isError && (
-            <p className="text-sm text-destructive font-medium" role="alert">
+            <p className="text-sm font-medium text-destructive" role="alert">
               {signup.error?.message}
             </p>
           )}
           <button
             type="submit"
             disabled={signup.isPending}
-            className="w-full py-3 rounded-xl font-semibold bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-opacity"
+            className="w-full rounded-2xl bg-primary py-3 font-semibold text-primary-foreground transition-opacity hover:bg-primary/90 disabled:opacity-50"
           >
             {signup.isPending ? "Creating your account…" : "Create account"}
           </button>
         </form>
-        <p className="text-center text-sm text-muted-foreground mt-6">
-          Already have an account?{" "}
-          <Link href="/login" className="text-primary font-medium hover:underline">
-            Sign in
-          </Link>
-        </p>
       </div>
-      <Link
-        href="/"
-        className="mt-6 text-muted-foreground hover:text-foreground text-sm font-medium"
-      >
-        ← Home
-      </Link>
-    </div>
+      <p className="text-center text-sm text-muted-foreground">
+        Already have an account?{" "}
+        <Link href="/login" className="font-medium text-primary hover:underline">
+          Sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

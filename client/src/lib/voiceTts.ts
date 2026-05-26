@@ -5,15 +5,62 @@
  */
 import { api } from "@shared/routes";
 import type { VoiceCloneTtsMode } from "@shared/schema";
-import type { VoiceSpeakInput } from "@shared/routes";
+import type { VoiceAnalyticsEventInput, VoiceSpeakInput } from "@shared/routes";
 
-export function speakBrowserText(text: string): void {
-  if (typeof window === "undefined" || !window.speechSynthesis) return;
+const VOICE_UI_ACTION_ID = "aacSpeakButton";
+type VoiceTelemetryContext = {
+  childId?: number;
+  uiActionId?: string;
+};
+
+function buildVoiceEvent(
+  event: Omit<VoiceAnalyticsEventInput, "childId" | "uiActionId">,
+  telemetry?: VoiceTelemetryContext,
+): VoiceAnalyticsEventInput {
+  return {
+    ...event,
+    ...(telemetry?.childId != null ? { childId: telemetry.childId } : {}),
+    uiActionId: telemetry?.uiActionId ?? VOICE_UI_ACTION_ID,
+  };
+}
+
+async function trackVoiceEvent(event: VoiceAnalyticsEventInput): Promise<void> {
+  try {
+    await fetch(api.voiceAnalytics.event.path, {
+      method: api.voiceAnalytics.event.method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(event),
+    });
+  } catch {
+    // Telemetry must never interrupt the child workflow.
+  }
+}
+
+function errorToFailureCode(err: unknown, fallback = "unknown_error"): string {
+  if (!(err instanceof Error)) return fallback;
+  const msg = err.message.toLowerCase();
+  if (msg.includes("unauthorized")) return "unauthorized";
+  if (msg.includes("forbidden")) return "forbidden";
+  if (msg.includes("audio playback")) return "audio_playback_failed";
+  if (msg.includes("stream")) return "stream_failed";
+  if (msg.includes("speak failed")) return "speak_failed";
+  return fallback;
+}
+
+export function speakBrowserText(text: string): Promise<void> {
+  if (typeof window === "undefined" || !window.speechSynthesis) {
+    return Promise.reject(new Error("Browser speech unsupported"));
+  }
   window.speechSynthesis.cancel();
-  const u = new SpeechSynthesisUtterance(text);
-  u.rate = 0.92;
-  u.pitch = 1;
-  window.speechSynthesis.speak(u);
+  return new Promise<void>((resolve, reject) => {
+    const u = new SpeechSynthesisUtterance(text);
+    u.rate = 0.92;
+    u.pitch = 1;
+    u.onend = () => resolve();
+    u.onerror = () => reject(new Error("Browser speech failed"));
+    window.speechSynthesis.speak(u);
+  });
 }
 
 export function stopBrowserSpeech(): void {
@@ -137,59 +184,120 @@ async function playBufferedWav(res: Response): Promise<void> {
 export async function speakServerTts(
   text: string,
   options?: Partial<Omit<VoiceSpeakInput, "text">>,
+  telemetry?: VoiceTelemetryContext,
 ): Promise<void> {
-  const payload = { text, ...options } satisfies VoiceSpeakInput;
+  const payload = {
+    text,
+    childId: telemetry?.childId,
+    ...options,
+  } satisfies VoiceSpeakInput;
+  const startedAt = Date.now();
+  await trackVoiceEvent(buildVoiceEvent({
+    eventType: "tts_requested",
+    provider: "server",
+  }, telemetry));
+  try {
+    const streamRes = await fetch(api.voiceSpeakStream.path, {
+      method: api.voiceSpeakStream.method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
 
-  const streamRes = await fetch(api.voiceSpeakStream.path, {
-    method: api.voiceSpeakStream.method,
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-
-  if (!streamRes.ok && (streamRes.status === 401 || streamRes.status === 403)) {
-    const ct = streamRes.headers.get("content-type") ?? "";
-    if (ct.includes("application/json")) {
-      const body = (await streamRes.json().catch(() => ({}))) as { message?: string };
-      throw new Error(body.message ?? `Speak failed (${streamRes.status})`);
+    if (!streamRes.ok && (streamRes.status === 401 || streamRes.status === 403)) {
+      const ct = streamRes.headers.get("content-type") ?? "";
+      if (ct.includes("application/json")) {
+        const body = (await streamRes.json().catch(() => ({}))) as { message?: string };
+        throw new Error(body.message ?? `Speak failed (${streamRes.status})`);
+      }
+      throw new Error(`Speak failed (${streamRes.status})`);
     }
-    throw new Error(`Speak failed (${streamRes.status})`);
-  }
 
-  const streamMarker = streamRes.headers.get("x-auxel-tts-stream");
-  if (streamRes.ok && streamMarker) {
-    try {
-      await playAuxelTtsStream(streamRes.body);
-      return;
-    } catch {
-      streamRes.body?.cancel().catch(() => {});
-      // Fall through to buffered synthesis
+    const streamMarker = streamRes.headers.get("x-auxel-tts-stream");
+    if (streamRes.ok && streamMarker) {
+      try {
+        await playAuxelTtsStream(streamRes.body);
+        await trackVoiceEvent(buildVoiceEvent({
+          eventType: "tts_succeeded",
+          provider: "server",
+          latencyMs: Date.now() - startedAt,
+        }, telemetry));
+        return;
+      } catch (err) {
+        await trackVoiceEvent(buildVoiceEvent({
+          eventType: "fallback_used",
+          provider: "server",
+          failureCode: errorToFailureCode(err, "stream_decode_failed"),
+        }, telemetry));
+        streamRes.body?.cancel().catch(() => {});
+        // Fall through to buffered synthesis
+      }
     }
-  }
 
-  const bufRes = await fetch(api.voiceSpeak.path, {
-    method: api.voiceSpeak.method,
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
-  await playBufferedWav(bufRes);
+    const bufRes = await fetch(api.voiceSpeak.path, {
+      method: api.voiceSpeak.method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    await playBufferedWav(bufRes);
+    await trackVoiceEvent(buildVoiceEvent({
+      eventType: "tts_succeeded",
+      provider: "server",
+      latencyMs: Date.now() - startedAt,
+    }, telemetry));
+  } catch (err) {
+    await trackVoiceEvent(buildVoiceEvent({
+      eventType: "tts_failed",
+      provider: "server",
+      latencyMs: Date.now() - startedAt,
+      failureCode: errorToFailureCode(err, "server_tts_failed"),
+    }, telemetry));
+    throw err;
+  }
 }
 
 export async function speakCommunicationPhrase(
   text: string,
   mode: VoiceCloneTtsMode | undefined,
-  onServerUnavailable?: () => void,
+  options?: {
+    childId?: number;
+    uiActionId?: string;
+    onServerUnavailable?: () => void;
+  },
 ): Promise<void> {
   const m = mode ?? "off";
   if (m === "off") return;
   if (m === "browser") {
-    speakBrowserText(text);
+    const startedAt = Date.now();
+    const telemetry = { childId: options?.childId, uiActionId: options?.uiActionId };
+    await trackVoiceEvent(buildVoiceEvent({
+      eventType: "tts_requested",
+      provider: "browser",
+    }, telemetry));
+    try {
+      await speakBrowserText(text);
+      await trackVoiceEvent(buildVoiceEvent({
+        eventType: "tts_succeeded",
+        provider: "browser",
+        latencyMs: Date.now() - startedAt,
+      }, telemetry));
+    } catch (err) {
+      await trackVoiceEvent(buildVoiceEvent({
+        eventType: "tts_failed",
+        provider: "browser",
+        latencyMs: Date.now() - startedAt,
+        failureCode: errorToFailureCode(err, "browser_tts_failed"),
+      }, telemetry));
+    }
     return;
   }
   try {
-    await speakServerTts(text);
+    await speakServerTts(text, undefined, {
+      childId: options?.childId,
+      uiActionId: options?.uiActionId,
+    });
   } catch {
-    onServerUnavailable?.();
+    options?.onServerUnavailable?.();
   }
 }

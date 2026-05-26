@@ -1,0 +1,107 @@
+import { ADAPTIVE_STATE_SCHEMA_VERSION } from "./constants";
+import { adaptiveEventEnvelopeSchema, type AdaptiveEventEnvelope } from "./events";
+import {
+  adaptiveBaselineInputSchema,
+  adaptiveStateVectorSchema,
+  clampAdaptiveValue,
+  deriveAdaptiveStateFromBaseline,
+  type AdaptiveBaselineInput,
+  type AdaptiveStateVector,
+} from "./model";
+import { freezeAdaptiveValue } from "./guards";
+
+function withDelta(value: number, delta: number): number {
+  return clampAdaptiveValue(value + delta);
+}
+
+export function createAdaptiveStateVector(
+  baselineInput: AdaptiveBaselineInput,
+): AdaptiveStateVector {
+  const baseline = adaptiveBaselineInputSchema.parse(baselineInput);
+  return freezeAdaptiveValue(deriveAdaptiveStateFromBaseline(baseline));
+}
+
+export function reduceAdaptiveState(
+  currentState: AdaptiveStateVector,
+  eventInput: AdaptiveEventEnvelope,
+): AdaptiveStateVector {
+  const state = adaptiveStateVectorSchema.parse(currentState);
+  const event = adaptiveEventEnvelopeSchema.parse(eventInput);
+
+  let next: AdaptiveStateVector = {
+    ...state,
+    sensoryLoad: { ...state.sensoryLoad },
+    supports: { ...state.supports },
+    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+  };
+
+  switch (event.eventType) {
+    case "BASELINE_INITIALIZED":
+      break;
+    case "SESSION_STARTED":
+      next.sessionDemand = 0.2;
+      next.transitionReadiness = withDelta(next.transitionReadiness, 0.05);
+      break;
+    case "COMMUNICATION_SUCCEEDED":
+      next.communicationAccess = withDelta(next.communicationAccess, 0.08);
+      next.regulationStability = withDelta(next.regulationStability, 0.03);
+      next.sessionDemand = withDelta(next.sessionDemand, 0.02);
+      break;
+    case "VOICE_PLAYBACK_REQUESTED":
+      next.sessionDemand = withDelta(next.sessionDemand, 0.03);
+      break;
+    case "PROMPT_STARTED":
+      next.sessionDemand = withDelta(next.sessionDemand, 0.12);
+      next.transitionReadiness = withDelta(next.transitionReadiness, -0.08);
+      next.executiveFunctionSupportNeed = withDelta(next.executiveFunctionSupportNeed, 0.04);
+      break;
+    case "PROMPT_COMPLETED": {
+      const speedBoost = event.payload.responseTimeMs <= 15_000 ? 0.05 : -0.03;
+      next.cognitiveProcessingSpeed = withDelta(next.cognitiveProcessingSpeed, speedBoost);
+      next.sessionDemand = withDelta(next.sessionDemand, -0.05);
+      next.regulationStability = withDelta(next.regulationStability, event.payload.correct ? 0.04 : -0.04);
+      next.communicationAccess = withDelta(next.communicationAccess, event.payload.correct ? 0.02 : -0.01);
+      break;
+    }
+    case "GAME_STARTED":
+      next.sessionDemand = withDelta(next.sessionDemand, 0.1);
+      next.interactionTolerance = withDelta(next.interactionTolerance, -0.02);
+      break;
+    case "GAME_COMPLETED":
+      next.sessionDemand = withDelta(next.sessionDemand, -0.04);
+      next.regulationStability = withDelta(next.regulationStability, event.payload.correct ? 0.03 : -0.03);
+      next.interactionTolerance = withDelta(next.interactionTolerance, event.payload.correct ? 0.02 : -0.02);
+      break;
+    case "MODE_SWITCH_REQUESTED":
+      next.transitionReadiness = withDelta(next.transitionReadiness, -0.06);
+      break;
+    case "REGULATION_ENTER_REQUESTED":
+      next.regulationStability = withDelta(next.regulationStability, 0.05);
+      next.sessionDemand = withDelta(next.sessionDemand, -0.05);
+      next.transitionReadiness = withDelta(next.transitionReadiness, 0.08);
+      break;
+    case "REGULATION_EXIT_REQUESTED":
+      next.transitionReadiness = withDelta(next.transitionReadiness, 0.06);
+      next.interactionTolerance = withDelta(next.interactionTolerance, 0.03);
+      break;
+    case "SENSORY_OVERLOAD_DETECTED":
+      next.sensoryLoad[event.payload.channel] = clampAdaptiveValue(event.payload.intensity);
+      next.regulationStability = withDelta(next.regulationStability, -(event.payload.intensity * 0.2));
+      next.interactionTolerance = withDelta(next.interactionTolerance, -(event.payload.intensity * 0.15));
+      next.sessionDemand = withDelta(next.sessionDemand, event.payload.intensity * 0.1);
+      break;
+    case "STABILITY_SIGNAL_RECORDED":
+      if (event.payload.regulationStability != null) {
+        next.regulationStability = clampAdaptiveValue(event.payload.regulationStability);
+      }
+      if (event.payload.transitionReadiness != null) {
+        next.transitionReadiness = clampAdaptiveValue(event.payload.transitionReadiness);
+      }
+      if (event.payload.interactionTolerance != null) {
+        next.interactionTolerance = clampAdaptiveValue(event.payload.interactionTolerance);
+      }
+      break;
+  }
+
+  return freezeAdaptiveValue(adaptiveStateVectorSchema.parse(next));
+}
