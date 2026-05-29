@@ -1,0 +1,632 @@
+import type { Express, Request, Response } from "express";
+import { createHash } from "node:crypto";
+import { z } from "zod";
+import type { IStorage } from "./storage";
+import { hashPassword } from "./auth";
+import { generateInviteToken, verifyInviteToken } from "./therapistAuth";
+import {
+  requireCaregiver,
+  requireTherapist,
+  assertTherapistAccessToChild,
+  sessionRole,
+} from "./phase4Middleware";
+import { assertOwnsChild } from "./security/authMiddleware";
+import {
+  acceptInviteBodySchema,
+  acceptInviteResponseSchema,
+  acknowledgeBodySchema,
+  crisisEventListResponseSchema,
+  crisisTransitionResponseSchema,
+  escalateBodySchema,
+  resolveBodySchema,
+  sendInviteBodySchema,
+  sendInviteResponseSchema,
+  sosBodySchema,
+  therapistChildrenResponseSchema,
+  therapistExportResponseSchema,
+  therapistSummaryResponseSchema,
+  VERSION_CRISIS,
+  VERSION_INVITE,
+  VERSION_THERAPIST_SUMMARY,
+} from "@shared/behavior/phase4Schemas";
+import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisisCopy";
+import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schema";
+import { deliverCrisisAlert } from "./crisisAlerts";
+import {
+  evaluateCrisisTriggers,
+  persistNewCrisisTriggers,
+  SUPPRESSION_AFTER_RESOLUTION,
+} from "./crisisEngine";
+import { sendTherapistInviteEmail } from "./crisisEmail";
+import { loadBehaviorRecommendations } from "./behaviorPhase3";
+import { computeAdherence7d, computeFrequencyTrend } from "@shared/behavior/outcomes";
+import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
+import { getRuntimeSessionStore } from "./sessionStore";
+import { addDays, toISODate } from "@shared/behavior/primitives";
+
+type AuthReq = Request & { sessionUser: { id: number; email: string; name: string; role?: string } };
+
+function apiErr(res: Response, status: number, code: string, message: string, extra?: Record<string, unknown>) {
+  res.status(status).json({ error: { code, message, ...extra } });
+}
+
+function requireAuth(req: Request, res: Response): req is AuthReq {
+  if (!req.sessionUser) {
+    res.status(401).json({ message: "Not signed in" });
+    return false;
+  }
+  return true as boolean;
+}
+
+function serializeCrisisEvent(event: CrisisEvent) {
+  const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
+  return {
+    id: event.id,
+    childId: event.childId,
+    triggerType: event.triggerType,
+    severity: event.severity,
+    status: event.status,
+    triggerPayload: payload,
+    firedAt: new Date(event.firedAt as Date).toISOString(),
+    acknowledgedAt: event.acknowledgedAt ? new Date(event.acknowledgedAt as Date).toISOString() : null,
+    escalatedAt: event.escalatedAt ? new Date(event.escalatedAt as Date).toISOString() : null,
+    resolvedAt: event.resolvedAt ? new Date(event.resolvedAt as Date).toISOString() : null,
+    resolutionNote: event.resolutionNote ?? null,
+    title: crisisEventTitle(event.triggerType, event.severity),
+    description: crisisEventDescription(event.triggerType, payload),
+  };
+}
+
+const VALID_TRANSITIONS: Record<CrisisStatus, CrisisStatus[]> = {
+  open: ["acknowledged", "resolved"],
+  acknowledged: ["escalated", "resolved"],
+  escalated: ["resolved"],
+  resolved: [],
+};
+
+async function buildTherapistSummary(storage: IStorage, therapistId: number, childId: number) {
+  const link = await storage.getTherapistChildLink(therapistId, childId);
+  if (!link || link.status !== "active") return null;
+
+  const child = await storage.getChildProfile(childId);
+  if (!child) return null;
+
+  const recs = await loadBehaviorRecommendations(storage, childId, 28);
+  const carePlanItems = await storage.listCarePlanItems(childId);
+  const completions = await storage.getCompletionsSince(childId, addDays(new Date(), -28));
+  const abcEvents = await storage.listBehaviorEvents(childId, { limit: 200 });
+  const assessment = await storage.getLatestSkillAssessment(childId);
+  const crises = await storage.listCrisisEventsForChild(childId);
+
+  const adherence = computeAdherence7d(
+    completions.map((c) => ({
+      interventionId: c.interventionId as any,
+      completedAt: new Date(c.completedAt as Date),
+    })),
+    recs.recommendations,
+  );
+
+  const frequencyTrend = computeFrequencyTrend(
+    abcEvents.map((e) => ({
+      occurredAt: new Date(e.occurredAt as Date),
+      severity: e.severity as "low" | "medium" | "high",
+    })),
+    new Date(),
+    4,
+  );
+
+  const snapshots = await storage.listOutcomeSnapshots(childId, 20);
+  const patternFirstSeen = new Map<string, string | null>();
+  for (const p of recs.patterns) {
+    const snap = snapshots.find((s) => (s.patternIds ?? []).includes(p.patternId));
+    patternFirstSeen.set(p.patternId, snap ? new Date(snap.snapshotAt as Date).toISOString() : null);
+  }
+
+  return therapistSummaryResponseSchema.parse({
+    schemaVersion: VERSION_THERAPIST_SUMMARY,
+    childId,
+    computedAt: new Date().toISOString(),
+    accessGrantedAt: new Date(link.grantedAt as Date).toISOString(),
+    accessExpiresAt: link.expiresAt ? new Date(link.expiresAt as Date).toISOString() : null,
+    childProfile: {
+      displayName: child.name,
+      ageMonths: null,
+      spectrumProfile: null,
+    },
+    activePatterns: recs.patterns.map((p) => ({
+      patternId: p.patternId,
+      severity: p.severity,
+      confidence: p.confidence,
+      title: p.title,
+      summary: p.summary,
+      firstSeenAt: patternFirstSeen.get(p.patternId) ?? null,
+    })),
+    carePlanItems: carePlanItems.map((item) => ({
+      id: item.id,
+      goalText: item.goalText,
+      status: item.status,
+      source: item.source ?? "manual",
+      interventionId: item.interventionId ?? null,
+      appliedAt: item.appliedAt ? new Date(item.appliedAt as Date).toISOString() : null,
+      reviewDate: item.reviewDate ?? null,
+    })),
+    adherence28d: {
+      rate: adherence.rate,
+      completedCount: adherence.completedCount,
+      recommendedCount: adherence.recommendedCount,
+      dataQualityNote: adherence.dataQualityNote,
+    },
+    frequencyTrend: {
+      weeks: frequencyTrend.weeks,
+      direction: frequencyTrend.direction,
+      sufficientData: frequencyTrend.sufficientData,
+    },
+    openCrisisEvents: crises
+      .filter((e) => e.status !== "resolved")
+      .map((e) => ({
+        id: e.id,
+        triggerType: e.triggerType,
+        severity: e.severity,
+        firedAt: new Date(e.firedAt as Date).toISOString(),
+        status: e.status as "open" | "acknowledged" | "escalated",
+        title: crisisEventTitle(e.triggerType, e.severity),
+        description: crisisEventDescription(e.triggerType, (e.triggerPayload ?? {}) as Record<string, unknown>),
+      })),
+    latestAssessmentSummary: assessment?.aiSummary ?? null,
+  });
+}
+
+export function registerPhase4Routes(app: Express, storage: IStorage): void {
+  const sessionStore = getRuntimeSessionStore();
+
+  // ── Caregiver: invites ─────────────────────────────────────────────────────
+  app.post("/api/therapist/invites", async (req, res) => {
+    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
+    const parsed = sendInviteBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
+    }
+
+    const child = await storage.getChildProfile(parsed.data.childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child profile not found.");
+    if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+
+    const { token, tokenHash } = generateInviteToken();
+    const expiresAt = addDays(new Date(), parsed.data.expiresInDays);
+    const invite = await storage.createTherapistInvite({
+      token,
+      tokenHash,
+      caregiverId: req.sessionUser.id,
+      childId: parsed.data.childId,
+      inviteeEmail: parsed.data.email,
+      expiresAt,
+    });
+
+    const baseUrl = (process.env.PUBLIC_APP_URL ?? "http://localhost:5000").replace(/\/$/, "");
+    const inviteUrl = `${baseUrl}/dashboard/therapist/accept?token=${token}`;
+    sendTherapistInviteEmail({
+      to: parsed.data.email,
+      childName: child.name,
+      caregiverName: req.sessionUser.name,
+      inviteUrl,
+      expiresAt,
+    }).catch((e) => console.error("[therapist/invites] email failed", e));
+
+    res.status(201).json(
+      sendInviteResponseSchema.parse({
+        schemaVersion: VERSION_INVITE,
+        inviteId: invite.id,
+        inviteeEmail: invite.inviteeEmail,
+        expiresAt: expiresAt.toISOString(),
+        status: "pending",
+      }),
+    );
+  });
+
+  app.get("/api/therapist/invites", async (req, res) => {
+    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
+    const childId = req.query.childId ? Number(req.query.childId) : undefined;
+    const invites = await storage.listTherapistInvites(req.sessionUser.id, childId);
+    res.json({ invites });
+  });
+
+  app.delete("/api/therapist/invites/:inviteId", async (req, res) => {
+    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
+    const inviteId = Number(req.params.inviteId);
+    const invite = await storage.getTherapistInviteById(inviteId);
+    if (!invite || invite.caregiverId !== req.sessionUser.id) {
+      return apiErr(res, 403, "FORBIDDEN", "Invite not found.");
+    }
+    await storage.updateTherapistInvite(inviteId, {
+      status: "revoked",
+      revokedAt: new Date(),
+      revokedBy: req.sessionUser.id,
+    });
+    const link = await storage.getTherapistChildLink(invite.therapistId ?? 0, invite.childId);
+    if (link && link.inviteId === inviteId) {
+      await storage.revokeTherapistLink(link.id, req.sessionUser.id);
+    }
+    res.json({ ok: true });
+  });
+
+  app.post("/api/therapist/invites/accept", async (req, res) => {
+    const parsed = acceptInviteBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
+    }
+
+    const tokenHash = createHash("sha256").update(parsed.data.token).digest("hex");
+    const invite = await storage.getTherapistInviteByTokenHash(tokenHash);
+    if (!invite || !verifyInviteToken(parsed.data.token, invite.tokenHash)) {
+      return apiErr(res, 422, "INVALID_TOKEN", "Invite token is invalid.");
+    }
+    if (invite.status !== "pending") {
+      return apiErr(res, 422, "INVALID_TOKEN", `Invite is ${invite.status}.`);
+    }
+    if (new Date(invite.expiresAt as Date) < new Date()) {
+      await storage.updateTherapistInvite(invite.id, { status: "expired" });
+      return apiErr(res, 422, "EXPIRED_TOKEN", "Invite has expired.");
+    }
+
+    let therapist = await storage.getUserByEmail(invite.inviteeEmail);
+    if (therapist) {
+      if (therapist.role !== "therapist") {
+        return apiErr(res, 409, "ROLE_CONFLICT", "This email belongs to a caregiver account.");
+      }
+    } else {
+      if (!parsed.data.password) {
+        return apiErr(res, 400, "VALIDATION_ERROR", "password is required for new accounts.");
+      }
+      therapist = await storage.createUser({
+        email: invite.inviteeEmail,
+        passwordHash: hashPassword(parsed.data.password),
+        name: parsed.data.displayName ?? "Therapist",
+        role: "therapist",
+        displayTitle: parsed.data.displayTitle ?? null,
+        organization: parsed.data.organization ?? null,
+      } as any);
+    }
+
+    const accessExpiresAt = addDays(new Date(), 365);
+    const link = await storage.createTherapistChildLink({
+      therapistId: therapist!.id,
+      childId: invite.childId,
+      caregiverId: invite.caregiverId,
+      inviteId: invite.id,
+      expiresAt: accessExpiresAt,
+    });
+
+    await storage.updateTherapistInvite(invite.id, {
+      status: "accepted",
+      acceptedAt: new Date(),
+      therapistId: therapist!.id,
+    });
+
+    const session = await sessionStore.createSession({
+      id: therapist!.id,
+      email: therapist!.email,
+      name: therapist!.name,
+      role: "therapist",
+    });
+    res.cookie(sessionStore.cookieName, session.token, {
+      httpOnly: true,
+      secure: process.env.NODE_ENV === "production",
+      sameSite: "lax",
+      maxAge: sessionStore.defaultMaxAgeMs,
+      path: "/",
+    });
+
+    res.json(
+      acceptInviteResponseSchema.parse({
+        schemaVersion: VERSION_INVITE,
+        therapistId: therapist!.id,
+        childId: invite.childId,
+        linkId: link.id,
+        grantedAt: new Date(link.grantedAt as Date).toISOString(),
+        expiresAt: link.expiresAt ? new Date(link.expiresAt as Date).toISOString() : null,
+      }),
+    );
+  });
+
+  // ── Therapist read-only ────────────────────────────────────────────────────
+  app.get("/api/therapist/children", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const links = await storage.listTherapistChildLinksForTherapist(req.sessionUser.id);
+    const children = [];
+    for (const link of links.filter((l) => l.status === "active")) {
+      const child = await storage.getChildProfile(link.childId);
+      if (!child) continue;
+      if (link.expiresAt && new Date(link.expiresAt as Date) < new Date()) continue;
+      children.push({
+        childId: link.childId,
+        displayName: child.name,
+        grantedAt: new Date(link.grantedAt as Date).toISOString(),
+        expiresAt: link.expiresAt ? new Date(link.expiresAt as Date).toISOString() : null,
+      });
+    }
+    res.json(therapistChildrenResponseSchema.parse({ schemaVersion: VERSION_THERAPIST_SUMMARY, children }));
+  });
+
+  app.get("/api/therapist/children/:childId/summary", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const childId = Number(req.params.childId);
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
+    if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
+    res.json(summary);
+  });
+
+  app.get("/api/therapist/children/:childId/trends", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const childId = Number(req.params.childId);
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
+    if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
+    res.json({
+      frequencyTrend: summary.frequencyTrend,
+      activePatterns: summary.activePatterns,
+    });
+  });
+
+  app.get("/api/therapist/children/:childId/adherence", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const childId = Number(req.params.childId);
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
+    if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
+    res.json({ adherence28d: summary.adherence28d });
+  });
+
+  app.get("/api/therapist/children/:childId/sessions", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const childId = Number(req.params.childId);
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    const logs = await storage.getSessionLogs(childId, { limit: 100 });
+    res.json({ logs, total: logs.length });
+  });
+
+  app.get("/api/therapist/children/:childId/export", async (req, res) => {
+    if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
+    const childId = Number(req.params.childId);
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    const child = await storage.getChildProfile(childId);
+    const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
+    if (!child || !summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
+
+    const abcEvents = await storage.listBehaviorEvents(childId, { limit: 200 });
+    const completions = await storage.getCompletionsSince(childId, addDays(new Date(), -28));
+    const logs = await storage.getSessionLogs(childId, { limit: 200 });
+    const recs = await loadBehaviorRecommendations(storage, childId, 28);
+
+    res.json(
+      therapistExportResponseSchema.parse({
+        schemaVersion: "1.0.0",
+        exportedAt: new Date().toISOString(),
+        exportedBy: { therapistId: req.sessionUser.id, displayName: req.sessionUser.name },
+        child: { displayName: child.name, ageMonths: null },
+        windowDays: 28,
+        activePatterns: recs.patterns.map((p) => ({
+          patternId: p.patternId,
+          severity: p.severity,
+          title: p.title,
+          summary: p.summary,
+          evidence: {
+            count: p.evidence.count,
+            threshold: p.evidence.threshold ?? 0,
+            windowDays: p.evidence.windowDays,
+          },
+        })),
+        carePlanItems: summary.carePlanItems,
+        abcEvents: abcEvents.map((e) => ({
+          occurredAt: new Date(e.occurredAt as Date).toISOString(),
+          antecedent: e.antecedent,
+          behavior: e.behavior,
+          consequence: e.consequence,
+          severity: e.severity,
+          contextTags: (e.contextTags as string[]) ?? [],
+        })),
+        adherence28d: summary.adherence28d,
+        completions: completions.map((c) => ({
+          interventionId: c.interventionId,
+          title:
+            INTERVENTION_CATALOG[c.interventionId as keyof typeof INTERVENTION_CATALOG]?.title ??
+            c.interventionId,
+          completedAt: new Date(c.completedAt as Date).toISOString(),
+          source: c.source as "manual" | "inferred",
+        })),
+        sessionSummary: {
+          totalSessions: logs.length,
+          avgDurationMins: null,
+          communicationTaps: logs.filter((l) => l.eventType === "communication").length,
+          regulationRequests: 0,
+        },
+      }),
+    );
+  });
+
+  // ── Crisis ─────────────────────────────────────────────────────────────────
+  app.post("/api/crisis/sos", async (req, res) => {
+    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
+    const parsed = sosBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
+    }
+
+    const childId =
+      parsed.data.childId ??
+      (req as AuthReq & { defaultChildId?: number }).defaultChildId;
+    if (childId == null) return apiErr(res, 400, "VALIDATION_ERROR", "childId required.");
+
+    const child = await storage.getChildProfile(childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
+    if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+
+    const existing = await storage.getOpenCrisisEvent(childId, "caregiver_sos");
+    if (existing) {
+      return res.status(200).json({
+        schemaVersion: VERSION_CRISIS,
+        eventId: existing.id,
+        status: existing.status,
+        firedAt: new Date(existing.firedAt as Date).toISOString(),
+        isDuplicate: true,
+        message: "An SOS alert is already open for this child.",
+      });
+    }
+
+    const recs = await loadBehaviorRecommendations(storage, childId, 28);
+    const hasActionPattern = recs.patterns.some((p) => p.severity === "action");
+    const severity = hasActionPattern ? "critical" : "urgent";
+
+    const event = await storage.insertCrisisEvent({
+      childId,
+      triggerType: "caregiver_sos",
+      severity,
+      triggerPayload: {
+        note: parsed.data.note ?? null,
+        triggeredAt: new Date().toISOString(),
+      },
+    });
+
+    deliverCrisisAlert(event, storage).catch((e) => console.error("[sos] alert delivery", e));
+
+    res.status(201).json({
+      schemaVersion: VERSION_CRISIS,
+      eventId: event.id,
+      severity: event.severity,
+      status: event.status,
+      firedAt: new Date(event.firedAt as Date).toISOString(),
+      isDuplicate: false,
+      message: "SOS alert created. Caregivers and linked therapists have been notified.",
+    });
+  });
+
+  app.get("/api/crisis/events", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const childId = req.query.childId ? Number(req.query.childId) : null;
+    if (childId == null) return apiErr(res, 400, "VALIDATION_ERROR", "childId query required.");
+
+    const child = await storage.getChildProfile(childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
+
+    if (sessionRole(req) === "caregiver") {
+      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+    } else {
+      if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    }
+
+    const all = await storage.listCrisisEventsForChild(childId);
+    const open = all.filter((e) => e.status !== "resolved").map(serializeCrisisEvent);
+    const thirtyDaysAgo = Date.now() - 30 * 86_400_000;
+    const recent = all
+      .filter((e) => e.status === "resolved" && new Date(e.firedAt as Date).getTime() >= thirtyDaysAgo)
+      .slice(0, 10)
+      .map(serializeCrisisEvent);
+
+    res.json(crisisEventListResponseSchema.parse({ schemaVersion: VERSION_CRISIS, childId, open, recent }));
+  });
+
+  const transition =
+    (targetStatus: CrisisStatus, bodySchema: z.ZodTypeAny, afterResolve?: boolean) =>
+    async (req: Request, res: Response) => {
+      if (!requireAuth(req, res)) return;
+      const eventId = Number(req.params.id);
+      const parsed = bodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
+      }
+
+      const event = await storage.getCrisisEvent(eventId);
+      if (!event) return apiErr(res, 404, "NOT_FOUND", "Crisis event not found.");
+
+      const child = await storage.getChildProfile(event.childId);
+      if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
+
+      if (sessionRole(req) === "caregiver") {
+        if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+      } else {
+        if (!(await assertTherapistAccessToChild(req.sessionUser.id, event.childId, storage, res))) return;
+      }
+
+      const allowed = VALID_TRANSITIONS[event.status as CrisisStatus];
+      if (!allowed.includes(targetStatus)) {
+        return apiErr(res, 409, "INVALID_TRANSITION", `Cannot transition from ${event.status} to ${targetStatus}.`, {
+          currentStatus: event.status,
+          allowedTransitions: allowed,
+        });
+      }
+
+      const now = new Date();
+      const fields: Parameters<IStorage["updateCrisisEventStatus"]>[1] = { status: targetStatus };
+      const payload = { ...(event.triggerPayload as Record<string, unknown>) };
+
+      if (targetStatus === "acknowledged") {
+        fields.acknowledgedAt = now;
+        fields.acknowledgedBy = req.sessionUser.id;
+        if (parsed.data?.note) payload.acknowledgeNote = parsed.data.note;
+      }
+      if (targetStatus === "escalated") {
+        fields.escalatedAt = now;
+        fields.escalatedBy = req.sessionUser.id;
+        payload.escalation = parsed.data;
+        fields.triggerPayload = payload;
+      }
+      if (targetStatus === "resolved") {
+        fields.resolvedAt = now;
+        fields.resolvedBy = req.sessionUser.id;
+        fields.resolutionNote = parsed.data?.resolutionNote ?? null;
+      }
+
+      const updated = await storage.updateCrisisEventStatus(eventId, fields);
+
+      let suppressedUntil: Date | null = null;
+      if (afterResolve) {
+        const hours = SUPPRESSION_AFTER_RESOLUTION[event.triggerType as CrisisTriggerType];
+        suppressedUntil = new Date(now.getTime() + hours * 3_600_000);
+        await storage.upsertCrisisSuppressionRule({
+          childId: event.childId,
+          triggerType: event.triggerType as CrisisTriggerType,
+          suppressedUntil,
+          createdByEvent: event.id,
+        });
+      }
+
+      res.json(
+        crisisTransitionResponseSchema.parse({
+          schemaVersion: VERSION_CRISIS,
+          eventId: updated.id,
+          previousStatus: event.status,
+          newStatus: targetStatus,
+          transitionedAt: now.toISOString(),
+          transitionedBy: req.sessionUser.id,
+          suppressedUntil: suppressedUntil?.toISOString() ?? null,
+        }),
+      );
+    };
+
+  app.post("/api/crisis/events/:id/acknowledge", transition("acknowledged", acknowledgeBodySchema));
+  app.post("/api/crisis/events/:id/escalate", transition("escalated", escalateBodySchema));
+  app.post("/api/crisis/events/:id/resolve", transition("resolved", resolveBodySchema, true));
+}
+
+export async function runCrisisEvaluationForChild(storage: IStorage, childId: number): Promise<number> {
+  const result = await evaluateCrisisTriggers({ childId }, storage);
+  return persistNewCrisisTriggers(childId, result, storage, (event) => deliverCrisisAlert(event, storage));
+}
+
+export async function runCrisisSweep(storage: IStorage): Promise<void> {
+  console.log("[crisis-sweep] starting");
+  try {
+    const activeChildIds = await storage.getActiveChildIdsForCrisisSweep(30);
+    let fired = 0;
+    for (const childId of activeChildIds) {
+      try {
+        fired += await runCrisisEvaluationForChild(storage, childId);
+      } catch (e) {
+        console.error(`[crisis-sweep] child ${childId} failed`, e);
+      }
+    }
+    console.log(`[crisis-sweep] complete — ${activeChildIds.length} children, ${fired} new event(s)`);
+  } catch (e) {
+    console.error("[crisis-sweep] failed", e);
+  }
+}

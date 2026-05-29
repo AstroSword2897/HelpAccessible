@@ -106,7 +106,7 @@ export const COMMUNICATION_CARD_COPY: Record<
     color: "bg-amber-400",
     shadowColor: "shadow-amber-500/35",
     aslPath: "sick",
-    iconClassName: "text-foreground",
+    iconClassName: "text-white",
   },
   help: {
     defaultLabel: "HELP ME",

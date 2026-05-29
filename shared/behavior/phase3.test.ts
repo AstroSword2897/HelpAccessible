@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { MemoryStorage } from "../../server/storage";
+import { carePlanPatchFromRecommendations } from "./carePlanPatch";
+import { evaluateInterventionRecommendations } from "./interventionRules";
+import { computeBehaviorRecommendations } from "./recommendations";
+import { computeAdherence7d } from "./outcomes";
+import type { RankedIntervention } from "./interventionRules";
+import type { BehaviorEvent } from "../schema";
+
+const FIXED = new Date("2026-05-28T12:00:00.000Z");
+
+function makeRec(interventionId: string, rank: number): RankedIntervention {
+  return {
+    interventionId: interventionId as RankedIntervention["interventionId"],
+    rank,
+    effectivePriority: rank * 10,
+    title: interventionId,
+    caregiverAction: "Do it",
+    href: "/child",
+    triggeredByPatterns: ["SEVERITY_RISING"],
+    trace: [
+      {
+        ruleId: `SEVERITY_RISING→${interventionId}`,
+        patternId: "SEVERITY_RISING",
+        interventionId: interventionId as RankedIntervention["interventionId"],
+        message: "test",
+      },
+    ],
+  };
+}
+
+function abc(partial: Partial<BehaviorEvent> & Pick<BehaviorEvent, "id" | "occurredAt">): BehaviorEvent {
+  return {
+    childId: 1,
+    antecedent: "noise",
+    behavior: "covering ears",
+    consequence: "quiet space",
+    severity: "high",
+    contextTags: [],
+    notes: null,
+    createdAt: partial.occurredAt,
+    ...partial,
+  };
+}
+
+describe("carePlanPatchFromRecommendations", () => {
+  it("appends deterministic goal text for known interventions", () => {
+    const result = carePlanPatchFromRecommendations([makeRec("ENABLE_REGULATION_MODE", 1)], [], {
+      now: FIXED,
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.append[0].interventionId).toBe("ENABLE_REGULATION_MODE");
+    expect(result.value.append[0].goalText).toContain("regulation");
+  });
+
+  it("skips already-active intervention", () => {
+    const result = carePlanPatchFromRecommendations(
+      [makeRec("ENABLE_REGULATION_MODE", 1)],
+      [
+        {
+          id: 1,
+          interventionId: "ENABLE_REGULATION_MODE",
+          status: "active",
+          appliedAt: FIXED,
+          source: "rule_engine",
+        },
+      ],
+      { now: FIXED },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.append).toHaveLength(0);
+    expect(result.value.skip[0].reason).toBe("within_cooldown");
+  });
+});
+
+describe("storage cross-child isolation", () => {
+  it("appendCarePlanItems does not affect other children", async () => {
+    const storage = new MemoryStorage();
+    await storage.appendCarePlanItems(1, [
+      {
+        goalText: "Test goal",
+        interventionId: "ENABLE_REGULATION_MODE",
+        sourcePatternId: "SEVERITY_RISING",
+        sourceRuleId: "SEVERITY_RISING→ENABLE_REGULATION_MODE",
+        reviewDate: FIXED,
+        status: "active",
+        source: "rule_engine",
+        goalTextVersion: "1.0.0",
+      },
+    ]);
+    const child2 = await storage.listCarePlanItems(2);
+    expect(child2).toHaveLength(0);
+  });
+
+  it("completions are child-scoped", async () => {
+    const storage = new MemoryStorage();
+    await storage.recordInterventionCompletion(1, {
+      interventionId: "ENABLE_REGULATION_MODE",
+      completedAt: FIXED,
+    });
+    const child2 = await storage.getLastCompletionsByChild(2);
+    expect(Object.keys(child2)).toHaveLength(0);
+  });
+});
+
+describe("cooldown activation", () => {
+  it("suppresses completed intervention on next evaluation", async () => {
+    const storage = new MemoryStorage();
+    const events: BehaviorEvent[] = [
+      abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" }),
+      abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high" }),
+      abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
+    ];
+
+    const before = computeBehaviorRecommendations({
+      childId: 1,
+      behaviorEvents: events,
+      tabletEvents: [],
+      now: FIXED,
+    });
+
+    expect(before.recommendations.some((r) => r.interventionId === "ENABLE_REGULATION_MODE")).toBe(true);
+
+    await storage.recordInterventionCompletion(1, {
+      interventionId: "ENABLE_REGULATION_MODE",
+      completedAt: new Date("2026-05-28T10:00:00Z"),
+    });
+
+    const last = await storage.getLastCompletionsByChild(1);
+    const after = computeBehaviorRecommendations({
+      childId: 1,
+      behaviorEvents: events,
+      tabletEvents: [],
+      now: FIXED,
+      engineContext: {
+        lastCompletedAtByIntervention: Object.fromEntries(
+          Object.entries(last).map(([k, v]) => [k, v.toISOString()]),
+        ),
+      },
+    });
+
+    expect(
+      after.suppressed.some(
+        (s) => s.interventionId === "ENABLE_REGULATION_MODE" && s.reason === "cooldown",
+      ),
+    ).toBe(true);
+    expect(after.recommendations.some((r) => r.interventionId === "ENABLE_REGULATION_MODE")).toBe(false);
+  });
+});
+
+describe("escalation boost", () => {
+  it("lowers effective priority after 3 recommendations with 0 completions", () => {
+    const patterns = [
+      {
+        patternId: "SEVERITY_RISING" as const,
+        severity: "action" as const,
+        confidence: 0.9,
+        evidence: [],
+        summary: "test",
+      },
+    ];
+    const without = evaluateInterventionRecommendations({ patterns });
+    const withEscalation = evaluateInterventionRecommendations({
+      patterns,
+      context: {
+        recommendationCountsSince28d: { ENABLE_REGULATION_MODE: 3 },
+        completionCountsSince28d: { ENABLE_REGULATION_MODE: 0 },
+      },
+    });
+    const before = without.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+    const after = withEscalation.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+    expect(before).toBeDefined();
+    expect(after).toBeDefined();
+    expect(after!.effectivePriority).toBeLessThan(before!.effectivePriority);
+  });
+});
+
+describe("computeAdherence7d", () => {
+  it("caps rate at 1.0", () => {
+    const recs = [makeRec("ENABLE_REGULATION_MODE", 1)];
+    const completions = [
+      { interventionId: "ENABLE_REGULATION_MODE", completedAt: FIXED },
+      { interventionId: "ENABLE_REGULATION_MODE", completedAt: FIXED },
+    ];
+    const result = computeAdherence7d(completions, recs);
+    expect(result.rate).toBeLessThanOrEqual(1);
+    expect(result.recommendedCount).toBe(1);
+  });
+});

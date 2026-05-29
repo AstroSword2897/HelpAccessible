@@ -2,7 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 
 const AUTH_ME_KEY = ["auth", "me"] as const;
 
-export type AuthUser = { id: number; email: string; name: string };
+export type AuthUser = { id: number; email: string; name: string; role?: "caregiver" | "therapist" };
 export type AuthMe = {
   user: AuthUser;
   children: { id: number; name: string }[];

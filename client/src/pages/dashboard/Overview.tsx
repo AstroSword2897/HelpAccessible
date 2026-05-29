@@ -3,9 +3,19 @@ import { useSessionLogs } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
+import { useSkillAssessment } from "@/hooks/use-skill-assessment";
+import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
+import {
+  useApplyCarePlanRecommendations,
+  useBehaviorOutcomes,
+  useCompleteIntervention,
+} from "@/hooks/use-behavior-phase3";
+import { useToast } from "@/hooks/use-toast";
+import { CrisisBanner } from "@/components/CrisisBanner";
+import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
-import { Activity, MessageSquare, Target, Clock, BrainCircuit, ShieldCheck } from "lucide-react";
+import { Activity, MessageSquare, Target, Clock, BrainCircuit, ListChecks, CheckCircle2, LifeBuoy } from "lucide-react";
 import { format, subDays } from "date-fns";
 
 export default function Overview() {
@@ -13,8 +23,15 @@ export default function Overview() {
   const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId });
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
+  const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
+  const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  const { data: outcomes } = useBehaviorOutcomes(activeChildId);
+  const applyRecommendations = useApplyCarePlanRecommendations();
+  const completeIntervention = useCompleteIntervention();
+  const { toast } = useToast();
+  const triggerSos = useTriggerSos();
 
-  if (logsLoading || profileLoading || adaptiveLoading) {
+  if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || recommendationsLoading) {
     return (
       <DashboardLayout>
         <div className="flex h-[50vh] items-center justify-center">
@@ -74,6 +91,101 @@ export default function Overview() {
     ? format(new Date(logs[0].createdAt || Date.now()), "MMM d")
     : "No sessions yet";
 
+  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const createdAtMs = (value: unknown): number => {
+    const ms = new Date(String(value ?? "")).getTime();
+    return Number.isFinite(ms) ? ms : 0;
+  };
+
+  const recentCommunicationCount = communicationLogs.filter((l) => createdAtMs(l.createdAt) >= sevenDaysAgoMs).length;
+  const recentPromptCount = promptLogs.filter((l) => createdAtMs(l.createdAt) >= sevenDaysAgoMs).length;
+
+  const supportTierMap: Record<number, { title: string; hint: string }> = {
+    1: { title: "Requiring support — minimal", hint: "Focus on maintaining independence and rewarding new skills." },
+    2: { title: "Requiring substantial support", hint: "Use consistent structure and supportive prompts." },
+    3: { title: "Requiring very substantial support", hint: "Aim for highly structured steps and clear sensory access supports." },
+  };
+
+  const domainLabel: Record<string, string> = {
+    communication: "communication and requesting",
+    social: "social interaction",
+    adaptive: "daily routine flexibility",
+    play: "engagement and motivation",
+    physical: "movement and sensory-motor access",
+    advanced: "executive function and readiness",
+  };
+
+  const lowestDomain = (() => {
+    const scores = assessment?.domainScores;
+    if (!scores) return null;
+    const entries = Object.entries(scores) as Array<[keyof typeof scores, number]>;
+    const normalized = entries
+      .filter(([, v]) => typeof v === "number")
+      .sort((a, b) => a[1] - b[1])[0];
+    if (!normalized) return null;
+    const [k, v] = normalized;
+    return { key: String(k), score: v };
+  })();
+
+  const whyText = (() => {
+    if (!assessment) return "Run the assessment to tailor the tablet and generate a focused weekly plan.";
+    const tier = supportTierMap[assessment.supportLevel] ?? supportTierMap[2];
+    if (!lowestDomain) return `${tier.title}. Complete this week’s first practice step in the tablet.`;
+    return `${tier.title}. Most support is needed in ${domainLabel[lowestDomain.key] ?? lowestDomain.key}. This week, start with the tablet actions that strengthen that area.`;
+  })();
+
+  const actions: Array<{ href: string; title: string; description: string }> = [];
+
+  if (!assessment) {
+    actions.push({
+      href: "/assessment",
+      title: "Run the skill assessment",
+      description: "So the tablet supports match your child’s current profile.",
+    });
+  } else {
+    if (recentCommunicationCount < 2) {
+      actions.push({
+        href: "/child",
+        title: "Practice Talk with quick phrases",
+        description: "Use the Talk buttons to capture communication opportunities (aim for 2–3 uses this week).",
+      });
+    }
+
+    const canLearn = Boolean(adaptiveState?.uiContract.visibleModes.includes("prompts") || adaptiveState?.uiContract.allowedActions.includes("startPrompts"));
+    if (recentPromptCount < 1 && canLearn) {
+      actions.push({
+        href: "/child",
+        title: "Start a short Learn lesson",
+        description: "Tap Learn and complete one short practice cycle tailored by the assessment.",
+      });
+    }
+
+    if (profile && assessment.recommendedComplexity !== profile.complexityLevel) {
+      actions.push({
+        href: "/dashboard/config",
+        title: "Tune tablet complexity",
+        description: `Assessment recommends complexity ${assessment.recommendedComplexity}. Apply it in Configuration.`,
+      });
+    }
+
+    if (actions.length < 3) {
+      actions.push({
+        href: "/dashboard/config",
+        title: "Review configuration",
+        description: "Confirm theme, interface type, and sensory preferences match your child’s needs.",
+      });
+    }
+  }
+
+  // When there is no session data at all, the plan should nudge activity creation.
+  if ((logs?.length ?? 0) === 0) {
+    actions.unshift({
+      href: "/child",
+      title: "Generate live tablet activity",
+      description: "Use the tablet to create communication and practice events that power this dashboard.",
+    });
+  }
+
   return (
     <DashboardLayout>
       <div className="mb-8">
@@ -82,7 +194,7 @@ export default function Overview() {
             <h1 className="text-3xl font-display font-bold text-foreground">Dashboard Overview</h1>
             <p className="text-muted-foreground mt-1">
               Session and communication activity for {profile?.name || activeChild?.name || 'your child'} — AAC use,
-              ABA practice, and engagement.
+              skill-building practice, and engagement.
             </p>
           </div>
           <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
@@ -105,7 +217,33 @@ export default function Overview() {
             </select>
           </label>
         </div>
+        {activeChildId != null && (
+          <button
+            type="button"
+            disabled={triggerSos.isPending}
+            onClick={() => {
+              triggerSos.mutate(
+                { childId: activeChildId },
+                {
+                  onSuccess: () =>
+                    toast({
+                      title: "SOS sent",
+                      description: "Care team members have been notified.",
+                    }),
+                  onError: (e) =>
+                    toast({ title: "SOS failed", description: e.message, variant: "destructive" }),
+                },
+              );
+            }}
+            className="inline-flex items-center gap-2 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm font-semibold text-destructive"
+          >
+            <LifeBuoy className="w-4 h-4" aria-hidden />
+            {triggerSos.isPending ? "Sending…" : "SOS — need help now"}
+          </button>
+        )}
       </div>
+
+      {activeChildId != null && <CrisisBanner childId={activeChildId} />}
 
       {(children.length === 0 || !logs?.length) && (
         <div className="mb-8 grid gap-4 lg:grid-cols-3">
@@ -135,6 +273,178 @@ export default function Overview() {
               <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
             </Link>
           ))}
+        </div>
+      )}
+
+      {/* Caregiver action plan */}
+      {children.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 shadow-sm hover:shadow-md transition-shadow">
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-lg font-semibold">Your weekly support plan</h2>
+              <p className="text-sm text-muted-foreground mt-1">Generated from the latest assessment and your child’s activity.</p>
+            </div>
+            {assessment?.completedAt ? (
+              <div className="text-sm text-muted-foreground">
+                Last updated:{" "}
+                {format(new Date(assessment.completedAt), "MMM d, yyyy")}
+              </div>
+            ) : (
+              <div className="text-sm text-muted-foreground">Assessment not completed yet</div>
+            )}
+          </div>
+
+          <p className="text-sm text-muted-foreground mb-5">{whyText}</p>
+
+          {assessment?.aiSummary ? (
+            <div className="mb-5 rounded-xl border border-border/60 bg-muted/30 p-4">
+              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                AI summary (saved)
+              </div>
+              <p className="text-sm text-foreground mt-2 whitespace-pre-wrap">
+                {assessment.aiSummary.length > 280 ? `${assessment.aiSummary.slice(0, 280)}…` : assessment.aiSummary}
+              </p>
+            </div>
+          ) : null}
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            {actions.slice(0, 3).map((a) => (
+              <Link
+                key={a.href + a.title}
+                href={a.href}
+                className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+              >
+                <div className="text-base font-semibold text-foreground">{a.title}</div>
+                <div className="mt-2 text-sm leading-6 text-muted-foreground">{a.description}</div>
+              </Link>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {recommendations && recommendations.recommendations.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
+          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
+            <div>
+              <h2 className="text-lg font-semibold flex items-center gap-2">
+                <ListChecks className="w-5 h-5 text-primary" aria-hidden />
+                What to do next
+              </h2>
+              <p className="text-sm text-muted-foreground mt-1">
+                Deterministic recommendations from detected patterns — every item is traceable to a rule.
+              </p>
+              {outcomes && (
+                <p className="text-sm text-muted-foreground mt-2">
+                  7-day adherence:{" "}
+                  <span className="font-semibold text-foreground">
+                    {Math.round(outcomes.adherence7d.rate * 100)}%
+                  </span>
+                  {outcomes.adherence7d.dataQualityNote ? (
+                    <span className="block text-xs mt-1">{outcomes.adherence7d.dataQualityNote}</span>
+                  ) : null}
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={applyRecommendations.isPending || activeChildId == null}
+              onClick={() => {
+                if (activeChildId == null) return;
+                applyRecommendations.mutate(
+                  { childId: activeChildId },
+                  {
+                    onSuccess: (data) => {
+                      const n = data.inserted.length;
+                      const skipped = data.skipped.length;
+                      toast({
+                        title: n > 0 ? "Added to care plan" : "Care plan unchanged",
+                        description:
+                          n > 0
+                            ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} skipped (already active or cooldown).` : "."}`
+                            : skipped > 0
+                              ? "All recommendations were already on the plan or in cooldown."
+                              : "No new goals to add.",
+                      });
+                    },
+                    onError: (e) => {
+                      toast({ title: "Could not update care plan", description: e.message, variant: "destructive" });
+                    },
+                  },
+                );
+              }}
+              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50"
+            >
+              {applyRecommendations.isPending ? "Adding…" : "Add to care plan"}
+            </button>
+          </div>
+
+          <ul className="space-y-3">
+            {recommendations.recommendations.slice(0, 3).map((rec) => (
+              <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      Priority {rec.rank} · triggered by {rec.triggeredByPatterns.join(", ")}
+                    </div>
+                    <div className="font-semibold text-foreground mt-1">{rec.title}</div>
+                    <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
+                  </div>
+                  <div className="flex flex-col sm:flex-row gap-2 shrink-0">
+                    <button
+                      type="button"
+                      disabled={completeIntervention.isPending || activeChildId == null}
+                      onClick={() => {
+                        if (activeChildId == null) return;
+                        completeIntervention.mutate(
+                          { childId: activeChildId, interventionId: rec.interventionId },
+                          {
+                            onSuccess: (data) => {
+                              toast({
+                                title: data.isDuplicate ? "Already logged" : "Marked complete",
+                                description: data.cooldownExpiresAt
+                                  ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
+                                  : "Recommendations will refresh on next load.",
+                              });
+                            },
+                            onError: (e) => {
+                              toast({
+                                title: "Could not log completion",
+                                description: e.message,
+                                variant: "destructive",
+                              });
+                            },
+                          },
+                        );
+                      }}
+                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-4 h-4" aria-hidden />
+                      Done
+                    </button>
+                    <Link
+                      href={rec.href}
+                      className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+                    >
+                      Do this
+                    </Link>
+                  </div>
+                </div>
+              </li>
+            ))}
+          </ul>
+
+          {recommendations.suppressed.length > 0 && (
+            <p className="text-xs text-muted-foreground mt-4">
+              {recommendations.suppressed.length} intervention(s) suppressed (cooldown/contraindication). See API trace for details.
+            </p>
+          )}
+        </div>
+      )}
+
+      {recommendations && recommendations.patterns.length > 0 && recommendations.recommendations.length === 0 && (
+        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground">
+          Patterns detected ({recommendations.patterns.map((p) => p.patternId).join(", ")}) but no interventions are currently
+          eligible — check suppressions or log more ABC/tablet activity.
         </div>
       )}
 
@@ -171,14 +481,6 @@ export default function Overview() {
           trend={adaptiveState
             ? `${adaptiveState.uiContract.visibleModes.join(", ")} available`
             : "No adaptive contract yet"}
-        />
-        <StatCard
-          title="Stability Index"
-          value={adaptiveState ? adaptiveState.uiContract.metrics.stabilityIndex.toFixed(2) : "N/A"}
-          icon={<ShieldCheck className="text-accent w-6 h-6" />}
-          trend={adaptiveState
-            ? `Cognitive load ${adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)}`
-            : "No adaptive metrics yet"}
         />
       </div>
 

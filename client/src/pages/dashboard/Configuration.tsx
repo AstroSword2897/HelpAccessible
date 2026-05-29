@@ -793,7 +793,7 @@ export default function Configuration() {
                 </div>
               ) : (
                 <>
-                  <div className="grid gap-4 md:grid-cols-4">
+                  <div className="grid gap-4 md:grid-cols-3">
                     <AdaptiveStat
                       label="Landscape"
                       value={adaptiveState.uiContract.landscape.replaceAll("_", " ")}
@@ -805,10 +805,6 @@ export default function Configuration() {
                     <AdaptiveStat
                       label="Max Choices"
                       value={String(adaptiveState.uiContract.maxSimultaneousChoices)}
-                    />
-                    <AdaptiveStat
-                      label="Stability"
-                      value={adaptiveState.uiContract.metrics.stabilityIndex.toFixed(2)}
                     />
                   </div>
 

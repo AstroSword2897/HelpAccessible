@@ -50,10 +50,9 @@ export default function AdaptiveExplainability() {
           </div>
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-4">
+            <div className="grid gap-4 md:grid-cols-3">
               <MetricCard label="Landscape" value={adaptiveState.uiContract.landscape.replaceAll("_", " ")} />
               <MetricCard label="Cognitive Load" value={adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)} />
-              <MetricCard label="Stability" value={adaptiveState.uiContract.metrics.stabilityIndex.toFixed(2)} />
               <MetricCard label="Choices" value={String(adaptiveState.uiContract.maxSimultaneousChoices)} />
             </div>
 

@@ -15,6 +15,7 @@ async function seedAdaptiveFixture(
     email: `${prefix}@example.com`,
     passwordHash: "hash",
     name: prefix,
+    role: "caregiver",
   });
   const child = await storage.createChildProfile({
     userId: user.id,

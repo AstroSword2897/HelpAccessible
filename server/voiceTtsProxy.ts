@@ -20,16 +20,16 @@ function appendProsodyFields(form: FormData, input: VoiceSpeakInput): void {
   if (input.emotion != null) form.append("emotion", input.emotion);
 }
 
-function buildSynthesisForm(
+async function buildSynthesisForm(
   childId: number,
   input: VoiceSpeakInput,
-): FormData | { error: string; status: number } {
+): Promise<FormData | { error: string; status: number }> {
   const text = input.text.trim();
   if (!text || text.length > MAX_TEXT) {
     return { error: "Invalid text.", status: 400 };
   }
 
-  const sample = getVoiceSample(childId);
+  const sample = await getVoiceSample(childId);
   if (!sample) {
     return {
       error: "No voice sample enrolled. Upload a reference recording in Configuration.",
@@ -60,7 +60,7 @@ export async function proxyVoiceSynthesis(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = buildSynthesisForm(args.childId, args);
+  const built = await buildSynthesisForm(args.childId, args);
   if ("error" in built) return built;
   const form = built;
 
@@ -122,7 +122,7 @@ export async function proxyVoiceSynthesisStream(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = buildSynthesisForm(args.childId, args);
+  const built = await buildSynthesisForm(args.childId, args);
   if ("error" in built) return built;
   const form = built;
 

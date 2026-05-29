@@ -9,9 +9,67 @@
  */
 import nodemailer from "nodemailer";
 import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
+import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
 
 const SUBJECT_LINK = "Reset your AuXel password";
 const SUBJECT_OTP = "Your AuXel verification code";
+
+export type PasswordResetMailProvider = "mailgun" | "smtp" | "resend" | "none";
+export type PasswordResetMailFailureReason =
+  | "missing_from"
+  | "not_configured"
+  | "provider_rejected"
+  | "request_failed";
+
+export type PasswordResetMailResult =
+  | {
+      ok: true;
+      provider: Exclude<PasswordResetMailProvider, "none">;
+      accepted: string[];
+      rejected: string[];
+      providerMessageId: string | null;
+      providerLastEvent: string | null;
+      detail: string | null;
+    }
+  | {
+      ok: false;
+      provider: PasswordResetMailProvider;
+      failureReason: PasswordResetMailFailureReason;
+      accepted: string[];
+      rejected: string[];
+      providerMessageId: string | null;
+      providerLastEvent: string | null;
+      detail: string | null;
+    };
+
+export function getPasswordResetMailServiceStatus(): {
+  configured: boolean;
+  provider: PasswordResetMailProvider;
+  reason: PasswordResetMailFailureReason | null;
+} {
+  const from = process.env.EMAIL_FROM?.trim();
+  const mailgunConfigured = isMailgunConfigured();
+  const smtpConfigured = Boolean(process.env.SMTP_URL?.trim() || process.env.SMTP_HOST?.trim());
+  const resendConfigured = Boolean(process.env.RESEND_API_KEY?.trim());
+
+  if (!from) {
+    return { configured: false, provider: "none", reason: "missing_from" };
+  }
+
+  if (mailgunConfigured) {
+    return { configured: true, provider: "mailgun", reason: null };
+  }
+
+  if (smtpConfigured) {
+    return { configured: true, provider: "smtp", reason: null };
+  }
+
+  if (resendConfigured) {
+    return { configured: true, provider: "resend", reason: null };
+  }
+
+  return { configured: false, provider: "none", reason: "not_configured" };
+}
 
 /** Full HTML5 document with UTF-8 — avoids mojibake for smart quotes / dashes in templates. */
 export function wrapUtf8EmailHtml(innerBody: string): string {
@@ -155,7 +213,7 @@ async function sendViaSmtp(
   subject: string,
   html: string,
   text: string,
-): Promise<boolean> {
+): Promise<PasswordResetMailResult> {
   const smtpUrl = process.env.SMTP_URL?.trim();
   let transporter: nodemailer.Transporter;
 
@@ -163,7 +221,18 @@ async function sendViaSmtp(
     transporter = nodemailer.createTransport(smtpUrl);
   } else {
     const host = process.env.SMTP_HOST?.trim();
-    if (!host) return false;
+    if (!host) {
+      return {
+        ok: false,
+        provider: "none",
+        failureReason: "not_configured",
+        accepted: [],
+        rejected: [],
+        providerMessageId: null,
+        providerLastEvent: null,
+        detail: "SMTP is not configured.",
+      };
+    }
     const port = Number(process.env.SMTP_PORT ?? "587");
     const secure =
       process.env.SMTP_SECURE === "true" ||
@@ -179,7 +248,7 @@ async function sendViaSmtp(
   }
 
   try {
-    await transporter.sendMail({
+    const info = await transporter.sendMail({
       from,
       to,
       subject,
@@ -187,10 +256,56 @@ async function sendViaSmtp(
       text,
       encoding: "utf-8",
     });
-    return true;
+    const accepted = info.accepted.map(String);
+    const rejected = info.rejected.map(String);
+    if (rejected.length > 0) {
+      return {
+        ok: false,
+        provider: "smtp",
+        failureReason: "provider_rejected",
+        accepted,
+        rejected,
+        providerMessageId: info.messageId ?? null,
+        providerLastEvent: null,
+        detail: typeof info.response === "string" ? info.response : null,
+      };
+    }
+    return {
+      ok: true,
+      provider: "smtp",
+      accepted,
+      rejected,
+      providerMessageId: info.messageId ?? null,
+      providerLastEvent: null,
+      detail: typeof info.response === "string" ? info.response : null,
+    };
   } catch (e) {
-    console.error("[password reset] SMTP error:", e instanceof Error ? e.message : e);
-    return false;
+    const detail = e instanceof Error ? e.message : String(e);
+    console.error("[password reset] SMTP error:", detail);
+    return {
+      ok: false,
+      provider: "smtp",
+      failureReason: "request_failed",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail,
+    };
+  }
+}
+
+async function retrieveResendLastEvent(apiKey: string, emailId: string): Promise<string | null> {
+  try {
+    const res = await fetch(`https://api.resend.com/emails/${emailId}`, {
+      method: "GET",
+      headers: { Authorization: `Bearer ${apiKey}` },
+    });
+    if (!res.ok) return null;
+    const body = (await res.json().catch(() => null)) as { last_event?: unknown } | null;
+    return typeof body?.last_event === "string" ? body.last_event : null;
+  } catch {
+    return null;
   }
 }
 
@@ -200,31 +315,80 @@ async function sendViaResend(
   subject: string,
   html: string,
   text: string,
-): Promise<boolean> {
+): Promise<PasswordResetMailResult> {
   const apiKey = process.env.RESEND_API_KEY?.trim();
-  if (!apiKey) return false;
-
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json; charset=utf-8",
-    },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject,
-      html,
-      text,
-    }),
-  });
-
-  if (!res.ok) {
-    const t = await res.text().catch(() => "");
-    console.error("[password reset] Resend error:", res.status, t);
-    return false;
+  if (!apiKey) {
+    return {
+      ok: false,
+      provider: "none",
+      failureReason: "not_configured",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail: "Resend is not configured.",
+    };
   }
-  return true;
+
+  try {
+    const res = await fetch("https://api.resend.com/emails", {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json; charset=utf-8",
+      },
+      body: JSON.stringify({
+        from,
+        to: [to],
+        subject,
+        html,
+        text,
+      }),
+    });
+
+    if (!res.ok) {
+      const t = await res.text().catch(() => "");
+      console.error("[password reset] Resend error:", res.status, t);
+      return {
+        ok: false,
+        provider: "resend",
+        failureReason: "provider_rejected",
+        accepted: [],
+        rejected: [to],
+        providerMessageId: null,
+        providerLastEvent: null,
+        detail: `${res.status} ${t}`.trim(),
+      };
+    }
+
+    const body = (await res.json().catch(() => null)) as { id?: unknown } | null;
+    const providerMessageId = typeof body?.id === "string" ? body.id : null;
+    const providerLastEvent =
+      providerMessageId != null ? await retrieveResendLastEvent(apiKey, providerMessageId) : null;
+
+    return {
+      ok: true,
+      provider: "resend",
+      accepted: [to],
+      rejected: [],
+      providerMessageId,
+      providerLastEvent,
+      detail: null,
+    };
+  } catch (e) {
+    const detail = e instanceof Error ? e.message : String(e);
+    console.error("[password reset] Resend request failed:", detail);
+    return {
+      ok: false,
+      provider: "resend",
+      failureReason: "request_failed",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail,
+    };
+  }
 }
 
 async function deliver(
@@ -233,8 +397,40 @@ async function deliver(
   subject: string,
   htmlInner: string,
   text: string,
-): Promise<boolean> {
+): Promise<PasswordResetMailResult> {
   const html = wrapUtf8EmailHtml(htmlInner);
+
+  if (isMailgunConfigured()) {
+    const result = await sendMailgunMessage({
+      from,
+      to,
+      subject,
+      html,
+      text,
+      tags: ["password_reset"],
+      variables: { purpose: "password_reset" },
+    });
+    return result.ok
+      ? {
+          ok: true,
+          provider: "mailgun",
+          accepted: result.accepted,
+          rejected: result.rejected,
+          providerMessageId: result.providerMessageId,
+          providerLastEvent: result.providerLastEvent,
+          detail: result.detail,
+        }
+      : {
+          ok: false,
+          provider: "mailgun",
+          failureReason: result.failureReason,
+          accepted: result.accepted,
+          rejected: result.rejected,
+          providerMessageId: result.providerMessageId,
+          providerLastEvent: result.providerLastEvent,
+          detail: result.detail,
+        };
+  }
 
   const smtpConfigured = Boolean(process.env.SMTP_URL?.trim() || process.env.SMTP_HOST?.trim());
   if (smtpConfigured) {
@@ -248,7 +444,16 @@ async function deliver(
   console.warn(
     "[password reset] No mail transport. Set SMTP_URL or SMTP_HOST (+ optional credentials), or RESEND_API_KEY — plus EMAIL_FROM.",
   );
-  return false;
+  return {
+    ok: false,
+    provider: "none",
+    failureReason: "not_configured",
+    accepted: [],
+    rejected: [],
+    providerMessageId: null,
+    providerLastEvent: null,
+    detail: "No mail transport is configured.",
+  };
 }
 
 function requireFrom(): string | null {
@@ -263,9 +468,20 @@ function requireFrom(): string | null {
 }
 
 /** Legacy magic-link email (still available for ops / future use). */
-export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<boolean> {
+export async function sendPasswordResetEmail(to: string, resetUrl: string): Promise<PasswordResetMailResult> {
   const from = requireFrom();
-  if (!from) return false;
+  if (!from) {
+    return {
+      ok: false,
+      provider: "none",
+      failureReason: "missing_from",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail: "EMAIL_FROM is not configured.",
+    };
+  }
   const text = `Reset your password: ${resetUrl}\n\nExpires in 1 hour.`;
   return deliver(to, from, SUBJECT_LINK, htmlLinkFragment(resetUrl), text);
 }
@@ -277,9 +493,20 @@ export async function sendPasswordResetOtpEmail(
   to: string,
   code: string,
   continueUrlAbsolute: string,
-): Promise<boolean> {
+): Promise<PasswordResetMailResult> {
   const from = requireFrom();
-  if (!from) return false;
+  if (!from) {
+    return {
+      ok: false,
+      provider: "none",
+      failureReason: "missing_from",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail: "EMAIL_FROM is not configured.",
+    };
+  }
   const mins = PASSWORD_RESET_OTP_MINUTES;
   const text = `Your AuXel verification code is ${code}. It expires in ${mins} minute(s).\n\nContinue on the website: ${continueUrlAbsolute}\n\nIf you didn’t request this, ignore this email.`;
   return deliver(

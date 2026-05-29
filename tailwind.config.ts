@@ -2,7 +2,21 @@ import type { Config } from "tailwindcss";
 
 export default {
   darkMode: ["class"],
-  content: ["./client/index.html", "./client/src/**/*.{js,jsx,ts,tsx}"],
+  content: [
+    "./client/index.html",
+    "./client/src/**/*.{js,jsx,ts,tsx}",
+    "./shared/**/*.{ts,tsx}",
+  ],
+  safelist: [
+    "bg-blue-500",
+    "bg-red-500",
+    "bg-amber-400",
+    "bg-green-500",
+    "shadow-blue-500/35",
+    "shadow-red-500/35",
+    "shadow-amber-500/35",
+    "shadow-green-500/35",
+  ],
   theme: {
     extend: {
       borderRadius: {

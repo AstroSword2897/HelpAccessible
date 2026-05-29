@@ -1,0 +1,75 @@
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { api } from "@shared/routes";
+import { apiFetch } from "@/lib/apiFetch";
+
+export function useBehaviorOutcomes(childId?: number | null, windowDays = 28) {
+  const cid = childId ?? null;
+  return useQuery({
+    queryKey: ["behaviorOutcomes", cid, windowDays],
+    queryFn: async () => {
+      const params = new URLSearchParams();
+      if (cid != null) params.set("childId", String(cid));
+      if (windowDays !== 28) params.set("windowDays", String(windowDays));
+      const qs = params.toString() ? `?${params.toString()}` : "";
+      const data = await apiFetch<unknown>(`${api.behaviorOutcomes.get.path}${qs}`, { on401: "redirect" });
+      return api.behaviorOutcomes.get.responses[200].parse(data);
+    },
+    staleTime: 30 * 1000,
+    retry: 1,
+    enabled: cid != null,
+  });
+}
+
+export function useApplyCarePlanRecommendations() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: { childId?: number; recommendationRanks?: number[] }) => {
+      const validated = api.carePlanApplyRecommendations.input.parse(body);
+      const res = await fetch(api.carePlanApplyRecommendations.path, {
+        method: api.carePlanApplyRecommendations.method,
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(validated),
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        throw new Error(json.error?.message ?? res.statusText ?? "Request failed");
+      }
+      return api.carePlanApplyRecommendations.responses[200].parse(await res.json());
+    },
+    onSuccess: (_data, vars) => {
+      const cid = vars.childId ?? null;
+      qc.invalidateQueries({ queryKey: ["behaviorRecommendations", cid] });
+      qc.invalidateQueries({ queryKey: ["behaviorOutcomes", cid] });
+    },
+  });
+}
+
+export function useCompleteIntervention() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (body: {
+      childId?: number;
+      interventionId: string;
+      notes?: string;
+    }) => {
+      const validated = api.behaviorInterventionComplete.input.parse(body);
+      const res = await fetch(api.behaviorInterventionComplete.path, {
+        method: api.behaviorInterventionComplete.method,
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify(validated),
+      });
+      if (!res.ok) {
+        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+        throw new Error(json.error?.message ?? res.statusText ?? "Request failed");
+      }
+      return api.behaviorInterventionComplete.responses[200].parse(await res.json());
+    },
+    onSuccess: (_data, vars) => {
+      const cid = vars.childId ?? null;
+      qc.invalidateQueries({ queryKey: ["behaviorRecommendations", cid] });
+      qc.invalidateQueries({ queryKey: ["behaviorOutcomes", cid] });
+    },
+  });
+}

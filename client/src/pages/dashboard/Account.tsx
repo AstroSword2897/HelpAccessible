@@ -2,11 +2,15 @@ import { useState, useEffect } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
-import { User, Key, Users, Loader2, LogOut } from "lucide-react";
+import { User, Key, Users, Loader2, LogOut, Mail } from "lucide-react";
+import { useActiveChild } from "@/hooks/use-active-child";
 
 export default function Account() {
   const { user, children, refetch, logout } = useAuth();
+  const { activeChildId } = useActiveChild();
   const { toast } = useToast();
+  const [inviteEmail, setInviteEmail] = useState("");
+  const [inviting, setInviting] = useState(false);
   const [name, setName] = useState(user?.name ?? "");
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
@@ -289,6 +293,66 @@ export default function Account() {
               )}
             </button>
           </form>
+        </section>
+
+        {/* Therapist team */}
+        <section className="rounded-2xl border border-border/50 bg-card p-6 shadow-sm mb-8">
+          <h2 className="text-lg font-semibold flex items-center gap-2 mb-2">
+            <Mail className="w-5 h-5 text-primary" aria-hidden />
+            Team — invite therapist
+          </h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Therapists get read-only access to one child&apos;s trends, care plan, and exports. They cannot edit data or
+            trigger SOS on your behalf.
+          </p>
+          <form
+            className="flex flex-wrap gap-3"
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!inviteEmail.trim() || activeChildId == null) return;
+              setInviting(true);
+              try {
+                const res = await fetch("/api/therapist/invites", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  credentials: "include",
+                  body: JSON.stringify({ childId: activeChildId, email: inviteEmail.trim() }),
+                });
+                const json = (await res.json().catch(() => ({}))) as { error?: { message?: string } };
+                if (!res.ok) throw new Error(json.error?.message ?? "Invite failed");
+                setInviteEmail("");
+                toast({ title: "Invite sent", description: "The therapist will receive an email with a secure link." });
+              } catch (err) {
+                toast({
+                  title: "Could not send invite",
+                  description: err instanceof Error ? err.message : "Invite failed",
+                  variant: "destructive",
+                });
+              } finally {
+                setInviting(false);
+              }
+            }}
+          >
+            <input
+              type="email"
+              required
+              placeholder="therapist@clinic.org"
+              value={inviteEmail}
+              onChange={(e) => setInviteEmail(e.target.value)}
+              className="flex-1 min-w-[200px] rounded-xl border-2 border-border bg-background px-4 py-2"
+              disabled={activeChildId == null}
+            />
+            <button
+              type="submit"
+              disabled={inviting || activeChildId == null}
+              className="px-4 py-2 rounded-xl font-medium bg-primary text-primary-foreground disabled:opacity-50"
+            >
+              {inviting ? <Loader2 className="w-4 h-4 animate-spin inline" /> : "Send invite"}
+            </button>
+          </form>
+          {activeChildId == null && (
+            <p className="text-xs text-muted-foreground mt-2">Select a child on the dashboard first.</p>
+          )}
         </section>
 
         {/* Sign out */}

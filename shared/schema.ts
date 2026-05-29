@@ -97,6 +97,15 @@ export type VoiceSystemSummary = {
   serverLatencyP95Ms: number | null;
   lastEventAt: Date | null;
 };
+export type MailProvider = "mailgun";
+export type MailConnectionStatus = "active" | "misconfigured" | "disabled";
+export type MailboxRole = "test_inbox" | "support" | "inbound";
+export type MailboxVisibilityScope = "global" | "user";
+export type MailSyncStatus = "idle" | "success" | "error";
+export type MailMessageDirection = "inbound" | "outbound";
+
+export const userRoleSchema = z.enum(["caregiver", "therapist"]);
+export type UserRole = z.infer<typeof userRoleSchema>;
 
 export const users = pgTable(
   "users",
@@ -105,10 +114,14 @@ export const users = pgTable(
     email: text("email").notNull().unique(),
     passwordHash: text("password_hash").notNull(),
     name: text("name").notNull().default("Caregiver"),
+    role: text("role").$type<UserRole>().notNull().default("caregiver"),
+    displayTitle: text("display_title"),
+    organization: text("organization"),
     createdAt: timestamp("created_at").defaultNow(),
   },
   (t) => ({
     usersEmailIdx: index("idx_users_email").on(t.email),
+    usersRoleIdx: index("idx_users_role").on(t.role),
   }),
 );
 
@@ -283,6 +296,227 @@ export const voiceSystemEvents = pgTable(
   }),
 );
 
+export const emailDeliveries = pgTable(
+  "email_deliveries",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "cascade" }),
+    purpose: text("purpose").notNull(),
+    provider: text("provider").notNull().default("mailgun"),
+    recipient: text("recipient").notNull(),
+    subject: text("subject").notNull(),
+    providerMessageId: text("provider_message_id"),
+    status: text("status").notNull().default("queued"),
+    failureReason: text("failure_reason"),
+    accepted: jsonb("accepted").$type<string[]>().notNull().default([]),
+    rejected: jsonb("rejected").$type<string[]>().notNull().default([]),
+    detail: text("detail"),
+    latestEventAt: timestamp("latest_event_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    emailDeliveriesUserIdIdx: index("idx_email_deliveries_user_id").on(t.userId),
+    emailDeliveriesProviderMessageIdIdx: index("idx_email_deliveries_provider_message_id").on(t.providerMessageId),
+    emailDeliveriesCreatedAtIdx: index("idx_email_deliveries_created_at").on(t.createdAt),
+  }),
+);
+
+export const emailDeliveryEvents = pgTable(
+  "email_delivery_events",
+  {
+    id: serial("id").primaryKey(),
+    deliveryId: integer("delivery_id").references(() => emailDeliveries.id, { onDelete: "set null" }),
+    provider: text("provider").notNull().default("mailgun"),
+    providerEventId: text("provider_event_id").notNull(),
+    providerMessageId: text("provider_message_id"),
+    eventType: text("event_type").notNull(),
+    recipient: text("recipient"),
+    severity: text("severity"),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    emailDeliveryEventsProviderEventUq: uniqueIndex("email_delivery_events_provider_event_unique").on(
+      t.providerEventId,
+    ),
+    emailDeliveryEventsDeliveryIdIdx: index("idx_email_delivery_events_delivery_id").on(t.deliveryId),
+    emailDeliveryEventsProviderMessageIdIdx: index("idx_email_delivery_events_provider_message_id").on(
+      t.providerMessageId,
+    ),
+    emailDeliveryEventsOccurredAtIdx: index("idx_email_delivery_events_occurred_at").on(t.occurredAt),
+  }),
+);
+
+export const mailProviderConnections = pgTable(
+  "mail_provider_connections",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    provider: text("provider").$type<MailProvider>().notNull().default("mailgun"),
+    displayName: text("display_name").notNull(),
+    externalId: text("external_id"),
+    mailboxAddress: text("mailbox_address"),
+    inboundWebhookPath: text("inbound_webhook_path"),
+    status: text("status").$type<MailConnectionStatus>().notNull().default("active"),
+    visibilityScope: text("visibility_scope").$type<MailboxVisibilityScope>().notNull().default("global"),
+    config: jsonb("config").$type<Record<string, unknown>>(),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true, mode: "date" }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mailProviderConnectionsProviderMailboxUq: uniqueIndex("mail_provider_connections_provider_mailbox_unique").on(
+      t.provider,
+      t.mailboxAddress,
+    ),
+    mailProviderConnectionsUserIdIdx: index("idx_mail_provider_connections_user_id").on(t.userId),
+    mailProviderConnectionsStatusIdx: index("idx_mail_provider_connections_status").on(t.status),
+  }),
+);
+
+export const mailboxes = pgTable(
+  "mailboxes",
+  {
+    id: serial("id").primaryKey(),
+    connectionId: integer("connection_id")
+      .notNull()
+      .references(() => mailProviderConnections.id, { onDelete: "cascade" }),
+    userId: integer("user_id").references(() => users.id, { onDelete: "set null" }),
+    role: text("role").$type<MailboxRole>().notNull().default("test_inbox"),
+    providerMailboxId: text("provider_mailbox_id"),
+    address: text("address").notNull(),
+    displayName: text("display_name"),
+    visibilityScope: text("visibility_scope").$type<MailboxVisibilityScope>().notNull().default("global"),
+    isActive: boolean("is_active").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mailboxesConnectionAddressUq: uniqueIndex("mailboxes_connection_address_unique").on(
+      t.connectionId,
+      t.address,
+    ),
+    mailboxesUserIdIdx: index("idx_mailboxes_user_id").on(t.userId),
+    mailboxesRoleIdx: index("idx_mailboxes_role").on(t.role),
+  }),
+);
+
+export const mailSyncCursors = pgTable(
+  "mail_sync_cursors",
+  {
+    id: serial("id").primaryKey(),
+    connectionId: integer("connection_id")
+      .notNull()
+      .references(() => mailProviderConnections.id, { onDelete: "cascade" }),
+    mailboxId: integer("mailbox_id").references(() => mailboxes.id, { onDelete: "cascade" }),
+    cursorType: text("cursor_type").notNull(),
+    cursorValue: text("cursor_value"),
+    syncStatus: text("sync_status").$type<MailSyncStatus>().notNull().default("idle"),
+    lastSyncedAt: timestamp("last_synced_at", { withTimezone: true, mode: "date" }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mailSyncCursorsConnectionTypeUq: uniqueIndex("mail_sync_cursors_connection_type_unique").on(
+      t.connectionId,
+      t.cursorType,
+    ),
+    mailSyncCursorsMailboxIdx: index("idx_mail_sync_cursors_mailbox_id").on(t.mailboxId),
+  }),
+);
+
+export const mailMessages = pgTable(
+  "mail_messages",
+  {
+    id: serial("id").primaryKey(),
+    connectionId: integer("connection_id")
+      .notNull()
+      .references(() => mailProviderConnections.id, { onDelete: "cascade" }),
+    mailboxId: integer("mailbox_id")
+      .notNull()
+      .references(() => mailboxes.id, { onDelete: "cascade" }),
+    provider: text("provider").$type<MailProvider>().notNull().default("mailgun"),
+    direction: text("direction").$type<MailMessageDirection>().notNull().default("inbound"),
+    providerEventId: text("provider_event_id"),
+    providerMessageId: text("provider_message_id"),
+    sourceMessageUrl: text("source_message_url"),
+    subject: text("subject"),
+    sender: text("sender"),
+    fromHeader: text("from_header"),
+    recipient: text("recipient").notNull(),
+    headers: jsonb("headers").$type<Record<string, unknown>>(),
+    bodyPlain: text("body_plain"),
+    bodyHtml: text("body_html"),
+    strippedText: text("stripped_text"),
+    rawBlobKey: text("raw_blob_key"),
+    normalizedBlobKey: text("normalized_blob_key"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mailMessagesProviderEventUq: uniqueIndex("mail_messages_provider_event_unique").on(t.providerEventId),
+    mailMessagesSourceUrlUq: uniqueIndex("mail_messages_source_url_unique").on(t.sourceMessageUrl),
+    mailMessagesMailboxIdx: index("idx_mail_messages_mailbox_id").on(t.mailboxId),
+    mailMessagesProviderMessageIdx: index("idx_mail_messages_provider_message_id").on(t.providerMessageId),
+    mailMessagesReceivedAtIdx: index("idx_mail_messages_received_at").on(t.receivedAt),
+  }),
+);
+
+export const mailAttachments = pgTable(
+  "mail_attachments",
+  {
+    id: serial("id").primaryKey(),
+    messageId: integer("message_id")
+      .notNull()
+      .references(() => mailMessages.id, { onDelete: "cascade" }),
+    fileName: text("file_name"),
+    contentType: text("content_type"),
+    sizeBytes: integer("size_bytes"),
+    contentId: text("content_id"),
+    blobKey: text("blob_key"),
+    metadata: jsonb("metadata").$type<Record<string, unknown>>(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    mailAttachmentsMessageIdx: index("idx_mail_attachments_message_id").on(t.messageId),
+    mailAttachmentsContentIdIdx: index("idx_mail_attachments_content_id").on(t.contentId),
+  }),
+);
+
+export const emailInboxMessages = pgTable(
+  "email_inbox_messages",
+  {
+    id: serial("id").primaryKey(),
+    provider: text("provider").notNull().default("mailgun"),
+    recipient: text("recipient").notNull(),
+    sender: text("sender"),
+    fromHeader: text("from_header"),
+    subject: text("subject"),
+    bodyPlain: text("body_plain"),
+    bodyHtml: text("body_html"),
+    strippedText: text("stripped_text"),
+    providerMessageId: text("provider_message_id"),
+    storedEventId: text("stored_event_id"),
+    messageUrl: text("message_url").notNull(),
+    headers: jsonb("headers").$type<Record<string, unknown>>(),
+    attachments: jsonb("attachments").$type<Record<string, unknown>[]>(),
+    receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    emailInboxMessagesMessageUrlUq: uniqueIndex("email_inbox_messages_message_url_unique").on(t.messageUrl),
+    emailInboxMessagesStoredEventIdIdx: index("idx_email_inbox_messages_stored_event_id").on(t.storedEventId),
+    emailInboxMessagesRecipientIdx: index("idx_email_inbox_messages_recipient").on(t.recipient),
+    emailInboxMessagesReceivedAtIdx: index("idx_email_inbox_messages_received_at").on(t.receivedAt),
+  }),
+);
+
 export const adaptiveStateSnapshots = pgTable(
   "adaptive_state_snapshots",
   {
@@ -353,12 +587,30 @@ export const prompts = pgTable("prompts", {
   isActive: boolean("is_active").default(true),
 });
 
-export const insertUserSchema = createInsertSchema(users).omit({ id: true, createdAt: true });
+export const insertUserSchema = createInsertSchema(users, {
+  role: userRoleSchema.optional(),
+}).omit({ id: true, createdAt: true });
 export const insertSessionSchema = createInsertSchema(sessions).omit({ id: true, createdAt: true });
 export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({ id: true });
 export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id: true, createdAt: true });
 export const insertVoiceUsageEventSchema = createInsertSchema(voiceUsageEvents).omit({ id: true, createdAt: true });
 export const insertVoiceSystemEventSchema = createInsertSchema(voiceSystemEvents).omit({ id: true, createdAt: true });
+export const insertEmailDeliverySchema = createInsertSchema(emailDeliveries).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertEmailDeliveryEventSchema = createInsertSchema(emailDeliveryEvents).omit({ id: true, createdAt: true });
+export const insertMailProviderConnectionSchema = createInsertSchema(mailProviderConnections).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export const insertMailboxSchema = createInsertSchema(mailboxes).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertMailSyncCursorSchema = createInsertSchema(mailSyncCursors).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+export const insertMailMessageSchema = createInsertSchema(mailMessages).omit({ id: true, createdAt: true, updatedAt: true });
+export const insertMailAttachmentSchema = createInsertSchema(mailAttachments).omit({ id: true, createdAt: true });
+export const insertEmailInboxMessageSchema = createInsertSchema(emailInboxMessages).omit({ id: true, createdAt: true });
 export const insertAdaptiveStateSnapshotSchema = createInsertSchema(adaptiveStateSnapshots).omit({ id: true, createdAt: true });
 export const insertAdaptiveAuditEventSchema = createInsertSchema(adaptiveAuditEvents).omit({ id: true, createdAt: true });
 export const insertPromptSchema = createInsertSchema(prompts).omit({ id: true });
@@ -375,6 +627,22 @@ export type VoiceUsageEvent = typeof voiceUsageEvents.$inferSelect;
 export type InsertVoiceUsageEvent = typeof voiceUsageEvents.$inferInsert;
 export type VoiceSystemEvent = typeof voiceSystemEvents.$inferSelect;
 export type InsertVoiceSystemEvent = typeof voiceSystemEvents.$inferInsert;
+export type EmailDelivery = typeof emailDeliveries.$inferSelect;
+export type InsertEmailDelivery = typeof emailDeliveries.$inferInsert;
+export type EmailDeliveryEvent = typeof emailDeliveryEvents.$inferSelect;
+export type InsertEmailDeliveryEvent = typeof emailDeliveryEvents.$inferInsert;
+export type MailProviderConnection = typeof mailProviderConnections.$inferSelect;
+export type InsertMailProviderConnection = typeof mailProviderConnections.$inferInsert;
+export type Mailbox = typeof mailboxes.$inferSelect;
+export type InsertMailbox = typeof mailboxes.$inferInsert;
+export type MailSyncCursor = typeof mailSyncCursors.$inferSelect;
+export type InsertMailSyncCursor = typeof mailSyncCursors.$inferInsert;
+export type MailMessage = typeof mailMessages.$inferSelect;
+export type InsertMailMessage = typeof mailMessages.$inferInsert;
+export type MailAttachment = typeof mailAttachments.$inferSelect;
+export type InsertMailAttachment = typeof mailAttachments.$inferInsert;
+export type EmailInboxMessage = typeof emailInboxMessages.$inferSelect;
+export type InsertEmailInboxMessage = typeof emailInboxMessages.$inferInsert;
 export type AdaptiveStateSnapshotRow = typeof adaptiveStateSnapshots.$inferSelect;
 export type InsertAdaptiveStateSnapshotRow = typeof adaptiveStateSnapshots.$inferInsert;
 export type AdaptiveAuditEventRow = typeof adaptiveAuditEvents.$inferSelect;
@@ -419,3 +687,251 @@ export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).
 
 export type SkillAssessment = typeof skillAssessments.$inferSelect;
 export type InsertSkillAssessment = z.infer<typeof insertSkillAssessmentSchema>;
+
+export const carePlanItems = pgTable("care_plan_items", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  goalText: text("goal_text").notNull(),
+  reviewDate: timestamp("review_date").notNull(),
+  notes: text("notes"),
+  status: text("status").default("active"),
+  interventionId: text("intervention_id"),
+  sourcePatternId: text("source_pattern_id"),
+  sourceRuleId: text("source_rule_id"),
+  appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }),
+  source: text("source").notNull().default("manual"),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+});
+
+export const interventionCompletions = pgTable(
+  "intervention_completions",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }).notNull(),
+    source: text("source").notNull().default("manual"),
+    carePlanItemId: integer("care_plan_item_id"),
+    notes: text("notes"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    interventionCompletionsChildIdx: index("idx_ic_child_id").on(t.childId),
+  }),
+);
+
+export const outcomeSnapshots = pgTable(
+  "outcome_snapshots",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    snapshotAt: timestamp("snapshot_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    windowDays: integer("window_days").notNull().default(28),
+    patternIds: jsonb("pattern_ids").$type<string[]>().notNull().default([]),
+    severityCounts: jsonb("severity_counts").$type<{ low: number; medium: number; high: number }>().notNull(),
+    abcEventCount: integer("abc_event_count").notNull().default(0),
+    recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
+    adherence7d: jsonb("adherence_7d").$type<number | null>(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    outcomeSnapshotsChildIdx: index("idx_os_child_snapshot").on(t.childId, t.snapshotAt),
+  }),
+);
+
+export type InterventionCompletion = typeof interventionCompletions.$inferSelect;
+export type InsertInterventionCompletion = {
+  childId: number;
+  interventionId: string;
+  completedAt: Date;
+  source?: "manual" | "inferred";
+  carePlanItemId?: number | null;
+  notes?: string | null;
+};
+
+export type OutcomeSnapshot = typeof outcomeSnapshots.$inferSelect;
+export type InsertOutcomeSnapshot = {
+  windowDays: number;
+  patternIds: string[];
+  severityCounts: { low: number; medium: number; high: number };
+  abcEventCount: number;
+  recommendationIds: string[];
+  adherence7d?: number | null;
+};
+
+export const crisisTriggerTypeSchema = z.enum([
+  "pattern_threshold",
+  "caregiver_sos",
+  "recommendation_neglect",
+]);
+export type CrisisTriggerType = z.infer<typeof crisisTriggerTypeSchema>;
+
+export const crisisSeveritySchema = z.enum(["warning", "urgent", "critical"]);
+export type CrisisSeverity = z.infer<typeof crisisSeveritySchema>;
+
+export const crisisStatusSchema = z.enum(["open", "acknowledged", "escalated", "resolved"]);
+export type CrisisStatus = z.infer<typeof crisisStatusSchema>;
+
+export const therapistInvites = pgTable("therapist_invites", {
+  id: serial("id").primaryKey(),
+  token: text("token").notNull().unique(),
+  tokenHash: text("token_hash").notNull().unique(),
+  caregiverId: integer("caregiver_id").notNull(),
+  childId: integer("child_id").notNull(),
+  inviteeEmail: text("invitee_email").notNull(),
+  therapistId: integer("therapist_id"),
+  status: text("status").notNull().default("pending"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+  acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "date" }),
+  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+  revokedBy: integer("revoked_by"),
+});
+
+export const therapistChildLinks = pgTable("therapist_child_links", {
+  id: serial("id").primaryKey(),
+  therapistId: integer("therapist_id").notNull(),
+  childId: integer("child_id").notNull(),
+  caregiverId: integer("caregiver_id").notNull(),
+  inviteId: integer("invite_id").notNull(),
+  status: text("status").notNull().default("active"),
+  grantedAt: timestamp("granted_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
+  revokedBy: integer("revoked_by"),
+  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
+});
+
+export const crisisEvents = pgTable("crisis_events", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  triggerType: text("trigger_type").$type<CrisisTriggerType>().notNull(),
+  severity: text("severity").$type<CrisisSeverity>().notNull().default("warning"),
+  status: text("status").$type<CrisisStatus>().notNull().default("open"),
+  triggerPayload: jsonb("trigger_payload").$type<Record<string, unknown>>().notNull().default({}),
+  firedAt: timestamp("fired_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true, mode: "date" }),
+  acknowledgedBy: integer("acknowledged_by"),
+  escalatedAt: timestamp("escalated_at", { withTimezone: true, mode: "date" }),
+  escalatedBy: integer("escalated_by"),
+  resolvedAt: timestamp("resolved_at", { withTimezone: true, mode: "date" }),
+  resolvedBy: integer("resolved_by"),
+  resolutionNote: text("resolution_note"),
+});
+
+export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
+  id: serial("id").primaryKey(),
+  crisisEventId: integer("crisis_event_id").notNull(),
+  recipientId: integer("recipient_id").notNull(),
+  channel: text("channel").notNull(),
+  status: text("status").notNull().default("pending"),
+  deliveredAt: timestamp("delivered_at", { withTimezone: true, mode: "date" }),
+  failureReason: text("failure_reason"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  triggerType: text("trigger_type").$type<CrisisTriggerType>().notNull(),
+  suppressedUntil: timestamp("suppressed_until", { withTimezone: true, mode: "date" }).notNull(),
+  createdByEvent: integer("created_by_event"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export type TherapistInvite = typeof therapistInvites.$inferSelect;
+export type TherapistChildLink = typeof therapistChildLinks.$inferSelect;
+export type CrisisEvent = typeof crisisEvents.$inferSelect;
+export type CrisisAlertDelivery = typeof crisisAlertDeliveries.$inferSelect;
+export type CrisisSuppressionRule = typeof crisisSuppressionRules.$inferSelect;
+
+export type InsertCrisisEvent = {
+  childId: number;
+  triggerType: CrisisTriggerType;
+  severity: CrisisSeverity;
+  triggerPayload: Record<string, unknown>;
+};
+
+export const insertCarePlanItemSchema = createInsertSchema(carePlanItems).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
+export type CarePlanItem = typeof carePlanItems.$inferSelect;
+export type InsertCarePlanItem = z.infer<typeof insertCarePlanItemSchema>;
+
+export const tabletEventTypeSchema = z.enum([
+  "communication_tap",
+  "mode_switch",
+  "prompt_started",
+  "prompt_answered",
+  "prompt_completed",
+  "game_started",
+  "game_completed",
+  "voice_playback_requested",
+  "regulation_enter_requested",
+  "regulation_exit_requested",
+  "asl_opened",
+]);
+export type TabletEventType = z.infer<typeof tabletEventTypeSchema>;
+
+export const tabletEvents = pgTable(
+  "tablet_events",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    /** Client-generated UUID for idempotency (dedupe retries/offline replays). */
+    clientEventId: text("client_event_id").notNull(),
+    eventType: text("event_type").$type<TabletEventType>().notNull(),
+    /** Event payload must stay non-PHI and child-scoped; used for analytics/pattern detection. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    receivedAt: timestamp("received_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    tabletEventsChildIdIdx: index("idx_tablet_events_child_id").on(t.childId),
+    tabletEventsOccurredAtIdx: index("idx_tablet_events_occurred_at").on(t.occurredAt),
+    tabletEventsClientIdUnique: index("tablet_events_client_event_id_unique").on(t.clientEventId),
+  }),
+);
+
+export const insertTabletEventSchema = createInsertSchema(tabletEvents).omit({
+  id: true,
+  receivedAt: true,
+});
+
+export type TabletEvent = typeof tabletEvents.$inferSelect;
+export type InsertTabletEvent = z.infer<typeof insertTabletEventSchema>;
+
+export const behaviorEventSeveritySchema = z.enum(["low", "medium", "high"]);
+export type BehaviorEventSeverity = z.infer<typeof behaviorEventSeveritySchema>;
+
+export const behaviorEvents = pgTable(
+  "behavior_events",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    antecedent: text("antecedent").notNull(),
+    behavior: text("behavior").notNull(),
+    consequence: text("consequence").notNull(),
+    severity: text("severity").$type<BehaviorEventSeverity>().notNull().default("medium"),
+    contextTags: jsonb("context_tags").$type<string[]>().notNull().default([]),
+    notes: text("notes"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    behaviorEventsChildIdIdx: index("idx_behavior_events_child_id").on(t.childId),
+    behaviorEventsOccurredAtIdx: index("idx_behavior_events_occurred_at").on(t.occurredAt),
+    behaviorEventsSeverityIdx: index("idx_behavior_events_severity").on(t.severity),
+  }),
+);
+
+export const insertBehaviorEventSchema = createInsertSchema(behaviorEvents).omit({
+  id: true,
+  createdAt: true,
+});
+
+export type BehaviorEvent = typeof behaviorEvents.$inferSelect;
+export type InsertBehaviorEvent = z.infer<typeof insertBehaviorEventSchema>;

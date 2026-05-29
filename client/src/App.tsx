@@ -16,6 +16,8 @@ import VoiceAnalytics from "./pages/dashboard/VoiceAnalytics";
 import AdaptiveExplainability from "./pages/dashboard/AdaptiveExplainability";
 import Account from "./pages/dashboard/Account";
 import Diagnose from "./pages/dashboard/Diagnose";
+import TestInbox from "./pages/dashboard/TestInbox";
+import AbcLog from "./pages/dashboard/AbcLog";
 import SkillAssessment from "./pages/assessment/SkillAssessment";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
@@ -26,6 +28,9 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
+import VisitPacket from "./pages/dashboard/VisitPacket";
+import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
+import TherapistAccept from "./pages/dashboard/TherapistAccept";
 
 function Router() {
   return (
@@ -82,9 +87,33 @@ function Router() {
           <Diagnose />
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/test-inbox">
+        <ProtectedRoute>
+          <TestInbox />
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/account">
         <ProtectedRoute>
           <Account />
+        </ProtectedRoute>
+      </Route>
+
+      <Route path="/dashboard/visit-packet">
+        <ProtectedRoute>
+          <VisitPacket />
+        </ProtectedRoute>
+      </Route>
+
+      <Route path="/dashboard/abc-log">
+        <ProtectedRoute>
+          <AbcLog />
+        </ProtectedRoute>
+      </Route>
+
+      <Route path="/dashboard/therapist/accept" component={TherapistAccept} />
+      <Route path="/dashboard/therapist">
+        <ProtectedRoute>
+          <TherapistDashboard />
         </ProtectedRoute>
       </Route>
 
@@ -100,10 +129,11 @@ function ThemeSync() {
 
   const theme = profile?.theme === "calm" ? "calm" : "playful";
 
-  // Apply theme at document root so the whole app picks it up.
-  // This keeps colors consistent across Home, Assessment, Dashboard, and Tablet.
+  // Caregiver app uses the light palette; strip any dark-mode class so login/dashboard stay readable.
   React.useEffect(() => {
     const root = document.documentElement;
+    root.classList.remove("dark");
+    root.style.colorScheme = "light";
     root.classList.toggle("theme-calm", theme === "calm");
     root.classList.toggle("theme-playful", theme === "playful");
     root.dataset.visualTheme = theme;

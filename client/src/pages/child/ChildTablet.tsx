@@ -17,6 +17,7 @@ import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
+import { useTabletEvents } from "@/hooks/use-tablet-events";
 import { CommunicationIntentIcon } from "@/lib/communicationIcons";
 import {
   assessmentFocusSummary,
@@ -123,11 +124,12 @@ export default function ChildTablet() {
   const [gameActive, setGameActive] = useState(false);
   const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
-  const { data: profile } = useChildProfile(activeChildId);
+  const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
   const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
   const childId = profile?.id ?? activeChildId ?? null;
+  const tabletEvents = useTabletEvents(childId);
   const { data: uiContract } = useAdaptiveUiContract(childId);
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
@@ -287,6 +289,7 @@ export default function ChildTablet() {
       return;
     }
 
+    tabletEvents.enqueue("communication_tap", { intent: type });
     await createLog("communication", card.details);
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
@@ -309,6 +312,7 @@ export default function ChildTablet() {
     }
     setPendingModeSwitch(null);
     setActiveMode(nextMode);
+    tabletEvents.enqueue("mode_switch", { mode: nextMode });
     await emitAdaptiveEvent({
       eventType: "MODE_SWITCH_REQUESTED",
       payload: { mode: nextMode },
@@ -330,6 +334,7 @@ export default function ChildTablet() {
     setLessonIndex(0);
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
+    tabletEvents.enqueue("prompt_started", { promptText: lessonPrompts[0].promptText });
     await createLog("prompt_started", `Lesson started: ${lessonPrompts[0].promptText}`);
     await emitAdaptiveEvent({
       eventType: "PROMPT_STARTED",
@@ -347,6 +352,13 @@ export default function ChildTablet() {
 
     setLessonFeedback({ isCorrect, selectedAnswer });
 
+    tabletEvents.enqueue("prompt_answered", {
+      promptText: activePrompt.promptText,
+      selectedAnswer,
+      expectedResponse: activePrompt.expectedResponse,
+      isCorrect,
+      responseTimeMs: responseTimeMs ?? null,
+    });
     await createLog(
       "prompt_response",
       `${activePrompt.promptText} -> ${selectedAnswer}`,
@@ -375,6 +387,7 @@ export default function ChildTablet() {
       setLessonActive(false);
       setLessonFeedback(null);
       setLessonStartedAt(null);
+      tabletEvents.enqueue("prompt_completed", { count: lessonPrompts.length });
       await createLog("prompt_completed", `Completed ${lessonPrompts.length} lesson prompts`);
       notify("Lesson complete", "Nice job finishing the lesson.");
       return;
@@ -384,6 +397,7 @@ export default function ChildTablet() {
     setLessonIndex(nextIndex);
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
+    tabletEvents.enqueue("prompt_started", { promptText: nextPrompt.promptText });
     await createLog("prompt_started", `Next prompt: ${nextPrompt.promptText}`);
   }
 
@@ -394,6 +408,7 @@ export default function ChildTablet() {
     setGameScore(0);
     setGameFeedback(null);
     setGameStartedAt(Date.now());
+    tabletEvents.enqueue("game_started", { rounds: roundCount });
     await createLog("game_started", `Started recognition game with ${roundCount} rounds`);
     await emitAdaptiveEvent({
       eventType: "GAME_STARTED",
@@ -414,6 +429,13 @@ export default function ChildTablet() {
       setGameScore((current) => current + 1);
     }
 
+    tabletEvents.enqueue("game_completed", {
+      prompt: activeGameChallenge.prompt,
+      selectedIntent,
+      expectedIntent: activeGameChallenge.correctIntent,
+      isCorrect,
+      responseTimeMs: responseTimeMs ?? null,
+    });
     await createLog(
       "game_response",
       `${activeGameChallenge.prompt} -> ${selectedIntent}`,
@@ -439,6 +461,7 @@ export default function ChildTablet() {
       setGameActive(false);
       setGameFeedback(null);
       setGameStartedAt(null);
+      tabletEvents.enqueue("game_completed", { finalScore, total: activeGameChallenges.length });
       await createLog(
         "game_completed",
         `Finished recognition game with score ${finalScore}/${activeGameChallenges.length}`,
@@ -452,8 +475,40 @@ export default function ChildTablet() {
     setGameStartedAt(Date.now());
   }
 
+  if (activeChildId == null) {
+    return (
+      <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
+        <p className="text-lg font-semibold">No child profile selected</p>
+        <p className="text-muted-foreground">Open the dashboard, choose a child, then return to the tablet.</p>
+        <Link href="/dashboard" className="rounded-2xl bg-primary px-6 py-3 font-semibold text-primary-foreground">
+          Go to dashboard
+        </Link>
+      </div>
+    );
+  }
+
+  if (profileLoading) {
+    return (
+      <div className="child-tablet-surface h-screen w-screen flex items-center justify-center bg-background text-foreground">
+        <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary" aria-label="Loading child profile" />
+      </div>
+    );
+  }
+
+  if (!profile) {
+    return (
+      <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
+        <p className="text-lg font-semibold">Child profile not found</p>
+        <p className="text-muted-foreground">Create or select a child profile from the dashboard first.</p>
+        <Link href="/dashboard/config" className="rounded-2xl bg-primary px-6 py-3 font-semibold text-primary-foreground">
+          Open configuration
+        </Link>
+      </div>
+    );
+  }
+
   return (
-    <div className="h-screen w-screen overflow-hidden flex flex-col">
+    <div className="child-tablet-surface h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground">
       {/* Top Navigation Bar */}
       <header className="h-20 bg-card border-b shadow-sm flex items-center justify-between px-6 z-20">
         <Link href="/" className="w-14 h-14 rounded-full bg-muted flex items-center justify-center text-muted-foreground hover:bg-secondary/20 hover:text-secondary-foreground transition-colors tablet-button-press">
@@ -527,11 +582,12 @@ export default function ChildTablet() {
                   shadowColor={card.shadowColor}
                   aslSignUrl={card.aslSignUrl}
                   disabled={isBusy}
-                  onClick={() => handleCommunicate(card.intent)}
+                  onClick={() => void handleCommunicate(card.intent)}
                   speakPhrase={card.speakPhrase}
                   voiceTtsMode={voiceTtsMode}
                   soundEnabled={soundPrefOn && allowedActions.has("playVoice")}
                   onSpeak={async () => {
+                    tabletEvents.enqueue("voice_playback_requested", { intent: card.intent, ttsMode: voiceTtsMode });
                     await emitAdaptiveEvent({
                       eventType: "VOICE_PLAYBACK_REQUESTED",
                       payload: { provider: voiceTtsMode === "server" ? "server" : "browser" },
@@ -559,6 +615,7 @@ export default function ChildTablet() {
                     href={`${ASL_DICTIONARY_BASE}/${signPath}`}
                     target="_blank"
                     rel="noopener noreferrer"
+                    onClick={() => tabletEvents.enqueue("asl_opened", { label, signPath })}
                     className="px-3 py-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-sm font-medium hover:bg-sky-50 hover:border-sky-200 transition-colors"
                   >
                     {label} (ASL)

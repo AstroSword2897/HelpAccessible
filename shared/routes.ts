@@ -3,12 +3,24 @@ import {
   insertChildProfileSchema,
   insertSessionLogSchema,
   insertPromptSchema,
+  insertCarePlanItemSchema,
   insertSkillAssessmentSchema,
+  insertTabletEventSchema,
+  insertBehaviorEventSchema,
   childProfiles,
+  carePlanItems,
+  mailAttachments,
+  mailMessages,
+  mailProviderConnections,
+  mailboxes,
   sessionLogs,
   voiceUsageEvents,
   prompts,
   skillAssessments,
+  tabletEvents,
+  tabletEventTypeSchema,
+  behaviorEvents,
+  behaviorEventSeveritySchema,
 } from './schema';
 import {
   adaptiveAuditEntrySchema,
@@ -17,6 +29,16 @@ import {
 } from './adaptive/snapshots';
 import { adaptiveEventEnvelopeSchema } from './adaptive/events';
 import { derivedUiContractSchema } from './adaptive/uiContract';
+import { behaviorPatternSummarySchema } from './behaviorPatterns';
+import { behaviorRecommendationsSchema } from './behavior/recommendations';
+import {
+  applyRecommendationsBodySchema,
+  applyRecommendationsResponseSchema,
+  interventionCompleteBodySchema,
+  interventionCompleteResponseSchema,
+  outcomesQuerySchema,
+  outcomeResponseSchema,
+} from './behavior/phase3Schemas';
 
 export const errorSchemas = {
   validation: z.object({
@@ -116,6 +138,39 @@ export const adaptiveReadModelSchema = z.object({
   audit: adaptiveAuditEntrySchema.nullable(),
 });
 
+export const emailInboxListQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(25),
+});
+
+export const emailInboxDetailQuerySchema = z.object({
+  raw: z.enum(['0', '1']).optional(),
+});
+
+export const emailInboxSyncStatusSchema = z.enum([
+  'ready',
+  'provider_not_configured',
+  'mailbox_not_configured',
+  'sync_error',
+]);
+
+export const emailInboxListResponseSchema = z.object({
+  connection: z.custom<typeof mailProviderConnections.$inferSelect>().nullable(),
+  mailbox: z.custom<typeof mailboxes.$inferSelect>().nullable(),
+  messages: z.array(z.custom<typeof mailMessages.$inferSelect>()),
+  provider: z.string(),
+  providerConfigured: z.boolean(),
+  mailboxAddress: z.string().nullable(),
+  syncStatus: emailInboxSyncStatusSchema,
+  syncMessage: z.string().nullable(),
+});
+
+export const emailInboxDetailResponseSchema = z.object({
+  message: z.custom<typeof mailMessages.$inferSelect>(),
+  attachments: z.array(z.custom<typeof mailAttachments.$inferSelect>()),
+  parsedContent: z.unknown().nullable(),
+  rawMime: z.string().nullable(),
+});
+
 export const api = {
   childProfile: {
     get: {
@@ -165,6 +220,148 @@ export const api = {
       },
     },
   },
+  tabletEvents: {
+    ingest: {
+      method: "POST" as const,
+      path: "/api/tablet/events" as const,
+      input: z.object({
+        /** Optional: when omitted, server resolves from session default child. */
+        childId: z.coerce.number().int().positive().optional(),
+        events: z.array(
+          insertTabletEventSchema.pick({
+            clientEventId: true,
+            eventType: true,
+            payload: true,
+            occurredAt: true,
+          }),
+        ).min(1).max(50),
+      }),
+      responses: {
+        201: z.object({
+          accepted: z.number().int().nonnegative(),
+          deduped: z.number().int().nonnegative(),
+        }),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    list: {
+      method: "GET" as const,
+      path: "/api/tablet/events" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          offset: z.coerce.number().int().min(0).default(0),
+          eventType: tabletEventTypeSchema.optional(),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: z.array(z.custom<typeof tabletEvents.$inferSelect>()),
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  behaviorEvents: {
+    list: {
+      method: "GET" as const,
+      path: "/api/behavior-events" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          offset: z.coerce.number().int().min(0).default(0),
+          severity: behaviorEventSeveritySchema.optional(),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: z.array(z.custom<typeof behaviorEvents.$inferSelect>()),
+      },
+    },
+    create: {
+      method: "POST" as const,
+      path: "/api/behavior-events" as const,
+      input: insertBehaviorEventSchema.extend({
+        childId: z.number().int().positive().optional(),
+        occurredAt: z.coerce.date(),
+        contextTags: z.array(z.string()).optional(),
+        notes: z.string().max(2000).optional(),
+      }),
+      responses: {
+        201: z.custom<typeof behaviorEvents.$inferSelect>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    patterns: {
+      method: "GET" as const,
+      path: "/api/behavior-events/patterns" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          windowDays: z.coerce.number().int().min(7).max(90).default(28),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: behaviorPatternSummarySchema,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  behaviorRecommendations: {
+    get: {
+      method: "GET" as const,
+      path: "/api/behavior/recommendations" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          windowDays: z.coerce.number().int().min(7).max(90).default(28),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: behaviorRecommendationsSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  carePlanApplyRecommendations: {
+    method: "POST" as const,
+    path: "/api/care-plan/apply-recommendations" as const,
+    input: applyRecommendationsBodySchema,
+    responses: {
+      200: applyRecommendationsResponseSchema,
+      400: errorSchemas.validation,
+      403: errorSchemas.validation,
+      404: errorSchemas.notFound,
+    },
+  },
+  behaviorInterventionComplete: {
+    method: "POST" as const,
+    path: "/api/behavior/interventions/complete" as const,
+    input: interventionCompleteBodySchema,
+    responses: {
+      200: interventionCompleteResponseSchema,
+      400: errorSchemas.validation,
+      403: errorSchemas.validation,
+      404: errorSchemas.notFound,
+      422: errorSchemas.validation,
+    },
+  },
+  behaviorOutcomes: {
+    get: {
+      method: "GET" as const,
+      path: "/api/behavior/outcomes" as const,
+      query: outcomesQuerySchema,
+      responses: {
+        200: outcomeResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
   prompts: {
     list: {
       method: 'GET' as const,
@@ -190,6 +387,37 @@ export const api = {
       responses: {
         201: z.custom<typeof skillAssessments.$inferSelect>(),
         400: errorSchemas.validation,
+      },
+    },
+  },
+  carePlanItems: {
+    list: {
+      method: "GET" as const,
+      path: "/api/care-plan/items" as const,
+      query: childContextQuerySchema.optional(),
+      responses: {
+        200: z.array(z.custom<typeof carePlanItems.$inferSelect>()),
+        404: errorSchemas.notFound,
+      },
+    },
+    replace: {
+      method: "POST" as const,
+      path: "/api/care-plan/items" as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        items: z.array(
+          z.object({
+            goalText: z.string().min(1).max(500),
+            reviewDate: z.coerce.date(),
+            notes: z.string().max(2000).optional(),
+            status: z.string().max(64).optional(),
+          }),
+        ),
+      }),
+      responses: {
+        201: z.array(z.custom<typeof carePlanItems.$inferSelect>()),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
       },
     },
   },
@@ -301,6 +529,7 @@ export const api = {
     method: 'POST' as const,
     path: '/api/assessment/analyze' as const,
     input: z.object({
+      childId: z.coerce.number().int().positive().optional(),
       scaleAnswers: z.record(z.string(), z.number()),
       freeResponses: z.record(z.string(), z.string()),
     }),
@@ -310,6 +539,26 @@ export const api = {
         suggestedDomainScores: z.record(z.string(), z.number()).optional(),
         suggestedSupportLevel: z.number().optional(),
       }),
+    },
+  },
+  email: {
+    testInboxList: {
+      method: 'GET' as const,
+      path: '/api/email/test-inbox' as const,
+      query: emailInboxListQuerySchema.optional(),
+      responses: {
+        200: emailInboxListResponseSchema,
+      },
+    },
+    testInboxDetail: {
+      method: 'GET' as const,
+      path: '/api/email/test-inbox/:id' as const,
+      query: emailInboxDetailQuerySchema.optional(),
+      responses: {
+        200: emailInboxDetailResponseSchema,
+        404: errorSchemas.notFound,
+        503: errorSchemas.internal,
+      },
     },
   },
 };
@@ -393,12 +642,19 @@ export type SkillAssessmentResponse = z.infer<typeof api.skillAssessment.getLate
 export type SkillAssessmentInput = z.infer<typeof api.skillAssessment.submit.input>;
 export type AssessmentAnalyzeInput = z.infer<typeof api.assessmentAnalyze.input>;
 export type AssessmentAnalyzeResponse = z.infer<typeof api.assessmentAnalyze.responses[200]>;
+export type CarePlanItemsListResponse = z.infer<typeof api.carePlanItems.list.responses[200]>;
+export type CarePlanItemsReplaceInput = z.infer<typeof api.carePlanItems.replace.input>;
+export type CarePlanItemsReplaceResponse = z.infer<typeof api.carePlanItems.replace.responses[201]>;
 export type VoiceSpeakInput = z.infer<typeof voiceSpeakBodySchema>;
 export type VerifyResetOtpInput = z.infer<typeof authApi.verifyResetOtp.input>;
 export type VoiceAnalyticsEventInput = z.infer<typeof voiceAnalyticsEventIngestSchema>;
 export type VoiceAnalyticsChildSummary = z.infer<typeof voiceAnalyticsChildSummarySchema>;
 export type VoiceAnalyticsSystemHealth = z.infer<typeof voiceAnalyticsSystemHealthSchema>;
 export type VoiceAnalyticsSummaryResponse = z.infer<typeof voiceAnalyticsSummarySchema>;
+export type BehaviorPatternSummaryResponse = z.infer<typeof behaviorPatternSummarySchema>;
+export type BehaviorRecommendationsResponse = z.infer<typeof behaviorRecommendationsSchema>;
 export type AdaptiveReadModelResponse = z.infer<typeof adaptiveReadModelSchema>;
 export type AdaptiveApplyEventInput = z.infer<typeof api.adaptive.applyEvent.input>;
 export type AdaptiveHistoryResponse = z.infer<typeof api.adaptive.listHistory.responses[200]>;
+export type EmailInboxListResponse = z.infer<typeof emailInboxListResponseSchema>;
+export type EmailInboxDetailResponse = z.infer<typeof emailInboxDetailResponseSchema>;

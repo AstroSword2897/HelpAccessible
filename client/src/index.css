@@ -91,6 +91,33 @@
   .theme-playful {
     /* no overrides needed; uses :root */
   }
+
+  /* Child tablet always uses the light, high-contrast palette (even if dark mode is enabled elsewhere). */
+  .child-tablet-surface {
+    color-scheme: light;
+  }
+
+  .child-tablet-surface,
+  .child-tablet-surface * {
+    --background: 55 30% 97%;
+    --foreground: 220 25% 18%;
+    --primary: 207 90% 54%;
+    --primary-foreground: 0 0% 100%;
+    --secondary: 142 71% 45%;
+    --secondary-foreground: 0 0% 100%;
+    --accent: 45 93% 53%;
+    --accent-foreground: 220 25% 18%;
+    --muted: 55 25% 93%;
+    --muted-foreground: 220 15% 45%;
+    --destructive: 0 84% 60%;
+    --destructive-foreground: 0 0% 100%;
+    --border: 55 20% 88%;
+    --input: 55 20% 88%;
+    --ring: 207 90% 54%;
+    --card: 0 0% 100%;
+    --card-foreground: 220 25% 18%;
+    --card-border: 55 20% 90%;
+  }
 }
 
 @layer base {

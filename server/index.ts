@@ -2,7 +2,9 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { getRuntimeSessionStore } from "./sessionStore";
 import { storage } from "./storage";
+import { runCrisisSweep } from "./registerPhase4Routes";
 
 const app = express();
 const httpServer = createServer(app);
@@ -104,8 +106,9 @@ app.use((req, res, next) => {
 
   // Periodic cleanup of expired sessions (best-effort).
   // Keeps the sessions table/map from growing unbounded over time.
+  const sessionStore = getRuntimeSessionStore();
   setInterval(() => {
-    storage
+    sessionStore
       .deleteExpiredSessions()
       .then((n) => {
         if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
@@ -114,6 +117,14 @@ app.use((req, res, next) => {
         // ignore cleanup errors
       });
   }, 60 * 60 * 1000);
+
+  if (process.env.NODE_ENV !== "test") {
+    runCrisisSweep(storage);
+    setInterval(() => {
+      runCrisisSweep(storage).catch(() => {});
+    }, 6 * 60 * 60 * 1000);
+  }
+
   httpServer.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
       console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);

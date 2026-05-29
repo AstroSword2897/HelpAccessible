@@ -23,6 +23,10 @@
 - No data loss between sessions (with Postgres configured).
 - Logs reflect tablet actions within expected delay.
 - No blocking errors on supported browsers (latest Chrome/Safari/Edge).
+- Caregiver `Overview` shows a weekly support plan driven by the latest skill assessment + recent session logs.
+- `Diagnose` reflects the active child: checklist is stored per child profile, and the latest assessment snapshot is shown for that child.
+- `POST /api/assessment/analyze` persists `aiSummary` to the latest skill assessment, and it appears on the caregiver dashboard.
+- Onboarding is enforced: users are routed back to `/welcome` until onboarding is complete, and Home CTAs route to the correct next step.
 
 ## Privacy
 

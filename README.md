@@ -4,30 +4,33 @@
 
 This repository contains the **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** persistence (with an in-memory fallback for local dev), and a growing **automated test suite** (Vitest).
 
+**Contributors:** start with **[§2 Behavioral closed loop](#behavioral-closed-loop-status--roadmap)** for the full viability roadmap — exact pattern thresholds, intervention map, API shapes, gaps, and Phase 3–5 specs.
+
 ---
 
 ## Table of contents
 
 1. [Why AuXel](#why-auxel)
-2. [What ships in this repo](#what-ships-in-this-repo)
-3. [Architecture at a glance](#architecture-at-a-glance)
-4. [Tech stack](#tech-stack)
-5. [Prerequisites](#prerequisites)
-6. [Quickstart](#quickstart-hosted-postgresql)
-7. [Environment variables (complete reference)](#environment-variables-complete-reference)
-8. [Database & storage](#database--storage)
-9. [Authentication & sessions](#authentication--sessions)
-10. [API behavior & limits](#api-behavior--limits)
-11. [Security](#security)
-12. [Theming & Polka background](#theming--polka-background)
-13. [Branding & logo](#branding--logo)
-14. [Testing](#testing)
-15. [Manual QA & beta](#manual-qa--beta)
-16. [Documentation index](#documentation-index)
-17. [Project structure](#project-structure)
-18. [Common commands](#common-commands)
-19. [Troubleshooting](#troubleshooting)
-20. [Production build & run](#production-build--run)
+2. [Behavioral closed loop (status & roadmap)](#behavioral-closed-loop-status--roadmap)
+3. [What ships in this repo](#what-ships-in-this-repo)
+4. [Architecture at a glance](#architecture-at-a-glance)
+5. [Tech stack](#tech-stack)
+6. [Prerequisites](#prerequisites)
+7. [Quickstart](#quickstart-hosted-postgresql)
+8. [Environment variables (complete reference)](#environment-variables-complete-reference)
+9. [Database & storage](#database--storage)
+10. [Authentication & sessions](#authentication--sessions)
+11. [API behavior & limits](#api-behavior--limits)
+12. [Security](#security)
+13. [Theming & Polka background](#theming--polka-background)
+14. [Branding & logo](#branding--logo)
+15. [Testing](#testing)
+16. [Manual QA & beta](#manual-qa--beta)
+17. [Documentation index](#documentation-index)
+18. [Project structure](#project-structure)
+19. [Common commands](#common-commands)
+20. [Troubleshooting](#troubleshooting)
+21. [Production build & run](#production-build--run)
 
 ---
 
@@ -39,17 +42,494 @@ This repository contains the **React client**, **Express API**, **shared types**
 
 ---
 
+## Behavioral closed loop (status & roadmap)
+
+This section is the **source of truth** for AuXel’s behavioral viability work: moving from passive analytics (“what happened”) to an **action loop** (“what the caregiver should do next, stored in the care plan, verified by new events”). It documents the current branch (`feature/tests-and-qa-pass`), exact thresholds, file paths, API contracts, and the **strict sequence** for what to build next.
+
+**Read this before** adding patterns, dashboard widgets, or therapist features.
+
+---
+
+### 1. Core reality check
+
+| Capability | Status | Evidence |
+|------------|--------|----------|
+| **Event ingestion** | Shipped | `tablet_events`, `behavior_events`, client queues, idempotent ingest |
+| **Pattern extraction** | Shipped | 10 stable `patternId` values, deterministic thresholds in `patternDetection.ts` |
+| **Intervention rules** | Shipped | `PATTERN_INTERVENTION_MAP` + `evaluateInterventionRecommendations()` |
+| **Recommendation API** | Shipped | `GET /api/behavior/recommendations` with trace + suppressions |
+| **Caregiver “do next” UI** | Partial | Overview + ABC log surface top recommendations; **no completion tracking** |
+| **Care plan mutation from rules** | **Not shipped** | `POST /api/care-plan/items` is manual **full replace** only |
+| **Feedback loop** | **Not shipped** | `lastCompletedAtByIntervention` exists in types but **nothing persists it** |
+| **Closed loop proof** | **Not shipped** | No audit trail linking pattern → plan patch → caregiver action → recompute |
+
+**Pivot statement:** AuXel can **describe** behavior well today. It cannot yet **reliably change** caregiver behavior because recommendations do not mutate durable plan state and caregiver completion does not flow back into the rule engine.
+
+**Decision rule for every PR:** *Does this change what the caregiver does next?* Yes → prioritize. No → defer.
+
+---
+
+### 2. Target vs current architecture
+
+**Current (partial):**
+
+```
+ChildTablet / AbcLog
+    → POST /api/tablet/events | POST /api/behavior-events
+    → storage (Postgres or MemoryStorage)
+    → computePatternMetrics → detectBehaviorPatterns
+    → evaluateInterventionRecommendations
+    → GET /api/behavior/recommendations
+    → Overview / AbcLog UI (read-only actions)
+```
+
+**Target (closed loop):**
+
+```
+Events
+  → Patterns (stable IDs)
+  → Rules engine (PATTERN_INTERVENTION_MAP)
+  → Ranked interventions
+  → care_plan_patch (versioned, auditable)     ← Phase 3 — SHIPPED
+  → Caregiver completes intervention             ← Phase 3 — SHIPPED
+  → lastCompletedAtByIntervention + adherence    ← Phase 3 — SHIPPED
+  → Suppression / re-prioritization on recompute ← Phase 3 escalation + Phase 4 crisis
+  → Therapist read-only dashboard                ← Phase 4 — SHIPPED
+  → Crisis detection + SOS + alerts              ← Phase 4 — SHIPPED
+```
+
+The adaptive engine (`GET /api/adaptive/state`, `SENSORY_OVERLOAD_DETECTED` from ABC) runs **in parallel** but is **not** the same audit trail as behavior recommendations.
+
+---
+
+### 3. Child context & auth (required for all behavior APIs)
+
+Every behavior endpoint:
+
+1. Requires session cookie (`auxel_session`) via `requireAuth`.
+2. Resolves `childId` from query/body or session default child via `resolveRequestedChildId`.
+3. Enforces ownership via `assertOwnsChild(sessionUser.id, childProfile.userId)`.
+
+**Onboarding gate** (`client/src/components/ProtectedRoute.tsx`):
+
+- Key: `localStorage auxel_onboarding_complete_v1 === "1"`.
+- If not complete (and not on `/welcome`): redirect to `/welcome`.
+- If authenticated but **zero child profiles**: redirect to `/welcome`.
+
+**Prod trust gates** (`server/routes.ts`):
+
+- `ensureTemporaryEmergencyAccount()` runs only when `NODE_ENV !== "production"`.
+- Dashboard “Test Inbox” nav renders only when `import.meta.env.DEV`.
+
+---
+
+### 4. Layer 1 — Event ingestion (specific)
+
+#### 4.1 Tablet events
+
+| Item | Detail |
+|------|--------|
+| **Table** | `tablet_events` — migration `migrations/011_tablet_events.sql` |
+| **Ingest** | `POST /api/tablet/events` — batch 1–50 events per request |
+| **Idempotency** | Unique index on `client_event_id`; duplicates counted as `deduped` |
+| **List** | `GET /api/tablet/events?childId=&limit=&offset=&eventType=` — default limit 50, max 200 |
+| **Client queue** | `localStorage` key `auxel_tablet_event_queue_v1`, max 300 events, flush batch 25 |
+| **Flush triggers** | Every 2s interval, `online` event, tab `visibilitychange` → visible |
+| **Producer** | `client/src/pages/child/ChildTablet.tsx` via `useTabletEvents(childId)` |
+
+**Allowed `event_type` values** (`shared/schema.ts` → `tabletEventTypeSchema`):
+
+| Event type | When emitted | Example payload keys |
+|------------|--------------|----------------------|
+| `communication_tap` | Talk button pressed | `intent` |
+| `mode_switch` | Talk / Learn / Play switch | `mode` |
+| `prompt_started` | Learn lesson begins | `promptText` |
+| `prompt_answered` | Child answers prompt | (lesson metadata) |
+| `prompt_completed` | Lesson cycle finished | `count` |
+| `game_started` | Play mode starts | `rounds` |
+| `game_completed` | Play mode ends | `finalScore`, `total` |
+| `voice_playback_requested` | TTS played | `intent`, `ttsMode` |
+| `asl_opened` | ASL overlay opened | `label`, `signPath` |
+| `regulation_enter_requested` | Calm/regulation mode entered | — |
+| `regulation_exit_requested` | Calm/regulation mode exited | — |
+
+**Legacy path:** tablet still writes `session_logs` for dashboard charts backward compatibility.
+
+#### 4.2 ABC / behavior events
+
+| Item | Detail |
+|------|--------|
+| **Table** | `behavior_events` — migration `migrations/012_behavior_events.sql` |
+| **Create** | `POST /api/behavior-events` |
+| **List** | `GET /api/behavior-events?childId=&limit=&offset=&severity=` |
+| **Fields** | `antecedent`, `behavior`, `consequence` (required text); `severity` (`low` \| `medium` \| `high`, default `medium`); `contextTags` (string array); `notes` (optional, max 2000); `occurredAt` |
+| **UI** | `client/src/pages/dashboard/AbcLog.tsx` |
+| **Quick tags** | `transition`, `noise`, `demand`, `denied`, `fatigue`, `hunger`, `sensory`, `social` |
+
+**Side effect on ABC create** (`server/routes.ts`): non-blocking adaptive event:
+
+```
+eventType: SENSORY_OVERLOAD_DETECTED
+channel: "noise" if tag noise, else "sensory" if tag sensory, else "sound"
+intensity: high=0.85, low=0.35, medium=0.6
+eventId: abc-{row.id}-sensory
+```
+
+ABC save **never fails** if adaptive update throws.
+
+#### 4.3 Care plan items (manual only today)
+
+| Item | Detail |
+|------|--------|
+| **Table** | `care_plan_items` — migration `migrations/010_care_plan_items.sql` |
+| **Columns** | `goal_text`, `review_date`, `notes`, `status`, `created_at`, `updated_at` |
+| **List** | `GET /api/care-plan/items?childId=` |
+| **Replace** | `POST /api/care-plan/items` — **deletes all items for child, inserts new set** (destructive) |
+| **Gap** | No `source_pattern_id`, `source_rule_id`, or `intervention_id` columns yet |
+
+---
+
+### 5. Layer 2 — Pattern detection (exact thresholds)
+
+**Default analysis window:** 28 days (`windowDays` query param: min 7, max 90).
+
+**Data loaded per request:** up to **200** ABC events + **200** tablet events (newest first from storage).
+
+**Implementation chain:**
+
+1. `computePatternMetrics()` — aggregates counts, loops, tags, recovery
+2. `detectBehaviorPatterns(metrics)` — emits `DetectedPattern[]` with stable IDs
+3. `patternsToLegacyInsights()` — maps to `insights[]` where `id === patternId`
+
+#### Pattern firing rules (authoritative — see `shared/behavior/patternDetection.ts`)
+
+| patternId | Fires when | severity | confidence formula |
+|-----------|------------|----------|-------------------|
+| `A_B_ESCAPE_LOOP` | Same normalized A→B pair **≥2×** in window (top 2 loops) | `watch` | `min(1, 0.5 + (count-2)*0.15)` from threshold 2 |
+| `A_B_ESCAPE_LOOP_ESCALATING` | Same pair **≥3×** (replaces loop tier for that pair) | `action` | from threshold 3 |
+| `SEVERITY_RISING` | `recentHigh > priorHigh + 1` (7-day vs prior 7-day high-severity ABC) | `action` if recentHigh ≥ priorHigh+3, else `watch` | from recentHigh, threshold 2 |
+| `SEVERITY_EASING` | `priorHigh > 0` AND `recentHigh < priorHigh` | `info` | fixed 0.7 |
+| `HIGH_CONTEXT_TAG_LOAD` | Any context tag with **≥2** high-severity ABC entries | `watch` if ≥3 high-severity, else `info` | from highSeverityCount, threshold 2 |
+| `LOW_RECOVERY_RATE` | Median minutes from **high** ABC → next `communication_tap` within 24h is **≥60** | `watch` | from rounded minutes, threshold 60 |
+| `HIGH_PROMPT_DEPENDENCY` | `prompt_started ≥3` AND `completions/starts < 0.5` | `watch` | from promptStarts, threshold 3 |
+| `ENGAGEMENT_GAP` | `abcEventCount ≥3` AND `communication_taps === 0` in window | `watch` | fixed 0.75 |
+| `ENGAGEMENT_STEADY` | Avg communication taps/day over last 7 days **≥2** | `info` | fixed 0.8 |
+| `REGULATION_REQUESTS_FREQUENT` | `regulation_enter_requested` + `regulation_exit_requested` **≥2** | `info` | from count, threshold 2 |
+
+**Normalization:** antecedent/behavior text lowercased, whitespace collapsed, max 80 chars for loop grouping.
+
+**Trigger loop cap:** max 5 loops computed, top 2 can emit patterns; max **10** patterns returned total.
+
+**Analytics-only API:** `GET /api/behavior-events/patterns` returns full `BehaviorPatternSummary` including `weeklyAbcTrend`, `topAntecedents`, `severityCounts`, `detectedPatterns`, and legacy `insights`.
+
+---
+
+### 6. Layer 3 — Intervention catalog & rule engine
+
+#### 6.1 Full intervention catalog (`shared/behavior/interventionCatalog.ts`)
+
+| interventionId | title | href | caregiverAction (summary) |
+|----------------|-------|------|---------------------------|
+| `PRE_TRANSITION_VISUAL_SCHEDULE` | Use a transition visual before changes | `/dashboard/config` | First-then / countdown before known trigger |
+| `REDUCE_TABLET_COMPLEXITY` | Reduce tablet complexity for now | `/dashboard/config` | Lower simultaneous choices |
+| `PRACTICE_COMMUNICATION_PHRASES` | Practice Talk phrases on the tablet | `/child` | 2–3 Talk buttons in calm moments |
+| `START_SHORT_LEARN_LESSON` | Complete one short Learn cycle | `/child` | Finish one Learn round |
+| `ENABLE_REGULATION_MODE` | Offer regulation mode on the tablet | `/child` | Calm mode before escalation |
+| `PREPARE_QUIET_SPACE` | Prepare a quiet recovery space | `/dashboard/abc-log` | Identify low-sensory recovery spot |
+| `LOG_ABC_WITH_CONTEXT_TAGS` | Log ABC with context tags | `/dashboard/abc-log` | Capture A/B/C + tags after episode |
+| `REVIEW_SENSORY_ENVIRONMENT` | Review sensory environment | `/dashboard/config` | Check sound/light/demand around triggers |
+| `CELEBRATE_STEADY_COMMUNICATION` | Reinforce steady communication | `/child` | Acknowledge successful Talk use |
+| `PAIR_ESCAPE_LOOP_WITH_REQUESTING` | Pair trigger with request phrase | `/child` | Prompt tablet request before trigger |
+
+#### 6.2 Full pattern → intervention map (`PATTERN_INTERVENTION_MAP`)
+
+Lower `basePriority` = **more urgent** when ranked.
+
+| patternId | interventionId | basePriority | cooldownHours | contraindications | blockedWhenPatterns |
+|-----------|----------------|--------------|---------------|-------------------|---------------------|
+| `A_B_ESCAPE_LOOP` | `PRE_TRANSITION_VISUAL_SCHEDULE` | 100 | 24 | — | — |
+| `A_B_ESCAPE_LOOP` | `PAIR_ESCAPE_LOOP_WITH_REQUESTING` | 120 | 12 | — | — |
+| `A_B_ESCAPE_LOOP_ESCALATING` | `PRE_TRANSITION_VISUAL_SCHEDULE` | 50 | 12 | — | — |
+| `A_B_ESCAPE_LOOP_ESCALATING` | `PREPARE_QUIET_SPACE` | 60 | 12 | — | — |
+| `A_B_ESCAPE_LOOP_ESCALATING` | `PAIR_ESCAPE_LOOP_WITH_REQUESTING` | 70 | 12 | — | — |
+| `SEVERITY_RISING` | `REDUCE_TABLET_COMPLEXITY` | 40 | 24 | `START_SHORT_LEARN_LESSON` | — |
+| `SEVERITY_RISING` | `ENABLE_REGULATION_MODE` | 50 | 12 | — | — |
+| `SEVERITY_RISING` | `LOG_ABC_WITH_CONTEXT_TAGS` | 80 | 6 | — | — |
+| `SEVERITY_EASING` | `CELEBRATE_STEADY_COMMUNICATION` | 200 | 48 | — | — |
+| `HIGH_CONTEXT_TAG_LOAD` | `REVIEW_SENSORY_ENVIRONMENT` | 90 | 24 | — | — |
+| `HIGH_CONTEXT_TAG_LOAD` | `LOG_ABC_WITH_CONTEXT_TAGS` | 100 | 12 | — | — |
+| `LOW_RECOVERY_RATE` | `PREPARE_QUIET_SPACE` | 55 | 24 | — | — |
+| `LOW_RECOVERY_RATE` | `ENABLE_REGULATION_MODE` | 65 | 12 | — | — |
+| `LOW_RECOVERY_RATE` | `PRACTICE_COMMUNICATION_PHRASES` | 110 | 12 | — | — |
+| `HIGH_PROMPT_DEPENDENCY` | `START_SHORT_LEARN_LESSON` | 85 | 24 | `REDUCE_TABLET_COMPLEXITY` | `SEVERITY_RISING` |
+| `HIGH_PROMPT_DEPENDENCY` | `REDUCE_TABLET_COMPLEXITY` | 95 | 24 | — | — |
+| `ENGAGEMENT_GAP` | `PRACTICE_COMMUNICATION_PHRASES` | 75 | 12 | — | — |
+| `ENGAGEMENT_STEADY` | `CELEBRATE_STEADY_COMMUNICATION` | 220 | 48 | — | — |
+| `REGULATION_REQUESTS_FREQUENT` | `ENABLE_REGULATION_MODE` | 130 | 24 | — | — |
+| `REGULATION_REQUESTS_FREQUENT` | `REVIEW_SENSORY_ENVIRONMENT` | 140 | 24 | — | — |
+
+#### 6.3 Priority & suppression algorithm (`evaluateInterventionRecommendations`)
+
+For each `(pattern, rule)` tuple:
+
+1. **Rule ID format:** `{patternId}→{interventionId}` (e.g. `SEVERITY_RISING→ENABLE_REGULATION_MODE`).
+2. **blocked_by_pattern:** skip if any `blockedWhenPatterns` ID is in active pattern set.
+3. **cooldown:** skip if `lastCompletedAtByIntervention[id]` within `cooldownHours` (Phase 4 hook — **not persisted yet**).
+4. **effectivePriority** = `basePriority + severityBoost + confidenceBoost` where:
+   - `severityBoost`: action=0, watch=15, info=30
+   - `confidenceBoost`: `round((1 - confidence) * 10)`
+5. Duplicate intervention IDs merge: keep **minimum** effectivePriority; union `triggeredByPatterns`.
+6. Sort ascending by effectivePriority; select up to **6** recommendations (`maxRecommendations`).
+7. **contraindication:** skip candidate if conflicts with already-selected higher-priority intervention (bidirectional check via rule `contraindications` arrays).
+
+**Suppression reasons** (returned in API): `cooldown` | `contraindication` | `blocked_by_pattern`.
+
+---
+
+### 7. Layer 4 — APIs & response shapes
+
+#### `GET /api/behavior/recommendations`
+
+Query: `childId?`, `windowDays?` (default 28).
+
+Response (`behaviorRecommendationsSchema`):
+
+```json
+{
+  "childId": 1,
+  "computedAt": "2026-05-28T12:00:00.000Z",
+  "windowDays": 28,
+  "patterns": [{ "patternId": "SEVERITY_RISING", "severity": "action", "confidence": 0.65, "title": "...", "summary": "...", "evidence": { "count": 3, "threshold": 1, "windowDays": 7 } }],
+  "recommendations": [{
+    "interventionId": "REDUCE_TABLET_COMPLEXITY",
+    "rank": 1,
+    "effectivePriority": 40,
+    "title": "Reduce tablet complexity for now",
+    "caregiverAction": "...",
+    "href": "/dashboard/config",
+    "triggeredByPatterns": ["SEVERITY_RISING"],
+    "trace": [{ "ruleId": "SEVERITY_RISING→REDUCE_TABLET_COMPLEXITY", "patternId": "SEVERITY_RISING", "interventionId": "REDUCE_TABLET_COMPLEXITY", "message": "Matched pattern ..." }]
+  }],
+  "suppressed": [{ "interventionId": "START_SHORT_LEARN_LESSON", "reason": "contraindication", "detail": "..." }],
+  "trace": [ "... global evaluation log ..." ],
+  "metricsDigest": { "abcEventCount": 5, "tabletEventCount": 12, "patternCount": 2 }
+}
+```
+
+**No LLM on this path.** `POST /api/assessment/analyze` → `aiSummary` is a separate caregiver narrative feature.
+
+#### Other behavior endpoints
+
+| Method | Path | Query/body highlights |
+|--------|------|------------------------|
+| `POST` | `/api/tablet/events` | `{ childId?, events: [{ clientEventId, eventType, payload, occurredAt }] }` → `{ accepted, deduped }` |
+| `GET` | `/api/tablet/events` | `limit` default 50, max 200 |
+| `POST` | `/api/behavior-events` | ABC fields + optional `childId` |
+| `GET` | `/api/behavior-events/patterns` | Same windowing as recommendations |
+| `GET` | `/api/care-plan/items` | `childId?` |
+| `POST` | `/api/care-plan/items` | `{ childId, items: [{ goalText, reviewDate, notes?, status? }] }` — **full replace** |
+
+Contracts defined in `shared/routes.ts`; handlers in `server/routes.ts`; storage in `server/storage.ts` (`DatabaseStorage` + `MemoryStorage` parity).
+
+---
+
+### 8. Layer 5 — Caregiver UI (what exists today)
+
+| Page | Route | Behavior-loop role |
+|------|-------|------------------|
+| **Overview** | `/dashboard` | **“What to do next”** — top 3 recommendations from `useBehaviorRecommendations`, each with “Do this” link to `href`. Also legacy weekly plan from assessment + `session_logs` (separate from rule engine). |
+| **ABC log** | `/dashboard/abc-log` | Create ABC entries; show recommended next steps + stable `patternId` list from patterns API. |
+| **Visit packet** | `/dashboard/visit-packet` | Print/PDF export: assessment snapshot, session logs, ABC pattern summary for clinician handoff. |
+| **Diagnose** | `/dashboard/diagnose` | Prep checklist per child (`localStorage auxel_diagnose_checklist_v1:{childId}`); links to ABC log + visit packet. **Not** wired to recommendations. |
+| **Child tablet** | `/child` | Primary **event producer** for tablet stream. |
+| **Configuration** | `/dashboard/config` | Target for complexity/sensory interventions (`REDUCE_TABLET_COMPLEXITY`, etc.). |
+| **Adaptive explainability** | `/dashboard/adaptive` | Shows adaptive state/audit — parallel track, not recommendation trace. |
+
+**Query invalidation:** creating an ABC entry invalidates `behaviorEvents`, `behaviorPatterns`, and `behaviorRecommendations` query keys.
+
+**Known UI gap:** Overview still shows Recharts communication charts from **legacy `session_logs`**, not from `tablet_events`. Do not expand chart work until Phase 3–4 close.
+
+---
+
+### 9. Journey features (caregiver loop — partial)
+
+| Feature | Implementation detail |
+|---------|----------------------|
+| Onboarding enforcement | `ProtectedRoute` + `auxel_onboarding_complete_v1` |
+| Home CTAs | Auth-aware (`client/src/pages/Home.tsx`) |
+| Weekly support plan | `Overview.tsx` — rules from assessment domain scores, recent comm/prompt counts from session logs, complexity mismatch → config action |
+| `aiSummary` persistence | `POST /api/assessment/analyze` → `updateLatestSkillAssessmentAiSummary`; optional `childId` |
+| Skill assessment gating | Lowest domain score drives `whyText` and action cards |
+
+These are **assessment-driven heuristics**, not the same as `PATTERN_INTERVENTION_MAP`. Both can appear on Overview today.
+
+---
+
+### 10. Tests & verification
+
+**Automated** (`shared/behaviorPatterns.test.ts`):
+
+- Stable pattern IDs (no legacy `severity-rising` strings)
+- `LOW_RECOVERY_RATE` + `HIGH_PROMPT_DEPENDENCY` detection
+- `SEVERITY_RISING` → intervention mapping + trace
+- Cooldown suppression when `lastCompletedAtByIntervention` set in engine context
+- Full `computeBehaviorRecommendations` payload shape
+
+```bash
+npm run check
+npm test -- shared/behaviorPatterns.test.ts
+```
+
+**Manual verification (with Postgres + logged-in session):**
+
+```bash
+# 1. Start dev server
+npm run dev
+
+# 2. After tablet + ABC activity, fetch recommendations (replace cookie + childId)
+curl -s -b "auxel_session=YOUR_SESSION" \
+  "http://localhost:3000/api/behavior/recommendations?childId=1" | jq .
+
+# 3. Inspect patterns only
+curl -s -b "auxel_session=YOUR_SESSION" \
+  "http://localhost:3000/api/behavior-events/patterns?childId=1" | jq .detectedPatterns
+```
+
+**Beta success criteria** (partial): see `docs/BETA_TESTING.md` for onboarding, overview plan, diagnose checklist, `aiSummary` — behavior recommendations not yet in beta checklist (add when Phase 3 ships).
+
+---
+
+### 11. Gaps — explicitly not built
+
+| Gap | Impact |
+|-----|--------|
+| Recommendations not in visit packet export | Clinician handoff missing action layer |
+| `session_logs` vs `tablet_events` split | Dashboard charts may diverge from pattern inputs |
+| Push notifications (FCM/APNs) for crisis | Email + in-app only today |
+| Real-time WebSocket crisis delivery | 60s polling on caregiver dashboard |
+| Skill modules / exposure ladders | Phase 5 |
+| LLM-driven intervention selection | Explicitly out of scope |
+
+---
+
+### 12. Where we want to go (strict sequence)
+
+#### Phase 3 — Care plan binding (**SHIPPED**)
+
+See migrations `013`–`015`, `shared/behavior/carePlanPatch.ts`, `POST /api/care-plan/apply-recommendations`, `POST /api/behavior/interventions/complete`, `GET /api/behavior/outcomes`.
+
+#### Phase 4 — Therapist dashboard + crisis prevention (**SHIPPED**)
+
+| Deliverable | Location |
+|-------------|----------|
+| Migrations `016`–`019` | `users.role`, therapist invites/links, crisis events |
+| Therapist invite + read-only APIs | `POST/GET/DELETE /api/therapist/invites`, `GET /api/therapist/children/:id/*` |
+| Crisis engine | `server/crisisEngine.ts` — pattern threshold, recommendation neglect, caregiver SOS |
+| Crisis lifecycle | `POST /api/crisis/sos`, `GET /api/crisis/events`, acknowledge / escalate / resolve |
+| UI | Overview SOS + crisis banner; Account therapist invite; `/dashboard/therapist` |
+
+Apply migrations before deploy: `npm run db:push` (or run `migrations/013`–`019` SQL).
+
+#### Phase 5 — Hardening (next)
+
+- Unit test **every row** in `PATTERN_INTERVENTION_MAP`
+- Integration: child A events never affect child B recommendations
+- Tablet dedupe: replay same `clientEventId` → patterns unchanged
+- Optional: cache pattern recompute keyed by `(childId, max(occurredAt))`
+
+#### Explicitly deferred (do not build yet)
+
+- New pattern types without care plan + completion coupling
+- Dashboard chart improvements
+- Push notifications for crisis alerts
+- Skill modules, exposure ladders, token systems
+- LLM-driven intervention selection
+
+---
+
+### 13. File map (behavioral loop)
+
+```
+shared/behavior/
+  patternTaxonomy.ts       # behaviorPatternIdSchema, detectedPatternSchema, PATTERN_TAXONOMY_META
+  patternDetection.ts      # computePatternMetrics, detectBehaviorPatterns, patternsToLegacyInsights
+  interventionCatalog.ts   # INTERVENTION_CATALOG (10 interventions)
+  interventionRules.ts     # PATTERN_INTERVENTION_MAP, evaluateInterventionRecommendations
+  recommendations.ts       # computeBehaviorRecommendations, behaviorRecommendationsSchema
+
+shared/behaviorPatterns.ts           # computeBehaviorPatterns (analytics summary)
+shared/behaviorPatterns.test.ts      # taxonomy + rules + integration tests
+shared/routes.ts                     # Zod API contracts
+shared/schema.ts                     # tablet_events, behavior_events, care_plan_items Drizzle tables
+
+server/routes.ts                     # HTTP handlers
+server/storage.ts                    # ingestTabletEvents, listBehaviorEvents, replaceCarePlanItems
+server/adaptiveEngine.ts             # Parallel adaptive track (not recommendation audit)
+
+client/src/hooks/
+  use-tablet-events.ts               # Offline queue + flush
+  use-behavior-events.ts             # ABC CRUD + query invalidation
+  use-behavior-patterns.ts           # GET /api/behavior-events/patterns
+  use-behavior-recommendations.ts    # GET /api/behavior/recommendations
+
+client/src/pages/
+  child/ChildTablet.tsx              # Event producer
+  dashboard/Overview.tsx             # “What to do next”
+  dashboard/AbcLog.tsx               # ABC + recommendations
+  dashboard/VisitPacket.tsx          # Clinician export
+  dashboard/Diagnose.tsx             # Prep checklist
+
+migrations/010_care_plan_items.sql
+migrations/011_tablet_events.sql
+migrations/012_behavior_events.sql
+migrations/013_care_plan_provenance.sql
+migrations/014_intervention_completions.sql
+migrations/015_outcome_snapshots.sql
+migrations/016_therapist_accounts.sql
+migrations/017_therapist_links.sql
+migrations/018_crisis_events.sql
+migrations/019_crisis_suppress.sql
+```
+
+---
+
+### 14. Suggested Phase 3 implementation checklist
+
+1. **Schema** — provenance columns + audit table; run `db:push` or add `013_*.sql`.
+2. **`shared/behavior/carePlanPatch.ts`** — map `interventionId` → `goalText` template (deterministic strings, not LLM).
+3. **Storage** — `appendCarePlanItems(childId, items)` without delete; `insertCarePlanAuditEvent(...)`.
+4. **Route** — `POST /api/care-plan/apply-recommendations` with ownership checks.
+5. **Tests** — patch append, idempotency, wrong-child rejection, audit content.
+6. **UI** — minimal “Added to care plan” confirmation on Overview.
+
+---
+
+### 15. What not to do next
+
+- Add pattern types without care plan + completion coupling
+- Polish Recharts / analytics before adherence exists
+- Build therapist UI before caregiver loop closes
+- Route `aiSummary` or any LLM output into `PATTERN_INTERVENTION_MAP`
+- Use `POST /api/care-plan/items` full replace for automated patches (destructive)
+
+---
+
+
 ## What ships in this repo
 
 | Surface | Purpose |
 | --------|--------|
 | **Home (`/`)** | Entry, feature overview, auth links, **AppLogo** branding |
 | **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` |
-| **Dashboard** | `/dashboard`, `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
-| **Child tablet** | `/child` — Talk / Learn / Play |
+| **Onboarding** | `/welcome` — enforced until complete |
+| **Dashboard** | `/dashboard` (Overview + **what to do next**), `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
+| **Behavior loop** | `/dashboard/abc-log`, `/dashboard/visit-packet`; APIs under `/api/behavior-events`, `/api/behavior/recommendations` |
+| **Adaptive / voice** | `/dashboard/adaptive`, `/dashboard/voice-analytics` |
+| **Child tablet** | `/child` — Talk / Learn / Play; structured **tablet event** ingestion |
 | **Skill assessment** | `/assessment` — multi-step questionnaire + optional AI summary |
+| **Dev only** | `/dashboard/test-inbox` (when `import.meta.env.DEV`) |
 
-Protected routes use **`ProtectedRoute`** and redirect to `/login` when unauthenticated.
+Protected routes use **`ProtectedRoute`** and redirect to `/login` when unauthenticated (and to `/welcome` when onboarding incomplete).
 
 ---
 
@@ -74,7 +554,7 @@ A diagram and narrative flow live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 | **UI** | React 18, Wouter, TanStack Query, Tailwind CSS, Radix UI, Framer Motion (tablet), Recharts (dashboard) |
 | **API** | Express, Zod validation, typed routes in `shared/routes.ts` |
 | **Data** | Drizzle ORM, Postgres; optional in-memory storage for tests / quick start |
-| **Auth** | HTTP-only cookie `auxel_session`, server stores **SHA-256** of session token only |
+| **Auth** | HTTP-only cookie `auxel_session`; runtime sessions use Redis when `REDIS_URL` is set, otherwise DB-backed hashed session tokens |
 | **Passwords** | scrypt-based hashing in `server/auth.ts` |
 | **Tests** | Vitest, MSW (client), scenario tests in `shared/` |
 
@@ -120,8 +600,13 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`VITE_RECAPTCHA_V2_SITE_KEY`** | No | **reCAPTCHA v2** site key. |
 | **`PUBLIC_APP_URL`** | No | Canonical base URL for **password-reset** links in emails (behind reverse proxies). |
 | **`EMAIL_FROM`** | No | **Required to send** password-reset mail (e.g. `AuXel <noreply@your-domain.com>`). |
-| **`SMTP_HOST`** / **`SMTP_URL`** | No | **SMTP** first (Node **nodemailer**). Use `SMTP_URL` *or* `SMTP_HOST` (+ optional `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`). |
-| **`RESEND_API_KEY`** | No | **Resend** if SMTP is not configured. |
+| **`MAILGUN_API_KEY`** / **`MAILGUN_DOMAIN`** | No | **Mailgun** is the primary provider for password-reset delivery events, inbound test-inbox sync, and stored-message retrieval. |
+| **`MAILGUN_WEBHOOK_SIGNING_KEY`** | No | Verifies `/api/webhooks/mailgun/events`. |
+| **`MAILGUN_TEST_INBOX_RECIPIENT`** | No | Global inbound mailbox used by `/api/email/test-inbox`. |
+| **`SMTP_HOST`** / **`SMTP_URL`** | No | **SMTP** fallback (Node **nodemailer**) if Mailgun is not configured. Use `SMTP_URL` *or* `SMTP_HOST` (+ optional `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`). |
+| **`RESEND_API_KEY`** | No | **Resend** fallback if neither Mailgun nor SMTP is configured. |
+| **`REDIS_URL`** | No | Enables Redis-backed runtime sessions and multi-instance-safe cookie auth. |
+| **`OBJECT_STORE_BUCKET`** | No | Enables S3/R2-style object storage for raw inbound mail, normalized payload copies, and attachments. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
 | **`PORT`** | No | HTTP port for the dev server (see `package.json` `dev` script default). |
 | **`VOICE_TTS_SERVICE_URL`** | No | Base URL of the **Python Coqui XTTS** (or compatible) service — enables **`POST /api/voice/speak`**. See [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md). |
@@ -132,9 +617,10 @@ If reCAPTCHA vars are **unset**, signup/login still work (development-friendly).
 
 ## Database & storage
 
-- **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `password_reset_otps` (email OTP, **2‑minute** TTL, `TIMESTAMPTZ` + CHECKs), `child_profiles`, `session_logs`, `prompts`, `skill_assessments`.
+- **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `password_reset_otps` (email OTP, **2‑minute** TTL, `TIMESTAMPTZ` + CHECKs), `child_profiles`, `session_logs`, `prompts`, `skill_assessments`, **`care_plan_items`**, **`tablet_events`**, **`behavior_events`**, outbound email tracking, and provider-backed inbound mail tables (`mail_provider_connections`, `mailboxes`, `mail_sync_cursors`, `mail_messages`, `mail_attachments`).
 - **Raw SQL:** `migrations/003_password_reset_otps.sql` (new installs); **`004_password_reset_otps_upgrade_to_pg_standards.sql`** if you already applied an older `003` without `TIMESTAMPTZ`/constraints.
 - **Without `DATABASE_URL`:** `MemoryStorage` — good for CI and quick UI work; **no** durability.
+- **Blob storage:** if `OBJECT_STORE_BUCKET` is set, inbound mail raw MIME, normalized payload copies, and attachments are persisted to S3/R2-style storage; otherwise the app falls back to `uploads/object-store/`.
 
 Optional SQL files under **`migrations/`** for operators who prefer raw migrations alongside Drizzle.
 
@@ -145,8 +631,15 @@ Optional SQL files under **`migrations/`** for operators who prefer raw migratio
 - **Signup / login** create a session; **logout** clears it server-side and clears the cookie.
 - **Forgot password** issues a **one-hour** reset token (hashed in DB); successful reset **invalidates all sessions** for that user.
 - **Account** page: display name, password change, **multiple children** (profiles).
+- **Redis option:** set `REDIS_URL` to move runtime session state out of the relational store while keeping the same browser cookie contract.
 
 Cookies: **httpOnly**, **SameSite=lax**, **Secure** when `NODE_ENV=production`.
+
+### Mail receiving
+
+- **Inbound mail:** Mailgun is the first implemented receiving adapter.
+- **Webhooks:** `/api/webhooks/mailgun/events` verifies the provider signature, records delivery events, and persists stored inbound messages into app-owned mailbox/message records.
+- **Inbox detail:** `/api/email/test-inbox` now syncs provider metadata into durable DB rows, while raw MIME and normalized message payloads are copied into object storage instead of depending on provider retention forever.
 
 ---
 
@@ -250,7 +743,8 @@ HelpAccessible/
 │       └── pages/
 ├── server/                 # Express, routes, storage, security
 ├── shared/                 # Drizzle schema, routes, config, tests
-├── migrations/             # Optional raw SQL
+│   └── behavior/           # Pattern taxonomy, detection, intervention rules, recommendations
+├── migrations/             # Optional raw SQL (010–012: care plan, tablet, behavior events)
 ├── test/                   # Vitest setup (MSW, etc.)
 ├── docs/                   # Deep-dive documentation
 ├── drizzle.config.ts
@@ -283,7 +777,7 @@ npm start          # Run production build (see package.json)
 | **DB errors** | `DATABASE_URL` correct; database reachable; `npm run db:push` run once. |
 | **Redirect to `/login`** | Session expired or cookie blocked; sign in again. |
 | **401 spam in logs when logged out** | Expected for `/api/auth/me` — client treats as signed-out; see INTEGRATION. |
-| **Password reset email missing** | Set **`EMAIL_FROM`** plus **`SMTP_HOST`** (or **`SMTP_URL`**) or **`RESEND_API_KEY`**. In **development**, if mail isn’t configured, the **OTP is printed in the server console**. |
+| **Password reset email missing** | Set **`EMAIL_FROM`** plus **Mailgun** (`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`) or an SMTP / Resend fallback. In **development**, if mail isn’t configured, the **OTP is printed in the server console**. |
 
 ---
 
@@ -304,4 +798,4 @@ MIT (see **package.json** / repository policy).
 
 ---
 
-*Last expanded for immersive onboarding: features, env, security, testing, QA, and doc map.*
+*Last expanded: behavioral closed-loop roadmap, event/pattern/recommendation architecture, and contributor execution guide.*

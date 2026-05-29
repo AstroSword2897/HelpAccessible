@@ -288,7 +288,16 @@ export default function SkillAssessment() {
   };
 
   const handleRunAIAnalysis = () => {
-    runAnalyze({ scaleAnswers: answers, freeResponses })
+    if (!profile?.id) {
+      toast({
+        title: "No child profile",
+        description: "Sign in and select a child profile before running analysis.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    runAnalyze({ childId: profile.id, scaleAnswers: answers, freeResponses })
       .then((res) => {
         setAiAnalysisResult({
           summary: res.summary,
@@ -366,7 +375,7 @@ export default function SkillAssessment() {
                   <ClipboardList className="w-8 h-8 text-primary" />
                 </div>
                 <h1 className="text-3xl font-display font-bold text-foreground mb-3">
-                  ABA Skill Assessment
+                  Skill assessment
                 </h1>
                 <p className="text-muted-foreground text-lg max-w-md mx-auto">
                   A short, structured questionnaire across key domains for {activeChild?.name ?? "the active child"} to

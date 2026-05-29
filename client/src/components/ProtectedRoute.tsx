@@ -1,9 +1,12 @@
 import React from "react";
-import { Redirect } from "wouter";
+import { Redirect, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 
+const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
+
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
-  const { isLoading, isAuthenticated } = useAuth();
+  const [location] = useLocation();
+  const { isLoading, isAuthenticated, children: authChildren, user } = useAuth();
 
   if (isLoading) {
     return (
@@ -14,6 +17,31 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) return <Redirect to="/login" />;
+
+  const role = user?.role ?? "caregiver";
+  const isTherapistRoute = location.startsWith("/dashboard/therapist");
+  const isAcceptRoute = location === "/dashboard/therapist/accept";
+
+  if (role === "therapist" && !isTherapistRoute && !isAcceptRoute) {
+    return <Redirect to="/dashboard/therapist" />;
+  }
+  if (role !== "therapist" && isTherapistRoute && !isAcceptRoute) {
+    return <Redirect to="/dashboard" />;
+  }
+
+  if (role === "therapist") {
+    return <>{children}</>;
+  }
+
+  // Enforce completion of the guided first-run flow before letting caregivers into the main app.
+  const onboardingComplete =
+    typeof window !== "undefined" && window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1";
+  const isWelcomeRoute = location === "/welcome";
+
+  if (!isWelcomeRoute) {
+    if (!onboardingComplete) return <Redirect to="/welcome" />;
+    if (authChildren.length === 0) return <Redirect to="/welcome" />;
+  }
 
   return <>{children}</>;
 }

@@ -305,11 +305,39 @@ export default function Onboarding() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => {
-                    window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
-                    window.location.href = "/dashboard";
+                  onClick={async () => {
+                    if (!responsibilityChecked) {
+                      toast({
+                        variant: "destructive",
+                        title: "Confirm caregiver responsibility",
+                        description: "Please acknowledge the consent notice before skipping.",
+                      });
+                      return;
+                    }
+
+                    setSaving(true);
+                    try {
+                      // Even when skipping, we need at least one child profile so the main app isn't blank.
+                      await ensureChildProfile();
+                      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+                      await refetch();
+                      toast({
+                        title: "Setup saved",
+                        description: "You can finish details anytime from your dashboard.",
+                      });
+                      window.location.href = "/dashboard";
+                    } catch (err) {
+                      toast({
+                        variant: "destructive",
+                        title: "Couldn’t skip for now",
+                        description: err instanceof Error ? err.message : "Please try again.",
+                      });
+                    } finally {
+                      setSaving(false);
+                    }
                   }}
-                  className="rounded-2xl border border-border px-6 py-3 font-medium text-foreground hover:bg-muted"
+                  disabled={saving || updateChildProfile.isPending}
+                  className="rounded-2xl border border-border px-6 py-3 font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Skip for now
                 </button>

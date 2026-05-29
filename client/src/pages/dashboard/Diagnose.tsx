@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { ExternalLink, ClipboardCheck, BookOpen, Stethoscope, AlertCircle } from "lucide-react";
+import { useActiveChild } from "@/hooks/use-active-child";
+import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 
-const STORAGE_KEY = "auxel_diagnose_checklist_v1";
+const STORAGE_KEY_BASE = "auxel_diagnose_checklist_v1";
 
 const DEFAULT_ITEMS = [
   { id: "mchat", label: "Reviewed developmental screening tools (e.g. M-CHAT) with your clinician" },
@@ -31,25 +33,35 @@ const EXTERNAL_RESOURCES: Array<{ title: string; href: string; note: string }> =
 ];
 
 export default function Diagnose() {
+  const { activeChildId } = useActiveChild();
+  const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
+
+  const checklistStorageKey = useMemo(() => {
+    if (activeChildId == null) return null;
+    return `${STORAGE_KEY_BASE}:${activeChildId}`;
+  }, [activeChildId]);
+
   const [checked, setChecked] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!checklistStorageKey) return;
+      const raw = localStorage.getItem(checklistStorageKey);
       if (raw) setChecked(JSON.parse(raw) as Record<string, boolean>);
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [checklistStorageKey]);
 
   const persist = useCallback((next: Record<string, boolean>) => {
     setChecked(next);
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+      if (!checklistStorageKey) return;
+      localStorage.setItem(checklistStorageKey, JSON.stringify(next));
     } catch {
       /* ignore */
     }
-  }, []);
+  }, [checklistStorageKey]);
 
   const toggle = (id: string) => {
     persist({ ...checked, [id]: !checked[id] });
@@ -72,6 +84,98 @@ export default function Diagnose() {
           </p>
         </div>
 
+        {/* Assessment snapshot (data-informed prep; not diagnosis) */}
+        {activeChildId == null ? (
+          <div className="rounded-2xl border border-border bg-card p-6 text-muted-foreground">
+            Select a child from the dashboard to generate visit preparation content.
+          </div>
+        ) : assessmentLoading ? (
+          <div className="rounded-2xl border border-border bg-card p-6">
+            <div className="flex items-center gap-3">
+              <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-primary" />
+              <div className="text-sm text-muted-foreground">Loading your latest assessment…</div>
+            </div>
+          </div>
+        ) : assessment ? (
+          <section className="rounded-2xl border bg-card p-6 shadow-sm">
+            <h2 className="font-display font-semibold text-lg mb-1 flex items-center gap-2">
+              <Stethoscope className="w-5 h-5 text-primary" aria-hidden />
+              Latest assessment snapshot
+            </h2>
+            <p className="text-sm text-muted-foreground mb-4">
+              Use this summary as a structured prep packet for your clinician. AuXel is not a medical diagnosis tool.
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
+                <div className="text-xs text-muted-foreground">Completed</div>
+                <div className="font-semibold">
+                  {new Date(assessment.completedAt ?? Date.now()).toLocaleDateString()}
+                </div>
+              </div>
+              <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
+                <div className="text-xs text-muted-foreground">Recommended tablet complexity</div>
+                <div className="font-semibold">{assessment.recommendedComplexity}</div>
+              </div>
+            </div>
+
+            <div className="mt-4">
+              <div className="text-sm font-semibold">Most support-needed areas</div>
+              {(() => {
+                const entries = Object.entries(assessment.domainScores) as Array<[string, unknown]>;
+                const ordered = entries
+                  .filter(([, v]) => typeof v === "number")
+                  .sort((a, b) => (a[1] as number) - (b[1] as number))
+                  .slice(0, 2);
+                if (ordered.length === 0) return null;
+                return (
+                  <ul className="mt-2 text-sm text-muted-foreground list-disc pl-5 space-y-1">
+                    {ordered.map(([k, v]) => (
+                      <li key={k}>
+                        <span className="text-foreground font-medium">
+                          {k}
+                        </span>{" "}
+                        (score {v as number})
+                      </li>
+                    ))}
+                  </ul>
+                );
+              })()}
+            </div>
+
+            <div className="mt-5 flex flex-wrap gap-3">
+              <a
+                href="/assessment"
+                className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 font-semibold text-primary-foreground"
+              >
+                Update assessment
+              </a>
+              <a
+                href="/dashboard/config"
+                className="inline-flex items-center justify-center rounded-xl border border-border/70 bg-card px-4 py-2 font-semibold text-foreground"
+              >
+                Apply complexity in Configuration
+              </a>
+              <a
+                href="/dashboard/visit-packet"
+                className="inline-flex items-center justify-center rounded-xl border border-border/70 bg-card px-4 py-2 font-semibold text-foreground"
+              >
+                Export visit packet
+              </a>
+              <a
+                href="/dashboard/abc-log"
+                className="inline-flex items-center justify-center rounded-xl border border-border/70 bg-card px-4 py-2 font-semibold text-foreground"
+              >
+                ABC quick log
+              </a>
+            </div>
+          </section>
+        ) : (
+          <div className="rounded-2xl border border-border bg-card p-6 text-muted-foreground">
+            No assessment found for this child yet. Run the skill assessment to generate a tailored visit prep snapshot.
+          </div>
+        )}
+
         <div
           className="rounded-2xl border border-amber-200/80 bg-amber-50/80 dark:bg-amber-950/20 dark:border-amber-800/50 p-4 flex gap-3"
           role="status"
@@ -89,7 +193,7 @@ export default function Diagnose() {
             Visit preparation checklist
           </h2>
           <p className="text-sm text-muted-foreground mb-4">
-            Saved only in this browser&apos;s local storage. Clearing site data resets the checklist.
+            Saved per-child in this browser&apos;s local storage. Clearing site data resets the checklist.
           </p>
           <ul className="space-y-3">
             {DEFAULT_ITEMS.map((item) => (

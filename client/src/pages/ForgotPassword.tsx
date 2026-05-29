@@ -12,6 +12,50 @@ type Step = "email" | "otp" | "reset";
 const fetchOpts: RequestInit = { credentials: "include" };
 const RESEND_COOLDOWN_MS = 30_000;
 
+type ForgotPasswordDeliveryDebug = {
+  ok?: boolean;
+  provider?: string;
+  failureReason?: string | null;
+  providerMessageId?: string | null;
+  providerLastEvent?: string | null;
+  detail?: string | null;
+};
+
+function extractDeliveryDebug(body: unknown): ForgotPasswordDeliveryDebug | null {
+  if (!body || typeof body !== "object") return null;
+  const raw = (body as { deliveryDebug?: unknown }).deliveryDebug;
+  if (!raw || typeof raw !== "object") return null;
+  return raw as ForgotPasswordDeliveryDebug;
+}
+
+function buildDeliveryDebugMessage(debug: ForgotPasswordDeliveryDebug | null): string | null {
+  if (!debug) return null;
+  if (debug.ok) {
+    const provider = debug.provider ? debug.provider.toUpperCase() : "provider";
+    const event = debug.providerLastEvent ? ` Latest event: ${debug.providerLastEvent}.` : "";
+    const messageId = debug.providerMessageId ? ` Message ID: ${debug.providerMessageId}.` : "";
+    return `${provider} accepted the password reset email request.${event}${messageId}`;
+  }
+
+  if (debug.detail) return debug.detail;
+  if (debug.failureReason === "missing_from") return "EMAIL_FROM is not configured on the server.";
+  if (debug.failureReason === "not_configured") return "No password reset mail transport is configured on the server.";
+  if (debug.failureReason === "provider_rejected") return "The email provider rejected the password reset request.";
+  if (debug.failureReason === "request_failed") return "The password reset email request failed before delivery.";
+  return null;
+}
+
+function allowMailTransportDebug(search: string): boolean {
+  if (!import.meta.env.DEV || typeof window === "undefined") return false;
+  try {
+    const params = new URLSearchParams(search);
+    if (params.get("debugMail") === "1") return true;
+  } catch {
+    // ignore malformed search strings
+  }
+  return window.localStorage.getItem("auxel.debugMailTransport") === "1";
+}
+
 function extractResetToken(body: unknown): string | null {
   if (!body || typeof body !== "object") return null;
   const o = body as Record<string, unknown>;
@@ -34,6 +78,7 @@ export default function ForgotPassword() {
   const [pending, setPending] = useState(false);
   const [resendAvailableAt, setResendAvailableAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  const [deliveryDebugMessage, setDeliveryDebugMessage] = useState<string | null>(null);
 
   const emailFromUrl = useMemo(() => {
     try {
@@ -42,6 +87,8 @@ export default function ForgotPassword() {
       return "";
     }
   }, [search]);
+
+  const mailTransportDebugEnabled = useMemo(() => allowMailTransportDebug(search), [search]);
 
   useEffect(() => {
     if (emailFromUrl && !email) {
@@ -72,6 +119,7 @@ export default function ForgotPassword() {
 
   async function requestCode() {
     setError(null);
+    setDeliveryDebugMessage(null);
     setPending(true);
     try {
       const em = normalizedEmail();
@@ -83,15 +131,27 @@ export default function ForgotPassword() {
       const res = await fetch(authApi.forgotPassword.path, {
         ...fetchOpts,
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(mailTransportDebugEnabled ? { "X-Auxel-Debug-Mail": "1" } : {}),
+        },
         body: JSON.stringify(parsed.data),
       });
-      const data = (await res.json().catch(() => ({}))) as { message?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        message?: string;
+        deliveryStatus?: string;
+        deliveryDebug?: ForgotPasswordDeliveryDebug;
+      };
+      const debugMessage = mailTransportDebugEnabled ? buildDeliveryDebugMessage(extractDeliveryDebug(data)) : null;
       if (!res.ok) {
+        if (debugMessage) setDeliveryDebugMessage(debugMessage);
         setError(typeof data.message === "string" ? data.message : "Something went wrong");
         return;
       }
       setEmail(em);
+      if (debugMessage) {
+        setDeliveryDebugMessage(debugMessage);
+      }
       toast({
         title: "Check your email",
         description: `If an account exists, we sent a 6-digit code (valid ${PASSWORD_RESET_OTP_MINUTES} minutes).`,
@@ -244,7 +304,7 @@ export default function ForgotPassword() {
   return (
     <AuthShell
       eyebrow="Password recovery"
-      title="Recover your caregiver account without guesswork"
+      title="Recover your caregiver account"
       description="The reset flow stays inside a short, guided sequence: request a code, verify it, then choose a new password."
       highlights={[
         {
@@ -313,9 +373,14 @@ export default function ForgotPassword() {
               />
             </div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-              We’ll show the same confirmation whether or not an account exists. If you don’t see the email, check spam or
-              promotions before requesting another code.
+              A verification code will only be sent if this email belongs to an existing caregiver account. If you
+              don’t see the email, check spam or promotions before requesting another code.
             </div>
+            {mailTransportDebugEnabled && deliveryDebugMessage && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
+                Delivery diagnostics: {deliveryDebugMessage}
+              </div>
+            )}
             {error && (
               <p className="text-sm font-medium text-destructive" role="alert">
                 {error}
@@ -360,6 +425,11 @@ export default function ForgotPassword() {
               <p className="text-center text-sm font-medium text-destructive" role="alert">
                 {error}
               </p>
+            )}
+            {mailTransportDebugEnabled && deliveryDebugMessage && (
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
+                Delivery diagnostics: {deliveryDebugMessage}
+              </div>
             )}
             <button
               type="submit"
@@ -450,9 +520,12 @@ export default function ForgotPassword() {
             Back to sign in
           </Link>
         </p>
-        <p className="mx-auto max-w-sm text-xs text-muted-foreground">
-          In local development without mail configured, the server logs the verification code in the terminal.
-        </p>
+        {mailTransportDebugEnabled && (
+          <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+            Mail transport diagnostics are enabled for this page. Remove `debugMail=1` or clear
+            `auxel.debugMailTransport` to hide provider details again.
+          </p>
+        )}
       </div>
     </AuthShell>
   );

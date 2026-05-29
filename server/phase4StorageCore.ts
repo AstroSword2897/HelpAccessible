@@ -1,0 +1,313 @@
+import {
+  crisisAlertDeliveries,
+  crisisEvents,
+  crisisSuppressionRules,
+  outcomeSnapshots,
+  therapistChildLinks,
+  therapistInvites,
+  users,
+  type CrisisEvent,
+  type CrisisSeverity,
+  type CrisisStatus,
+  type CrisisSuppressionRule,
+  type CrisisTriggerType,
+  type InsertCrisisEvent,
+  type TherapistChildLink,
+  type TherapistInvite,
+  type User,
+} from "@shared/schema";
+import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import type { db as DbInstance } from "./db";
+
+type Db = NonNullable<typeof DbInstance>;
+
+export async function dbCreateTherapistInvite(
+  database: Db,
+  row: {
+    token: string;
+    tokenHash: string;
+    caregiverId: number;
+    childId: number;
+    inviteeEmail: string;
+    expiresAt: Date;
+  },
+): Promise<TherapistInvite> {
+  const [invite] = await database
+    .insert(therapistInvites)
+    .values({
+      token: row.token,
+      tokenHash: row.tokenHash,
+      caregiverId: row.caregiverId,
+      childId: row.childId,
+      inviteeEmail: row.inviteeEmail.toLowerCase(),
+      status: "pending",
+      expiresAt: row.expiresAt,
+    })
+    .returning();
+  return invite;
+}
+
+export async function dbGetTherapistInviteByTokenHash(
+  database: Db,
+  tokenHash: string,
+): Promise<TherapistInvite | undefined> {
+  const [row] = await database
+    .select()
+    .from(therapistInvites)
+    .where(eq(therapistInvites.tokenHash, tokenHash))
+    .limit(1);
+  return row;
+}
+
+export async function dbGetTherapistInviteById(
+  database: Db,
+  id: number,
+): Promise<TherapistInvite | undefined> {
+  const [row] = await database.select().from(therapistInvites).where(eq(therapistInvites.id, id)).limit(1);
+  return row;
+}
+
+export async function dbListTherapistInvites(
+  database: Db,
+  caregiverId: number,
+  childId?: number,
+): Promise<TherapistInvite[]> {
+  const clauses = [eq(therapistInvites.caregiverId, caregiverId)];
+  if (childId != null) clauses.push(eq(therapistInvites.childId, childId));
+  return database
+    .select()
+    .from(therapistInvites)
+    .where(and(...clauses))
+    .orderBy(desc(therapistInvites.createdAt));
+}
+
+export async function dbUpdateTherapistInvite(
+  database: Db,
+  id: number,
+  updates: Partial<TherapistInvite>,
+): Promise<TherapistInvite | undefined> {
+  const [row] = await database.update(therapistInvites).set(updates).where(eq(therapistInvites.id, id)).returning();
+  return row;
+}
+
+export async function dbCreateTherapistChildLink(
+  database: Db,
+  row: {
+    therapistId: number;
+    childId: number;
+    caregiverId: number;
+    inviteId: number;
+    expiresAt?: Date | null;
+  },
+): Promise<TherapistChildLink> {
+  const [link] = await database
+    .insert(therapistChildLinks)
+    .values({
+      therapistId: row.therapistId,
+      childId: row.childId,
+      caregiverId: row.caregiverId,
+      inviteId: row.inviteId,
+      status: "active",
+      expiresAt: row.expiresAt ?? null,
+    })
+    .returning();
+  return link;
+}
+
+export async function dbGetTherapistChildLink(
+  database: Db,
+  therapistId: number,
+  childId: number,
+): Promise<TherapistChildLink | undefined> {
+  const [row] = await database
+    .select()
+    .from(therapistChildLinks)
+    .where(and(eq(therapistChildLinks.therapistId, therapistId), eq(therapistChildLinks.childId, childId)))
+    .limit(1);
+  return row;
+}
+
+export async function dbRevokeTherapistLink(database: Db, linkId: number, revokedBy: number): Promise<void> {
+  await database
+    .update(therapistChildLinks)
+    .set({ status: "revoked", revokedAt: new Date(), revokedBy })
+    .where(eq(therapistChildLinks.id, linkId));
+}
+
+export async function dbListTherapistChildLinks(
+  database: Db,
+  therapistId: number,
+): Promise<TherapistChildLink[]> {
+  return database
+    .select()
+    .from(therapistChildLinks)
+    .where(eq(therapistChildLinks.therapistId, therapistId))
+    .orderBy(desc(therapistChildLinks.grantedAt));
+}
+
+export async function dbGetLinkedTherapistsForChild(database: Db, childId: number): Promise<User[]> {
+  const links = await database
+    .select()
+    .from(therapistChildLinks)
+    .where(and(eq(therapistChildLinks.childId, childId), eq(therapistChildLinks.status, "active")));
+  if (links.length === 0) return [];
+  const ids = links.map((l) => l.therapistId);
+  return database.select().from(users).where(inArray(users.id, ids));
+}
+
+export async function dbGetActiveChildIdsForCrisisSweep(database: Db, days: number): Promise<number[]> {
+  const since = new Date(Date.now() - days * 86_400_000);
+  const rows = await database
+    .selectDistinct({ childId: outcomeSnapshots.childId })
+    .from(outcomeSnapshots)
+    .where(gte(outcomeSnapshots.snapshotAt, since));
+  return rows.map((r) => r.childId);
+}
+
+export async function dbInsertCrisisEvent(database: Db, event: InsertCrisisEvent): Promise<CrisisEvent> {
+  const [row] = await database
+    .insert(crisisEvents)
+    .values({
+      childId: event.childId,
+      triggerType: event.triggerType,
+      severity: event.severity,
+      status: "open",
+      triggerPayload: event.triggerPayload,
+    })
+    .returning();
+  return row;
+}
+
+export async function dbGetOpenCrisisEvent(
+  database: Db,
+  childId: number,
+  triggerType: CrisisTriggerType,
+): Promise<CrisisEvent | undefined> {
+  const [row] = await database
+    .select()
+    .from(crisisEvents)
+    .where(
+      and(
+        eq(crisisEvents.childId, childId),
+        eq(crisisEvents.triggerType, triggerType),
+        inArray(crisisEvents.status, ["open", "acknowledged"]),
+      ),
+    )
+    .limit(1);
+  return row;
+}
+
+export async function dbGetCrisisEvent(database: Db, id: number): Promise<CrisisEvent | undefined> {
+  const [row] = await database.select().from(crisisEvents).where(eq(crisisEvents.id, id)).limit(1);
+  return row;
+}
+
+export async function dbListCrisisEventsForChild(
+  database: Db,
+  childId: number,
+): Promise<CrisisEvent[]> {
+  return database
+    .select()
+    .from(crisisEvents)
+    .where(eq(crisisEvents.childId, childId))
+    .orderBy(desc(crisisEvents.firedAt));
+}
+
+export async function dbUpdateCrisisEventStatus(
+  database: Db,
+  id: number,
+  fields: {
+    status: CrisisStatus;
+    acknowledgedAt?: Date | null;
+    acknowledgedBy?: number | null;
+    escalatedAt?: Date | null;
+    escalatedBy?: number | null;
+    resolvedAt?: Date | null;
+    resolvedBy?: number | null;
+    resolutionNote?: string | null;
+    triggerPayload?: Record<string, unknown>;
+  },
+): Promise<CrisisEvent> {
+  const [row] = await database.update(crisisEvents).set(fields).where(eq(crisisEvents.id, id)).returning();
+  return row;
+}
+
+export async function dbInsertCrisisAlertDelivery(
+  database: Db,
+  row: {
+    crisisEventId: number;
+    recipientId: number;
+    channel: "in_app" | "email";
+    status: "pending" | "delivered" | "failed";
+    deliveredAt?: Date | null;
+    failureReason?: string | null;
+  },
+): Promise<void> {
+  await database.insert(crisisAlertDeliveries).values(row);
+}
+
+export async function dbUpdateCrisisAlertDelivery(
+  database: Db,
+  crisisEventId: number,
+  recipientId: number,
+  channel: "in_app" | "email",
+  status: "pending" | "delivered" | "failed",
+  failureReason?: string,
+): Promise<void> {
+  await database
+    .update(crisisAlertDeliveries)
+    .set({ status, failureReason: failureReason ?? null, deliveredAt: status === "delivered" ? new Date() : null })
+    .where(
+      and(
+        eq(crisisAlertDeliveries.crisisEventId, crisisEventId),
+        eq(crisisAlertDeliveries.recipientId, recipientId),
+        eq(crisisAlertDeliveries.channel, channel),
+      ),
+    );
+}
+
+export async function dbGetCrisisSuppressionRules(
+  database: Db,
+  childId: number,
+): Promise<CrisisSuppressionRule[]> {
+  return database.select().from(crisisSuppressionRules).where(eq(crisisSuppressionRules.childId, childId));
+}
+
+export async function dbUpsertCrisisSuppressionRule(
+  database: Db,
+  row: {
+    childId: number;
+    triggerType: CrisisTriggerType;
+    suppressedUntil: Date;
+    createdByEvent?: number;
+  },
+): Promise<void> {
+  const existing = await database
+    .select()
+    .from(crisisSuppressionRules)
+    .where(
+      and(
+        eq(crisisSuppressionRules.childId, row.childId),
+        eq(crisisSuppressionRules.triggerType, row.triggerType),
+      ),
+    )
+    .limit(1);
+
+  if (existing[0]) {
+    await database
+      .update(crisisSuppressionRules)
+      .set({
+        suppressedUntil: row.suppressedUntil,
+        createdByEvent: row.createdByEvent ?? null,
+      })
+      .where(eq(crisisSuppressionRules.id, existing[0].id));
+    return;
+  }
+
+  await database.insert(crisisSuppressionRules).values({
+    childId: row.childId,
+    triggerType: row.triggerType,
+    suppressedUntil: row.suppressedUntil,
+    createdByEvent: row.createdByEvent ?? null,
+  });
+}

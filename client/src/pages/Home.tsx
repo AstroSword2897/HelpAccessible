@@ -7,7 +7,6 @@ import {
   LogIn,
   UserPlus,
   LogOut,
-  Stethoscope,
   ShieldCheck,
   HeartHandshake,
   LockKeyhole,
@@ -16,8 +15,13 @@ import { AppLogoLockup } from "@/components/AppLogo";
 import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/use-auth";
 
+const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
+
 export default function Home() {
   const { user, isLoading, logout, children } = useAuth();
+  const onboardingComplete =
+    typeof window !== "undefined" && window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1";
+  const canOpenDashboard = onboardingComplete && children.length > 0;
 
   return (
     <div className="min-h-screen px-4 py-6">
@@ -71,10 +75,10 @@ export default function Home() {
                       Continue setup <ArrowRight className="h-4 w-4" />
                     </Link>
                     <Link
-                      href="/dashboard"
+                      href={canOpenDashboard ? "/dashboard" : "/welcome"}
                       className="inline-flex items-center gap-2 rounded-2xl border border-slate-200 bg-white/90 px-6 py-3 font-semibold text-slate-700 hover:bg-white dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100"
                     >
-                      Open dashboard
+                      {canOpenDashboard ? "Open dashboard" : "Finish setup"}
                     </Link>
                   </>
                 ) : (
@@ -170,10 +174,10 @@ export default function Home() {
               accent: "bg-secondary text-secondary-foreground ring-secondary/20",
             },
             {
-              href: "/dashboard",
+              href: canOpenDashboard ? "/dashboard" : "/welcome",
               title: "Caregiver dashboard",
               body: "Review child activity, tune configuration, and inspect adaptive or voice-related behavior without losing child context.",
-              cta: "Open dashboard",
+              cta: canOpenDashboard ? "Open dashboard" : "Finish setup",
               icon: <LayoutGrid className="w-10 h-10" strokeWidth={1.8} />,
               accent: "bg-accent text-accent-foreground ring-accent/20",
             },
@@ -200,24 +204,6 @@ export default function Home() {
           ))}
         </div>
 
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.3 }}
-          className="rounded-3xl border border-amber-200/80 bg-amber-50/80 px-6 py-5 text-sm leading-7 text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/20 dark:text-amber-100"
-        >
-          <div className="flex flex-wrap items-center gap-3 font-semibold">
-            <Stethoscope className="h-5 w-5" />
-            Diagnose & caregiver support resources
-          </div>
-          <p className="mt-2">
-            Screening notes and resources are available in the Diagnose section, but AuXel does not provide medical diagnosis,
-            emergency care, or crisis intervention.
-          </p>
-          <Link href="/dashboard/diagnose" className="mt-3 inline-flex items-center gap-2 font-semibold text-amber-900 hover:underline dark:text-amber-100">
-            Open Diagnose hub <ArrowRight className="h-4 w-4" />
-          </Link>
-        </motion.div>
       </div>
     </div>
   );
