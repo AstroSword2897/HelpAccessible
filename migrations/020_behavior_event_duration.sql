@@ -1,0 +1,3 @@
+ALTER TABLE behavior_events
+  ADD COLUMN IF NOT EXISTS duration_ms INTEGER,
+  ADD COLUMN IF NOT EXISTS ended_at TIMESTAMPTZ;

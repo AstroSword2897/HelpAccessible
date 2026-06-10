@@ -35,7 +35,7 @@ import {
 } from "./mail/service";
 import { ensureTemporaryEmergencyAccount } from "./temporaryEmergencyAccount";
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
-import { computeBehaviorRecommendations } from "@shared/behavior/recommendations";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
   carePlanPatchFromRecommendations,
   toCarePlanItemSnapshot,
@@ -56,6 +56,7 @@ import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
 import { loadBehaviorRecommendations, severityCountsFromAbcEvents } from "./behaviorPhase3";
+import { assessLearnerJourney } from "./journeyEngine";
 import { registerPhase4Routes, runCrisisEvaluationForChild, runCrisisSweep } from "./registerPhase4Routes";
 import { requireCaregiver } from "./phase4Middleware";
 
@@ -1052,7 +1053,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const row = await storage.createBehaviorEvent({
         ...input,
         childId,
-        contextTags: input.contextTags ?? [],
+        contextTags: normalizeTagsForStorage(input.contextTags ?? []),
         notes: input.notes ?? null,
         occurredAt: input.occurredAt as any,
       });
@@ -1139,6 +1140,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       res.json(recommendations);
     } catch (err) {
       console.error("[behavior/recommendations]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get("/api/behavior/journey", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const childId = await resolveRequestedChildId(
+        req,
+        req.query.childId ? Number(req.query.childId) : undefined,
+      );
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = req.query.windowDays ? Number(req.query.windowDays) : 28;
+      const result = await assessLearnerJourney(storage, childId, { windowDays });
+      res.json(result);
+    } catch (err) {
+      console.error("[behavior/journey]", err);
       res.status(500).json({ message: "Internal Server Error" });
     }
   });

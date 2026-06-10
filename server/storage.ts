@@ -26,6 +26,13 @@ import {
   crisisSuppressionRules,
   tabletEvents,
   behaviorEvents,
+  learnerProfiles,
+  skillTargets,
+  skillSessionLogs,
+  type LearnerProfileRow,
+  type InsertLearnerProfile,
+  type SkillTargetRow,
+  type SkillSessionLogRow,
   users,
   sessions,
   passwordResetTokens,
@@ -89,6 +96,7 @@ import {
   type AssessmentDomainScores,
   type CommunicationBoardSettings,
 } from "@shared/schema";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { lt } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -229,6 +237,17 @@ export interface IStorage {
     childId: number,
     options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
   ): Promise<BehaviorEvent[]>;
+
+  getLearnerProfile(childId: number): Promise<import("@shared/schema").LearnerProfileRow | undefined>;
+  upsertLearnerProfile(
+    childId: number,
+    profile: Omit<import("@shared/schema").InsertLearnerProfile, "childId">,
+  ): Promise<import("@shared/schema").LearnerProfileRow>;
+  listSkillTargets(childId: number): Promise<import("@shared/schema").SkillTargetRow[]>;
+  listSkillSessionLogs(
+    childId: number,
+    options?: { limit?: number },
+  ): Promise<import("@shared/schema").SkillSessionLogRow[]>;
 
   createTherapistInvite(row: {
     token: string;
@@ -1296,9 +1315,11 @@ export class DatabaseStorage implements IStorage {
 
   async createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent> {
     const database = requireDatabase();
-    const contextTags = Array.isArray(event.contextTags)
-      ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
-      : [];
+    const contextTags = normalizeTagsForStorage(
+      Array.isArray(event.contextTags)
+        ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
+        : [],
+    );
     const [row] = await database
       .insert(behaviorEvents)
       .values({
@@ -1335,6 +1356,44 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(behaviorEvents.occurredAt), desc(behaviorEvents.id))
       .limit(limit)
       .offset(offset);
+  }
+
+  async getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
+    const database = requireDatabase();
+    const [row] = await database.select().from(learnerProfiles).where(eq(learnerProfiles.childId, childId)).limit(1);
+    return row;
+  }
+
+  async upsertLearnerProfile(
+    childId: number,
+    profile: Omit<InsertLearnerProfile, "childId">,
+  ): Promise<LearnerProfileRow> {
+    const database = requireDatabase();
+    const [row] = await database
+      .insert(learnerProfiles)
+      .values({ childId, ...profile, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: learnerProfiles.childId,
+        set: { ...profile, updatedAt: new Date() },
+      })
+      .returning();
+    return row;
+  }
+
+  async listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
+    const database = requireDatabase();
+    return database.select().from(skillTargets).where(eq(skillTargets.childId, childId));
+  }
+
+  async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+    const database = requireDatabase();
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
+    return database
+      .select()
+      .from(skillSessionLogs)
+      .where(eq(skillSessionLogs.childId, childId))
+      .orderBy(desc(skillSessionLogs.occurredAt))
+      .limit(limit);
   }
 
   async createTherapistInvite(row: Parameters<IStorage["createTherapistInvite"]>[0]) {
@@ -1484,6 +1543,11 @@ export class MemoryStorage implements IStorage {
   }> = [];
   private nextCrisisAlertDeliveryId = 1;
   private crisisSuppressionRulesList: CrisisSuppressionRule[] = [];
+  private learnerProfilesMap = new Map<number, LearnerProfileRow>();
+  private skillTargetsList: SkillTargetRow[] = [];
+  private skillSessionLogsList: SkillSessionLogRow[] = [];
+  private nextSkillTargetId = 1;
+  private nextSkillSessionLogId = 1;
   private nextCrisisSuppressionRuleId = 1;
   private tabletEvents: TabletEvent[] = [];
   private nextTabletEventId = 1;
@@ -2376,8 +2440,13 @@ export class MemoryStorage implements IStorage {
       behavior: event.behavior,
       consequence: event.consequence,
       severity: (event.severity as any) ?? "medium",
-      contextTags: (event.contextTags as any) ?? [],
+      contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
       notes: (event.notes as any) ?? null,
+      durationMs: (event as any).durationMs ?? null,
+      endedAt: (event as any).endedAt ?? null,
+      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
+      personFamiliarity: (event as any).personFamiliarity ?? "known",
+      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
       occurredAt: event.occurredAt as any,
       createdAt: new Date(),
     };
@@ -2596,6 +2665,36 @@ export class MemoryStorage implements IStorage {
       createdByEvent: row.createdByEvent ?? null,
       createdAt: new Date(),
     });
+  }
+
+  async getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
+    return this.learnerProfilesMap.get(childId);
+  }
+
+  async upsertLearnerProfile(
+    childId: number,
+    profile: Omit<InsertLearnerProfile, "childId">,
+  ): Promise<LearnerProfileRow> {
+    const row: LearnerProfileRow = {
+      childId,
+      reinforcerCategories: profile.reinforcerCategories ?? [],
+      regulationStrategies: profile.regulationStrategies ?? [],
+      knownDifficultyContexts: profile.knownDifficultyContexts ?? [],
+      availableSettings: profile.availableSettings ?? [],
+      highAversionTriggers: profile.highAversionTriggers ?? [],
+      updatedAt: new Date(),
+    };
+    this.learnerProfilesMap.set(childId, row);
+    return row;
+  }
+
+  async listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
+    return this.skillTargetsList.filter((t) => t.childId === childId && !t.archivedAt);
+  }
+
+  async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
+    return this.skillSessionLogsList.filter((s) => s.childId === childId).slice(0, limit);
   }
 }
 

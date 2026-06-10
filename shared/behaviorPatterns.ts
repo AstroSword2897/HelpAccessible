@@ -1,28 +1,29 @@
 import { z } from "zod";
 import type { BehaviorEvent, TabletEvent } from "./schema";
+import { analyzeChild } from "./behavior/analytics";
 import { behaviorPatternIdSchema } from "./behavior/patternTaxonomy";
-import {
-  computePatternMetrics,
-  detectBehaviorPatterns,
-  patternsToLegacyInsights,
-} from "./behavior/patternDetection";
 import { detectedPatternSchema } from "./behavior/patternTaxonomy";
+import { inferenceSchema } from "./behavior/analytics/types";
+import { skippedEventSchema } from "./behavior/analytics/skippedEventSchema";
+import { normalizeLabel, displayLabel, toMs } from "./behavior/normalize";
 
 export const behaviorPatternInsightSchema = z.object({
-  /** Stable taxonomy ID (same as patternId). */
   id: behaviorPatternIdSchema,
   patternId: behaviorPatternIdSchema,
   category: z.enum(["trigger_loop", "severity_trend", "regulation", "engagement", "context"]),
   title: z.string(),
   summary: z.string(),
   severity: z.enum(["info", "watch", "action"]),
-  evidence: z.object({
-    count: z.number().optional(),
-    threshold: z.union([z.number(), z.string()]).optional(),
-    windowDays: z.number(),
-    sampleLabels: z.array(z.string()).optional(),
-    instanceKey: z.string().optional(),
-  }),
+  evidence: detectedPatternSchema.shape.evidence,
+});
+
+export const recoveryStatsSummarySchema = z.object({
+  recoveryRate: z.number(),
+  medianRecoveryMs: z.number().nullable(),
+  unrecoveredCount: z.number(),
+  recoveryConfidence: z.enum(["low", "medium", "high"]).nullable(),
+  recoveryConfidenceRuleId: z.string().nullable().optional(),
+  recoveryConfidenceRationale: z.string().nullable().optional(),
 });
 
 export const behaviorPatternSummarySchema = z.object({
@@ -66,10 +67,12 @@ export const behaviorPatternSummarySchema = z.object({
     avgCommunicationsPerDay: z.number().nonnegative().nullable(),
   }),
   recoveryMinutesMedian: z.number().nonnegative().nullable(),
-  /** Taxonomy-stable detected patterns (authoritative). */
+  recoveryStats: recoveryStatsSummarySchema.nullable().optional(),
   detectedPatterns: z.array(detectedPatternSchema),
-  /** Legacy-compatible view derived from detectedPatterns. */
   insights: z.array(behaviorPatternInsightSchema),
+  inferences: z.array(inferenceSchema).optional(),
+  skippedEvents: z.array(skippedEventSchema).optional(),
+  warnings: z.array(z.string()).optional(),
 });
 
 export type BehaviorPatternInsight = z.infer<typeof behaviorPatternInsightSchema>;
@@ -77,20 +80,6 @@ export type BehaviorPatternSummary = z.infer<typeof behaviorPatternSummarySchema
 
 const DEFAULT_WINDOW_DAYS = 28;
 const MS_DAY = 24 * 60 * 60 * 1000;
-
-function toMs(value: unknown): number {
-  const ms = new Date(String(value ?? "")).getTime();
-  return Number.isFinite(ms) ? ms : 0;
-}
-
-function normalizeLabel(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, " ").slice(0, 80);
-}
-
-function displayLabel(value: string): string {
-  const trimmed = value.trim();
-  return trimmed.length > 80 ? `${trimmed.slice(0, 77)}…` : trimmed;
-}
 
 function countByLabel(values: string[], limit = 5): Array<{ label: string; count: number }> {
   const map = new Map<string, { label: string; count: number }>();
@@ -118,8 +107,39 @@ function weekBuckets(windowDays: number, nowMs: number): Array<{ label: string; 
   return buckets;
 }
 
-function inWindow(ms: number, startMs: number, endMs: number): boolean {
+function inWindow(ms: number | null, startMs: number, endMs: number): boolean {
+  if (ms == null) return false;
   return ms >= startMs && ms < endMs;
+}
+
+function legacyInsightsFromPatterns(
+  patterns: z.infer<typeof detectedPatternSchema>[],
+): BehaviorPatternInsight[] {
+  const categoryByPattern: Record<
+    z.infer<typeof behaviorPatternIdSchema>,
+    BehaviorPatternInsight["category"]
+  > = {
+    A_B_HIGH_CORRELATION: "trigger_loop",
+    A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
+    SEVERITY_RISING: "severity_trend",
+    SEVERITY_EASING: "severity_trend",
+    HIGH_CONTEXT_TAG_LOAD: "context",
+    LOW_RECOVERY_RATE: "regulation",
+    HIGH_PROMPT_DEPENDENCY: "engagement",
+    ENGAGEMENT_GAP: "engagement",
+    ENGAGEMENT_STEADY: "engagement",
+    REGULATION_REQUESTS_FREQUENT: "regulation",
+  };
+
+  return patterns.map((p) => ({
+    id: p.patternId,
+    patternId: p.patternId,
+    category: categoryByPattern[p.patternId],
+    title: p.title,
+    summary: p.summary,
+    severity: p.severity,
+    evidence: p.evidence,
+  }));
 }
 
 export function computeBehaviorPatterns(input: {
@@ -134,14 +154,22 @@ export function computeBehaviorPatterns(input: {
   const nowMs = now.getTime();
   const windowStartMs = nowMs - windowDays * MS_DAY;
 
+  const result = analyzeChild({
+    childId: input.childId,
+    behaviorEvents: input.behaviorEvents,
+    tabletEvents: input.tabletEvents,
+    windowDays,
+    now,
+  });
+
   const abcInWindow = input.behaviorEvents.filter((e) => {
     const ms = toMs(e.occurredAt);
-    return ms >= windowStartMs && ms <= nowMs;
+    return ms != null && ms >= windowStartMs && ms <= nowMs;
   });
 
   const tabletInWindow = input.tabletEvents.filter((e) => {
     const ms = toMs(e.occurredAt);
-    return ms >= windowStartMs && ms <= nowMs;
+    return ms != null && ms >= windowStartMs && ms <= nowMs;
   });
 
   const severityCounts = { low: 0, medium: 0, high: 0 };
@@ -160,14 +188,8 @@ export function computeBehaviorPatterns(input: {
     };
   });
 
-  const metrics = computePatternMetrics({
-    behaviorEvents: input.behaviorEvents,
-    tabletEvents: input.tabletEvents,
-    windowDays,
-    now,
-  });
-  const detectedPatterns = detectBehaviorPatterns(metrics);
-  const insights = patternsToLegacyInsights(detectedPatterns);
+  const metrics = result.metrics;
+  const insights = legacyInsightsFromPatterns(result.insights);
 
   return behaviorPatternSummarySchema.parse({
     childId: input.childId,
@@ -179,7 +201,11 @@ export function computeBehaviorPatterns(input: {
     weeklyAbcTrend,
     topAntecedents: countByLabel(abcInWindow.map((e) => e.antecedent)),
     topBehaviors: countByLabel(abcInWindow.map((e) => e.behavior)),
-    triggerLoops: metrics.triggerLoops,
+    triggerLoops: metrics.triggerLoops.map(({ antecedent, behavior, count }) => ({
+      antecedent,
+      behavior,
+      count,
+    })),
     topContextTags: metrics.topContextTags,
     tabletEngagement: {
       communicationTaps: metrics.tabletEngagement.communicationTaps,
@@ -188,7 +214,20 @@ export function computeBehaviorPatterns(input: {
       avgCommunicationsPerDay: metrics.tabletEngagement.avgCommunicationsPerDay,
     },
     recoveryMinutesMedian: metrics.recoveryMinutesMedian,
-    detectedPatterns,
+    recoveryStats: metrics.recoveryStats
+      ? {
+          recoveryRate: metrics.recoveryStats.recoveryRate,
+          medianRecoveryMs: metrics.recoveryStats.medianRecoveryMs,
+          unrecoveredCount: metrics.recoveryStats.unrecoveredCount,
+          recoveryConfidence: metrics.recoveryStats.recoveryConfidence,
+          recoveryConfidenceRuleId: metrics.recoveryStats.recoveryConfidenceRuleId,
+          recoveryConfidenceRationale: metrics.recoveryStats.recoveryConfidenceRationale,
+        }
+      : null,
+    detectedPatterns: result.insights,
     insights,
+    inferences: result.inferences,
+    skippedEvents: result.skippedEvents,
+    warnings: result.meta.warnings,
   });
 }
