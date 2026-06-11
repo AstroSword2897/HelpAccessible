@@ -12,12 +12,14 @@ Env:
   VOICE_EMBED_CACHE_DIR — default cache/embeddings
   XTTS_MODEL, TTS_LANGUAGE — unchanged from v0.1
 """
+
 from __future__ import annotations
 
 import hashlib
 import os
 import struct
 import tempfile
+from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
@@ -54,7 +56,10 @@ def get_tts():
         except Exception as e:
             raise HTTPException(
                 status_code=503,
-                detail=f"TTS engine not available: {e!s}. Install GPU drivers and pip install TTS torch torchaudio.",
+                detail=(
+                    f"TTS engine not available: {e!s}. "
+                    "Install GPU drivers and pip install TTS torch torchaudio."
+                ),
             ) from e
     return _tts
 
@@ -80,6 +85,16 @@ def is_xtts(tts) -> bool:
     return "xtts" in mn.lower()
 
 
+def _emotion_temperature(emotion: str | None) -> float | None:
+    if not emotion:
+        return None
+    return {
+        "happy": 0.82,
+        "serious": 0.55,
+        "neutral": 0.75,
+    }.get(emotion.lower().strip())
+
+
 def build_inference_kwargs(
     *,
     speed: float | None,
@@ -91,26 +106,18 @@ def build_inference_kwargs(
     emotion: str | None,
 ) -> dict[str, Any]:
     kw: dict[str, Any] = {}
-    if speed is not None:
-        kw["speed"] = float(speed)
-    if length_penalty is not None:
-        kw["length_penalty"] = float(length_penalty)
-    if repetition_penalty is not None:
-        kw["repetition_penalty"] = float(repetition_penalty)
+    for key, value in (
+        ("speed", speed),
+        ("length_penalty", length_penalty),
+        ("repetition_penalty", repetition_penalty),
+        ("top_p", top_p),
+    ):
+        if value is not None:
+            kw[key] = float(value)
     if top_k is not None:
         kw["top_k"] = int(top_k)
-    if top_p is not None:
-        kw["top_p"] = float(top_p)
 
-    temp = temperature
-    if temp is None and emotion:
-        em = emotion.lower().strip()
-        if em == "happy":
-            temp = 0.82
-        elif em == "serious":
-            temp = 0.55
-        elif em == "neutral":
-            temp = 0.75
+    temp = temperature if temperature is not None else _emotion_temperature(emotion)
     if temp is not None:
         kw["temperature"] = float(temp)
     return kw
@@ -136,10 +143,8 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
     gpt, spk = model.get_conditioning_latents(audio_path=wav_path)
 
     if _embed_cache_enabled():
-        try:
+        with suppress(OSError):
             torch.save({"gpt": gpt.cpu(), "spk": spk.cpu()}, path)
-        except OSError:
-            pass
 
     return gpt.to(device), spk.to(device)
 
@@ -152,10 +157,13 @@ def _wav_bytes_from_numpy(tts, wav_arr) -> bytes:
         with open(out_path, "rb") as f:
             return f.read()
     finally:
-        try:
+        with suppress(OSError):
             os.unlink(out_path)
-        except OSError:
-            pass
+
+
+def _unlink_quiet(path: str) -> None:
+    with suppress(OSError):
+        os.unlink(path)
 
 
 def _synthesize_xtts(
@@ -207,7 +215,12 @@ def _synthesize_xtts(
 
 @app.get("/health")
 def health():
-    return {"ok": True, "service": "auxel-voice", "cuda": _use_gpu(), "version": "0.2.0"}
+    return {
+        "ok": True,
+        "service": "auxel-voice",
+        "cuda": _use_gpu(),
+        "version": "0.2.0",
+    }
 
 
 async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
@@ -277,17 +290,11 @@ async def synthesize(
                 with open(out_path, "rb") as f:
                     wav_bytes = f.read()
             finally:
-                try:
-                    os.unlink(out_path)
-                except OSError:
-                    pass
+                _unlink_quiet(out_path)
 
         return Response(content=wav_bytes, media_type="audio/wav")
     finally:
-        try:
-            os.unlink(spk_path)
-        except OSError:
-            pass
+        _unlink_quiet(spk_path)
 
 
 @app.post("/synthesize/stream")
@@ -336,10 +343,7 @@ async def synthesize_stream(
 
                 return StreamingResponse(single_wav(), media_type="application/octet-stream")
             finally:
-                try:
-                    os.unlink(out_path)
-                except OSError:
-                    pass
+                _unlink_quiet(out_path)
 
         chunk_gen = _synthesize_xtts(
             tts,
@@ -352,10 +356,7 @@ async def synthesize_stream(
         )
         return StreamingResponse(chunk_gen(), media_type="application/octet-stream")
     finally:
-        try:
-            os.unlink(spk_path)
-        except OSError:
-            pass
+        _unlink_quiet(spk_path)
 
 
 # Optional: uvicorn main:app --host 0.0.0.0 --port 8080

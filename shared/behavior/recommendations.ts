@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { BehaviorEvent, TabletEvent } from "../schema";
 import { computeBehaviorPatterns, type BehaviorPatternSummary } from "../behaviorPatterns";
-import { detectBehaviorPatterns, computePatternMetrics } from "./patternDetection";
+import { analyzeChild } from "./analytics";
 import { detectedPatternSchema } from "./patternTaxonomy";
 import {
   evaluateInterventionRecommendations,
@@ -19,7 +19,6 @@ export const behaviorRecommendationsSchema = z.object({
   recommendations: z.array(rankedInterventionSchema),
   suppressed: z.array(suppressionEntrySchema),
   trace: z.array(recommendationTraceStepSchema),
-  /** Snapshot metrics used for deterministic replay/debug. */
   metricsDigest: z.object({
     abcEventCount: z.number().int().nonnegative(),
     tabletEventCount: z.number().int().nonnegative(),
@@ -40,15 +39,16 @@ export function computeBehaviorRecommendations(input: {
   const windowDays = input.windowDays ?? 28;
   const now = input.now ?? new Date();
 
-  const metrics = computePatternMetrics({
+  const analysis = analyzeChild({
+    childId: input.childId,
     behaviorEvents: input.behaviorEvents,
     tabletEvents: input.tabletEvents,
     windowDays,
     now,
   });
-  const patterns = detectBehaviorPatterns(metrics);
+
   const { recommendations, suppressed, trace } = evaluateInterventionRecommendations({
-    patterns,
+    patterns: analysis.insights,
     context: { ...input.engineContext, now },
   });
 
@@ -56,24 +56,24 @@ export function computeBehaviorRecommendations(input: {
     childId: input.childId,
     computedAt: now.toISOString(),
     windowDays,
-    patterns,
+    patterns: analysis.insights,
     recommendations,
     suppressed,
     trace,
     metricsDigest: {
-      abcEventCount: metrics.abcEventCount,
-      tabletEventCount:
-        input.tabletEvents.filter((e) => {
-          const ms = new Date(String(e.occurredAt ?? "")).getTime();
-          const start = now.getTime() - windowDays * 24 * 60 * 60 * 1000;
-          return Number.isFinite(ms) && ms >= start && ms <= now.getTime();
-        }).length,
-      patternCount: patterns.length,
+      abcEventCount: analysis.metrics.abcEventCount,
+      tabletEventCount: analysis.metrics.abcEventCount >= 0
+        ? input.tabletEvents.filter((e) => {
+            const ms = new Date(String(e.occurredAt ?? "")).getTime();
+            const start = now.getTime() - windowDays * 24 * 60 * 60 * 1000;
+            return Number.isFinite(ms) && ms >= start && ms <= now.getTime();
+          }).length
+        : 0,
+      patternCount: analysis.insights.length,
     },
   });
 }
 
-/** Compose full pattern summary (analytics) + recommendations (action layer). */
 export function computeBehaviorActionModel(input: {
   childId: number;
   behaviorEvents: BehaviorEvent[];

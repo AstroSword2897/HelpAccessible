@@ -1,0 +1,6 @@
+# Python dev tooling for voice-service static analysis (install first)
+ruff>=0.9
+mypy>=1.8
+pylint>=3.0
+radon>=6.0
+xenon>=0.9

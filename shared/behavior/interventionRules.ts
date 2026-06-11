@@ -17,7 +17,7 @@ export type InterventionRule = z.infer<typeof interventionRuleSchema>;
 
 /** Deterministic pattern → intervention mapping. */
 export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRule[]> = {
-  A_B_ESCAPE_LOOP: [
+  A_B_HIGH_CORRELATION: [
     {
       interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
       basePriority: 100,
@@ -31,7 +31,7 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
       contraindications: [],
     },
   ],
-  A_B_ESCAPE_LOOP_ESCALATING: [
+  A_B_HIGH_CORRELATION_ESCALATING: [
     {
       interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
       basePriority: 50,
