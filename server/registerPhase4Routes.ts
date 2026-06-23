@@ -33,8 +33,7 @@ import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisi
 import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schema";
 import { deliverCrisisAlert } from "./crisisAlerts";
 import {
-  evaluateCrisisTriggers,
-  persistNewCrisisTriggers,
+  runCrisisEvaluationForChild,
   SUPPRESSION_AFTER_RESOLUTION,
 } from "./crisisEngine";
 import { sendTherapistInviteEmail } from "./crisisEmail";
@@ -488,6 +487,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     });
 
     deliverCrisisAlert(event, storage).catch((e) => console.error("[sos] alert delivery", e));
+    runCrisisEvaluationForChild(storage, childId, "manual_sos").catch(() => {});
 
     res.status(201).json({
       schemaVersion: VERSION_CRISIS,
@@ -496,7 +496,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       status: event.status,
       firedAt: new Date(event.firedAt as Date).toISOString(),
       isDuplicate: false,
-      message: "SOS alert created. Caregivers and linked therapists have been notified.",
+      message: "SOS alert created. Delivery has been queued for caregivers and linked therapists.",
     });
   });
 
@@ -606,11 +606,46 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.post("/api/crisis/events/:id/acknowledge", transition("acknowledged", acknowledgeBodySchema));
   app.post("/api/crisis/events/:id/escalate", transition("escalated", escalateBodySchema));
   app.post("/api/crisis/events/:id/resolve", transition("resolved", resolveBodySchema, true));
+
+  app.post("/api/crisis/events/:id/viewed", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const eventId = Number(req.params.id);
+    if (!Number.isFinite(eventId)) return apiErr(res, 400, "VALIDATION_ERROR", "Invalid event id");
+
+    const event = await storage.getCrisisEvent(eventId);
+    if (!event) return apiErr(res, 404, "NOT_FOUND", "Crisis event not found");
+
+    const child = await storage.getChildProfile(event.childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found");
+
+    if (sessionRole(req) === "caregiver") {
+      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+    } else {
+      if (!(await assertTherapistAccessToChild(req.sessionUser.id, event.childId, storage, res))) return;
+    }
+
+    await storage.updateCrisisAlertDelivery(
+      eventId,
+      req.sessionUser.id,
+      "in_app",
+      "delivered",
+      undefined,
+      1,
+      new Date(),
+    );
+
+    res.status(200).json({ schemaVersion: VERSION_CRISIS, eventId, viewed: true });
+  });
 }
 
-export async function runCrisisEvaluationForChild(storage: IStorage, childId: number): Promise<number> {
-  const result = await evaluateCrisisTriggers({ childId }, storage);
-  return persistNewCrisisTriggers(childId, result, storage, (event) => deliverCrisisAlert(event, storage));
+export async function runCrisisEvaluationForChildWithDelivery(
+  storage: IStorage,
+  childId: number,
+  source: import("./crisisEngine").CrisisEvaluationSource = "sweep",
+): Promise<number> {
+  return runCrisisEvaluationForChild(storage, childId, source, (event) =>
+    deliverCrisisAlert(event, storage),
+  );
 }
 
 export async function runCrisisSweep(storage: IStorage): Promise<void> {
@@ -620,7 +655,7 @@ export async function runCrisisSweep(storage: IStorage): Promise<void> {
     let fired = 0;
     for (const childId of activeChildIds) {
       try {
-        fired += await runCrisisEvaluationForChild(storage, childId);
+        fired += await runCrisisEvaluationForChildWithDelivery(storage, childId, "sweep");
       } catch (e) {
         console.error(`[crisis-sweep] child ${childId} failed`, e);
       }

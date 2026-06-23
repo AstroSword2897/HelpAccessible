@@ -802,6 +802,25 @@ export const therapistChildLinks = pgTable("therapist_child_links", {
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
 });
 
+export const crisisSignalSnapshots = pgTable(
+  "crisis_signal_snapshots",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    source: text("source").notNull(),
+    windowDays: integer("window_days").notNull().default(28),
+    patternIds: jsonb("pattern_ids").$type<string[]>().notNull().default([]),
+    actionPatternIds: jsonb("action_pattern_ids").$type<string[]>().notNull().default([]),
+    recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
+    abcEventCount: integer("abc_event_count").notNull().default(0),
+    tabletSummary: jsonb("tablet_summary").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => ({
+    crisisSignalSnapshotsChildIdx: index("idx_css_child_captured").on(t.childId, t.capturedAt),
+  }),
+);
+
 export const crisisEvents = pgTable("crisis_events", {
   id: serial("id").primaryKey(),
   childId: integer("child_id").notNull(),
@@ -827,6 +846,8 @@ export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   status: text("status").notNull().default("pending"),
   deliveredAt: timestamp("delivered_at", { withTimezone: true, mode: "date" }),
   failureReason: text("failure_reason"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 });
 
@@ -841,9 +862,21 @@ export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
 
 export type TherapistInvite = typeof therapistInvites.$inferSelect;
 export type TherapistChildLink = typeof therapistChildLinks.$inferSelect;
+export type CrisisSignalSnapshot = typeof crisisSignalSnapshots.$inferSelect;
 export type CrisisEvent = typeof crisisEvents.$inferSelect;
 export type CrisisAlertDelivery = typeof crisisAlertDeliveries.$inferSelect;
 export type CrisisSuppressionRule = typeof crisisSuppressionRules.$inferSelect;
+
+export type InsertCrisisSignalSnapshot = {
+  childId: number;
+  source: string;
+  windowDays: number;
+  patternIds: string[];
+  actionPatternIds: string[];
+  recommendationIds: string[];
+  abcEventCount: number;
+  tabletSummary: Record<string, unknown>;
+};
 
 export type InsertCrisisEvent = {
   childId: number;

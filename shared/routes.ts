@@ -39,6 +39,7 @@ import {
   outcomesQuerySchema,
   outcomeResponseSchema,
 } from './behavior/phase3Schemas';
+import type { LearnerJourneyResult } from './behavior/journey/types';
 
 export const errorSchemas = {
   validation: z.object({
@@ -227,14 +228,21 @@ export const api = {
       input: z.object({
         /** Optional: when omitted, server resolves from session default child. */
         childId: z.coerce.number().int().positive().optional(),
-        events: z.array(
-          insertTabletEventSchema.pick({
-            clientEventId: true,
-            eventType: true,
-            payload: true,
-            occurredAt: true,
-          }),
-        ).min(1).max(50),
+        events: z
+          .array(
+            insertTabletEventSchema
+              .pick({
+                clientEventId: true,
+                eventType: true,
+                payload: true,
+              })
+              .extend({
+                /** JSON bodies always send ISO strings; coerce like behavior-events. */
+                occurredAt: z.coerce.date(),
+              }),
+          )
+          .min(1)
+          .max(50),
       }),
       responses: {
         201: z.object({
@@ -358,6 +366,23 @@ export const api = {
       query: outcomesQuerySchema,
       responses: {
         200: outcomeResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  behaviorJourney: {
+    get: {
+      method: "GET" as const,
+      path: "/api/behavior/journey" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          windowDays: z.coerce.number().int().min(7).max(90).default(28),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: z.custom<LearnerJourneyResult>(),
         404: errorSchemas.notFound,
       },
     },
@@ -653,6 +678,7 @@ export type VoiceAnalyticsSystemHealth = z.infer<typeof voiceAnalyticsSystemHeal
 export type VoiceAnalyticsSummaryResponse = z.infer<typeof voiceAnalyticsSummarySchema>;
 export type BehaviorPatternSummaryResponse = z.infer<typeof behaviorPatternSummarySchema>;
 export type BehaviorRecommendationsResponse = z.infer<typeof behaviorRecommendationsSchema>;
+export type LearnerJourneyResponse = LearnerJourneyResult;
 export type AdaptiveReadModelResponse = z.infer<typeof adaptiveReadModelSchema>;
 export type AdaptiveApplyEventInput = z.infer<typeof api.adaptive.applyEvent.input>;
 export type AdaptiveHistoryResponse = z.infer<typeof api.adaptive.listHistory.responses[200]>;

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { useCrisisEvents, useCrisisTransition } from "@/hooks/use-crisis-events";
 import { useToast } from "@/hooks/use-toast";
@@ -20,6 +20,14 @@ export function CrisisBanner({ childId }: { childId: number }) {
   if (open.length === 0) return null;
 
   const primary = open[0];
+
+  useEffect(() => {
+    if (!primary) return;
+    fetch(`/api/crisis/events/${primary.id}/viewed`, {
+      method: "POST",
+      credentials: "include",
+    }).catch(() => {});
+  }, [primary?.id]);
 
   return (
     <div

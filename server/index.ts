@@ -5,6 +5,7 @@ import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { storage } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
+import { retryFailedCrisisEmails } from "./crisisAlerts";
 
 const app = express();
 const httpServer = createServer(app);
@@ -123,6 +124,10 @@ app.use((req, res, next) => {
     setInterval(() => {
       runCrisisSweep(storage).catch(() => {});
     }, 6 * 60 * 60 * 1000);
+
+    setInterval(() => {
+      retryFailedCrisisEmails(storage).catch(() => {});
+    }, 5 * 60 * 1000);
   }
 
   httpServer.on("error", (err: NodeJS.ErrnoException) => {

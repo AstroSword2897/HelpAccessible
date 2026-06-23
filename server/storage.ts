@@ -84,7 +84,9 @@ import {
   type BehaviorEvent,
   type InsertBehaviorEvent,
   type InsertCrisisEvent,
+  type InsertCrisisSignalSnapshot,
   type CrisisEvent,
+  type CrisisSignalSnapshot,
   type CrisisTriggerType,
   type CrisisStatus,
   type CrisisSuppressionRule,
@@ -274,6 +276,9 @@ export interface IStorage {
   getLinkedTherapistsForChild(childId: number): Promise<User[]>;
   getActiveChildIdsForCrisisSweep(days: number): Promise<number[]>;
 
+  listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]>;
+  insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot>;
+
   insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent>;
   getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType): Promise<CrisisEvent | undefined>;
   getCrisisEvent(id: number): Promise<CrisisEvent | undefined>;
@@ -296,17 +301,33 @@ export interface IStorage {
     crisisEventId: number;
     recipientId: number;
     channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
     deliveredAt?: Date | null;
     failureReason?: string | null;
+    attemptCount?: number;
+    lastAttemptAt?: Date | null;
   }): Promise<void>;
   updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ): Promise<void>;
+  listFailedCrisisEmailDeliveries(): Promise<
+    Array<{
+      crisisEventId: number;
+      recipientId: number;
+      channel: string;
+      status: string;
+      failureReason: string | null;
+      attemptCount: number;
+      lastAttemptAt: Date | null;
+      createdAt: Date;
+    }>
+  >;
   getCrisisSuppressionRules(childId: number): Promise<CrisisSuppressionRule[]>;
   upsertCrisisSuppressionRule(row: {
     childId: number;
@@ -1429,6 +1450,12 @@ export class DatabaseStorage implements IStorage {
   async getActiveChildIdsForCrisisSweep(days: number) {
     return phase4Db.dbGetActiveChildIdsForCrisisSweep(requireDatabase(), days);
   }
+  async listCrisisSignalSnapshots(childId: number, limit: number) {
+    return phase4Db.dbListCrisisSignalSnapshots(requireDatabase(), childId, limit);
+  }
+  async insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot) {
+    return phase4Db.dbInsertCrisisSignalSnapshot(requireDatabase(), snapshot);
+  }
   async insertCrisisEvent(event: InsertCrisisEvent) {
     return phase4Db.dbInsertCrisisEvent(requireDatabase(), event);
   }
@@ -1451,8 +1478,10 @@ export class DatabaseStorage implements IStorage {
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ) {
     return phase4Db.dbUpdateCrisisAlertDelivery(
       requireDatabase(),
@@ -1461,7 +1490,12 @@ export class DatabaseStorage implements IStorage {
       channel,
       status,
       failureReason,
+      attemptCount,
+      lastAttemptAt,
     );
+  }
+  async listFailedCrisisEmailDeliveries() {
+    return phase4Db.dbListFailedCrisisEmailDeliveries(requireDatabase());
   }
   async getCrisisSuppressionRules(childId: number) {
     return phase4Db.dbGetCrisisSuppressionRules(requireDatabase(), childId);
@@ -1539,10 +1573,14 @@ export class MemoryStorage implements IStorage {
     status: string;
     deliveredAt: Date | null;
     failureReason: string | null;
+    attemptCount: number;
+    lastAttemptAt: Date | null;
     createdAt: Date;
   }> = [];
   private nextCrisisAlertDeliveryId = 1;
   private crisisSuppressionRulesList: CrisisSuppressionRule[] = [];
+  private crisisSignalSnapshotsList: CrisisSignalSnapshot[] = [];
+  private nextCrisisSignalSnapshotId = 1;
   private learnerProfilesMap = new Map<number, LearnerProfileRow>();
   private skillTargetsList: SkillTargetRow[] = [];
   private skillSessionLogsList: SkillSessionLogRow[] = [];
@@ -2557,7 +2595,37 @@ export class MemoryStorage implements IStorage {
     for (const s of this.outcomeSnapshotsList) {
       if (new Date(s.snapshotAt).getTime() >= since) ids.add(s.childId);
     }
+    for (const e of this.behaviorEvents) {
+      if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+    }
+    for (const e of this.tabletEvents) {
+      if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+    }
     return Array.from(ids);
+  }
+
+  async listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]> {
+    return this.crisisSignalSnapshotsList
+      .filter((s) => s.childId === childId)
+      .sort((a, b) => new Date(b.capturedAt as Date).getTime() - new Date(a.capturedAt as Date).getTime())
+      .slice(0, limit);
+  }
+
+  async insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot> {
+    const row: CrisisSignalSnapshot = {
+      id: this.nextCrisisSignalSnapshotId++,
+      childId: snapshot.childId,
+      capturedAt: new Date(),
+      source: snapshot.source,
+      windowDays: snapshot.windowDays,
+      patternIds: snapshot.patternIds,
+      actionPatternIds: snapshot.actionPatternIds,
+      recommendationIds: snapshot.recommendationIds,
+      abcEventCount: snapshot.abcEventCount,
+      tabletSummary: snapshot.tabletSummary,
+    };
+    this.crisisSignalSnapshotsList.push(row);
+    return row;
   }
 
   async insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent> {
@@ -2620,6 +2688,8 @@ export class MemoryStorage implements IStorage {
       status: row.status,
       deliveredAt: row.deliveredAt ?? null,
       failureReason: row.failureReason ?? null,
+      attemptCount: row.attemptCount ?? 0,
+      lastAttemptAt: row.lastAttemptAt ?? null,
       createdAt: new Date(),
     });
   }
@@ -2628,8 +2698,10 @@ export class MemoryStorage implements IStorage {
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ) {
     const row = this.crisisAlertDeliveriesList.find(
       (d) =>
@@ -2641,7 +2713,15 @@ export class MemoryStorage implements IStorage {
       row.status = status;
       row.failureReason = failureReason ?? null;
       row.deliveredAt = status === "delivered" ? new Date() : row.deliveredAt;
+      if (attemptCount != null) row.attemptCount = attemptCount;
+      if (lastAttemptAt !== undefined) row.lastAttemptAt = lastAttemptAt;
     }
+  }
+
+  async listFailedCrisisEmailDeliveries() {
+    return this.crisisAlertDeliveriesList.filter(
+      (d) => d.channel === "email" && d.status === "failed",
+    );
   }
 
   async getCrisisSuppressionRules(childId: number) {
