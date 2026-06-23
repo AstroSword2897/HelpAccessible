@@ -5,6 +5,7 @@ import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
+import { useLearnerJourney } from "@/hooks/use-learner-journey";
 import {
   useApplyCarePlanRecommendations,
   useBehaviorOutcomes,
@@ -15,7 +16,18 @@ import { CrisisBanner } from "@/components/CrisisBanner";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
-import { Activity, MessageSquare, Target, Clock, BrainCircuit, ListChecks, CheckCircle2, LifeBuoy } from "lucide-react";
+import {
+  Activity,
+  MessageSquare,
+  Target,
+  Clock,
+  BrainCircuit,
+  ListChecks,
+  CheckCircle2,
+  LifeBuoy,
+  Circle,
+  ArrowRight,
+} from "lucide-react";
 import { format, subDays } from "date-fns";
 
 export default function Overview() {
@@ -25,13 +37,14 @@ export default function Overview() {
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
   const { data: outcomes } = useBehaviorOutcomes(activeChildId);
   const applyRecommendations = useApplyCarePlanRecommendations();
   const completeIntervention = useCompleteIntervention();
   const { toast } = useToast();
   const triggerSos = useTriggerSos();
 
-  if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || recommendationsLoading) {
+  if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || recommendationsLoading || journeyLoading) {
     return (
       <DashboardLayout>
         <div className="flex h-[50vh] items-center justify-center">
@@ -193,8 +206,7 @@ export default function Overview() {
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground">Dashboard Overview</h1>
             <p className="text-muted-foreground mt-1">
-              Session and communication activity for {profile?.name || activeChild?.name || 'your child'} — AAC use,
-              skill-building practice, and engagement.
+              Tablet taps appear in Logs. ABC entries power patterns and recommendations.
             </p>
           </div>
           <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
@@ -245,34 +257,67 @@ export default function Overview() {
 
       {activeChildId != null && <CrisisBanner childId={activeChildId} />}
 
-      {(children.length === 0 || !logs?.length) && (
-        <div className="mb-8 grid gap-4 lg:grid-cols-3">
-          {[
-            {
-              href: "/dashboard/account",
-              title: "Confirm caregiver + child setup",
-              description: "Review account details and add or rename child profiles before exploring analytics.",
-            },
-            {
-              href: "/assessment",
-              title: "Run the skill assessment",
-              description: "Complete the assessment so tablet complexity and learning content feel tailored instead of generic.",
-            },
-            {
-              href: "/child",
-              title: "Generate live activity",
-              description: "Use the child tablet to create communication, lesson, and game events that will appear here.",
-            },
-          ].map((item) => (
-            <Link
-              key={item.href}
-              href={item.href}
-              className="rounded-3xl border border-border/70 bg-card p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-            >
-              <div className="text-base font-semibold text-foreground">{item.title}</div>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
-            </Link>
-          ))}
+      {children.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-border/60 bg-card p-5 shadow-sm">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Getting started</h2>
+          <ul className="mt-4 space-y-3">
+            {[
+              {
+                done: (logs?.length ?? 0) > 0,
+                label: "Try Talk on the tablet",
+                hint: "Communication taps show up here within a few seconds.",
+                href: "/child",
+              },
+              {
+                done: Boolean(assessment),
+                label: "Run the skill assessment",
+                hint: "Unlocks Learn and Play lessons tailored to your child.",
+                href: "/assessment",
+              },
+              {
+                done: (recommendations?.recommendations.length ?? 0) > 0 || (logs?.length ?? 0) >= 3,
+                label: "Review patterns and next steps",
+                hint: "Based on tablet use and ABC logs from the last 28 days.",
+                href: "/dashboard/abc-log",
+              },
+            ].map((step) => (
+              <li key={step.label}>
+                <Link
+                  href={step.href}
+                  className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/20 px-4 py-3 transition-colors hover:bg-muted/40"
+                >
+                  {step.done ? (
+                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
+                  ) : (
+                    <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
+                  )}
+                  <div className="min-w-0 flex-1">
+                    <div className="font-medium text-foreground">{step.label}</div>
+                    <div className="text-sm text-muted-foreground">{step.hint}</div>
+                  </div>
+                  <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {journey?.feedback.nextStepRecommendations && journey.feedback.nextStepRecommendations.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-sky-200/80 bg-sky-50/50 p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
+          <h2 className="text-lg font-semibold text-foreground">Learner journey</h2>
+          <p className="mt-1 text-sm text-muted-foreground">{journey.feedback.windowSummary}</p>
+          <ul className="mt-4 space-y-3">
+            {journey.feedback.nextStepRecommendations.slice(0, 2).map((step) => (
+              <li
+                key={step.stepId}
+                className="rounded-xl border border-border/60 bg-card/80 px-4 py-3"
+              >
+                <div className="font-medium text-foreground">{step.label}</div>
+                <p className="mt-1 text-sm text-muted-foreground">{step.rationale}</p>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
 
@@ -331,7 +376,7 @@ export default function Overview() {
                 What to do next
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                Deterministic recommendations from detected patterns — every item is traceable to a rule.
+                From ABC logs and tablet activity in the last 28 days.
               </p>
               {outcomes && (
                 <p className="text-sm text-muted-foreground mt-2">
