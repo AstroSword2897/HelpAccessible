@@ -12,6 +12,8 @@ import ChildTablet from "./pages/child/ChildTablet";
 import Overview from "./pages/dashboard/Overview";
 import Configuration from "./pages/dashboard/Configuration";
 import Logs from "./pages/dashboard/Logs";
+import VoiceAnalytics from "./pages/dashboard/VoiceAnalytics";
+import AdaptiveExplainability from "./pages/dashboard/AdaptiveExplainability";
 import Account from "./pages/dashboard/Account";
 import Diagnose from "./pages/dashboard/Diagnose";
 import SkillAssessment from "./pages/assessment/SkillAssessment";
@@ -19,6 +21,8 @@ import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
+import Onboarding from "./pages/Onboarding";
+import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -31,6 +35,11 @@ function Router() {
       <Route path="/signup" component={Signup} />
       <Route path="/forgot-password" component={ForgotPassword} />
       <Route path="/reset-password" component={ResetPassword} />
+      <Route path="/welcome">
+        <ProtectedRoute>
+          <Onboarding />
+        </ProtectedRoute>
+      </Route>
       <Route path="/child">
         <ProtectedRoute>
           <ChildTablet />
@@ -58,6 +67,16 @@ function Router() {
           <Logs />
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/voice-analytics">
+        <ProtectedRoute>
+          <VoiceAnalytics />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/adaptive">
+        <ProtectedRoute>
+          <AdaptiveExplainability />
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/diagnose">
         <ProtectedRoute>
           <Diagnose />
@@ -76,7 +95,8 @@ function Router() {
 }
 
 function ThemeSync() {
-  const { data: profile } = useChildProfile();
+  const { activeChildId } = useActiveChild();
+  const { data: profile } = useChildProfile(activeChildId);
 
   const theme = profile?.theme === "calm" ? "calm" : "playful";
 

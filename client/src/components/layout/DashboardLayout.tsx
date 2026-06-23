@@ -1,6 +1,6 @@
 import { ReactNode } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, UserCircle, Stethoscope } from "lucide-react";
+import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, UserCircle, Stethoscope, AudioLines } from "lucide-react";
 import { AppLogoWordmark } from "@/components/AppLogo";
 import { useAuth } from "@/hooks/use-auth";
 import { useState } from "react";
@@ -16,6 +16,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
     { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
+    { name: "Voice Analytics", path: "/dashboard/voice-analytics", icon: AudioLines },
+    { name: "Adaptive Engine", path: "/dashboard/adaptive", icon: LayoutDashboard },
     { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
     { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
     { name: "Diagnose", path: "/dashboard/diagnose", icon: Stethoscope },

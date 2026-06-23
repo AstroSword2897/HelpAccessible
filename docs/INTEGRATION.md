@@ -15,7 +15,7 @@ It is split into:
 
 - **Auth**
   - Signup / login / logout
-  - Forgot password (`/forgot-password` → email or dev server log → `/reset-password?token=…`)
+  - Forgot password (`/forgot-password` → email **6-digit OTP** (2 min) → verify → new password; optional `/reset-password?token=…` if using a link)
   - Session cookie (`auxel_session`) with hashed token stored server‑side
   - `/api/auth/me` for current user + children
 - **Child Profile & Theming**

@@ -119,8 +119,9 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`RECAPTCHA_V2_SECRET_KEY`** | No | **reCAPTCHA v2** (checkbox) server secret. |
 | **`VITE_RECAPTCHA_V2_SITE_KEY`** | No | **reCAPTCHA v2** site key. |
 | **`PUBLIC_APP_URL`** | No | Canonical base URL for **password-reset** links in emails (behind reverse proxies). |
-| **`RESEND_API_KEY`** | No | Send **password-reset** emails via Resend. |
-| **`EMAIL_FROM`** | No | Sender address for Resend (required if using Resend). |
+| **`EMAIL_FROM`** | No | **Required to send** password-reset mail (e.g. `AuXel <noreply@your-domain.com>`). |
+| **`SMTP_HOST`** / **`SMTP_URL`** | No | **SMTP** first (Node **nodemailer**). Use `SMTP_URL` *or* `SMTP_HOST` (+ optional `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`). |
+| **`RESEND_API_KEY`** | No | **Resend** if SMTP is not configured. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
 | **`PORT`** | No | HTTP port for the dev server (see `package.json` `dev` script default). |
 | **`VOICE_TTS_SERVICE_URL`** | No | Base URL of the **Python Coqui XTTS** (or compatible) service — enables **`POST /api/voice/speak`**. See [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md). |
@@ -131,7 +132,8 @@ If reCAPTCHA vars are **unset**, signup/login still work (development-friendly).
 
 ## Database & storage
 
-- **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `child_profiles`, `session_logs`, `prompts`, `skill_assessments`.
+- **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `password_reset_otps` (email OTP, **2‑minute** TTL, `TIMESTAMPTZ` + CHECKs), `child_profiles`, `session_logs`, `prompts`, `skill_assessments`.
+- **Raw SQL:** `migrations/003_password_reset_otps.sql` (new installs); **`004_password_reset_otps_upgrade_to_pg_standards.sql`** if you already applied an older `003` without `TIMESTAMPTZ`/constraints.
 - **Without `DATABASE_URL`:** `MemoryStorage` — good for CI and quick UI work; **no** durability.
 
 Optional SQL files under **`migrations/`** for operators who prefer raw migrations alongside Drizzle.
@@ -151,7 +153,8 @@ Cookies: **httpOnly**, **SameSite=lax**, **Secure** when `NODE_ENV=production`.
 ## API behavior & limits
 
 - **Global:** `apiRateLimit` — **300 requests / minute / IP** on `/api/*`.
-- **Auth POSTs:** `authRateLimit` — **10 requests / 15 minutes / IP** on signup, login, forgot-password, reset-password.
+- **Auth POSTs:** `authRateLimit` — **10 requests / 15 minutes / IP** on signup, login, forgot-password, verify-reset-otp, reset-password.
+- **Forgot password:** additionally **3 OTP emails / 10 minutes / email address** to limit abuse.
 
 See **`server/security/rateLimit.ts`** and **`docs/SECURITY.md`**.
 
@@ -280,7 +283,7 @@ npm start          # Run production build (see package.json)
 | **DB errors** | `DATABASE_URL` correct; database reachable; `npm run db:push` run once. |
 | **Redirect to `/login`** | Session expired or cookie blocked; sign in again. |
 | **401 spam in logs when logged out** | Expected for `/api/auth/me` — client treats as signed-out; see INTEGRATION. |
-| **Password reset email missing** | Set `RESEND_API_KEY` + `EMAIL_FROM`, or in dev read the **server console** for the link. |
+| **Password reset email missing** | Set **`EMAIL_FROM`** plus **`SMTP_HOST`** (or **`SMTP_URL`**) or **`RESEND_API_KEY`**. In **development**, if mail isn’t configured, the **OTP is printed in the server console**. |
 
 ---
 

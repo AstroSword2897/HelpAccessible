@@ -1,5 +1,22 @@
 import { z } from 'zod';
-import { insertChildProfileSchema, insertSessionLogSchema, insertPromptSchema, insertSkillAssessmentSchema, childProfiles, sessionLogs, prompts, skillAssessments } from './schema';
+import {
+  insertChildProfileSchema,
+  insertSessionLogSchema,
+  insertPromptSchema,
+  insertSkillAssessmentSchema,
+  childProfiles,
+  sessionLogs,
+  voiceUsageEvents,
+  prompts,
+  skillAssessments,
+} from './schema';
+import {
+  adaptiveAuditEntrySchema,
+  adaptiveHistoryEntrySchema,
+  adaptiveStateSnapshotSchema,
+} from './adaptive/snapshots';
+import { adaptiveEventEnvelopeSchema } from './adaptive/events';
+import { derivedUiContractSchema } from './adaptive/uiContract';
 
 export const errorSchemas = {
   validation: z.object({
@@ -16,6 +33,7 @@ export const errorSchemas = {
 
 /** Body for neural TTS (buffering + streaming). Forwarded to Coqui as inference knobs where supported. */
 export const voiceSpeakBodySchema = z.object({
+  childId: z.number().int().positive().optional(),
   text: z.string().min(1).max(500),
   /** XTTS `inference(..., speed=)` — length scaling (0.5–2). */
   speed: z.number().min(0.5).max(2).optional(),
@@ -29,11 +47,81 @@ export const voiceSpeakBodySchema = z.object({
   emotion: z.enum(['neutral', 'happy', 'serious']).optional(),
 });
 
+export const voiceTelemetryProviderSchema = z.enum(['browser', 'server', 'unknown']);
+export const voiceUsageEventTypeSchema = z.enum([
+  'voice_sample_enrolled',
+  'voice_sample_removed',
+  'tts_requested',
+  'tts_succeeded',
+  'tts_failed',
+  'fallback_used',
+]);
+export const voiceAnalyticsChildContextSchema = z.object({
+  childId: z.coerce.number().int().positive().optional(),
+});
+export const childContextQuerySchema = z.object({
+  childId: z.coerce.number().int().positive().optional(),
+});
+export const voiceAnalyticsEventIngestSchema = z.object({
+  childId: z.number().int().positive().optional(),
+  eventType: voiceUsageEventTypeSchema,
+  provider: voiceTelemetryProviderSchema.default('unknown'),
+  uiActionId: z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/).optional(),
+  latencyMs: z.number().int().min(0).max(120_000).optional(),
+  failureCode: z.string().min(1).max(64).regex(/^[a-z0-9._-]+$/).optional(),
+});
+export const voiceAnalyticsChildSummarySchema = z.object({
+  childId: z.number().int().positive(),
+  sampleEnrolled: z.boolean(),
+  requestCount: z.number().int().nonnegative(),
+  successCount: z.number().int().nonnegative(),
+  failureCount: z.number().int().nonnegative(),
+  fallbackCount: z.number().int().nonnegative(),
+  providerCounts: z.object({
+    browser: z.number().int().nonnegative(),
+    server: z.number().int().nonnegative(),
+    unknown: z.number().int().nonnegative(),
+  }),
+  serverLatencyP50Ms: z.number().int().nonnegative().nullable(),
+  serverLatencyP95Ms: z.number().int().nonnegative().nullable(),
+  lastEventAt: z.string().datetime().nullable(),
+});
+export const voiceAnalyticsSystemHealthSchema = z.object({
+  requestCompletedCount: z.number().int().nonnegative(),
+  providerUnavailableCount: z.number().int().nonnegative(),
+  upstreamFailureCount: z.number().int().nonnegative(),
+  consentBlockedCount: z.number().int().nonnegative(),
+  streamFailedCount: z.number().int().nonnegative(),
+  serverLatencyP50Ms: z.number().int().nonnegative().nullable(),
+  serverLatencyP95Ms: z.number().int().nonnegative().nullable(),
+  lastEventAt: z.string().datetime().nullable(),
+});
+export const voiceAnalyticsSummarySchema = z.object({
+  childVoiceSummary: voiceAnalyticsChildSummarySchema,
+  systemHealthSummary: voiceAnalyticsSystemHealthSchema,
+});
+
+export const adaptiveChildContextSchema = z.object({
+  childId: z.coerce.number().int().positive(),
+});
+
+export const adaptiveHistoryQuerySchema = adaptiveChildContextSchema.extend({
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+export const adaptiveReadModelSchema = z.object({
+  snapshot: adaptiveStateSnapshotSchema,
+  uiContract: derivedUiContractSchema,
+  audit: adaptiveAuditEntrySchema.nullable(),
+});
+
 export const api = {
   childProfile: {
     get: {
       method: 'GET' as const,
       path: '/api/child-profile' as const,
+      query: childContextQuerySchema.optional(),
       responses: {
         200: z.custom<typeof childProfiles.$inferSelect>(),
         404: errorSchemas.notFound,
@@ -42,7 +130,9 @@ export const api = {
     update: {
       method: 'PUT' as const,
       path: '/api/child-profile' as const,
-      input: insertChildProfileSchema.partial(),
+      input: insertChildProfileSchema.partial().extend({
+        childId: z.number().int().positive().optional(),
+      }),
       responses: {
         200: z.custom<typeof childProfiles.$inferSelect>(),
         400: errorSchemas.validation,
@@ -55,6 +145,7 @@ export const api = {
       path: '/api/session-logs' as const,
       query: z
         .object({
+          childId: z.coerce.number().int().positive().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(50),
           offset: z.coerce.number().int().min(0).default(0),
         })
@@ -87,6 +178,7 @@ export const api = {
     getLatest: {
       method: 'GET' as const,
       path: '/api/skill-assessment' as const,
+      query: childContextQuerySchema.optional(),
       responses: {
         200: z.custom<typeof skillAssessments.$inferSelect>().nullable(),
       },
@@ -106,6 +198,7 @@ export const api = {
       method: 'POST' as const,
       path: '/api/communication/voice-sample' as const,
       input: z.object({
+        childId: z.number().int().positive().optional(),
         audioBase64: z.string().max(10_000_000),
         mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
       }),
@@ -118,6 +211,78 @@ export const api = {
     get: {
       method: 'GET' as const,
       path: '/api/communication/voice-sample' as const,
+      query: childContextQuerySchema.optional(),
+    },
+    remove: {
+      method: 'DELETE' as const,
+      path: '/api/communication/voice-sample' as const,
+      query: childContextQuerySchema.optional(),
+      responses: {
+        200: z.custom<typeof childProfiles.$inferSelect>(),
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  voiceAnalytics: {
+    event: {
+      method: 'POST' as const,
+      path: '/api/voice-analytics/event' as const,
+      input: voiceAnalyticsEventIngestSchema,
+      responses: {
+        201: z.object({ ok: z.literal(true) }),
+        400: errorSchemas.validation,
+        403: z.object({ message: z.string() }),
+      },
+    },
+    list: {
+      method: 'GET' as const,
+      path: '/api/voice-analytics/events' as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          limit: z.coerce.number().int().min(1).max(200).default(50),
+          offset: z.coerce.number().int().min(0).default(0),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: z.array(z.custom<typeof voiceUsageEvents.$inferSelect>()),
+      },
+    },
+    summary: {
+      method: 'GET' as const,
+      path: '/api/voice-analytics/summary' as const,
+      query: voiceAnalyticsChildContextSchema.optional(),
+      responses: {
+        200: voiceAnalyticsSummarySchema,
+      },
+    },
+  },
+  adaptive: {
+    getState: {
+      method: 'GET' as const,
+      path: '/api/adaptive/state' as const,
+      query: adaptiveChildContextSchema,
+      responses: {
+        200: adaptiveReadModelSchema,
+      },
+    },
+    listHistory: {
+      method: 'GET' as const,
+      path: '/api/adaptive/history' as const,
+      query: adaptiveHistoryQuerySchema,
+      responses: {
+        200: z.array(adaptiveHistoryEntrySchema),
+      },
+    },
+    applyEvent: {
+      method: 'POST' as const,
+      path: '/api/adaptive/event' as const,
+      input: adaptiveEventEnvelopeSchema,
+      responses: {
+        201: adaptiveReadModelSchema,
+        400: errorSchemas.validation,
+      },
     },
   },
   /** Proxies to VOICE_TTS_SERVICE_URL (e.g. Coqui XTTS FastAPI) when configured. */
@@ -186,6 +351,13 @@ export const authApi = {
     path: '/api/auth/forgot-password' as const,
     input: z.object({ email: z.string().email() }),
   },
+  verifyResetOtp: {
+    path: '/api/auth/verify-reset-otp' as const,
+    input: z.object({
+      email: z.string().email(),
+      otp: z.string().regex(/^\d{6}$/, 'Enter the 6-digit code from your email'),
+    }),
+  },
   resetPassword: {
     path: '/api/auth/reset-password' as const,
     input: z.object({
@@ -222,3 +394,11 @@ export type SkillAssessmentInput = z.infer<typeof api.skillAssessment.submit.inp
 export type AssessmentAnalyzeInput = z.infer<typeof api.assessmentAnalyze.input>;
 export type AssessmentAnalyzeResponse = z.infer<typeof api.assessmentAnalyze.responses[200]>;
 export type VoiceSpeakInput = z.infer<typeof voiceSpeakBodySchema>;
+export type VerifyResetOtpInput = z.infer<typeof authApi.verifyResetOtp.input>;
+export type VoiceAnalyticsEventInput = z.infer<typeof voiceAnalyticsEventIngestSchema>;
+export type VoiceAnalyticsChildSummary = z.infer<typeof voiceAnalyticsChildSummarySchema>;
+export type VoiceAnalyticsSystemHealth = z.infer<typeof voiceAnalyticsSystemHealthSchema>;
+export type VoiceAnalyticsSummaryResponse = z.infer<typeof voiceAnalyticsSummarySchema>;
+export type AdaptiveReadModelResponse = z.infer<typeof adaptiveReadModelSchema>;
+export type AdaptiveApplyEventInput = z.infer<typeof api.adaptive.applyEvent.input>;
+export type AdaptiveHistoryResponse = z.infer<typeof api.adaptive.listHistory.responses[200]>;

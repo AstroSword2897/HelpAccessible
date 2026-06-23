@@ -1,14 +1,18 @@
 import { useState, useMemo } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { authApi } from "@shared/routes";
+import { useToast } from "@/hooks/use-toast";
+import { AuthShell } from "@/components/AuthShell";
+import { Link2, ShieldCheck, RefreshCw } from "lucide-react";
 
 export default function ResetPassword() {
+  const [, setLocation] = useLocation();
+  const { toast } = useToast();
   const search = useSearch();
   const token = useMemo(() => new URLSearchParams(search).get("token") ?? "", [search]);
   const [password, setPassword] = useState("");
   const [confirm, setConfirm] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
   const [pending, setPending] = useState(false);
 
   async function handleSubmit(e: React.FormEvent) {
@@ -38,9 +42,18 @@ export default function ResetPassword() {
       const data = (await res.json().catch(() => ({}))) as { message?: string };
       if (!res.ok) {
         setError(typeof data.message === "string" ? data.message : "Reset failed");
+        toast({
+          variant: "destructive",
+          title: "Reset failed",
+          description: typeof data.message === "string" ? data.message : "Request a new code from forgot password.",
+        });
         return;
       }
-      setDone(true);
+      toast({
+        title: "Password updated",
+        description: "Redirecting to sign in — use your new password to access your account.",
+      });
+      setLocation("/login?reset=success");
     } catch {
       setError("Couldn’t reach the server.");
     } finally {
@@ -50,90 +63,127 @@ export default function ResetPassword() {
 
   if (!token) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center p-4">
-        <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg text-center">
-          <h1 className="text-xl font-display font-bold text-foreground mb-2">Invalid link</h1>
-          <p className="text-sm text-muted-foreground mb-6">This reset link is missing or incomplete.</p>
-          <Link href="/forgot-password" className="text-primary font-medium hover:underline">
-            Request a new link
+      <AuthShell
+        eyebrow="Reset password"
+        title="This recovery link is incomplete or expired"
+        description="Open the newest password reset email, or restart with the code-based recovery flow if the link has expired."
+        highlights={[
+          {
+            title: "Use the newest email",
+            description: "Only the most recent recovery email is likely to match your active reset attempt.",
+            icon: <Link2 className="h-5 w-5 text-primary" aria-hidden />,
+          },
+          {
+            title: "Short-lived recovery",
+            description: "Reset links stay time-bounded to reduce the window for misuse.",
+            icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
+          },
+          {
+            title: "Restart safely",
+            description: "If anything looks off, request a new code rather than reusing an old recovery email.",
+            icon: <RefreshCw className="h-5 w-5 text-primary" aria-hidden />,
+          },
+        ]}
+      >
+        <div className="mx-auto w-full max-w-md text-center">
+          <h2 className="text-2xl font-display font-bold text-foreground">Invalid link</h2>
+          <p className="mt-3 text-sm leading-6 text-muted-foreground">
+            Open the latest link from your email, or complete the verification-code path from forgot password.
+          </p>
+          <Link
+            href="/forgot-password"
+            className="mt-6 inline-flex rounded-2xl bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90"
+          >
+            Restart recovery
           </Link>
         </div>
-        <Link href="/" className="mt-6 text-muted-foreground hover:text-foreground text-sm font-medium">
-          ← Home
-        </Link>
-      </div>
+      </AuthShell>
     );
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border bg-card p-8 shadow-lg">
-        <h1 className="text-2xl font-display font-bold text-center text-foreground mb-6">
-          New password
-        </h1>
-        {done ? (
-          <p className="text-center text-muted-foreground text-sm mb-4">
-            Your password was updated. Sign in with your new password.
-          </p>
-        ) : (
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label htmlFor="password" className="block text-sm font-medium text-foreground mb-1">
-                New password
-              </label>
-              <input
-                id="password"
-                type="password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="new-password"
-                placeholder="At least 8 characters"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
-              />
-            </div>
-            <div>
-              <label htmlFor="confirm" className="block text-sm font-medium text-foreground mb-1">
-                Confirm password
-              </label>
-              <input
-                id="confirm"
-                type="password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-                required
-                minLength={8}
-                autoComplete="new-password"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
-              />
-            </div>
-            {error && (
-              <p className="text-sm text-destructive font-medium" role="alert">
-                {error}
-              </p>
-            )}
-            <button
-              type="submit"
-              disabled={pending}
-              className="w-full py-3 rounded-xl font-semibold bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-opacity"
-            >
-              {pending ? "Saving…" : "Save password"}
-            </button>
-          </form>
-        )}
-        <p className="text-center text-sm text-muted-foreground mt-6">
-          <Link href="/login" className="text-primary font-medium hover:underline">
-            {done ? "Sign in" : "Back to sign in"}
-          </Link>
+    <AuthShell
+      eyebrow="Reset password"
+      title="Finish the secure password reset"
+      description="This link-based path matches the same branded recovery experience as the verification-code flow."
+      highlights={[
+        {
+          title: "One clear next step",
+          description: "Choose a new password and return to sign in once the update succeeds.",
+          icon: <Link2 className="h-5 w-5 text-primary" aria-hidden />,
+        },
+        {
+          title: "Time-bounded recovery",
+          description: "Expired or invalid links are rejected so stale recovery emails cannot be reused indefinitely.",
+          icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
+        },
+        {
+          title: "Safe restart path",
+          description: "If this link no longer works, request a fresh recovery code rather than retrying indefinitely.",
+          icon: <RefreshCw className="h-5 w-5 text-primary" aria-hidden />,
+        },
+      ]}
+    >
+      <div className="mx-auto w-full max-w-md">
+        <h2 className="text-2xl font-display font-bold text-foreground">Create a new password</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+          Save a new password for your caregiver account, then sign back in to continue setup or review child settings.
         </p>
+
+        <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+          <div>
+            <label htmlFor="password" className="mb-1 block text-sm font-medium text-foreground">
+              New password
+            </label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              placeholder="At least 8 characters"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+            />
+          </div>
+          <div>
+            <label htmlFor="confirm" className="mb-1 block text-sm font-medium text-foreground">
+              Confirm password
+            </label>
+            <input
+              id="confirm"
+              type="password"
+              value={confirm}
+              onChange={(e) => setConfirm(e.target.value)}
+              required
+              minLength={8}
+              autoComplete="new-password"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+            />
+          </div>
+          <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+            This reset only changes the caregiver password for this account. Child data and consent settings remain untouched.
+          </div>
+          {error && (
+            <p className="text-sm font-medium text-destructive" role="alert">
+              {error}
+            </p>
+          )}
+          <button
+            type="submit"
+            disabled={pending}
+            className="w-full rounded-2xl bg-primary py-3 font-semibold text-primary-foreground transition-opacity hover:bg-primary/90 disabled:opacity-50"
+          >
+            {pending ? "Saving…" : "Save password"}
+          </button>
+        </form>
       </div>
-      <Link
-        href="/"
-        className="mt-6 text-muted-foreground hover:text-foreground text-sm font-medium"
-      >
-        ← Home
-      </Link>
-    </div>
+      <p className="text-center text-sm text-muted-foreground">
+        <Link href="/login" className="font-medium text-primary hover:underline">
+          Back to sign in
+        </Link>
+      </p>
+    </AuthShell>
   );
 }

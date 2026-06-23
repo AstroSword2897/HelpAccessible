@@ -1,15 +1,20 @@
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
+import { useAdaptiveState } from "@/hooks/use-adaptive-state";
+import { useActiveChild } from "@/hooks/use-active-child";
+import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
-import { Activity, MessageSquare, Target, Clock } from "lucide-react";
+import { Activity, MessageSquare, Target, Clock, BrainCircuit, ShieldCheck } from "lucide-react";
 import { format, subDays } from "date-fns";
 
 export default function Overview() {
-  const { data: logs, isLoading: logsLoading } = useSessionLogs();
-  const { data: profile, isLoading: profileLoading } = useChildProfile();
+  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
+  const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId });
+  const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
+  const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
 
-  if (logsLoading || profileLoading) {
+  if (logsLoading || profileLoading || adaptiveLoading) {
     return (
       <DashboardLayout>
         <div className="flex h-[50vh] items-center justify-center">
@@ -72,9 +77,66 @@ export default function Overview() {
   return (
     <DashboardLayout>
       <div className="mb-8">
-        <h1 className="text-3xl font-display font-bold text-foreground">Dashboard Overview</h1>
-        <p className="text-muted-foreground mt-1">Session and communication activity for {profile?.name || 'your child'} — AAC use, ABA practice, and engagement.</p>
+        <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+          <div>
+            <h1 className="text-3xl font-display font-bold text-foreground">Dashboard Overview</h1>
+            <p className="text-muted-foreground mt-1">
+              Session and communication activity for {profile?.name || activeChild?.name || 'your child'} — AAC use,
+              ABA practice, and engagement.
+            </p>
+          </div>
+          <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+            <span>Child context</span>
+            <select
+              value={activeChildId ?? ""}
+              onChange={(e) => setActiveChildId(Number(e.target.value))}
+              className="h-11 rounded-xl border bg-card px-3 text-foreground"
+              disabled={children.length === 0}
+            >
+              {children.length === 0 ? (
+                <option value="">No child profiles</option>
+              ) : (
+                children.map((child) => (
+                  <option key={child.id} value={child.id}>
+                    {child.name}
+                  </option>
+                ))
+              )}
+            </select>
+          </label>
+        </div>
       </div>
+
+      {(children.length === 0 || !logs?.length) && (
+        <div className="mb-8 grid gap-4 lg:grid-cols-3">
+          {[
+            {
+              href: "/dashboard/account",
+              title: "Confirm caregiver + child setup",
+              description: "Review account details and add or rename child profiles before exploring analytics.",
+            },
+            {
+              href: "/assessment",
+              title: "Run the skill assessment",
+              description: "Complete the assessment so tablet complexity and learning content feel tailored instead of generic.",
+            },
+            {
+              href: "/child",
+              title: "Generate live activity",
+              description: "Use the child tablet to create communication, lesson, and game events that will appear here.",
+            },
+          ].map((item) => (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="rounded-3xl border border-border/70 bg-card p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
+            >
+              <div className="text-base font-semibold text-foreground">{item.title}</div>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.description}</p>
+            </Link>
+          ))}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
@@ -101,6 +163,22 @@ export default function Overview() {
           value={logs?.[0] ? format(new Date(logs[0].createdAt || Date.now()), 'h:mm a') : 'N/A'} 
           icon={<Clock className="text-muted-foreground w-6 h-6" />}
           trend={lastActiveTrend}
+        />
+        <StatCard
+          title="Adaptive Landscape"
+          value={adaptiveState?.uiContract.landscape.replaceAll("_", " ") || "Pending"}
+          icon={<BrainCircuit className="text-primary w-6 h-6" />}
+          trend={adaptiveState
+            ? `${adaptiveState.uiContract.visibleModes.join(", ")} available`
+            : "No adaptive contract yet"}
+        />
+        <StatCard
+          title="Stability Index"
+          value={adaptiveState ? adaptiveState.uiContract.metrics.stabilityIndex.toFixed(2) : "N/A"}
+          icon={<ShieldCheck className="text-accent w-6 h-6" />}
+          trend={adaptiveState
+            ? `Cognitive load ${adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)}`
+            : "No adaptive metrics yet"}
         />
       </div>
 

@@ -2,14 +2,19 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type SessionLogInput } from "@shared/routes";
 import { apiFetch } from "@/lib/apiFetch";
 
-export function useSessionLogs(options?: { limit?: number; offset?: number }) {
+export function useSessionLogs(options?: { childId?: number | null; limit?: number; offset?: number }) {
+  const childId = options?.childId ?? null;
   const limit = options?.limit ?? 50;
   const offset = options?.offset ?? 0;
 
   return useQuery({
-    queryKey: ["sessionLogs", limit, offset],
+    queryKey: ["sessionLogs", childId, limit, offset],
     queryFn: async () => {
-      const qs = new URLSearchParams({ limit: String(limit), offset: String(offset) }).toString();
+      const qs = new URLSearchParams({
+        ...(childId != null ? { childId: String(childId) } : {}),
+        limit: String(limit),
+        offset: String(offset),
+      }).toString();
       const data = await apiFetch<unknown>(`${api.sessionLogs.list.path}?${qs}`, { on401: "redirect" });
       return api.sessionLogs.list.responses[200].parse(data);
     },

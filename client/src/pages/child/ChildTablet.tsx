@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -14,7 +14,9 @@ import { useCreateSessionLog } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { usePrompts } from "@/hooks/use-prompts";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
+import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
+import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
 import { CommunicationIntentIcon } from "@/lib/communicationIcons";
 import {
   assessmentFocusSummary,
@@ -109,6 +111,7 @@ function getPromptOptions(prompt: Prompt): string[] {
 
 export default function ChildTablet() {
   const [activeMode, setActiveMode] = useState<Mode>("communicate");
+  const [pendingModeSwitch, setPendingModeSwitch] = useState<Mode | null>(null);
   const [lessonIndex, setLessonIndex] = useState(0);
   const [lessonFeedback, setLessonFeedback] = useState<PromptFeedback | null>(null);
   const [lessonStartedAt, setLessonStartedAt] = useState<number | null>(null);
@@ -118,11 +121,16 @@ export default function ChildTablet() {
   const [gameFeedback, setGameFeedback] = useState<GameFeedback | null>(null);
   const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
   const [gameActive, setGameActive] = useState(false);
+  const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
-  const { data: profile } = useChildProfile();
-  const { data: assessment } = useSkillAssessment();
+  const { data: profile } = useChildProfile(activeChildId);
+  const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
+  const childId = profile?.id ?? activeChildId ?? null;
+  const { data: uiContract } = useAdaptiveUiContract(childId);
+  const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
+  const isBusy = isLogging || isApplyingAdaptive;
 
   // Learn & Play are only usable after an assessment is done (they are driven by it)
   const hasAssessment = Boolean(assessment);
@@ -138,7 +146,10 @@ export default function ChildTablet() {
     [domainScores],
   );
   const voiceTtsMode = board.voice?.ttsMode ?? "off";
-  const soundPrefOn = profile?.sensoryPreferences?.sound !== false;
+  const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
+  const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
+  const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
+  const visibleModes = uiContract?.visibleModes ?? (profile?.interfaceType === "simple" ? ["communicate", "games"] : ["communicate", "prompts", "games"]);
 
   const communicationCards = useMemo(() => {
     return orderedIntents.map((intent) => {
@@ -182,6 +193,10 @@ export default function ChildTablet() {
     return filtered;
   }, [prompts, effectiveComplexity, domainScores]);
 
+  const visibleCommunicationCards = useMemo(
+    () => communicationCards.slice(0, uiContract?.maxSimultaneousChoices ?? 4),
+    [communicationCards, uiContract?.maxSimultaneousChoices],
+  );
   const activePrompt = lessonPrompts[lessonIndex];
   const roundCount = Math.min(
     gameChallenges.length,
@@ -190,14 +205,45 @@ export default function ChildTablet() {
   const activeGameChallenges = gameChallenges.slice(0, roundCount);
   const activeGameChallenge = activeGameChallenges[gameIndex];
 
-  const showFeedback = profile?.sensoryPreferences?.visualFeedback !== false;
+  useEffect(() => {
+    if (visibleModes.includes(activeMode)) {
+      return;
+    }
+    setActiveMode(visibleModes[0] ?? "communicate");
+  }, [activeMode, visibleModes]);
+
+  async function emitAdaptiveEvent(
+    event:
+      | { eventType: "COMMUNICATION_SUCCEEDED"; payload: { modality: "aac" | "voice" } }
+      | { eventType: "VOICE_PLAYBACK_REQUESTED"; payload: { provider: "browser" | "server" } }
+      | { eventType: "PROMPT_STARTED"; payload: { promptKind: "lesson" | "assessment" } }
+      | { eventType: "PROMPT_COMPLETED"; payload: { correct: boolean; responseTimeMs: number } }
+      | { eventType: "GAME_STARTED"; payload: {} }
+      | { eventType: "GAME_COMPLETED"; payload: { correct: boolean; responseTimeMs?: number } }
+      | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: Mode } }
+      | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
+      | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} },
+  ) {
+    if (childId == null) return;
+    try {
+      await applyAdaptive({
+        eventId: globalThis.crypto?.randomUUID?.() ?? `adaptive-${Date.now()}`,
+        childId,
+        schemaVersion: 1,
+        origin: "ui",
+        eventType: event.eventType,
+        payload: event.payload,
+      });
+    } catch {
+      // Session logging already surfaces an error path; adaptive updates should not block the tablet.
+    }
+  }
 
   async function createLog(
     eventType: string,
     details: string,
     options?: { isCorrect?: boolean; responseTimeMs?: number },
   ) {
-    const childId = profile?.id;
     if (childId == null) {
       toast({
         title: "Profile not ready",
@@ -242,10 +288,35 @@ export default function ChildTablet() {
     }
 
     await createLog("communication", card.details);
+    await emitAdaptiveEvent({
+      eventType: "COMMUNICATION_SUCCEEDED",
+      payload: { modality: "aac" },
+    });
     notify("Message Sent", card.message);
   }
 
+  async function requestModeSwitch(nextMode: Mode) {
+    if (nextMode === activeMode) return;
+    if (!visibleModes.includes(nextMode)) return;
+    if (uiContract?.transitionGate && pendingModeSwitch !== nextMode) {
+      setPendingModeSwitch(nextMode);
+      toast({
+        title: "Confirm switch",
+        description: `Tap ${nextMode === "prompts" ? "Learn" : nextMode === "games" ? "Play" : "Talk"} again to switch modes.`,
+        duration: 1800,
+      });
+      return;
+    }
+    setPendingModeSwitch(null);
+    setActiveMode(nextMode);
+    await emitAdaptiveEvent({
+      eventType: "MODE_SWITCH_REQUESTED",
+      payload: { mode: nextMode },
+    });
+  }
+
   async function startLesson() {
+    if (!allowedActions.has("startPrompts")) return;
     if (!lessonPrompts.length) {
       toast({
         title: "No prompts ready",
@@ -260,6 +331,10 @@ export default function ChildTablet() {
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
     await createLog("prompt_started", `Lesson started: ${lessonPrompts[0].promptText}`);
+    await emitAdaptiveEvent({
+      eventType: "PROMPT_STARTED",
+      payload: { promptKind: "lesson" },
+    });
   }
 
   async function submitPromptAnswer(selectedAnswer: string) {
@@ -277,6 +352,10 @@ export default function ChildTablet() {
       `${activePrompt.promptText} -> ${selectedAnswer}`,
       { isCorrect, responseTimeMs },
     );
+    await emitAdaptiveEvent({
+      eventType: "PROMPT_COMPLETED",
+      payload: { correct: isCorrect, responseTimeMs: responseTimeMs ?? 0 },
+    });
 
     notify(
       isCorrect ? "Great work" : "Try again next time",
@@ -309,12 +388,17 @@ export default function ChildTablet() {
   }
 
   async function startGame() {
+    if (!allowedActions.has("startGames")) return;
     setGameActive(true);
     setGameIndex(0);
     setGameScore(0);
     setGameFeedback(null);
     setGameStartedAt(Date.now());
     await createLog("game_started", `Started recognition game with ${roundCount} rounds`);
+    await emitAdaptiveEvent({
+      eventType: "GAME_STARTED",
+      payload: {},
+    });
   }
 
   async function submitGameAnswer(selectedIntent: CommunicationIntent) {
@@ -335,6 +419,10 @@ export default function ChildTablet() {
       `${activeGameChallenge.prompt} -> ${selectedIntent}`,
       { isCorrect, responseTimeMs },
     );
+    await emitAdaptiveEvent({
+      eventType: "GAME_COMPLETED",
+      payload: { correct: isCorrect, responseTimeMs },
+    });
 
     notify(
       isCorrect ? "Correct choice" : "Keep practicing",
@@ -373,29 +461,33 @@ export default function ChildTablet() {
         </Link>
         
         <div className="flex gap-4">
-          <TabButton 
+          {visibleModes.includes("communicate") && (
+            <TabButton 
             active={activeMode === "communicate"} 
-            onClick={() => setActiveMode("communicate")}
+            onClick={() => void requestModeSwitch("communicate")}
             icon={<MessageSquare className="w-8 h-8" />}
             label="Talk"
             color="bg-primary text-primary-foreground"
           />
-          {profile?.interfaceType !== 'simple' && (
+          )}
+          {visibleModes.includes("prompts") && profile?.interfaceType !== 'simple' && (
             <TabButton 
               active={activeMode === "prompts"} 
-              onClick={() => setActiveMode("prompts")}
+              onClick={() => void requestModeSwitch("prompts")}
               icon={<Star className="w-8 h-8" />}
               label="Learn"
-              color={hasAssessment ? "bg-accent text-accent-foreground" : "bg-slate-400 text-white"}
+              color={hasAssessment && allowedActions.has("startPrompts") ? "bg-accent text-accent-foreground" : "bg-slate-400 text-white"}
             />
           )}
+          {visibleModes.includes("games") && (
           <TabButton 
             active={activeMode === "games"} 
-            onClick={() => setActiveMode("games")}
+            onClick={() => void requestModeSwitch("games")}
             icon={<Gamepad2 className="w-8 h-8" />}
             label="Play"
-            color={hasAssessment ? "bg-secondary text-secondary-foreground" : "bg-slate-400 text-white"}
+            color={hasAssessment && allowedActions.has("startGames") ? "bg-secondary text-secondary-foreground" : "bg-slate-400 text-white"}
           />
+          )}
         </div>
         
         <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center border-2 border-primary">
@@ -421,7 +513,7 @@ export default function ChildTablet() {
                 </p>
               )}
               <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
-              {communicationCards.map((card) => (
+              {visibleCommunicationCards.map((card) => (
                 <CommunicationButton
                   key={card.intent}
                   icon={
@@ -434,18 +526,25 @@ export default function ChildTablet() {
                   color={card.color}
                   shadowColor={card.shadowColor}
                   aslSignUrl={card.aslSignUrl}
-                  disabled={isLogging}
+                  disabled={isBusy}
                   onClick={() => handleCommunicate(card.intent)}
                   speakPhrase={card.speakPhrase}
                   voiceTtsMode={voiceTtsMode}
-                  soundEnabled={soundPrefOn}
+                  soundEnabled={soundPrefOn && allowedActions.has("playVoice")}
                   onSpeak={async () => {
-                    await speakCommunicationPhrase(card.speakPhrase, voiceTtsMode, () => {
-                      toast({
-                        title: "Neural voice",
-                        description:
-                          "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
-                      });
+                    await emitAdaptiveEvent({
+                      eventType: "VOICE_PLAYBACK_REQUESTED",
+                      payload: { provider: voiceTtsMode === "server" ? "server" : "browser" },
+                    });
+                    await speakCommunicationPhrase(card.speakPhrase, voiceTtsMode, {
+                      childId: childId ?? undefined,
+                      onServerUnavailable: () => {
+                        toast({
+                          title: "Neural voice",
+                          description:
+                            "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
+                        });
+                      },
                     });
                   }}
                 />
@@ -454,7 +553,7 @@ export default function ChildTablet() {
             <div className="mt-4 w-full max-w-3xl mx-auto px-2 shrink-0">
               <p className="text-center text-sm font-semibold text-foreground mb-2">American Sign Language (ASL) – watch real signs</p>
               <div className="flex flex-wrap justify-center gap-2">
-                {ASL_COMMON_SIGNS.map(({ label, signPath }) => (
+                {allowedActions.has("openAsl") && ASL_COMMON_SIGNS.map(({ label, signPath }) => (
                   <a
                     key={signPath}
                     href={`${ASL_DICTIONARY_BASE}/${signPath}`}
@@ -511,7 +610,7 @@ export default function ChildTablet() {
                     </p>
                     <button
                       onClick={startLesson}
-                      disabled={!lessonPrompts.length || isLogging}
+                      disabled={!lessonPrompts.length || isBusy || !allowedActions.has("startPrompts")}
                       className="px-12 py-6 text-2xl font-bold bg-accent text-white rounded-full shadow-xl shadow-accent/40 tablet-button-press hover:bg-emerald-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Start Lesson
@@ -535,7 +634,7 @@ export default function ChildTablet() {
                           <button
                             key={option}
                             onClick={() => submitPromptAnswer(option)}
-                            disabled={Boolean(lessonFeedback) || isLogging}
+                            disabled={Boolean(lessonFeedback) || isBusy}
                             className={`rounded-2xl border px-6 py-5 text-left text-xl font-semibold transition-all ${
                               lessonFeedback
                                 ? isCorrect
@@ -569,7 +668,7 @@ export default function ChildTablet() {
                         </p>
                         <button
                           onClick={advanceLesson}
-                          disabled={isLogging}
+                          disabled={isBusy}
                           className="px-8 py-4 rounded-full bg-accent text-accent-foreground font-bold shadow-lg shadow-accent/20 hover:opacity-90 transition-opacity disabled:opacity-50"
                         >
                           {lessonIndex + 1 < lessonPrompts.length ? "Next Prompt" : "Finish Lesson"}
@@ -619,7 +718,7 @@ export default function ChildTablet() {
                     </p>
                     <button
                       onClick={startGame}
-                      disabled={isLogging}
+                      disabled={isBusy || !allowedActions.has("startGames")}
                       className="px-12 py-6 text-2xl font-bold bg-secondary text-secondary-foreground rounded-full shadow-xl shadow-secondary/40 tablet-button-press hover:bg-yellow-400 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     >
                       Play Game
@@ -643,7 +742,7 @@ export default function ChildTablet() {
                           <button
                             key={card.intent}
                             onClick={() => submitGameAnswer(card.intent)}
-                            disabled={Boolean(gameFeedback) || isLogging}
+                            disabled={Boolean(gameFeedback) || isBusy}
                             className={`rounded-2xl border px-5 py-5 text-left transition-all ${
                               gameFeedback
                                 ? isCorrect
@@ -682,7 +781,7 @@ export default function ChildTablet() {
                         </p>
                         <button
                           onClick={advanceGame}
-                          disabled={isLogging}
+                          disabled={isBusy}
                           className="px-8 py-4 rounded-full bg-secondary text-secondary-foreground font-bold shadow-lg shadow-secondary/20 hover:opacity-90 transition-opacity disabled:opacity-50"
                         >
                           {gameIndex + 1 < activeGameChallenges.length ? "Next Round" : "Finish Game"}

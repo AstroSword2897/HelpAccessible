@@ -2,10 +2,13 @@ import { useState, useEffect, useRef } from "react";
 import { Link } from "wouter";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
+import { useAdaptiveState } from "@/hooks/use-adaptive-state";
+import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleUpload } from "@/hooks/use-voice-sample-upload";
+import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Mic, Volume2 } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Mic, Volume2, BrainCircuit } from "lucide-react";
 import {
   COMMUNICATION_CARD_COPY,
   COMMUNICATION_ICON_PRESET_IDS,
@@ -48,11 +51,14 @@ const SUPPORT_LEVEL_LABELS: Record<number, string> = {
 };
 
 export default function Configuration() {
-  const { data: profile, isLoading } = useChildProfile();
+  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
+  const { data: profile, isLoading } = useChildProfile(activeChildId);
+  const { data: adaptiveState } = useAdaptiveState(profile?.id ?? null);
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
-  const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment();
+  const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
-  const { mutateAsync: uploadVoiceSample, isPending: voiceUploading } = useVoiceSampleUpload();
+  const { mutateAsync: uploadVoiceSample, isPending: voiceUploading } = useVoiceSampleUpload(activeChildId);
+  const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
   const mediaRef = useRef<MediaRecorder | null>(null);
   const chunksRef = useRef<Blob[]>([]);
@@ -184,6 +190,20 @@ export default function Configuration() {
     setRecording(false);
   }
 
+
+  async function removeVoiceSample() {
+    try {
+      await deleteVoiceSampleMutation();
+      toast({ title: "Voice sample removed", description: "Stored reference audio was deleted." });
+    } catch (err) {
+      toast({
+        title: "Delete failed",
+        description: err instanceof Error ? err.message : "Could not delete voice sample",
+        variant: "destructive",
+      });
+    }
+  }
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     const { voiceConsentChecked, communicationBoard: prevBoard, ...rest } = formData;
@@ -197,7 +217,7 @@ export default function Configuration() {
           : undefined,
       },
     });
-    updateProfile({ ...rest, communicationBoard }, {
+    updateProfile({ ...rest, communicationBoard, childId: profile?.id }, {
       onSuccess: () => {
         toast({
           title: "Profile Updated",
@@ -227,7 +247,7 @@ export default function Configuration() {
         recommendedComplexity: assessmentForm.recommendedComplexity,
       });
       updateProfile(
-        { complexityLevel: assessmentForm.recommendedComplexity },
+        { complexityLevel: assessmentForm.recommendedComplexity, childId: profile.id },
         {
           onSuccess: () => {
             toast({
@@ -255,8 +275,34 @@ export default function Configuration() {
     <DashboardLayout>
       <div className="max-w-3xl mx-auto">
         <div className="mb-8">
-          <h1 className="text-3xl font-display font-bold text-foreground">Configuration</h1>
-          <p className="text-muted-foreground mt-1">Child profile, spectrum placement from skill assessment, tablet complexity, theme, and sensory preferences.</p>
+          <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div>
+              <h1 className="text-3xl font-display font-bold text-foreground">Configuration</h1>
+              <p className="text-muted-foreground mt-1">
+                Child profile, spectrum placement from skill assessment, tablet complexity, theme, and sensory preferences
+                for {activeChild?.name ?? "the active child"}.
+              </p>
+            </div>
+            <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+              <span>Child context</span>
+              <select
+                value={activeChildId ?? ""}
+                onChange={(e) => setActiveChildId(Number(e.target.value))}
+                className="h-11 rounded-xl border bg-card px-3 text-foreground"
+                disabled={children.length === 0}
+              >
+                {children.length === 0 ? (
+                  <option value="">No child profiles</option>
+                ) : (
+                  children.map((child) => (
+                    <option key={child.id} value={child.id}>
+                      {child.name}
+                    </option>
+                  ))
+                )}
+              </select>
+            </label>
+          </div>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-6">
@@ -479,11 +525,10 @@ export default function Configuration() {
                               if (t.trim()) nextLabels[intent] = t;
                               else delete nextLabels[intent];
                               const communicationBoard: CommunicationBoardSettings = {
+                                ...prev.communicationBoard,
                                 icons: { ...prev.communicationBoard.icons },
+                                labels: Object.keys(nextLabels).length > 0 ? nextLabels : undefined,
                               };
-                              if (Object.keys(nextLabels).length > 0) {
-                                communicationBoard.labels = nextLabels;
-                              }
                               return { ...prev, communicationBoard };
                             });
                           }}
@@ -548,6 +593,10 @@ export default function Configuration() {
                     I consent to storing a caregiver voice sample for this child&apos;s communication board (required before upload).
                   </span>
                 </label>
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+                  Upload only a voice sample you have the right to use for this child. You can remove the sample at any time, and
+                  this feature should not be used for impersonation, clinical claims, or emergencies.
+                </div>
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1.5">Speak button output</label>
                   <select
@@ -569,6 +618,9 @@ export default function Configuration() {
                     <option value="server">Server — neural clone (requires voice service)</option>
                   </select>
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  Voice sample status: {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" ? "Uploaded" : "Not uploaded"}
+                </p>
                 <div className="flex flex-wrap items-center gap-3">
                   {!recording ? (
                     <button
@@ -578,7 +630,7 @@ export default function Configuration() {
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50"
                     >
                       <Mic className="w-4 h-4" />
-                      Record & upload sample
+                      Record / replace sample
                     </button>
                   ) : (
                     <button
@@ -590,12 +642,26 @@ export default function Configuration() {
                     </button>
                   )}
                   {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" && (
-                    <audio
-                      controls
-                      className="h-9 max-w-xs"
-                      src={api.communicationVoice.get.path}
-                      title="Reference voice"
-                    />
+                    <>
+                      <audio
+                        controls
+                        className="h-9 max-w-xs"
+                        src={
+                          profile?.id != null
+                            ? `${api.communicationVoice.get.path}?${new URLSearchParams({ childId: String(profile.id) }).toString()}`
+                            : api.communicationVoice.get.path
+                        }
+                        title="Reference voice"
+                      />
+                      <button
+                        type="button"
+                        onClick={removeVoiceSample}
+                        disabled={voiceDeleting || voiceUploading || recording}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border bg-background text-sm font-medium disabled:opacity-50"
+                      >
+                        {voiceDeleting ? "Removing…" : "Remove sample"}
+                      </button>
+                    </>
                   )}
                 </div>
               </div>
@@ -707,6 +773,95 @@ export default function Configuration() {
             </div>
           </div>
 
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
+            <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <BrainCircuit className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
+              <h2 className="font-semibold text-lg">Adaptive engine baseline</h2>
+            </div>
+            <div className="p-6 space-y-5">
+              <p className="text-sm text-muted-foreground">
+                Theme, sensory preferences, interface complexity, and the skill assessment seed the adaptive model as
+                baseline inputs. They do not directly decide tablet behavior. The live tablet behavior is generated from
+                the current derived UI contract.
+              </p>
+
+              {!adaptiveState ? (
+                <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
+                  Save a child profile and skill assessment to generate the current adaptive contract.
+                </div>
+              ) : (
+                <>
+                  <div className="grid gap-4 md:grid-cols-4">
+                    <AdaptiveStat
+                      label="Landscape"
+                      value={adaptiveState.uiContract.landscape.replaceAll("_", " ")}
+                    />
+                    <AdaptiveStat
+                      label="Visible Modes"
+                      value={adaptiveState.uiContract.visibleModes.join(", ") || "None"}
+                    />
+                    <AdaptiveStat
+                      label="Max Choices"
+                      value={String(adaptiveState.uiContract.maxSimultaneousChoices)}
+                    />
+                    <AdaptiveStat
+                      label="Stability"
+                      value={adaptiveState.uiContract.metrics.stabilityIndex.toFixed(2)}
+                    />
+                  </div>
+
+                  <div className="rounded-xl border border-border bg-background p-4">
+                    <div className="text-sm font-medium text-foreground">Current interpretation</div>
+                    <div className="mt-3 grid gap-3 text-sm text-muted-foreground md:grid-cols-2">
+                      <div>
+                        Allowed actions:{" "}
+                        <span className="text-foreground">
+                          {adaptiveState.uiContract.allowedActions.join(", ")}
+                        </span>
+                      </div>
+                      <div>
+                        Single focus:{" "}
+                        <span className="text-foreground">
+                          {adaptiveState.uiContract.singleFocus ? "On" : "Off"}
+                        </span>
+                      </div>
+                      <div>
+                        Transition gate:{" "}
+                        <span className="text-foreground">
+                          {adaptiveState.uiContract.transitionGate ? "On" : "Off"}
+                        </span>
+                      </div>
+                      <div>
+                        Cognitive load:{" "}
+                        <span className="text-foreground">
+                          {adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/20 px-4 py-3">
+                    <p className="text-sm text-muted-foreground">
+                      This view reflects the saved profile and assessment. Save changes above, then review the updated
+                      rule trace and history.
+                    </p>
+                    <Link href="/dashboard/adaptive">
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
+                      >
+                        Open adaptive explainability
+                        <ArrowRight className="w-4 h-4" />
+                      </button>
+                    </Link>
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+
           <div className="flex justify-end">
             <button 
               type="submit" 
@@ -720,5 +875,14 @@ export default function Configuration() {
         </form>
       </div>
     </DashboardLayout>
+  );
+}
+
+function AdaptiveStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-border bg-background px-4 py-4">
+      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="mt-2 text-base font-semibold text-foreground">{value}</div>
+    </div>
   );
 }

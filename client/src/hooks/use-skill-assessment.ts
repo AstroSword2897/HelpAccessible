@@ -1,11 +1,15 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api, type SkillAssessmentResponse, type SkillAssessmentInput, type AssessmentAnalyzeInput, type AssessmentAnalyzeResponse } from "@shared/routes";
 
-export function useSkillAssessment() {
+export function useSkillAssessment(childId?: number | null) {
   return useQuery({
-    queryKey: [api.skillAssessment.getLatest.path],
+    queryKey: [api.skillAssessment.getLatest.path, childId ?? null],
     queryFn: async () => {
-      const res = await fetch(api.skillAssessment.getLatest.path, { credentials: "include" });
+      const qs =
+        childId != null
+          ? `?${new URLSearchParams({ childId: String(childId) }).toString()}`
+          : "";
+      const res = await fetch(`${api.skillAssessment.getLatest.path}${qs}`, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch skill assessment");
       const data = await res.json();
       return data as SkillAssessmentResponse;
