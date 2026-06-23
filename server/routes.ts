@@ -5,14 +5,23 @@ import { storage } from "./storage";
 import { api, authApi } from "@shared/routes";
 import { z } from "zod";
 import { hashPassword, verifyPassword, verifyRecaptchaV3, verifyRecaptchaV2 } from "./auth";
-import { hashToken } from "./security/token";
-import { sendPasswordResetEmail } from "./passwordResetEmail";
+import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "./security/token";
+import { checkOtpSendRateLimit } from "./security/otpSendRateLimit";
+import { PASSWORD_RESET_OTP_TTL_MS } from "@shared/passwordReset";
+import { sendPasswordResetOtpEmail } from "./passwordResetEmail";
 import { apiRateLimit, authRateLimit } from "./security/rateLimit";
 import { assertOwnsChild } from "./security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
-import { getVoiceSample, storeVoiceSample } from "./voiceSamples";
+import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "./voiceSamples";
 import { pipeline } from "node:stream/promises";
+import {
+  recordBehavioralVoiceEvent,
+  recordSystemVoiceEvent,
+  serializeVoiceSystemSummary,
+  serializeVoiceUsageSummary,
+} from "./voiceTelemetry";
 import { proxyVoiceSynthesis, proxyVoiceSynthesisStream } from "./voiceTtsProxy";
+import { applyAdaptiveEvent, getAdaptiveReadModel } from "./adaptiveEngine";
 
 const SESSION_COOKIE = "auxel_session";
 const SESSION_DAYS = 30;
@@ -100,6 +109,14 @@ function requireAuth(req: Request, res: Response): req is Request & { sessionUse
 async function resolveChildId(req: Request): Promise<number> {
   if (req.sessionUser && req.defaultChildId != null) return req.defaultChildId;
   throw Object.assign(new Error("No child profile found"), { status: 404 });
+}
+
+async function resolveRequestedChildId(
+  req: Request,
+  requestedChildId?: number | null,
+): Promise<number> {
+  if (requestedChildId != null) return requestedChildId;
+  return await resolveChildId(req);
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -238,37 +255,91 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   const RESET_TOKEN_HOURS = 1;
+  const OTP_VALID_MS = PASSWORD_RESET_OTP_TTL_MS;
+  const OTP_MAX_ATTEMPTS = 5;
 
   app.post(authApi.forgotPassword.path, authRateLimit, async (req, res) => {
     try {
       const { email } = authApi.forgotPassword.input.parse(req.body);
+      const sendLimit = checkOtpSendRateLimit(email);
+      if (!sendLimit.ok) {
+        const mins = Math.max(1, Math.ceil(sendLimit.retryAfterSec / 60));
+        return res.status(429).json({
+          message: `Too many reset requests for this email. Try again in about ${mins} minute(s).`,
+        });
+      }
       const user = await storage.getUserByEmail(email);
       if (user) {
+        await storage.deletePasswordResetOtpsForUser(user.id);
         await storage.deletePasswordResetTokensForUser(user.id);
-        const raw = randomBytes(32).toString("hex");
-        const expiresAt = new Date(Date.now() + RESET_TOKEN_HOURS * 60 * 60 * 1000);
-        await storage.createPasswordResetToken({
+        const otp = generatePasswordResetOtp();
+        const expiresAt = new Date(Date.now() + OTP_VALID_MS);
+        await storage.createPasswordResetOtp({
           userId: user.id,
-          tokenHash: hashToken(raw),
+          otpHash: hashToken(otp),
           expiresAt,
         });
         const host = req.get("host") ?? "localhost";
         const base =
           process.env.PUBLIC_APP_URL?.replace(/\/$/, "") ??
           `${req.protocol}://${host}`;
-        const link = `${base}/reset-password?token=${encodeURIComponent(raw)}`;
-        await sendPasswordResetEmail(user.email, link);
-        if (!process.env.RESEND_API_KEY && process.env.NODE_ENV === "development") {
-          console.log(`[password reset] link for ${user.email}: ${link}`);
+        const continueUrl = `${base}/forgot-password?${new URLSearchParams({ email: user.email }).toString()}`;
+        const sent = await sendPasswordResetOtpEmail(user.email, otp, continueUrl);
+        if (!sent) {
+          if (process.env.NODE_ENV === "development") {
+            console.log(`[password reset] email not sent — OTP for ${user.email}: ${otp}`);
+          } else {
+            console.error(
+              `[password reset] OTP email failed or not configured; user ${user.email} did not receive mail (check SMTP / Resend / EMAIL_FROM).`,
+            );
+          }
         }
       }
       res.json({
         message:
-          "If an account exists for that email, you’ll get reset instructions shortly.",
+          "If an account exists for that email, you’ll get a verification code shortly.",
       });
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
       res.status(500).json({ message: "Could not process request" });
+    }
+  });
+
+  app.post(authApi.verifyResetOtp.path, authRateLimit, async (req, res) => {
+    try {
+      const { email, otp } = authApi.verifyResetOtp.input.parse(req.body);
+      const user = await storage.getUserByEmail(email);
+      if (!user) {
+        return res.status(400).json({ message: "Invalid or expired verification code." });
+      }
+      const row = await storage.getPasswordResetOtpForUser(user.id);
+      if (!row || new Date(row.expiresAt) < new Date()) {
+        return res.status(400).json({ message: "Invalid or expired verification code." });
+      }
+      if (row.attempts >= OTP_MAX_ATTEMPTS) {
+        return res.status(400).json({
+          message:
+            "Too many incorrect attempts. Go back and request a new code from the forgot password page.",
+        });
+      }
+      const candidateHash = hashToken(otp);
+      if (!hashDigestsEqual(row.otpHash, candidateHash)) {
+        await storage.incrementPasswordResetOtpAttempts(row.id);
+        return res.status(400).json({ message: "Invalid or expired verification code." });
+      }
+      await storage.deletePasswordResetOtpsForUser(user.id);
+      await storage.deletePasswordResetTokensForUser(user.id);
+      const raw = randomBytes(32).toString("hex");
+      const expiresAt = new Date(Date.now() + RESET_TOKEN_HOURS * 60 * 60 * 1000);
+      await storage.createPasswordResetToken({
+        userId: user.id,
+        tokenHash: hashToken(raw),
+        expiresAt,
+      });
+      res.json({ resetToken: raw });
+    } catch (err) {
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      res.status(500).json({ message: "Could not verify code" });
     }
   });
 
@@ -321,7 +392,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // —— Child profile (session-aware) ——
   app.get(api.childProfile.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
-    const childId = await resolveChildId(req);
+    const parsed = api.childProfile.get.query?.safeParse(req.query);
+    if (parsed && !parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const profile = await storage.getChildProfile(childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
     if (!assertOwnsChild(req.sessionUser.id, profile.userId, res)) return;
@@ -331,12 +406,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.put(api.childProfile.update.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.childProfile.update.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
-      const input = api.childProfile.update.input.parse(req.body);
-      const payload = { ...input };
+      const { childId: _ignoredChildId, ...restInput } = input;
+      const payload = { ...restInput };
       if (input.communicationBoard !== undefined) {
         payload.communicationBoard = normalizeCommunicationBoard(input.communicationBoard);
       }
@@ -355,11 +431,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post(api.communicationVoice.upload.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.communicationVoice.upload.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
-      const input = api.communicationVoice.upload.input.parse(req.body);
       const buf = Buffer.from(input.audioBase64, "base64");
       if (buf.length < 800) {
         return res.status(400).json({ message: "Recording too short — try at least a few seconds." });
@@ -369,6 +445,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
       const board = normalizeCommunicationBoard(existing.communicationBoard);
       if (!board.voice?.caregiverConsentAt) {
+        await recordSystemVoiceEvent(storage, {
+          component: "routes",
+          eventType: "consent_blocked",
+          provider: "server",
+          failureCode: "voice_upload_consent_required",
+        });
         return res.status(403).json({ message: "Enable caregiver consent for voice features before uploading." });
       }
       storeVoiceSample(childId, buf, input.mimeType);
@@ -381,6 +463,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
       });
       if (!profile) return res.status(404).json({ message: "Profile not found" });
+      await recordBehavioralVoiceEvent(storage, {
+        childId,
+        board: profile.communicationBoard,
+        eventType: "voice_sample_enrolled",
+        provider: "server",
+        uiActionId: "voiceEnrollmentSave",
+      });
       res.json(profile);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -393,7 +482,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get(api.communicationVoice.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
-      const childId = await resolveChildId(req);
+      const parsed = api.communicationVoice.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
@@ -407,17 +500,209 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  app.delete(api.communicationVoice.remove.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.communicationVoice.remove.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const board = normalizeCommunicationBoard(childProfile.communicationBoard);
+      const hasSample = Boolean(getVoiceSample(childId));
+      if (!hasSample) return res.status(404).json({ message: "No voice sample" });
+      deleteVoiceSample(childId);
+      const profile = await storage.updateChildProfile(childId, {
+        communicationBoard: normalizeCommunicationBoard({
+          ...board,
+          voice: {
+            ...board.voice,
+            enrollmentStatus: "none",
+            referenceAudioUrl: null,
+          },
+        }),
+      });
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      await recordBehavioralVoiceEvent(storage, {
+        childId,
+        board: profile.communicationBoard,
+        eventType: "voice_sample_removed",
+        provider: "server",
+        uiActionId: "voiceEnrollmentRemove",
+      });
+      res.json(profile);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.voiceAnalytics.event.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.voiceAnalytics.event.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const result = await recordBehavioralVoiceEvent(storage, {
+        childId,
+        board: childProfile.communicationBoard,
+        ...input,
+      });
+      if (!result.ok) {
+        await recordSystemVoiceEvent(storage, {
+          component: "routes",
+          eventType: "consent_blocked",
+          provider: input.provider,
+          failureCode: "voice_consent_required",
+        });
+        return res.status(403).json({ message: "Caregiver consent required for voice analytics." });
+      }
+      res.status(201).json({ ok: true });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.voiceAnalytics.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.voiceAnalytics.list.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const limit = parsed?.success ? parsed.data?.limit : undefined;
+      const offset = parsed?.success ? parsed.data?.offset : undefined;
+      const events = await storage.listVoiceUsageEvents(childId, { limit, offset });
+      res.json(events);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.voiceAnalytics.summary.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.voiceAnalytics.summary.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const board = normalizeCommunicationBoard(childProfile.communicationBoard);
+      const sampleEnrolled = board.voice?.enrollmentStatus === "uploaded";
+      const behavioral = await storage.getVoiceUsageSummary(childId, sampleEnrolled);
+      const system = await storage.getVoiceSystemSummary();
+      res.json({
+        childVoiceSummary: {
+          childId,
+          ...serializeVoiceUsageSummary(behavioral),
+        },
+        systemHealthSummary: serializeVoiceSystemSummary(system),
+      });
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.adaptive.getState.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.adaptive.getState.query.safeParse(req.query);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, Number(parsed.data.childId));
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const readModel = await getAdaptiveReadModel(storage, childId);
+      res.json(readModel);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.adaptive.listHistory.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.adaptive.listHistory.query.safeParse(req.query);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, Number(parsed.data.childId));
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const [snapshots, audits] = await Promise.all([
+        storage.listAdaptiveStateSnapshots(childId, { limit: parsed.data.limit, offset: parsed.data.offset }),
+        storage.listAdaptiveAuditEvents(childId, { limit: parsed.data.limit, offset: parsed.data.offset }),
+      ]);
+      const snapshotBySequence = new Map(snapshots.map((snapshot) => [snapshot.sequenceNumber, snapshot]));
+      const history = audits
+        .map((audit) => {
+          const snapshot = snapshotBySequence.get(audit.sequenceNumber);
+          if (!snapshot) return null;
+          return { snapshot, event: audit.event };
+        })
+        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      res.json(history);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.adaptive.applyEvent.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.adaptive.applyEvent.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, Number(input.childId));
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      const result = await applyAdaptiveEvent(storage, { ...input, childId });
+      res.status(201).json({
+        snapshot: result.snapshot,
+        uiContract: result.audit.uiContract,
+        audit: result.audit,
+      });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
   /** Neural TTS: proxies to Coqui/XTTS (or compatible) when VOICE_TTS_SERVICE_URL is set */
   app.post(api.voiceSpeak.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.voiceSpeak.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
-      const input = api.voiceSpeak.input.parse(req.body);
       const board = normalizeCommunicationBoard(existing.communicationBoard);
       if (!board.voice?.caregiverConsentAt) {
+        await recordSystemVoiceEvent(storage, {
+          component: "routes",
+          eventType: "consent_blocked",
+          provider: "server",
+          failureCode: "voice_synthesis_consent_required",
+        });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const result = await proxyVoiceSynthesis({ childId, ...input });
@@ -439,13 +724,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post(api.voiceSpeakStream.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.voiceSpeakStream.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
-      const input = api.voiceSpeakStream.input.parse(req.body);
       const board = normalizeCommunicationBoard(existing.communicationBoard);
       if (!board.voice?.caregiverConsentAt) {
+        await recordSystemVoiceEvent(storage, {
+          component: "routes",
+          eventType: "consent_blocked",
+          provider: "server",
+          failureCode: "voice_stream_consent_required",
+        });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const result = await proxyVoiceSynthesisStream({ childId, ...input });
@@ -475,11 +766,14 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // —— Session logs (session-aware) ——
   app.get(api.sessionLogs.list.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
-    const childId = await resolveChildId(req);
+    const parsed = api.sessionLogs.list.query?.safeParse(req.query);
+    if (parsed && !parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-    const parsed = api.sessionLogs.list.query?.safeParse(req.query);
     const limit = parsed?.success ? parsed.data?.limit : undefined;
     const offset = parsed?.success ? parsed.data?.offset : undefined;
     const logs = await storage.getSessionLogs(childId, { limit, offset });
@@ -489,11 +783,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post(api.sessionLogs.create.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.sessionLogs.create.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-      const input = api.sessionLogs.create.input.parse(req.body);
       const log = await storage.createSessionLog({ ...input, childId });
       res.status(201).json(log);
     } catch (err) {
@@ -515,7 +809,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // —— Skill assessment (session-aware) ——
   app.get(api.skillAssessment.getLatest.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
-    const childId = await resolveChildId(req);
+    const parsed = api.skillAssessment.getLatest.query?.safeParse(req.query);
+    if (parsed && !parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
@@ -526,11 +824,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.post(api.skillAssessment.submit.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const childId = await resolveChildId(req);
+      const input = api.skillAssessment.submit.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-      const input = api.skillAssessment.submit.input.parse(req.body);
       const assessment = await storage.createSkillAssessment({ ...input, childId });
       res.status(201).json(assessment);
     } catch (err) {

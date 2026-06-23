@@ -2,7 +2,7 @@
  * Stores reference audio for communication-board voice enrollment.
  * Disk when Postgres is configured; in-memory Map otherwise (dev / MemoryStorage parity).
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { isDatabaseConfigured } from "./db";
 
@@ -50,4 +50,16 @@ export function getVoiceSample(childId: number): { buffer: Buffer; mime: string 
     return undefined;
   }
   return MEMORY.get(childId);
+}
+
+
+export function deleteVoiceSample(childId: number): void {
+  if (isDatabaseConfigured) {
+    for (const ext of ["webm", "m4a", "wav", "ogg"]) {
+      const p = join(VOICE_DIR, `${childId}.${ext}`);
+      if (existsSync(p)) rmSync(p, { force: true });
+    }
+    return;
+  }
+  MEMORY.delete(childId);
 }

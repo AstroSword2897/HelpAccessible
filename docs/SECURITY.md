@@ -9,7 +9,7 @@ AuXel stacks multiple independent controls. Each **level** addresses a different
 | **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` in production |
 | **L2** | Authorization & tenancy | Session required for protected APIs; child profile **must** belong to signed-in user (`assertOwnsChild`) |
 | **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min) |
-| **L4** | Secret handling | Session + password-reset tokens stored as **SHA-256** only; passwords use slow hashing (scrypt in app code path) |
+| **L4** | Secret handling | Session + password-reset **tokens** and **email OTPs** stored as **SHA-256** only; passwords use slow hashing (scrypt in app code path) |
 
 ## L1 — Session cookies
 

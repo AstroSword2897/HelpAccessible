@@ -2,19 +2,34 @@ import { db, isDatabaseConfigured } from "./db";
 import {
   childProfiles,
   sessionLogs,
+  adaptiveAuditEvents,
+  adaptiveStateSnapshots,
+  voiceSystemEvents,
+  voiceUsageEvents,
   prompts,
   skillAssessments,
   users,
   sessions,
   passwordResetTokens,
+  passwordResetOtps,
   type InsertChildProfile,
   type InsertSessionLog,
+  type InsertAdaptiveAuditEventRow,
+  type InsertAdaptiveStateSnapshotRow,
+  type InsertVoiceSystemEvent,
+  type InsertVoiceUsageEvent,
   type InsertPrompt,
   type InsertSkillAssessment,
   type InsertUser,
   type InsertSession,
   type ChildProfile,
   type SessionLog,
+  type AdaptiveAuditEventRow,
+  type AdaptiveStateSnapshotRow,
+  type VoiceSystemEvent,
+  type VoiceSystemSummary,
+  type VoiceUsageEvent,
+  type VoiceUsageSummary,
   type Prompt,
   type SkillAssessment,
   type User,
@@ -26,6 +41,7 @@ import {
 import { desc, eq } from "drizzle-orm";
 import { lt } from "drizzle-orm";
 import { hashToken } from "./security/token";
+import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
@@ -60,9 +76,32 @@ export interface IStorage {
   ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
   deletePasswordResetToken(id: number): Promise<void>;
 
+  deletePasswordResetOtpsForUser(userId: number): Promise<void>;
+  createPasswordResetOtp(args: {
+    userId: number;
+    otpHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }>;
+  getPasswordResetOtpForUser(
+    userId: number,
+  ): Promise<{ id: number; otpHash: string; expiresAt: Date; attempts: number } | undefined>;
+  incrementPasswordResetOtpAttempts(id: number): Promise<void>;
+
   createSessionLog(log: InsertSessionLog): Promise<SessionLog>;
   getSessionLogs(childId: number, limit?: number, offset?: number): Promise<SessionLog[]>;
   getSessionLogs(childId: number, options?: { limit?: number; offset?: number }): Promise<SessionLog[]>;
+
+  createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent>;
+  listVoiceUsageEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<VoiceUsageEvent[]>;
+  getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary>;
+  createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent>;
+  getVoiceSystemSummary(): Promise<VoiceSystemSummary>;
+
+  createAdaptiveStateSnapshot(row: InsertAdaptiveStateSnapshotRow): Promise<AdaptiveStateSnapshotRow>;
+  getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined>;
+  listAdaptiveStateSnapshots(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveStateSnapshot[]>;
+  createAdaptiveAuditEvent(row: InsertAdaptiveAuditEventRow): Promise<AdaptiveAuditEventRow>;
+  listAdaptiveAuditEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveAuditEntry[]>;
   
   getPrompts(): Promise<Prompt[]>;
   createPrompt(prompt: InsertPrompt): Promise<Prompt>;
@@ -77,6 +116,91 @@ function requireDatabase() {
   }
 
   return db;
+}
+
+function percentile(values: number[], pct: number): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const idx = Math.min(sorted.length - 1, Math.max(0, Math.ceil((pct / 100) * sorted.length) - 1));
+  return sorted[idx] ?? null;
+}
+
+function summarizeVoiceUsageEvents(
+  events: VoiceUsageEvent[],
+  sampleEnrolled: boolean,
+): VoiceUsageSummary {
+  const providerCounts: VoiceUsageSummary["providerCounts"] = {
+    browser: 0,
+    server: 0,
+    unknown: 0,
+  };
+  let requestCount = 0;
+  let successCount = 0;
+  let failureCount = 0;
+  let fallbackCount = 0;
+  let lastEventAt: Date | null = null;
+  const serverLatencies: number[] = [];
+
+  for (const event of events) {
+    providerCounts[event.provider] = (providerCounts[event.provider] ?? 0) + 1;
+    if (event.eventType === "tts_requested") requestCount += 1;
+    if (event.eventType === "tts_succeeded") successCount += 1;
+    if (event.eventType === "tts_failed") failureCount += 1;
+    if (event.eventType === "fallback_used") fallbackCount += 1;
+    if (event.provider === "server" && event.latencyMs != null && event.eventType === "tts_succeeded") {
+      serverLatencies.push(event.latencyMs);
+    }
+    if (!lastEventAt || new Date(event.createdAt) > lastEventAt) {
+      lastEventAt = new Date(event.createdAt);
+    }
+  }
+
+  return {
+    sampleEnrolled,
+    requestCount,
+    successCount,
+    failureCount,
+    fallbackCount,
+    providerCounts,
+    serverLatencyP50Ms: percentile(serverLatencies, 50),
+    serverLatencyP95Ms: percentile(serverLatencies, 95),
+    lastEventAt,
+  };
+}
+
+function summarizeVoiceSystemEvents(events: VoiceSystemEvent[]): VoiceSystemSummary {
+  let requestCompletedCount = 0;
+  let providerUnavailableCount = 0;
+  let upstreamFailureCount = 0;
+  let consentBlockedCount = 0;
+  let streamFailedCount = 0;
+  let lastEventAt: Date | null = null;
+  const serverLatencies: number[] = [];
+
+  for (const event of events) {
+    if (event.eventType === "request_completed") requestCompletedCount += 1;
+    if (event.eventType === "provider_unavailable") providerUnavailableCount += 1;
+    if (event.eventType === "upstream_failed") upstreamFailureCount += 1;
+    if (event.eventType === "consent_blocked") consentBlockedCount += 1;
+    if (event.eventType === "stream_failed") streamFailedCount += 1;
+    if (event.eventType === "request_completed" && event.latencyMs != null) {
+      serverLatencies.push(event.latencyMs);
+    }
+    if (!lastEventAt || new Date(event.createdAt) > lastEventAt) {
+      lastEventAt = new Date(event.createdAt);
+    }
+  }
+
+  return {
+    requestCompletedCount,
+    providerUnavailableCount,
+    upstreamFailureCount,
+    consentBlockedCount,
+    streamFailedCount,
+    serverLatencyP50Ms: percentile(serverLatencies, 50),
+    serverLatencyP95Ms: percentile(serverLatencies, 95),
+    lastEventAt,
+  };
 }
 
 export class DatabaseStorage implements IStorage {
@@ -139,7 +263,7 @@ export class DatabaseStorage implements IStorage {
         .returning();
       const [newSession] = await tx
         .insert(sessions)
-        .values({ ...args.session, userId: newUser.id })
+        .values({ ...args.session, userId: newUser.id, token: hashToken(args.session.token) })
         .returning();
       return { user: newUser, childProfile: newChild, session: newSession };
     });
@@ -255,6 +379,60 @@ export class DatabaseStorage implements IStorage {
     await database.delete(passwordResetTokens).where(eq(passwordResetTokens.id, id));
   }
 
+  async deletePasswordResetOtpsForUser(userId: number): Promise<void> {
+    const database = requireDatabase();
+    await database.delete(passwordResetOtps).where(eq(passwordResetOtps.userId, userId));
+  }
+
+  async createPasswordResetOtp(args: {
+    userId: number;
+    otpHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    const database = requireDatabase();
+    const [row] = await database
+      .insert(passwordResetOtps)
+      .values({
+        userId: args.userId,
+        otpHash: args.otpHash,
+        expiresAt: args.expiresAt,
+        attempts: 0,
+      })
+      .returning({ id: passwordResetOtps.id });
+    return row;
+  }
+
+  async getPasswordResetOtpForUser(
+    userId: number,
+  ): Promise<{ id: number; otpHash: string; expiresAt: Date; attempts: number } | undefined> {
+    const database = requireDatabase();
+    const [row] = await database
+      .select({
+        id: passwordResetOtps.id,
+        otpHash: passwordResetOtps.otpHash,
+        expiresAt: passwordResetOtps.expiresAt,
+        attempts: passwordResetOtps.attempts,
+      })
+      .from(passwordResetOtps)
+      .where(eq(passwordResetOtps.userId, userId))
+      .orderBy(desc(passwordResetOtps.id))
+      .limit(1);
+    return row;
+  }
+
+  async incrementPasswordResetOtpAttempts(id: number): Promise<void> {
+    const database = requireDatabase();
+    const [row] = await database
+      .select({ attempts: passwordResetOtps.attempts })
+      .from(passwordResetOtps)
+      .where(eq(passwordResetOtps.id, id));
+    if (!row) return;
+    await database
+      .update(passwordResetOtps)
+      .set({ attempts: row.attempts + 1 })
+      .where(eq(passwordResetOtps.id, id));
+  }
+
   async createSessionLog(log: InsertSessionLog): Promise<SessionLog> {
     const database = requireDatabase();
     const [newLog] = await database.insert(sessionLogs).values(log).returning();
@@ -280,6 +458,110 @@ export class DatabaseStorage implements IStorage {
       .orderBy(desc(sessionLogs.createdAt), desc(sessionLogs.id))
       .limit(limit)
       .offset(offset);
+  }
+
+  async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+    const database = requireDatabase();
+    const [row] = await database.insert(voiceUsageEvents).values(event).returning();
+    return row;
+  }
+
+  async listVoiceUsageEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<VoiceUsageEvent[]> {
+    const database = requireDatabase();
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    return await database
+      .select()
+      .from(voiceUsageEvents)
+      .where(eq(voiceUsageEvents.childId, childId))
+      .orderBy(desc(voiceUsageEvents.createdAt), desc(voiceUsageEvents.id))
+      .limit(limit)
+      .offset(offset);
+  }
+
+  async getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary> {
+    const database = requireDatabase();
+    const rows = await database
+      .select()
+      .from(voiceUsageEvents)
+      .where(eq(voiceUsageEvents.childId, childId));
+    return summarizeVoiceUsageEvents(rows, sampleEnrolled);
+  }
+
+  async createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent> {
+    const database = requireDatabase();
+    const [row] = await database.insert(voiceSystemEvents).values(event).returning();
+    return row;
+  }
+
+  async getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
+    const database = requireDatabase();
+    const rows = await database.select().from(voiceSystemEvents);
+    return summarizeVoiceSystemEvents(rows);
+  }
+
+  async createAdaptiveStateSnapshot(
+    row: InsertAdaptiveStateSnapshotRow,
+  ): Promise<AdaptiveStateSnapshotRow> {
+    const database = requireDatabase();
+    const [created] = await database.insert(adaptiveStateSnapshots).values(row).returning();
+    return created;
+  }
+
+  async getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined> {
+    const database = requireDatabase();
+    const [row] = await database
+      .select({ snapshot: adaptiveStateSnapshots.snapshot })
+      .from(adaptiveStateSnapshots)
+      .where(eq(adaptiveStateSnapshots.childId, childId))
+      .orderBy(desc(adaptiveStateSnapshots.sequenceNumber), desc(adaptiveStateSnapshots.id))
+      .limit(1);
+    return row?.snapshot;
+  }
+
+  async listAdaptiveStateSnapshots(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveStateSnapshot[]> {
+    const database = requireDatabase();
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const rows = await database
+      .select({ snapshot: adaptiveStateSnapshots.snapshot })
+      .from(adaptiveStateSnapshots)
+      .where(eq(adaptiveStateSnapshots.childId, childId))
+      .orderBy(desc(adaptiveStateSnapshots.sequenceNumber), desc(adaptiveStateSnapshots.id))
+      .limit(limit)
+      .offset(offset);
+    return rows.map((row) => row.snapshot);
+  }
+
+  async createAdaptiveAuditEvent(
+    row: InsertAdaptiveAuditEventRow,
+  ): Promise<AdaptiveAuditEventRow> {
+    const database = requireDatabase();
+    const [created] = await database.insert(adaptiveAuditEvents).values(row).returning();
+    return created;
+  }
+
+  async listAdaptiveAuditEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveAuditEntry[]> {
+    const database = requireDatabase();
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const rows = await database
+      .select({ audit: adaptiveAuditEvents.audit })
+      .from(adaptiveAuditEvents)
+      .where(eq(adaptiveAuditEvents.childId, childId))
+      .orderBy(desc(adaptiveAuditEvents.sequenceNumber), desc(adaptiveAuditEvents.id))
+      .limit(limit)
+      .offset(offset);
+    return rows.map((row) => row.audit);
   }
 
   async getPrompts(): Promise<Prompt[]> {
@@ -327,11 +609,19 @@ export class DatabaseStorage implements IStorage {
 export class MemoryStorage implements IStorage {
   private childProfiles = new Map<number, ChildProfile>();
   private sessionLogs: SessionLog[] = [];
+  private adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
+  private adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
+  private voiceUsageEvents: VoiceUsageEvent[] = [];
+  private voiceSystemEvents: VoiceSystemEvent[] = [];
   private prompts: Prompt[] = [];
   private users = new Map<number, User>();
   private sessions = new Map<string, Session & { user: User }>();
   private nextChildProfileId = 1;
   private nextSessionLogId = 1;
+  private nextAdaptiveStateSnapshotId = 1;
+  private nextAdaptiveAuditEventId = 1;
+  private nextVoiceUsageEventId = 1;
+  private nextVoiceSystemEventId = 1;
   private nextPromptId = 1;
   private nextUserId = 1;
   private nextSessionId = 1;
@@ -343,6 +633,12 @@ export class MemoryStorage implements IStorage {
     { id: number; userId: number; expiresAt: Date }
   >();
   private nextPasswordResetId = 1;
+  /** userId -> latest OTP row */
+  private passwordResetOtpsByUser = new Map<
+    number,
+    { id: number; otpHash: string; expiresAt: Date; attempts: number }
+  >();
+  private nextPasswordResetOtpId = 1;
 
   async getChildProfile(id: number): Promise<ChildProfile | undefined> {
     return this.childProfiles.get(id);
@@ -516,6 +812,40 @@ export class MemoryStorage implements IStorage {
     }
   }
 
+  async deletePasswordResetOtpsForUser(userId: number): Promise<void> {
+    this.passwordResetOtpsByUser.delete(userId);
+  }
+
+  async createPasswordResetOtp(args: {
+    userId: number;
+    otpHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    const id = this.nextPasswordResetOtpId++;
+    this.passwordResetOtpsByUser.set(args.userId, {
+      id,
+      otpHash: args.otpHash,
+      expiresAt: new Date(args.expiresAt),
+      attempts: 0,
+    });
+    return { id };
+  }
+
+  async getPasswordResetOtpForUser(
+    userId: number,
+  ): Promise<{ id: number; otpHash: string; expiresAt: Date; attempts: number } | undefined> {
+    return this.passwordResetOtpsByUser.get(userId);
+  }
+
+  async incrementPasswordResetOtpAttempts(id: number): Promise<void> {
+    for (const [uid, row] of Array.from(this.passwordResetOtpsByUser.entries())) {
+      if (row.id === id) {
+        this.passwordResetOtpsByUser.set(uid, { ...row, attempts: row.attempts + 1 });
+        return;
+      }
+    }
+  }
+
   async createSessionLog(log: InsertSessionLog): Promise<SessionLog> {
     const newLog: SessionLog = {
       id: this.nextSessionLogId++,
@@ -543,6 +873,113 @@ export class MemoryStorage implements IStorage {
     const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
     const offset = Math.max(0, options?.offset ?? 0);
     const list = this.sessionLogs.filter((log) => log.childId === childId);
+    return list.slice(offset, offset + limit);
+  }
+
+  async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+    const row: VoiceUsageEvent = {
+      id: this.nextVoiceUsageEventId++,
+      childId: event.childId,
+      privacyClass: event.privacyClass ?? "behavioral",
+      eventType: event.eventType,
+      provider: event.provider ?? "unknown",
+      uiActionId: event.uiActionId ?? null,
+      latencyMs: event.latencyMs ?? null,
+      failureCode: event.failureCode ?? null,
+      createdAt: new Date(),
+    };
+    this.voiceUsageEvents.unshift(row);
+    return row;
+  }
+
+  async listVoiceUsageEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<VoiceUsageEvent[]> {
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const list = this.voiceUsageEvents.filter((event) => event.childId === childId);
+    return list.slice(offset, offset + limit);
+  }
+
+  async getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary> {
+    const list = this.voiceUsageEvents.filter((event) => event.childId === childId);
+    return summarizeVoiceUsageEvents(list, sampleEnrolled);
+  }
+
+  async createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent> {
+    const row: VoiceSystemEvent = {
+      id: this.nextVoiceSystemEventId++,
+      privacyClass: event.privacyClass ?? "system",
+      component: event.component,
+      eventType: event.eventType,
+      provider: event.provider ?? "unknown",
+      latencyMs: event.latencyMs ?? null,
+      statusCode: event.statusCode ?? null,
+      failureCode: event.failureCode ?? null,
+      createdAt: new Date(),
+    };
+    this.voiceSystemEvents.unshift(row);
+    return row;
+  }
+
+  async getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
+    return summarizeVoiceSystemEvents(this.voiceSystemEvents);
+  }
+
+  async createAdaptiveStateSnapshot(
+    row: InsertAdaptiveStateSnapshotRow,
+  ): Promise<AdaptiveStateSnapshotRow> {
+    const created: AdaptiveStateSnapshotRow = {
+      id: this.nextAdaptiveStateSnapshotId++,
+      childId: row.childId,
+      schemaVersion: row.schemaVersion,
+      sequenceNumber: row.sequenceNumber,
+      snapshot: row.snapshot,
+      createdAt: new Date(),
+    };
+    this.adaptiveStateSnapshots.unshift(created.snapshot);
+    return created;
+  }
+
+  async getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined> {
+    return this.adaptiveStateSnapshots.find((snapshot) => snapshot.childId === childId);
+  }
+
+  async listAdaptiveStateSnapshots(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveStateSnapshot[]> {
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const list = this.adaptiveStateSnapshots.filter((snapshot) => snapshot.childId === childId);
+    return list.slice(offset, offset + limit);
+  }
+
+  async createAdaptiveAuditEvent(
+    row: InsertAdaptiveAuditEventRow,
+  ): Promise<AdaptiveAuditEventRow> {
+    const created: AdaptiveAuditEventRow = {
+      id: this.nextAdaptiveAuditEventId++,
+      childId: row.childId,
+      schemaVersion: row.schemaVersion,
+      sequenceNumber: row.sequenceNumber,
+      eventId: row.eventId,
+      eventType: row.eventType,
+      audit: row.audit,
+      createdAt: new Date(),
+    };
+    this.adaptiveAuditEvents.unshift(created.audit);
+    return created;
+  }
+
+  async listAdaptiveAuditEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveAuditEntry[]> {
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+    const offset = Math.max(0, options?.offset ?? 0);
+    const list = this.adaptiveAuditEvents.filter((audit) => audit.childId === childId);
     return list.slice(offset, offset + limit);
   }
 
