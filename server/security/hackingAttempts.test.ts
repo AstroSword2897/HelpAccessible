@@ -68,6 +68,12 @@ describe("Hacking attempts: auth API Zod validation", () => {
     expect(r.success).toBe(false);
   });
 
+  it("verify-reset-otp rejects non-numeric or short codes", () => {
+    expect(authApi.verifyResetOtp.input.safeParse({ email: "a@b.co", otp: "12345" }).success).toBe(false);
+    expect(authApi.verifyResetOtp.input.safeParse({ email: "a@b.co", otp: "abcdef" }).success).toBe(false);
+    expect(authApi.verifyResetOtp.input.safeParse({ email: "a@b.co", otp: "123456" }).success).toBe(true);
+  });
+
   it("forgot-password rejects malformed email", () => {
     const r = authApi.forgotPassword.input.safeParse({ email: "totally-not" });
     expect(r.success).toBe(false);
