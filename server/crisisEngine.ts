@@ -1,6 +1,9 @@
 import type { CrisisSeverity, CrisisTriggerType } from "@shared/schema";
+import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import { loadBehaviorRecommendations } from "./behaviorPhase3";
 import type { IStorage } from "./storage";
+
+export type CrisisEvaluationSource = "abc_ingest" | "tablet_ingest" | "sweep" | "manual_sos";
 
 export type CrisisEvaluationInput = {
   childId: number;
@@ -31,6 +34,7 @@ export const SUPPRESSION_AFTER_RESOLUTION: Record<CrisisTriggerType, number> = {
 };
 
 const NEGLECT_THRESHOLD_DAYS = 5;
+const WINDOW_DAYS = 28;
 
 function patternThresholdSeverity(actionPatternCount: number): CrisisSeverity {
   if (actionPatternCount >= 3) return "critical";
@@ -42,6 +46,25 @@ function neglectSeverity(days: number): CrisisSeverity {
   if (days >= 14) return "critical";
   if (days >= 8) return "urgent";
   return "warning";
+}
+
+async function recordSignalSnapshot(
+  storage: IStorage,
+  childId: number,
+  source: CrisisEvaluationSource,
+  recs: BehaviorRecommendations,
+): Promise<void> {
+  const actionPatternIds = recs.patterns.filter((p) => p.severity === "action").map((p) => p.patternId);
+  await storage.insertCrisisSignalSnapshot({
+    childId,
+    source,
+    windowDays: WINDOW_DAYS,
+    patternIds: recs.patterns.map((p) => p.patternId),
+    actionPatternIds,
+    recommendationIds: recs.recommendations.map((r) => r.interventionId),
+    abcEventCount: recs.metricsDigest.abcEventCount,
+    tabletSummary: {},
+  });
 }
 
 export async function evaluateCrisisTriggers(
@@ -62,10 +85,12 @@ export async function evaluateCrisisTriggers(
       .map((r) => [r.triggerType as CrisisTriggerType, new Date(r.suppressedUntil as Date)]),
   );
 
-  const snapshots = await storage.listOutcomeSnapshots(childId, 8);
+  const outcomeSnapshots = await storage.listOutcomeSnapshots(childId, 8);
+  const signalSnapshots = await storage.listCrisisSignalSnapshots(childId, 8);
   const lastCompletions = await storage.getLastCompletionsByChild(childId);
+  const recs = await loadBehaviorRecommendations(storage, childId, WINDOW_DAYS);
 
-  // ── Trigger 1: Pattern threshold ───────────────────────────────────────────
+  // ── Trigger 1: Pattern threshold (analysis windows, not care-plan apply) ───
   {
     const triggerType: CrisisTriggerType = "pattern_threshold";
     const suppressedUntil = activeSuppression.get(triggerType);
@@ -78,16 +103,15 @@ export async function evaluateCrisisTriggers(
         reason: `Suppressed until ${suppressedUntil.toISOString()}`,
       });
     } else {
-      const recs = await loadBehaviorRecommendations(storage, childId, 28);
       const actionPatterns = recs.patterns.filter((p) => p.severity === "action");
 
       if (actionPatterns.length > 0) {
-        const recentTwo = snapshots.slice(0, 2);
+        const recentTwo = signalSnapshots.slice(0, 2);
         const persistentPatternIds = actionPatterns
           .filter(
             (p) =>
               recentTwo.length >= 2 &&
-              recentTwo.every((s) => (s.patternIds ?? []).includes(p.patternId)),
+              recentTwo.every((s) => (s.actionPatternIds ?? []).includes(p.patternId)),
           )
           .map((p) => p.patternId);
 
@@ -99,7 +123,8 @@ export async function evaluateCrisisTriggers(
               patternIds: persistentPatternIds,
               maxSeverity: "action",
               abcCount: recs.metricsDigest.abcEventCount,
-              windowDays: 28,
+              windowDays: WINDOW_DAYS,
+              signalSnapshotIds: recentTwo.map((s) => s.id),
             },
           });
           evaluated.push({
@@ -111,7 +136,7 @@ export async function evaluateCrisisTriggers(
           evaluated.push({
             triggerType,
             checked: true,
-            reason: "Action patterns present but not yet persistent across 2 snapshots",
+            reason: "Action patterns present but not yet persistent across 2 analysis windows",
           });
         }
       } else {
@@ -120,7 +145,7 @@ export async function evaluateCrisisTriggers(
     }
   }
 
-  // ── Trigger 3: Recommendation neglect ────────────────────────────────────
+  // ── Trigger 2: Recommendation neglect (still uses outcome snapshots) ───────
   {
     const triggerType: CrisisTriggerType = "recommendation_neglect";
     const suppressedUntil = activeSuppression.get(triggerType);
@@ -132,9 +157,11 @@ export async function evaluateCrisisTriggers(
         checked: false,
         reason: `Suppressed until ${suppressedUntil.toISOString()}`,
       });
-    } else if (snapshots.length >= 2) {
+    } else if (outcomeSnapshots.length >= 2) {
       const thresholdDate = new Date(now.getTime() - NEGLECT_THRESHOLD_DAYS * 86_400_000);
-      const recentSnapshots = snapshots.filter((s) => new Date(s.snapshotAt as Date) >= thresholdDate);
+      const recentSnapshots = outcomeSnapshots.filter(
+        (s) => new Date(s.snapshotAt as Date) >= thresholdDate,
+      );
 
       if (recentSnapshots.length >= 2) {
         const allIds = recentSnapshots.map((s) => new Set(s.recommendationIds ?? []));
@@ -204,4 +231,16 @@ export async function persistNewCrisisTriggers(
     fired++;
   }
   return fired;
+}
+
+export async function runCrisisEvaluationForChild(
+  storage: IStorage,
+  childId: number,
+  source: CrisisEvaluationSource = "sweep",
+  onInserted?: (event: Awaited<ReturnType<IStorage["insertCrisisEvent"]>>) => Promise<void>,
+): Promise<number> {
+  const recs = await loadBehaviorRecommendations(storage, childId, WINDOW_DAYS);
+  await recordSignalSnapshot(storage, childId, source, recs);
+  const result = await evaluateCrisisTriggers({ childId }, storage);
+  return persistNewCrisisTriggers(childId, result, storage, onInserted);
 }

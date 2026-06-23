@@ -1,17 +1,22 @@
 import {
   crisisAlertDeliveries,
   crisisEvents,
+  crisisSignalSnapshots,
   crisisSuppressionRules,
+  behaviorEvents,
+  tabletEvents,
   outcomeSnapshots,
   therapistChildLinks,
   therapistInvites,
   users,
   type CrisisEvent,
   type CrisisSeverity,
+  type CrisisSignalSnapshot,
   type CrisisStatus,
   type CrisisSuppressionRule,
   type CrisisTriggerType,
   type InsertCrisisEvent,
+  type InsertCrisisSignalSnapshot,
   type TherapistChildLink,
   type TherapistInvite,
   type User,
@@ -157,11 +162,56 @@ export async function dbGetLinkedTherapistsForChild(database: Db, childId: numbe
 
 export async function dbGetActiveChildIdsForCrisisSweep(database: Db, days: number): Promise<number[]> {
   const since = new Date(Date.now() - days * 86_400_000);
-  const rows = await database
-    .selectDistinct({ childId: outcomeSnapshots.childId })
-    .from(outcomeSnapshots)
-    .where(gte(outcomeSnapshots.snapshotAt, since));
-  return rows.map((r) => r.childId);
+  const [fromSnapshots, fromAbc, fromTablet] = await Promise.all([
+    database
+      .selectDistinct({ childId: outcomeSnapshots.childId })
+      .from(outcomeSnapshots)
+      .where(gte(outcomeSnapshots.snapshotAt, since)),
+    database
+      .selectDistinct({ childId: behaviorEvents.childId })
+      .from(behaviorEvents)
+      .where(gte(behaviorEvents.occurredAt, since)),
+    database
+      .selectDistinct({ childId: tabletEvents.childId })
+      .from(tabletEvents)
+      .where(gte(tabletEvents.occurredAt, since)),
+  ]);
+  const ids = new Set<number>();
+  for (const row of [...fromSnapshots, ...fromAbc, ...fromTablet]) ids.add(row.childId);
+  return Array.from(ids);
+}
+
+export async function dbListCrisisSignalSnapshots(
+  database: Db,
+  childId: number,
+  limit: number,
+): Promise<CrisisSignalSnapshot[]> {
+  return database
+    .select()
+    .from(crisisSignalSnapshots)
+    .where(eq(crisisSignalSnapshots.childId, childId))
+    .orderBy(desc(crisisSignalSnapshots.capturedAt))
+    .limit(limit);
+}
+
+export async function dbInsertCrisisSignalSnapshot(
+  database: Db,
+  snapshot: InsertCrisisSignalSnapshot,
+): Promise<CrisisSignalSnapshot> {
+  const [row] = await database
+    .insert(crisisSignalSnapshots)
+    .values({
+      childId: snapshot.childId,
+      source: snapshot.source,
+      windowDays: snapshot.windowDays,
+      patternIds: snapshot.patternIds,
+      actionPatternIds: snapshot.actionPatternIds,
+      recommendationIds: snapshot.recommendationIds,
+      abcEventCount: snapshot.abcEventCount,
+      tabletSummary: snapshot.tabletSummary,
+    })
+    .returning();
+  return row;
 }
 
 export async function dbInsertCrisisEvent(database: Db, event: InsertCrisisEvent): Promise<CrisisEvent> {
@@ -238,12 +288,23 @@ export async function dbInsertCrisisAlertDelivery(
     crisisEventId: number;
     recipientId: number;
     channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
     deliveredAt?: Date | null;
     failureReason?: string | null;
+    attemptCount?: number;
+    lastAttemptAt?: Date | null;
   },
 ): Promise<void> {
-  await database.insert(crisisAlertDeliveries).values(row);
+  await database.insert(crisisAlertDeliveries).values({
+    crisisEventId: row.crisisEventId,
+    recipientId: row.recipientId,
+    channel: row.channel,
+    status: row.status,
+    deliveredAt: row.deliveredAt ?? null,
+    failureReason: row.failureReason ?? null,
+    attemptCount: row.attemptCount ?? 0,
+    lastAttemptAt: row.lastAttemptAt ?? null,
+  });
 }
 
 export async function dbUpdateCrisisAlertDelivery(
@@ -251,12 +312,20 @@ export async function dbUpdateCrisisAlertDelivery(
   crisisEventId: number,
   recipientId: number,
   channel: "in_app" | "email",
-  status: "pending" | "delivered" | "failed",
+  status: "pending" | "delivered" | "failed" | "failed_permanent",
   failureReason?: string,
+  attemptCount?: number,
+  lastAttemptAt?: Date | null,
 ): Promise<void> {
   await database
     .update(crisisAlertDeliveries)
-    .set({ status, failureReason: failureReason ?? null, deliveredAt: status === "delivered" ? new Date() : null })
+    .set({
+      status,
+      failureReason: failureReason ?? null,
+      deliveredAt: status === "delivered" ? new Date() : null,
+      ...(attemptCount != null ? { attemptCount } : {}),
+      ...(lastAttemptAt !== undefined ? { lastAttemptAt } : {}),
+    })
     .where(
       and(
         eq(crisisAlertDeliveries.crisisEventId, crisisEventId),
@@ -264,6 +333,33 @@ export async function dbUpdateCrisisAlertDelivery(
         eq(crisisAlertDeliveries.channel, channel),
       ),
     );
+}
+
+export async function dbListFailedCrisisEmailDeliveries(database: Db): Promise<
+  Array<{
+    crisisEventId: number;
+    recipientId: number;
+    channel: string;
+    status: string;
+    failureReason: string | null;
+    attemptCount: number;
+    lastAttemptAt: Date | null;
+    createdAt: Date;
+  }>
+> {
+  return database
+    .select({
+      crisisEventId: crisisAlertDeliveries.crisisEventId,
+      recipientId: crisisAlertDeliveries.recipientId,
+      channel: crisisAlertDeliveries.channel,
+      status: crisisAlertDeliveries.status,
+      failureReason: crisisAlertDeliveries.failureReason,
+      attemptCount: crisisAlertDeliveries.attemptCount,
+      lastAttemptAt: crisisAlertDeliveries.lastAttemptAt,
+      createdAt: crisisAlertDeliveries.createdAt,
+    })
+    .from(crisisAlertDeliveries)
+    .where(and(eq(crisisAlertDeliveries.channel, "email"), eq(crisisAlertDeliveries.status, "failed")));
 }
 
 export async function dbGetCrisisSuppressionRules(

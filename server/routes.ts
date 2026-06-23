@@ -57,7 +57,7 @@ import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } fro
 import { toISODate, addDays } from "@shared/behavior/primitives";
 import { loadBehaviorRecommendations, severityCountsFromAbcEvents } from "./behaviorPhase3";
 import { assessLearnerJourney } from "./journeyEngine";
-import { registerPhase4Routes, runCrisisEvaluationForChild, runCrisisSweep } from "./registerPhase4Routes";
+import { registerPhase4Routes, runCrisisEvaluationForChildWithDelivery, runCrisisSweep } from "./registerPhase4Routes";
 import { requireCaregiver } from "./phase4Middleware";
 
 const SESSION_DAYS = 30;
@@ -985,6 +985,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         childId,
       }));
       const result = await storage.ingestTabletEvents(childId, events);
+      runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
+        console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),
+      );
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1078,7 +1081,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // Do not fail ABC logging if adaptive update fails.
       }
 
-      runCrisisEvaluationForChild(storage, childId).catch((e) =>
+      runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
         console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
       );
 
@@ -1144,18 +1147,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
-  app.get("/api/behavior/journey", async (req, res) => {
+  app.get(api.behaviorJourney.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
-      const childId = await resolveRequestedChildId(
-        req,
-        req.query.childId ? Number(req.query.childId) : undefined,
-      );
+      const parsed = api.behaviorJourney.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({
+          message: parsed.error.errors[0]?.message ?? "Invalid query",
+        });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
-      const windowDays = req.query.windowDays ? Number(req.query.windowDays) : 28;
+      const windowDays = parsed?.success ? (parsed.data?.windowDays ?? 28) : 28;
       const result = await assessLearnerJourney(storage, childId, { windowDays });
       res.json(result);
     } catch (err) {
