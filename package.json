@@ -4,9 +4,9 @@
   "type": "module",
   "license": "MIT",
   "scripts": {
-    "dev": "NODE_ENV=development tsx server/index.ts",
+    "dev": "NODE_ENV=development tsx --env-file=.env server/index.ts",
     "build": "tsx script/build.ts",
-    "start": "NODE_ENV=production node dist/index.cjs",
+    "start": "NODE_ENV=production node --env-file=.env dist/index.cjs",
     "check": "tsc",
     "test": "vitest run",
     "test:stress": "STRESS_ITERATIONS=50000 vitest run --config vitest.stress.config.ts test/stress",
@@ -14,7 +14,7 @@
     "test:all": "vitest run && npm run test:stress",
     "test:nightly": "vitest run && npm run test:stress:gc",
     "test:watch": "vitest",
-    "db:push": "drizzle-kit push"
+    "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1054.0",

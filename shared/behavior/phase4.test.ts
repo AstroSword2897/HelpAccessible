@@ -21,26 +21,33 @@ function abc(
   };
 }
 
-function priorPeriodAbc(childId: number, day: number, severity: BehaviorEvent["severity"] = "medium") {
+function priorPeriodAbc(childId: number, daysBack: number, severity: BehaviorEvent["severity"] = "medium") {
   return abc(childId, {
-    occurredAt: new Date(`2026-04-${String(day).padStart(2, "0")}T10:00:00Z`),
+    occurredAt: daysAgo(daysBack),
     severity,
     antecedent: "noise in hallway",
     behavior: "covering ears",
   });
 }
 
+function daysAgo(n: number): Date {
+  const d = new Date();
+  d.setUTCHours(10, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d;
+}
+
 async function seedEscalatingAbcPattern(storage: MemoryStorage, childId: number) {
   const events = [
-    abc(childId, { occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" }),
-    abc(childId, { occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high" }),
-    abc(childId, { occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
-    abc(childId, { occurredAt: new Date("2026-05-12T10:00:00Z"), severity: "high" }),
-    abc(childId, { occurredAt: new Date("2026-05-11T10:00:00Z"), severity: "medium" }),
-    priorPeriodAbc(childId, 10),
-    priorPeriodAbc(childId, 11),
-    priorPeriodAbc(childId, 12),
-    priorPeriodAbc(childId, 13, "high"),
+    abc(childId, { occurredAt: daysAgo(3), severity: "high" }),
+    abc(childId, { occurredAt: daysAgo(4), severity: "high" }),
+    abc(childId, { occurredAt: daysAgo(5), severity: "high" }),
+    abc(childId, { occurredAt: daysAgo(12), severity: "high" }),
+    abc(childId, { occurredAt: daysAgo(14), severity: "medium" }),
+    priorPeriodAbc(childId, 35),
+    priorPeriodAbc(childId, 36),
+    priorPeriodAbc(childId, 37),
+    priorPeriodAbc(childId, 38, "high"),
   ];
   for (const event of events) {
     await storage.createBehaviorEvent(event);

@@ -6,6 +6,15 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { storage } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
+import { log } from "./log";
+import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
+
+export { log };
+
+declare global {
+  // eslint-disable-next-line no-var
+  var __auxelCronsStarted: boolean | undefined;
+}
 
 const app = express();
 const httpServer = createServer(app);
@@ -25,17 +34,6 @@ app.use(
 );
 
 app.use(express.urlencoded({ extended: false }));
-
-export function log(message: string, source = "express") {
-  const formattedTime = new Date().toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-
-  console.log(`${formattedTime} [${source}] ${message}`);
-}
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -91,14 +89,12 @@ app.use((req, res, next) => {
 
   const port = parseInt(process.env.PORT || "3000", 10);
 
-  const { isDatabaseConfigured, checkDatabase } = await import("./db");
-  if (isDatabaseConfigured) {
-    const ok = await checkDatabase();
-    if (ok) log("Database connected (PostgreSQL)");
-    else console.warn("WARN: DATABASE_URL set but connection failed; check your database.");
-  } else {
-    log("Using in-memory storage (set DATABASE_URL for PostgreSQL)");
-  }
+  const dbStatus = await getDatabaseBootStatus();
+  if (dbStatus === "connected") log("Database connected (PostgreSQL)");
+  else if (dbStatus === "failed") console.warn("WARN: DATABASE_URL set but connection failed; check your database.");
+  else log("Using in-memory storage (set DATABASE_URL for PostgreSQL)");
+
+  await logStartupDiagnostics();
 
   httpServer.listen(
     { port, host: "0.0.0.0", reusePort: true },
@@ -108,26 +104,35 @@ app.use((req, res, next) => {
   // Periodic cleanup of expired sessions (best-effort).
   // Keeps the sessions table/map from growing unbounded over time.
   const sessionStore = getRuntimeSessionStore();
-  setInterval(() => {
-    sessionStore
-      .deleteExpiredSessions()
-      .then((n) => {
-        if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
-      })
-      .catch(() => {
-        // ignore cleanup errors
-      });
-  }, 60 * 60 * 1000);
-
-  if (process.env.NODE_ENV !== "test") {
-    runCrisisSweep(storage);
-    setInterval(() => {
-      runCrisisSweep(storage).catch(() => {});
-    }, 6 * 60 * 60 * 1000);
+  if (!globalThis.__auxelCronsStarted) {
+    globalThis.__auxelCronsStarted = true;
 
     setInterval(() => {
-      retryFailedCrisisEmails(storage).catch(() => {});
-    }, 5 * 60 * 1000);
+      sessionStore
+        .deleteExpiredSessions()
+        .then((n) => {
+          if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
+        })
+        .catch(() => {
+          // ignore cleanup errors
+        });
+    }, 60 * 60 * 1000);
+
+    if (process.env.NODE_ENV !== "test") {
+      const runStartupSweep =
+        process.env.NODE_ENV !== "development" || process.env.CRISIS_SWEEP_ON_START === "1";
+      if (runStartupSweep) {
+        runCrisisSweep(storage);
+      }
+
+      setInterval(() => {
+        runCrisisSweep(storage).catch(() => {});
+      }, 6 * 60 * 60 * 1000);
+
+      setInterval(() => {
+        retryFailedCrisisEmails(storage).catch(() => {});
+      }, 5 * 60 * 1000);
+    }
   }
 
   httpServer.on("error", (err: NodeJS.ErrnoException) => {

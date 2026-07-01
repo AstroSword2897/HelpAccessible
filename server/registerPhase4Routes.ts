@@ -32,6 +32,7 @@ import {
 import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisisCopy";
 import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schema";
 import { deliverCrisisAlert } from "./crisisAlerts";
+import { getAppUrl } from "./appUrl";
 import {
   runCrisisEvaluationForChild,
   SUPPRESSION_AFTER_RESOLUTION,
@@ -201,7 +202,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       expiresAt,
     });
 
-    const baseUrl = (process.env.PUBLIC_APP_URL ?? "http://localhost:5000").replace(/\/$/, "");
+    const baseUrl = getAppUrl();
     const inviteUrl = `${baseUrl}/dashboard/therapist/accept?token=${token}`;
     sendTherapistInviteEmail({
       to: parsed.data.email,
@@ -649,7 +650,8 @@ export async function runCrisisEvaluationForChildWithDelivery(
 }
 
 export async function runCrisisSweep(storage: IStorage): Promise<void> {
-  console.log("[crisis-sweep] starting");
+  const verbose = process.env.CRISIS_SWEEP_VERBOSE === "1";
+  if (verbose) console.log("[crisis-sweep] starting");
   try {
     const activeChildIds = await storage.getActiveChildIdsForCrisisSweep(30);
     let fired = 0;
@@ -660,7 +662,9 @@ export async function runCrisisSweep(storage: IStorage): Promise<void> {
         console.error(`[crisis-sweep] child ${childId} failed`, e);
       }
     }
-    console.log(`[crisis-sweep] complete — ${activeChildIds.length} children, ${fired} new event(s)`);
+    if (fired > 0 || verbose) {
+      console.log(`[crisis-sweep] complete — ${activeChildIds.length} children, ${fired} new event(s)`);
+    }
   } catch (e) {
     console.error("[crisis-sweep] failed", e);
   }
