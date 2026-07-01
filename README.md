@@ -290,7 +290,9 @@ For each `(pattern, rule)` tuple:
 
 #### `GET /api/behavior/recommendations`
 
-Query: `childId?`, `windowDays?` (default 28).
+Query: `childId?`, `windowDays?` (default 28), `trace?` (`1` includes `engineTrace` with BCBA-readable summary, evidence metadata, and stage timings).
+
+Evidence map: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md). PR checklist: [`.github/PULL_REQUEST_TEMPLATE/behavior-engine.md`](.github/PULL_REQUEST_TEMPLATE/behavior-engine.md).
 
 Response (`behaviorRecommendationsSchema`):
 
@@ -312,9 +314,12 @@ Response (`behaviorRecommendationsSchema`):
   }],
   "suppressed": [{ "interventionId": "START_SHORT_LEARN_LESSON", "reason": "contraindication", "detail": "..." }],
   "trace": [ "... global evaluation log ..." ],
-  "metricsDigest": { "abcEventCount": 5, "tabletEventCount": 12, "patternCount": 2 }
+  "metricsDigest": { "abcEventCount": 5, "tabletEventCount": 12, "patternCount": 2 },
+  "engineTrace": { "humanSummary": "...", "clinicianReviewRequired": false, "patternSteps": [], "recommendationSteps": [], "stageDurationsMs": { "total": 12 } }
 }
 ```
+
+`engineTrace` is included only when `?trace=1`.
 
 **No LLM on this path.** `POST /api/assessment/analyze` → `aiSummary` is a separate caregiver narrative feature.
 

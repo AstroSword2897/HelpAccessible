@@ -1,11 +1,13 @@
 import type { BehaviorEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
-import {
-  computeBehaviorRecommendations,
-  type BehaviorRecommendations,
-} from "@shared/behavior/recommendations";
-import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
+import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
+import {
+  runBehaviorPipelineCached,
+  pipelineResultToRecommendations,
+} from "./behaviorPipelineCache";
+import { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
+import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
 import type { IStorage } from "./storage";
 
 export function severityCountsFromAbcEvents(events: readonly BehaviorEvent[]): {
@@ -65,21 +67,36 @@ export async function loadBehaviorRecommendations(
   storage: IStorage,
   childId: number,
   windowDays = 28,
+  options?: { includeEngineTrace?: boolean; applyOutcomeFeedback?: boolean; usePatternRegistry?: boolean },
 ): Promise<BehaviorRecommendations> {
   const now = new Date();
   const engineContext = await buildRecommendationEngineContext(storage, childId, windowDays, now);
 
-  const [behaviorEvents, tabletEvents] = await Promise.all([
+  const [behaviorEvents, tabletEvents, snapshots] = await Promise.all([
     storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
     storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+    storage.listOutcomeSnapshots(childId, 2),
   ]);
 
-  return computeBehaviorRecommendations({
+  const priorSnapshot = snapshots[1];
+  const currentHigh = behaviorEvents.filter((e) => e.severity === "high").length;
+
+  const pipelineResult = await runBehaviorPipelineCached({
     childId,
     behaviorEvents,
     tabletEvents,
     windowDays,
     now,
     engineContext,
+    applyOutcomeFeedback: options?.applyOutcomeFeedback ?? true,
+    usePatternRegistry: options?.usePatternRegistry ?? true,
+    outcomeContext: {
+      priorSnapshotHighCount: priorSnapshot?.severityCounts?.high,
+      currentHighCount: currentHigh,
+    },
   });
+
+  return pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace);
 }
+
+export { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";

@@ -19,10 +19,15 @@ export type WindowBounds = {
 };
 
 /**
- * Window semantics for trend and main analysis windows:
- * - Main window: [windowStartMs, nowMs] (inclusive end for "as of now")
- * - Recent trend: [recentStartMs, nowMs) — events exactly at recentStartMs fall in recent
- * - Prior trend: [priorStartMs, recentStartMs)
+ * B1 window semantics (Behavior Intelligence Engine)
+ *
+ * Fixed calendar window — default 28 days ending at `now`:
+ * - Main analysis window: [windowStartMs, nowMs] inclusive at `now`
+ * - Recent trend half: [recentStartMs, nowMs) — half-open at recentStartMs
+ * - Prior trend half: [priorStartMs, recentStartMs) — compares recent vs prior rate deltas
+ *
+ * Session-based windows (per therapy session boundaries) are deferred to Phase D.
+ * Crisis detection uses the same window bounds but independent signal snapshots.
  */
 export function computeWindowBounds(windowDays: number, now: Date): WindowBounds {
   const nowMs = now.getTime();

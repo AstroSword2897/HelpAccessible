@@ -219,6 +219,11 @@ export interface IStorage {
   listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
   replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]>;
   appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]>;
+  applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]>;
   recordInterventionCompletion(
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
@@ -1202,6 +1207,49 @@ export class DatabaseStorage implements IStorage {
       )
       .returning();
     return rows;
+  }
+
+  async applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      let inserted: CarePlanItem[] = [];
+      if (items.length > 0) {
+        const now = new Date();
+        inserted = await tx
+          .insert(carePlanItems)
+          .values(
+            items.map((item) => ({
+              childId,
+              goalText: item.goalText,
+              reviewDate: item.reviewDate,
+              notes: null,
+              status: item.status,
+              source: item.source,
+              interventionId: item.interventionId,
+              sourcePatternId: item.sourcePatternId,
+              sourceRuleId: item.sourceRuleId,
+              appliedAt: now,
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .returning();
+      }
+      await tx.insert(outcomeSnapshots).values({
+        childId,
+        windowDays: snapshot.windowDays,
+        patternIds: snapshot.patternIds,
+        severityCounts: snapshot.severityCounts,
+        abcEventCount: snapshot.abcEventCount,
+        recommendationIds: snapshot.recommendationIds,
+        adherence7d: snapshot.adherence7d ?? null,
+      });
+      return inserted;
+    });
   }
 
   async recordInterventionCompletion(
@@ -2356,6 +2404,22 @@ export class MemoryStorage implements IStorage {
     }));
     this.carePlanItems.push(...inserted);
     return inserted;
+  }
+
+  async applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]> {
+    const inserted = await this.appendCarePlanItems(childId, items);
+    try {
+      await this.insertOutcomeSnapshot(childId, snapshot);
+      return inserted;
+    } catch (err) {
+      const insertedIds = new Set(inserted.map((i) => i.id));
+      this.carePlanItems = this.carePlanItems.filter((i) => !insertedIds.has(i.id));
+      throw err;
+    }
   }
 
   async recordInterventionCompletion(

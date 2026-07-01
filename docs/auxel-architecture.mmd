@@ -61,6 +61,8 @@ flowchart TB
         STOR["storage.ts IStorage"]
         ADE["adaptiveEngine.ts"]
         BE3["behaviorPhase3.ts"]
+        BAS["behaviorAuditService.ts"]
+        BPC["behaviorPipelineCache.ts Redis"]
         JE["journeyEngine.ts"]
         CE["crisisEngine.ts"]
         VTP["voiceTtsProxy.ts"]
@@ -68,6 +70,8 @@ flowchart TB
 
     subgraph L4["L4 · Domain Compute — shared/"]
         subgraph L4_Behavior["Behavior Domain"]
+            PIPE["runBehaviorPipeline B1-B6"]
+            REG["PatternMatcherRegistry"]
             AC["analyzeChild sync API"]
             PM["computePatternMetrics"]
             PD["detectBehaviorPatterns"]
@@ -77,8 +81,11 @@ flowchart TB
             PAT["10 patternIds"]
             CAT["10 interventionIds"]
             GATES["4 progression gates"]
-            PM --> PD --> AC
-            AC --> INF & IR
+            PM --> PIPE
+            REG --> PIPE
+            PD --> PIPE
+            PIPE --> AC
+            PIPE --> INF & IR
             INF --> J5
         end
         subgraph L4_Adaptive["Adaptive Domain — not RL"]
@@ -118,10 +125,13 @@ flowchart TB
     CT_Q --> E1
     ABC --> E2
     E1 & E2 --> STOR
-    B1 & B2 & B3 --> STOR
+    B1 & B2 & B3 --> BE3
+    BE3 --> BPC --> PIPE
+    B4 --> BAS --> STOR
     STOR --> DBA --> L6
     E1 --> ADE --> L4_Adaptive
     B1 --> AC
+    B2 --> BE3
     B3 --> JE --> J5
     CE --> CRISIS --> OV
     IR --> LOOP --> OV & ABC

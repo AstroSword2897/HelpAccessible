@@ -327,6 +327,7 @@ export const api = {
         .object({
           childId: z.coerce.number().int().positive().optional(),
           windowDays: z.coerce.number().int().min(7).max(90).default(28),
+          trace: z.enum(["0", "1"]).optional(),
         })
         .partial()
         .optional(),

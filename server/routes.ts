@@ -55,7 +55,8 @@ import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/int
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents } from "./behaviorPhase3";
+import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "./behaviorPhase3";
+import { applyRecommendationsWithAudit } from "./behaviorAuditService";
 import { assessLearnerJourney } from "./journeyEngine";
 import { registerPhase4Routes, runCrisisEvaluationForChildWithDelivery, runCrisisSweep } from "./registerPhase4Routes";
 import { requireCaregiver } from "./phase4Middleware";
@@ -1139,7 +1140,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
-      const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays);
+      const includeTrace = parsed?.success && parsed.data?.trace === "1";
+      const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays, {
+        includeEngineTrace: includeTrace,
+      });
       res.json(recommendations);
     } catch (err) {
       console.error("[behavior/recommendations]", err);
@@ -1212,25 +1216,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(400).json({ message: patchResult.error.code });
       }
 
-      const inserted =
-        patchResult.value.append.length > 0
-          ? await storage.appendCarePlanItems(childId, patchResult.value.append)
-          : [];
-
       const [abcEvents] = await Promise.all([
         storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
       ]);
 
-      storage
-        .insertOutcomeSnapshot(childId, {
-          windowDays: 28,
-          patternIds: recs.patterns.map((p) => p.patternId),
-          severityCounts: severityCountsFromAbcEvents(abcEvents),
-          abcEventCount: recs.metricsDigest.abcEventCount,
-          recommendationIds: recs.recommendations.map((r) => r.interventionId),
-          adherence7d: null,
-        })
-        .catch((e) => console.error("[apply-recommendations] snapshot failed", e));
+      let inserted: import("@shared/schema").CarePlanItem[] = [];
+      if (patchResult.value.append.length > 0) {
+        const auditResult = await applyRecommendationsWithAudit(storage, {
+          childId,
+          items: patchResult.value.append,
+          snapshot: {
+            windowDays: 28,
+            patternIds: recs.patterns.map((p) => p.patternId),
+            severityCounts: severityCountsFromAbcEvents(abcEvents),
+            abcEventCount: recs.metricsDigest.abcEventCount,
+            recommendationIds: recs.recommendations.map((r) => r.interventionId),
+            adherence7d: null,
+          },
+          idempotencyKey: buildRecommendationsIdempotencyKey(
+            childId,
+            recs,
+            parsed.data.idempotencyKey,
+          ),
+        });
+
+        if (!auditResult.ok) {
+          if (auditResult.reason === "duplicate") {
+            return res.status(409).json({ message: "Duplicate idempotency key" });
+          }
+          throw auditResult.error;
+        }
+        inserted = auditResult.inserted;
+      }
 
       return res.json(
         applyRecommendationsResponseSchema.parse({
