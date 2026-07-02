@@ -1,0 +1,392 @@
+/** @vitest-environment node */
+import express from "express";
+import http from "node:http";
+import type { Server } from "node:http";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { server as mswServer } from "../test/setup";
+import { MemoryStorage, resetStorageForTests } from "./storage";
+import { registerPhase4Routes } from "./registerPhase4Routes";
+import * as crisisAlerts from "./crisisAlerts";
+import * as behaviorPhase3 from "./behaviorPhase3";
+
+type JsonRequest = {
+  method: string;
+  path: string;
+  body?: unknown;
+};
+
+type JsonResponse = {
+  status: number;
+  json: Record<string, unknown>;
+};
+
+async function withCrisisApp(
+  storage: MemoryStorage,
+  sessionUser: { id: number; email: string; name: string; role?: string },
+  run: (request: (req: JsonRequest) => Promise<JsonResponse>) => Promise<void>,
+) {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { sessionUser: typeof sessionUser }).sessionUser = sessionUser;
+    next();
+  });
+  registerPhase4Routes(app, storage);
+
+  const server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const { port } = server.address() as { port: number };
+
+  const request = async ({ method, path, body }: JsonRequest): Promise<JsonResponse> => {
+    return new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : undefined;
+      const req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path,
+          method,
+          headers: payload
+            ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+            : undefined,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            resolve({
+              status: res.statusCode ?? 0,
+              json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  };
+
+  try {
+    await run(request);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
+async function seedCaregiverChild(storage: MemoryStorage) {
+  const caregiver = await storage.createUser({
+    email: "caregiver@example.com",
+    passwordHash: "x",
+    name: "Caregiver",
+    role: "caregiver",
+  } as Parameters<MemoryStorage["createUser"]>[0]);
+  const child = await storage.createChildProfile({
+    userId: caregiver.id,
+    name: "Kid",
+    avatar: "a.png",
+    theme: "calm",
+    complexityLevel: 1,
+    interfaceType: "hybrid",
+  });
+  return { caregiver, child };
+}
+
+beforeAll(() => {
+  mswServer.close();
+});
+
+afterAll(() => {
+  mswServer.listen({ onUnhandledRequest: "error" });
+});
+
+beforeEach(() => {
+  resetStorageForTests();
+  vi.spyOn(crisisAlerts, "deliverCrisisAlert").mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
+
+describe("POST /api/crisis/sos", () => {
+  it("creates a new SOS event with 201", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.isDuplicate).toBe(false);
+      expect(res.json.severity).toBe("urgent");
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalled();
+    });
+  });
+
+  it("returns isDuplicate when an open SOS exists", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.isDuplicate).toBe(true);
+    });
+  });
+
+  it("returns isDuplicate when an escalated SOS exists", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(event.id, {
+      status: "escalated",
+      escalatedAt: new Date(),
+      escalatedBy: caregiver.id,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.isDuplicate).toBe(true);
+    });
+  });
+
+  it("uses critical severity when action patterns are present", async () => {
+    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockResolvedValue({
+      patterns: [{ patternId: "p1", severity: "action", confidence: 0.9, title: "T", summary: "S" }],
+      recommendations: [],
+      computedAt: new Date().toISOString(),
+      windowDays: 28,
+    } as Awaited<ReturnType<typeof behaviorPhase3.loadBehaviorRecommendations>>);
+
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.severity).toBe("critical");
+    });
+  });
+});
+
+describe("GET /api/crisis/events", () => {
+  it("includes open, acknowledged, and escalated; excludes resolved", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    const open = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    const ack = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "pattern_threshold",
+      severity: "warning",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(ack.id, {
+      status: "acknowledged",
+      acknowledgedAt: new Date(),
+      acknowledgedBy: caregiver.id,
+    });
+    const esc = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "recommendation_neglect",
+      severity: "warning",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(esc.id, {
+      status: "escalated",
+      escalatedAt: new Date(),
+      escalatedBy: caregiver.id,
+    });
+    const resolved = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(resolved.id, {
+      status: "resolved",
+      resolvedAt: new Date(),
+      resolvedBy: caregiver.id,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/crisis/events?childId=${child.id}`,
+      });
+      expect(res.status).toBe(200);
+      const openIds = (res.json.open as Array<{ id: number }>).map((e) => e.id).sort();
+      expect(openIds).toEqual([open.id, ack.id, esc.id].sort());
+      const recentIds = (res.json.recent as Array<{ id: number }>).map((e) => e.id);
+      expect(recentIds).toContain(resolved.id);
+    });
+  });
+});
+
+describe("crisis transitions", () => {
+  it("acknowledges open → acknowledged", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/acknowledge`,
+        body: {},
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.newStatus).toBe("acknowledged");
+    });
+  });
+
+  it("escalates acknowledged → escalated", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(event.id, {
+      status: "acknowledged",
+      acknowledgedAt: new Date(),
+      acknowledgedBy: caregiver.id,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/escalate`,
+        body: { handoffTo: "Partner" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.newStatus).toBe("escalated");
+    });
+  });
+
+  it("returns 409 when escalating from open", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/escalate`,
+        body: { handoffTo: "Partner" },
+      });
+      expect(res.status).toBe(409);
+      expect((res.json.error as { code: string }).code).toBe("INVALID_TRANSITION");
+    });
+  });
+
+  it("resolves escalated → resolved and creates suppression rule", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(event.id, {
+      status: "escalated",
+      escalatedAt: new Date(),
+      escalatedBy: caregiver.id,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/resolve`,
+        body: { resolutionNote: "All safe" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.newStatus).toBe("resolved");
+      expect(res.json.suppressedUntil).toBeTruthy();
+    });
+
+    const rules = await storage.getCrisisSuppressionRules(child.id);
+    expect(rules.some((r) => r.triggerType === "caregiver_sos")).toBe(true);
+  });
+});
+
+describe("POST /api/crisis/events/:id/viewed", () => {
+  it("marks in_app delivery as delivered for session user", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.insertCrisisAlertDelivery({
+      crisisEventId: event.id,
+      recipientId: caregiver.id,
+      channel: "in_app",
+      status: "pending",
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/viewed`,
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.viewed).toBe(true);
+    });
+
+    const deliveries = await storage.listCrisisAlertDeliveriesForRecipient(event.id, caregiver.id);
+    expect(deliveries.find((d) => d.channel === "in_app")?.status).toBe("delivered");
+  });
+});

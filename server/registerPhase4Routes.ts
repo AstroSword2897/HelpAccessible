@@ -15,6 +15,7 @@ import {
   acceptInviteBodySchema,
   acceptInviteResponseSchema,
   acknowledgeBodySchema,
+  crisisDeliverySummarySchema,
   crisisEventListResponseSchema,
   crisisTransitionResponseSchema,
   escalateBodySchema,
@@ -58,7 +59,10 @@ function requireAuth(req: Request, res: Response): req is AuthReq {
   return true as boolean;
 }
 
-function serializeCrisisEvent(event: CrisisEvent) {
+function serializeCrisisEvent(
+  event: CrisisEvent,
+  deliverySummary?: z.infer<typeof crisisDeliverySummarySchema>,
+) {
   const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
   return {
     id: event.id,
@@ -74,6 +78,27 @@ function serializeCrisisEvent(event: CrisisEvent) {
     resolutionNote: event.resolutionNote ?? null,
     title: crisisEventTitle(event.triggerType, event.severity),
     description: crisisEventDescription(event.triggerType, payload),
+    ...(deliverySummary ? { deliverySummary } : {}),
+  };
+}
+
+async function buildDeliverySummary(
+  storage: IStorage,
+  crisisEventId: number,
+  recipientId: number,
+  recipientEmail: string | null | undefined,
+): Promise<z.infer<typeof crisisDeliverySummarySchema>> {
+  const rows = await storage.listCrisisAlertDeliveriesForRecipient(crisisEventId, recipientId);
+  const inApp = rows.find((r) => r.channel === "in_app");
+  const email = rows.find((r) => r.channel === "email");
+  const hasEmail = Boolean(recipientEmail?.trim());
+  return {
+    inApp: inApp?.status === "delivered" ? "delivered" : "pending",
+    email: !hasEmail
+      ? "not_configured"
+      : email
+        ? email.status
+        : "pending",
   };
 }
 
@@ -463,6 +488,12 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
 
     const existing = await storage.getOpenCrisisEvent(childId, "caregiver_sos");
     if (existing) {
+      const deliverySummary = await buildDeliverySummary(
+        storage,
+        existing.id,
+        req.sessionUser.id,
+        req.sessionUser.email,
+      );
       return res.status(200).json({
         schemaVersion: VERSION_CRISIS,
         eventId: existing.id,
@@ -470,6 +501,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         firedAt: new Date(existing.firedAt as Date).toISOString(),
         isDuplicate: true,
         message: "An SOS alert is already open for this child.",
+        deliverySummary,
       });
     }
 
@@ -490,6 +522,13 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     deliverCrisisAlert(event, storage).catch((e) => console.error("[sos] alert delivery", e));
     runCrisisEvaluationForChild(storage, childId, "manual_sos").catch(() => {});
 
+    const deliverySummary = await buildDeliverySummary(
+      storage,
+      event.id,
+      req.sessionUser.id,
+      req.sessionUser.email,
+    );
+
     res.status(201).json({
       schemaVersion: VERSION_CRISIS,
       eventId: event.id,
@@ -498,6 +537,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       firedAt: new Date(event.firedAt as Date).toISOString(),
       isDuplicate: false,
       message: "SOS alert created. Delivery has been queued for caregivers and linked therapists.",
+      deliverySummary,
     });
   });
 
@@ -516,7 +556,16 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     }
 
     const all = await storage.listCrisisEventsForChild(childId);
-    const open = all.filter((e) => e.status !== "resolved").map(serializeCrisisEvent);
+    const open = await Promise.all(
+      all
+        .filter((e) => e.status !== "resolved")
+        .map(async (e) =>
+          serializeCrisisEvent(
+            e,
+            await buildDeliverySummary(storage, e.id, req.sessionUser.id, req.sessionUser.email),
+          ),
+        ),
+    );
     const thirtyDaysAgo = Date.now() - 30 * 86_400_000;
     const recent = all
       .filter((e) => e.status === "resolved" && new Date(e.firedAt as Date).getTime() >= thirtyDaysAgo)

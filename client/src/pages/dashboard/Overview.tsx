@@ -29,6 +29,33 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { format, subDays } from "date-fns";
+import { useState } from "react";
+
+function sosToastCopy(data: {
+  isDuplicate?: boolean;
+  deliverySummary?: { email?: string };
+}): { title: string; description: string } {
+  if (data.isDuplicate) {
+    return { title: "SOS already active", description: "An open alert is already on record for this child." };
+  }
+  const email = data.deliverySummary?.email;
+  if (email === "failed" || email === "failed_permanent") {
+    return {
+      title: "SOS recorded",
+      description: "Email could not be sent (will retry). Your alert is saved in the app.",
+    };
+  }
+  if (email === "not_configured") {
+    return {
+      title: "SOS recorded",
+      description: "Alert saved in the app. Add an email in settings for team notifications.",
+    };
+  }
+  return {
+    title: "SOS recorded",
+    description: "Notifying your team — check the banner for status.",
+  };
+}
 
 export default function Overview() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
@@ -43,6 +70,7 @@ export default function Overview() {
   const completeIntervention = useCompleteIntervention();
   const { toast } = useToast();
   const triggerSos = useTriggerSos();
+  const [sosNote, setSosNote] = useState("");
 
   if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || recommendationsLoading || journeyLoading) {
     return (
@@ -230,28 +258,44 @@ export default function Overview() {
           </label>
         </div>
         {activeChildId != null && (
-          <button
-            type="button"
-            disabled={triggerSos.isPending}
-            onClick={() => {
-              triggerSos.mutate(
-                { childId: activeChildId },
-                {
-                  onSuccess: () =>
-                    toast({
-                      title: "SOS sent",
-                      description: "Care team members have been notified.",
-                    }),
-                  onError: (e) =>
-                    toast({ title: "SOS failed", description: e.message, variant: "destructive" }),
-                },
-              );
-            }}
-            className="inline-flex items-center gap-2 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm font-semibold text-destructive"
-          >
-            <LifeBuoy className="w-4 h-4" aria-hidden />
-            {triggerSos.isPending ? "Sending…" : "SOS — need help now"}
-          </button>
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
+            <label className="flex-1 text-sm">
+              <span className="sr-only">Optional SOS note</span>
+              <input
+                type="text"
+                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
+                placeholder="Optional note (what's happening?)"
+                value={sosNote}
+                onChange={(e) => setSosNote(e.target.value)}
+                maxLength={500}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={triggerSos.isPending}
+              onClick={() => {
+                triggerSos.mutate(
+                  {
+                    childId: activeChildId,
+                    ...(sosNote.trim() ? { note: sosNote.trim() } : {}),
+                  },
+                  {
+                    onSuccess: (data) => {
+                      const copy = sosToastCopy(data as Parameters<typeof sosToastCopy>[0]);
+                      toast(copy);
+                      setSosNote("");
+                    },
+                    onError: (e) =>
+                      toast({ title: "SOS failed", description: e.message, variant: "destructive" }),
+                  },
+                );
+              }}
+              className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm font-semibold text-destructive shrink-0"
+            >
+              <LifeBuoy className="w-4 h-4" aria-hidden />
+              {triggerSos.isPending ? "Sending…" : "SOS — need help now"}
+            </button>
+          </div>
         )}
       </div>
 

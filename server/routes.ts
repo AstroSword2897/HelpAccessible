@@ -211,6 +211,11 @@ function setSessionCookie(res: Response, token: string, cookieName: string): voi
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+  // Load balancers / probes — register before session and SPA fallback.
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
   const sessionStore = getRuntimeSessionStore();
   const mailAdapter = createMailgunReceivingAdapter();
   // Security gate: emergency password reset hook must never run in production.
@@ -1657,6 +1662,14 @@ Respond with a JSON object only: { "summary": "2-4 sentences", "suggestedDomainS
   });
 
   registerPhase4Routes(app, storage);
+
+  // Unmatched API paths return JSON 404 (never SPA HTML).
+  app.get("/api", (_req, res) => {
+    res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
+  });
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
+  });
 
   return httpServer;
 }

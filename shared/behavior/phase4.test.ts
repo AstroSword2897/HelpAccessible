@@ -186,6 +186,103 @@ describe("evaluateCrisisTriggers", () => {
     expect(fired).toBe(0);
   });
 
+  it("deduplicates caregiver_sos when existing event is escalated", async () => {
+    const storage = new MemoryStorage();
+    const caregiver = await storage.createUser({
+      email: "c3b@example.com",
+      passwordHash: "x",
+      name: "C",
+      role: "caregiver",
+    } as any);
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(event.id, {
+      status: "escalated",
+      escalatedAt: new Date(),
+      escalatedBy: caregiver.id,
+    });
+
+    const fired = await persistNewCrisisTriggers(
+      child.id,
+      {
+        triggered: [
+          {
+            triggerType: "caregiver_sos",
+            severity: "urgent",
+            triggerPayload: {},
+          },
+        ],
+        suppressed: [],
+        evaluated: [],
+      },
+      storage,
+    );
+    expect(fired).toBe(0);
+    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toBeDefined();
+  });
+
+  it("allows new caregiver_sos after resolved", async () => {
+    const storage = new MemoryStorage();
+    const caregiver = await storage.createUser({
+      email: "c3c@example.com",
+      passwordHash: "x",
+      name: "C",
+      role: "caregiver",
+    } as any);
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(event.id, {
+      status: "resolved",
+      resolvedAt: new Date(),
+      resolvedBy: caregiver.id,
+    });
+
+    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toBeUndefined();
+
+    const fired = await persistNewCrisisTriggers(
+      child.id,
+      {
+        triggered: [
+          {
+            triggerType: "caregiver_sos",
+            severity: "urgent",
+            triggerPayload: {},
+          },
+        ],
+        suppressed: [],
+        evaluated: [],
+      },
+      storage,
+    );
+    expect(fired).toBe(1);
+  });
+
   it("records analysis snapshots on each evaluation run", async () => {
     const storage = new MemoryStorage();
     const caregiver = await storage.createUser({

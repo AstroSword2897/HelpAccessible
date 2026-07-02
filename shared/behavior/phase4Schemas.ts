@@ -197,6 +197,11 @@ export const sosBodySchema = z
   })
   .strict();
 
+export const crisisDeliverySummarySchema = z.object({
+  inApp: z.enum(["pending", "delivered"]),
+  email: z.enum(["pending", "delivered", "failed", "failed_permanent", "not_configured"]),
+});
+
 export const crisisEventSchema = z.object({
   id: z.number().int().positive(),
   childId: z.number().int().positive(),
@@ -211,6 +216,7 @@ export const crisisEventSchema = z.object({
   resolutionNote: z.string().nullable(),
   title: z.string(),
   description: z.string(),
+  deliverySummary: crisisDeliverySummarySchema.optional(),
 });
 
 export const crisisEventListResponseSchema = z.object({

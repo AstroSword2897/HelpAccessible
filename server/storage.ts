@@ -333,6 +333,15 @@ export interface IStorage {
       createdAt: Date;
     }>
   >;
+  listCrisisAlertDeliveriesForRecipient(
+    crisisEventId: number,
+    recipientId: number,
+  ): Promise<
+    Array<{
+      channel: "in_app" | "email";
+      status: "pending" | "delivered" | "failed" | "failed_permanent";
+    }>
+  >;
   getCrisisSuppressionRules(childId: number): Promise<CrisisSuppressionRule[]>;
   upsertCrisisSuppressionRule(row: {
     childId: number;
@@ -1545,6 +1554,9 @@ export class DatabaseStorage implements IStorage {
   async listFailedCrisisEmailDeliveries() {
     return phase4Db.dbListFailedCrisisEmailDeliveries(requireDatabase());
   }
+  async listCrisisAlertDeliveriesForRecipient(crisisEventId: number, recipientId: number) {
+    return phase4Db.dbListCrisisAlertDeliveriesForRecipient(requireDatabase(), crisisEventId, recipientId);
+  }
   async getCrisisSuppressionRules(childId: number) {
     return phase4Db.dbGetCrisisSuppressionRules(requireDatabase(), childId);
   }
@@ -2718,7 +2730,7 @@ export class MemoryStorage implements IStorage {
       (e) =>
         e.childId === childId &&
         e.triggerType === triggerType &&
-        (e.status === "open" || e.status === "acknowledged"),
+        (e.status === "open" || e.status === "acknowledged" || e.status === "escalated"),
     );
   }
 
@@ -2786,6 +2798,15 @@ export class MemoryStorage implements IStorage {
     return this.crisisAlertDeliveriesList.filter(
       (d) => d.channel === "email" && d.status === "failed",
     );
+  }
+
+  async listCrisisAlertDeliveriesForRecipient(crisisEventId: number, recipientId: number) {
+    return this.crisisAlertDeliveriesList
+      .filter((d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId)
+      .map((d) => ({
+        channel: d.channel as "in_app" | "email",
+        status: d.status as "pending" | "delivered" | "failed" | "failed_permanent",
+      }));
   }
 
   async getCrisisSuppressionRules(childId: number) {

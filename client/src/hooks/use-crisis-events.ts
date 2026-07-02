@@ -1,5 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
+export type CrisisDeliverySummary = {
+  inApp: "pending" | "delivered";
+  email: "pending" | "delivered" | "failed" | "failed_permanent" | "not_configured";
+};
+
 export type CrisisEventItem = {
   id: number;
   childId: number;
@@ -9,6 +14,7 @@ export type CrisisEventItem = {
   title: string;
   description: string;
   firedAt: string;
+  deliverySummary?: CrisisDeliverySummary;
 };
 
 export type CrisisEventsResponse = {

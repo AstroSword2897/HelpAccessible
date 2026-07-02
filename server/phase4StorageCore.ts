@@ -240,7 +240,7 @@ export async function dbGetOpenCrisisEvent(
       and(
         eq(crisisEvents.childId, childId),
         eq(crisisEvents.triggerType, triggerType),
-        inArray(crisisEvents.status, ["open", "acknowledged"]),
+        inArray(crisisEvents.status, ["open", "acknowledged", "escalated"]),
       ),
     )
     .limit(1);
@@ -333,6 +333,34 @@ export async function dbUpdateCrisisAlertDelivery(
         eq(crisisAlertDeliveries.channel, channel),
       ),
     );
+}
+
+export async function dbListCrisisAlertDeliveriesForRecipient(
+  database: Db,
+  crisisEventId: number,
+  recipientId: number,
+): Promise<
+  Array<{
+    channel: "in_app" | "email";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
+  }>
+> {
+  const rows = await database
+    .select({
+      channel: crisisAlertDeliveries.channel,
+      status: crisisAlertDeliveries.status,
+    })
+    .from(crisisAlertDeliveries)
+    .where(
+      and(
+        eq(crisisAlertDeliveries.crisisEventId, crisisEventId),
+        eq(crisisAlertDeliveries.recipientId, recipientId),
+      ),
+    );
+  return rows as Array<{
+    channel: "in_app" | "email";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
+  }>;
 }
 
 export async function dbListFailedCrisisEmailDeliveries(database: Db): Promise<

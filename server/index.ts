@@ -61,6 +61,11 @@ app.use((req, res, next) => {
   next();
 });
 
+// Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
+app.get("/health", (_req, res) => {
+  res.json({ status: "ok" });
+});
+
 (async () => {
   await registerRoutes(httpServer, app);
 
@@ -75,6 +80,17 @@ app.use((req, res, next) => {
     }
 
     return res.status(status).json({ message });
+  });
+
+  // Last-resort guard before SPA static/vite: API paths must never return HTML.
+  app.use((req, res, next) => {
+    if (req.path === "/health") {
+      return res.json({ status: "ok" });
+    }
+    if (req.path.startsWith("/api")) {
+      return res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
+    }
+    next();
   });
 
   // importantly only setup vite in development and after
@@ -98,7 +114,10 @@ app.use((req, res, next) => {
 
   httpServer.listen(
     { port, host: "0.0.0.0", reusePort: true },
-    () => log(`serving on http://localhost:${port}`),
+    () => {
+      log(`serving on http://localhost:${port}`);
+      log("Probe GET /health -> application/json");
+    },
   );
 
   // Periodic cleanup of expired sessions (best-effort).
