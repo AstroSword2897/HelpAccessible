@@ -1,17 +1,3 @@
-"""
-AuXel voice microservice — Coqui TTS XTTS v2 (multilingual voice cloning).
-
-Contract with Node (server/voiceTtsProxy.ts):
-  POST /synthesize
-    multipart: text, speaker_wav, optional prosody fields → audio/wav
-  POST /synthesize/stream
-    same multipart → application/octet-stream (AUX1 + length-prefixed WAV per sentence)
-
-Env:
-  VOICE_EMBED_CACHE     — default 1; set 0 to disable speaker latent disk cache
-  VOICE_EMBED_CACHE_DIR — default cache/embeddings
-  XTTS_MODEL, TTS_LANGUAGE — unchanged from v0.1
-"""
 from __future__ import annotations
 
 import hashlib
@@ -23,7 +9,8 @@ from typing import Any
 
 import torch
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
-from fastapi.responses import Response, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from typing import List
 
 app = FastAPI(title="AuXel Voice TTS", version="0.2.0")
 
@@ -80,6 +67,18 @@ def is_xtts(tts) -> bool:
     return "xtts" in mn.lower()
 
 
+TONE_PRESETS: dict[str, tuple[float, float | None]] = {
+    "neutral":  (0.75, None),
+    "happy":    (0.82, 1.10),
+    "calm":     (0.58, 0.90),
+    "serious":  (0.50, 0.95),
+    "excited":  (0.92, 1.15),
+    "whisper":  (0.42, 0.82),
+    "warm":     (0.68, 0.95),
+    "playful":  (0.88, 1.10),
+}
+
+
 def build_inference_kwargs(
     *,
     speed: float | None,
@@ -91,8 +90,6 @@ def build_inference_kwargs(
     emotion: str | None,
 ) -> dict[str, Any]:
     kw: dict[str, Any] = {}
-    if speed is not None:
-        kw["speed"] = float(speed)
     if length_penalty is not None:
         kw["length_penalty"] = float(length_penalty)
     if repetition_penalty is not None:
@@ -103,21 +100,25 @@ def build_inference_kwargs(
         kw["top_p"] = float(top_p)
 
     temp = temperature
-    if temp is None and emotion:
-        em = emotion.lower().strip()
-        if em == "happy":
-            temp = 0.82
-        elif em == "serious":
-            temp = 0.55
-        elif em == "neutral":
-            temp = 0.75
+    spd = speed
+    if emotion:
+        tone = emotion.lower().strip()
+        preset = TONE_PRESETS.get(tone)
+        if preset:
+            preset_temp, preset_spd = preset
+            if temp is None:
+                temp = preset_temp
+            if spd is None and preset_spd is not None:
+                spd = preset_spd
+
     if temp is not None:
         kw["temperature"] = float(temp)
+    if spd is not None:
+        kw["speed"] = float(spd)
     return kw
 
 
 def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
-    """Returns (gpt_cond_latent, speaker_embedding) on model device."""
     path = _cache_path(cache_key)
     device = next(model.parameters()).device
 
@@ -144,6 +145,26 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
     return gpt.to(device), spk.to(device)
 
 
+def _enrollment_cache_path(enrollment_id: str) -> Path:
+    sub = _cache_dir() / "enrollments" / enrollment_id[:2]
+    sub.mkdir(parents=True, exist_ok=True)
+    return sub / f"{enrollment_id}.pt"
+
+
+def _load_enrollment(enrollment_id: str, device):
+    path = _enrollment_cache_path(enrollment_id)
+    if not path.is_file():
+        return None, None
+    try:
+        try:
+            blob = torch.load(path, map_location=device, weights_only=True)
+        except TypeError:
+            blob = torch.load(path, map_location=device)
+        return blob["gpt"].to(device), blob["spk"].to(device)
+    except Exception:
+        return None, None
+
+
 def _wav_bytes_from_numpy(tts, wav_arr) -> bytes:
     with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as out:
         out_path = out.name
@@ -161,15 +182,20 @@ def _wav_bytes_from_numpy(tts, wav_arr) -> bytes:
 def _synthesize_xtts(
     tts,
     text: str,
-    spk_path: str,
     lang: str,
-    speaker_hash: str,
     infer_kw: dict[str, Any],
     *,
     stream_sentences: bool,
+    spk_path: str | None = None,
+    speaker_hash: str | None = None,
+    gpt_lat=None,
+    spk_emb=None,
 ):
     model = tts.synthesizer.tts_model
-    gpt_lat, spk_emb = _load_or_compute_latents(tts, model, spk_path, speaker_hash)
+    if gpt_lat is None or spk_emb is None:
+        if spk_path is None or speaker_hash is None:
+            raise ValueError("Either (spk_path, speaker_hash) or (gpt_lat, spk_emb) must be provided")
+        gpt_lat, spk_emb = _load_or_compute_latents(tts, model, spk_path, speaker_hash)
 
     if not stream_sentences:
         out = model.inference(
@@ -227,10 +253,57 @@ async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
     return data, spk_path, h
 
 
+@app.post("/enroll")
+async def enroll_voice(speaker_wav: List[UploadFile] = File(...)):
+    if not speaker_wav:
+        raise HTTPException(status_code=400, detail="At least one speaker_wav file required")
+    if len(speaker_wav) > 12:
+        raise HTTPException(status_code=400, detail="Maximum 12 reference clips per enrollment")
+
+    tts = get_tts()
+    if not is_xtts(tts):
+        raise HTTPException(status_code=422, detail="Enrollment requires XTTS model")
+
+    model = tts.synthesizer.tts_model
+    device = next(model.parameters()).device
+
+    clip_hashes: list[str] = []
+    all_gpt: list = []
+    all_spk: list = []
+    tmp_paths: list[str] = []
+
+    try:
+        for clip in speaker_wav:
+            _, path, h = await _read_speaker_file(clip)
+            tmp_paths.append(path)
+            clip_hashes.append(h)
+            gpt, spk = model.get_conditioning_latents(audio_path=path)
+            all_gpt.append(gpt.to(device))
+            all_spk.append(spk.to(device))
+    finally:
+        for p in tmp_paths:
+            try:
+                os.unlink(p)
+            except OSError:
+                pass
+
+    gpt_avg = torch.stack(all_gpt).mean(dim=0)
+    spk_avg = torch.stack(all_spk).mean(dim=0)
+
+    combined = "".join(sorted(clip_hashes))
+    enrollment_id = hashlib.sha256(combined.encode()).hexdigest()
+
+    path = _enrollment_cache_path(enrollment_id)
+    torch.save({"gpt": gpt_avg.cpu(), "spk": spk_avg.cpu()}, path)
+
+    return JSONResponse({"enrollment_id": enrollment_id})
+
+
 @app.post("/synthesize")
 async def synthesize(
     text: str = Form(..., min_length=1, max_length=500),
-    speaker_wav: UploadFile = File(...),
+    speaker_wav: UploadFile | None = File(None),
+    enrollment_id: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -239,7 +312,6 @@ async def synthesize(
     top_p: float | None = Form(None),
     emotion: str | None = Form(None),
 ):
-    _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
     lang = os.environ.get("TTS_LANGUAGE", "en")
     infer_kw = build_inference_kwargs(
         speed=speed,
@@ -251,49 +323,70 @@ async def synthesize(
         emotion=emotion,
     )
 
-    try:
-        tts = get_tts()
-        if is_xtts(tts):
+    tts = get_tts()
+    if is_xtts(tts):
+        model = tts.synthesizer.tts_model
+        device = next(model.parameters()).device
+        gpt_lat, spk_emb = None, None
+
+        if enrollment_id:
+            gpt_lat, spk_emb = _load_enrollment(enrollment_id, device)
+            if gpt_lat is None:
+                raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
+
+        spk_path: str | None = None
+        spk_hash: str | None = None
+        if gpt_lat is None:
+            if speaker_wav is None:
+                raise HTTPException(status_code=400, detail="Provide enrollment_id or speaker_wav.")
+            _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
+
+        try:
             wav_bytes = _synthesize_xtts(
                 tts,
                 text,
-                spk_path,
                 lang,
-                spk_hash,
                 infer_kw,
                 stream_sentences=False,
+                spk_path=spk_path,
+                speaker_hash=spk_hash,
+                gpt_lat=gpt_lat,
+                spk_emb=spk_emb,
             )
-        else:
-            out_fd, out_path = tempfile.mkstemp(suffix=".wav")
-            os.close(out_fd)
-            try:
-                # Non-XTTS models may not accept XTTS inference kwargs.
-                tts.tts_to_file(
-                    text=text,
-                    speaker_wav=spk_path,
-                    language=lang,
-                    file_path=out_path,
-                )
-                with open(out_path, "rb") as f:
-                    wav_bytes = f.read()
-            finally:
+        finally:
+            if spk_path:
                 try:
-                    os.unlink(out_path)
+                    os.unlink(spk_path)
                 except OSError:
                     pass
-
         return Response(content=wav_bytes, media_type="audio/wav")
-    finally:
+    else:
+        if speaker_wav is None:
+            raise HTTPException(status_code=400, detail="speaker_wav required for non-XTTS models")
+        _, spk_path, _ = await _read_speaker_file(speaker_wav)
+        out_fd, out_path = tempfile.mkstemp(suffix=".wav")
+        os.close(out_fd)
         try:
-            os.unlink(spk_path)
-        except OSError:
-            pass
+            tts.tts_to_file(text=text, speaker_wav=spk_path, language=lang, file_path=out_path)
+            with open(out_path, "rb") as f:
+                wav_bytes = f.read()
+        finally:
+            try:
+                os.unlink(out_path)
+            except OSError:
+                pass
+            try:
+                os.unlink(spk_path)
+            except OSError:
+                pass
+        return Response(content=wav_bytes, media_type="audio/wav")
 
 
 @app.post("/synthesize/stream")
 async def synthesize_stream(
     text: str = Form(..., min_length=1, max_length=500),
-    speaker_wav: UploadFile = File(...),
+    speaker_wav: UploadFile | None = File(None),
+    enrollment_id: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -302,7 +395,6 @@ async def synthesize_stream(
     top_p: float | None = Form(None),
     emotion: str | None = Form(None),
 ):
-    _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
     lang = os.environ.get("TTS_LANGUAGE", "en")
     infer_kw = build_inference_kwargs(
         speed=speed,
@@ -314,48 +406,68 @@ async def synthesize_stream(
         emotion=emotion,
     )
 
-    try:
-        tts = get_tts()
-        if not is_xtts(tts):
-            out_fd, out_path = tempfile.mkstemp(suffix=".wav")
-            os.close(out_fd)
+    tts = get_tts()
+    if not is_xtts(tts):
+        if speaker_wav is None:
+            raise HTTPException(status_code=400, detail="speaker_wav required for non-XTTS models")
+        _, spk_path, _ = await _read_speaker_file(speaker_wav)
+        out_fd, out_path = tempfile.mkstemp(suffix=".wav")
+        os.close(out_fd)
+        try:
+            tts.tts_to_file(text=text, speaker_wav=spk_path, language=lang, file_path=out_path)
+            with open(out_path, "rb") as f:
+                body = f.read()
+
+            def single_wav():
+                yield STREAM_MAGIC
+                yield struct.pack(">I", len(body))
+                yield body
+
+            return StreamingResponse(single_wav(), media_type="application/octet-stream")
+        finally:
             try:
-                tts.tts_to_file(
-                    text=text,
-                    speaker_wav=spk_path,
-                    language=lang,
-                    file_path=out_path,
-                )
-                with open(out_path, "rb") as f:
-                    body = f.read()
+                os.unlink(out_path)
+            except OSError:
+                pass
+            try:
+                os.unlink(spk_path)
+            except OSError:
+                pass
 
-                def single_wav():
-                    yield STREAM_MAGIC
-                    yield struct.pack(">I", len(body))
-                    yield body
+    model = tts.synthesizer.tts_model
+    device = next(model.parameters()).device
+    gpt_lat, spk_emb = None, None
 
-                return StreamingResponse(single_wav(), media_type="application/octet-stream")
-            finally:
-                try:
-                    os.unlink(out_path)
-                except OSError:
-                    pass
+    if enrollment_id:
+        gpt_lat, spk_emb = _load_enrollment(enrollment_id, device)
+        if gpt_lat is None:
+            raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
 
+    spk_path = None
+    spk_hash = None
+    if gpt_lat is None:
+        if speaker_wav is None:
+            raise HTTPException(status_code=400, detail="Provide enrollment_id or speaker_wav.")
+        _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
+
+    try:
         chunk_gen = _synthesize_xtts(
             tts,
             text,
-            spk_path,
             lang,
-            spk_hash,
             infer_kw,
             stream_sentences=True,
+            spk_path=spk_path,
+            speaker_hash=spk_hash,
+            gpt_lat=gpt_lat,
+            spk_emb=spk_emb,
         )
         return StreamingResponse(chunk_gen(), media_type="application/octet-stream")
     finally:
-        try:
-            os.unlink(spk_path)
-        except OSError:
-            pass
+        if spk_path:
+            try:
+                os.unlink(spk_path)
+            except OSError:
+                pass
 
 
-# Optional: uvicorn main:app --host 0.0.0.0 --port 8080

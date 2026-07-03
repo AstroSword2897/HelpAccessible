@@ -4,11 +4,12 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
-import { useVoiceSampleUpload } from "@/hooks/use-voice-sample-upload";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Mic, Volume2, BrainCircuit } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw } from "lucide-react";
+import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
+import type { VoiceTone } from "@shared/schema";
 import {
   COMMUNICATION_CARD_COPY,
   COMMUNICATION_ICON_PRESET_IDS,
@@ -57,12 +58,9 @@ export default function Configuration() {
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
   const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
-  const { mutateAsync: uploadVoiceSample, isPending: voiceUploading } = useVoiceSampleUpload(activeChildId);
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
-  const mediaRef = useRef<MediaRecorder | null>(null);
-  const chunksRef = useRef<Blob[]>([]);
-  const [recording, setRecording] = useState(false);
+  const [showEnrollWizard, setShowEnrollWizard] = useState(false);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -135,61 +133,6 @@ export default function Configuration() {
   }, [latestAssessment]);
 
   const previewBoard = normalizeCommunicationBoard(formData.communicationBoard);
-
-  function blobToBase64(blob: Blob): Promise<string> {
-    return new Promise((resolve, reject) => {
-      const r = new FileReader();
-      r.onload = () => {
-        const s = r.result as string;
-        resolve(s.split(",")[1] ?? "");
-      };
-      r.onerror = reject;
-      r.readAsDataURL(blob);
-    });
-  }
-
-  async function startVoiceRecording() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mr = new MediaRecorder(stream);
-      chunksRef.current = [];
-      mr.ondataavailable = (ev) => {
-        if (ev.data.size) chunksRef.current.push(ev.data);
-      };
-      mr.onstop = async () => {
-        stream.getTracks().forEach((t) => t.stop());
-        const blob = new Blob(chunksRef.current, { type: mr.mimeType || "audio/webm" });
-        chunksRef.current = [];
-        try {
-          const b64 = await blobToBase64(blob);
-          const mime: "audio/webm" | "audio/mp4" = blob.type.includes("webm") ? "audio/webm" : "audio/mp4";
-          await uploadVoiceSample({ audioBase64: b64, mimeType: mime });
-          toast({ title: "Voice sample saved", description: "Reference audio is stored for future neural TTS." });
-        } catch (err) {
-          toast({
-            title: "Upload failed",
-            description: err instanceof Error ? err.message : "Could not upload",
-            variant: "destructive",
-          });
-        }
-      };
-      mediaRef.current = mr;
-      mr.start();
-      setRecording(true);
-    } catch {
-      toast({
-        title: "Microphone unavailable",
-        description: "Allow microphone access to record a sample.",
-        variant: "destructive",
-      });
-    }
-  }
-
-  function stopVoiceRecording() {
-    mediaRef.current?.stop();
-    setRecording(false);
-  }
-
 
   async function removeVoiceSample() {
     try {
@@ -268,6 +211,35 @@ export default function Configuration() {
       });
     }
   };
+
+  function handleWizardClose(chosenTone: VoiceTone) {
+    setShowEnrollWizard(false);
+    // Persist the chosen tone into local form state so it's saved on next Save press.
+    setFormData((prev) => ({
+      ...prev,
+      communicationBoard: {
+        ...prev.communicationBoard,
+        voice: { ...prev.communicationBoard.voice, defaultTone: chosenTone },
+      },
+    }));
+  }
+
+  function handleWizardEnrolled(enrollmentId: string, clipCount: number) {
+    // Update local form state with the new enrollment info.
+    setFormData((prev) => ({
+      ...prev,
+      communicationBoard: {
+        ...prev.communicationBoard,
+        voice: {
+          ...prev.communicationBoard.voice,
+          enrollmentStatus: "uploaded" as const,
+          enrollmentId,
+          enrollmentClipCount: clipCount,
+        },
+      },
+    }));
+    toast({ title: "Voice enrolled", description: `${clipCount} phrases processed into your custom voice model.` });
+  }
 
   if (isLoading) return <DashboardLayout><div className="animate-spin w-8 h-8 border-2 border-primary rounded-full mx-auto mt-20"></div></DashboardLayout>;
 
@@ -578,7 +550,7 @@ export default function Configuration() {
                   Voice enrollment & TTS
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Store a short reference recording. Use <strong>Browser</strong> for Web Speech on the tablet, or <strong>Server</strong> when <code className="text-xs">VOICE_TTS_SERVICE_URL</code> points at the Coqui XTTS microservice (see <strong>docs/VOICE_COQUI_STACK.md</strong> and <strong>docs/VOICE.md</strong>).
+                  Record calibration phrases to build a custom voice model. Use <strong>Browser</strong> for Web Speech on the tablet, or <strong>Server</strong> when <code className="text-xs">VOICE_TTS_SERVICE_URL</code> points at the Coqui XTTS microservice.
                 </p>
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
@@ -590,13 +562,14 @@ export default function Configuration() {
                     }
                   />
                   <span className="text-sm">
-                    I consent to storing a caregiver voice sample for this child&apos;s communication board (required before upload).
+                    I consent to storing a caregiver voice sample for this child&apos;s communication board (required before recording).
                   </span>
                 </label>
                 <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-                  Upload only a voice sample you have the right to use for this child. You can remove the sample at any time, and
-                  this feature should not be used for impersonation, clinical claims, or emergencies.
+                  Record only a voice you have the right to use for this child. You can remove the enrollment at any time. Not for impersonation, clinical claims, or emergencies.
                 </div>
+
+                {/* Speak button output */}
                 <div>
                   <label className="block text-xs font-medium text-muted-foreground mb-1.5">Speak button output</label>
                   <select
@@ -618,52 +591,95 @@ export default function Configuration() {
                     <option value="server">Server — neural clone (requires voice service)</option>
                   </select>
                 </div>
-                <p className="text-xs text-muted-foreground">
-                  Voice sample status: {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" ? "Uploaded" : "Not uploaded"}
-                </p>
-                <div className="flex flex-wrap items-center gap-3">
-                  {!recording ? (
-                    <button
-                      type="button"
-                      onClick={startVoiceRecording}
-                      disabled={!formData.voiceConsentChecked || voiceUploading}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50"
-                    >
-                      <Mic className="w-4 h-4" />
-                      Record / replace sample
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={stopVoiceRecording}
-                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive text-destructive-foreground text-sm font-medium"
-                    >
-                      Stop & upload
-                    </button>
-                  )}
-                  {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" && (
-                    <>
-                      <audio
-                        controls
-                        className="h-9 max-w-xs"
-                        src={
-                          profile?.id != null
-                            ? `${api.communicationVoice.get.path}?${new URLSearchParams({ childId: String(profile.id) }).toString()}`
-                            : api.communicationVoice.get.path
-                        }
-                        title="Reference voice"
-                      />
+
+                {/* Enrollment status */}
+                {profile?.communicationBoard?.voice?.enrollmentStatus === "uploaded" ? (
+                  <div className="rounded-xl border border-green-200 bg-green-50/60 dark:border-green-900 dark:bg-green-950/30 p-4 space-y-3">
+                    <div className="flex items-center gap-2 text-sm font-medium text-green-700 dark:text-green-400">
+                      <CheckCircle2 className="w-4 h-4" />
+                      Voice enrolled
+                      {profile.communicationBoard.voice.enrollmentClipCount != null && (
+                        <span className="font-normal text-muted-foreground">
+                          ({profile.communicationBoard.voice.enrollmentClipCount} phrases)
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Default tone selector */}
+                    <div>
+                      <label className="block text-xs font-medium text-muted-foreground mb-2">Default speaking tone</label>
+                      <div className="flex flex-wrap gap-2">
+                        {TONE_PRESETS.map((t) => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() =>
+                              setFormData((prev) => ({
+                                ...prev,
+                                communicationBoard: {
+                                  ...prev.communicationBoard,
+                                  voice: { ...prev.communicationBoard.voice, defaultTone: t.id as VoiceTone },
+                                },
+                              }))
+                            }
+                            className={`
+                              inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition-all
+                              ${(formData.communicationBoard.voice?.defaultTone ?? "neutral") === t.id
+                                ? "border-primary bg-primary/10 text-primary"
+                                : "border-border text-muted-foreground hover:border-primary/40"}
+                            `}
+                          >
+                            <span>{t.emoji}</span> {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* Playback of reference clip */}
+                    <audio
+                      controls
+                      className="h-9 max-w-xs"
+                      src={
+                        profile.id != null
+                          ? `${api.communicationVoice.get.path}?${new URLSearchParams({ childId: String(profile.id) }).toString()}`
+                          : api.communicationVoice.get.path
+                      }
+                      title="Reference voice (first enrolled clip)"
+                    />
+
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() => setShowEnrollWizard(true)}
+                        disabled={!formData.voiceConsentChecked}
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-primary text-primary text-sm font-medium hover:bg-primary/5 disabled:opacity-50"
+                      >
+                        <RotateCcw className="w-4 h-4" /> Re-enroll voice
+                      </button>
                       <button
                         type="button"
                         onClick={removeVoiceSample}
-                        disabled={voiceDeleting || voiceUploading || recording}
+                        disabled={voiceDeleting}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-border bg-background text-sm font-medium disabled:opacity-50"
                       >
-                        {voiceDeleting ? "Removing…" : "Remove sample"}
+                        {voiceDeleting ? "Removing…" : "Remove enrollment"}
                       </button>
-                    </>
-                  )}
-                </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => setShowEnrollWizard(true)}
+                      disabled={!formData.voiceConsentChecked}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 hover:opacity-90"
+                    >
+                      <Wand2 className="w-4 h-4" />
+                      Start voice enrollment wizard
+                    </button>
+                    <p className="text-xs text-muted-foreground">8 guided phrases · 2–3 minutes</p>
+                  </div>
+                )}
               </div>
             </div>
           </div>
@@ -870,6 +886,17 @@ export default function Configuration() {
           </div>
         </form>
       </div>
+      {showEnrollWizard && profile && (
+        <VoiceEnrollmentWizard
+          childId={profile.id}
+          caregiverConsentAt={formData.communicationBoard.voice?.caregiverConsentAt}
+          currentEnrollmentId={formData.communicationBoard.voice?.enrollmentId}
+          currentEnrollmentClipCount={formData.communicationBoard.voice?.enrollmentClipCount}
+          initialTone={(formData.communicationBoard.voice?.defaultTone as VoiceTone | undefined) ?? "neutral"}
+          onEnrolled={handleWizardEnrolled}
+          onClose={handleWizardClose}
+        />
+      )}
     </DashboardLayout>
   );
 }

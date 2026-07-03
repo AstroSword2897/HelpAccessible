@@ -4,7 +4,7 @@
  */
 import { Readable } from "node:stream";
 import { getVoiceSample } from "./voiceSamples";
-import type { VoiceSpeakInput } from "@shared/routes";
+import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
 
@@ -23,31 +23,78 @@ function appendProsodyFields(form: FormData, input: VoiceSpeakInput): void {
 async function buildSynthesisForm(
   childId: number,
   input: VoiceSpeakInput,
+  enrollmentId?: string | null,
 ): Promise<FormData | { error: string; status: number }> {
   const text = input.text.trim();
   if (!text || text.length > MAX_TEXT) {
     return { error: "Invalid text.", status: 400 };
   }
 
+  const form = new FormData();
+  form.append("text", text);
+  appendProsodyFields(form, input);
+
+  if (enrollmentId) {
+    form.append("enrollment_id", enrollmentId);
+    return form;
+  }
+
   const sample = await getVoiceSample(childId);
   if (!sample) {
     return {
-      error: "No voice sample enrolled. Upload a reference recording in Configuration.",
+      error: "No voice sample enrolled. Use the Voice Enrollment wizard in Configuration.",
       status: 400,
     };
   }
-
-  const form = new FormData();
-  form.append("text", text);
   const ext =
     sample.mime.includes("webm") ? "webm" : sample.mime.includes("wav") ? "wav" : sample.mime.includes("ogg") ? "ogg" : "bin";
   form.append("speaker_wav", new Blob([sample.buffer], { type: sample.mime }), `speaker.${ext}`);
-  appendProsodyFields(form, input);
   return form;
 }
 
+export async function proxyVoiceEnroll(
+  args: { childId: number } & VoiceEnrollInput,
+): Promise<{ enrollmentId: string; clipCount: number } | { error: string; status: number }> {
+  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  if (!base) {
+    return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
+  }
+
+  const form = new FormData();
+  for (const clip of args.clips) {
+    const buf = Buffer.from(clip.audioBase64, "base64");
+    const ext = clip.mimeType.includes("webm") ? "webm" : clip.mimeType.includes("wav") ? "wav" : clip.mimeType.includes("ogg") ? "ogg" : "m4a";
+    form.append("speaker_wav", new Blob([buf], { type: clip.mimeType }), `clip.${ext}`);
+  }
+
+  const url = `${base.replace(/\/$/, "")}/enroll`;
+  let upstream: Response;
+  try {
+    upstream = await fetch(url, { method: "POST", body: form });
+  } catch (e) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      failureCode: "enroll_fetch_failed",
+    });
+    return { error: e instanceof Error ? e.message : "Enrollment fetch failed", status: 502 };
+  }
+
+  if (!upstream.ok) {
+    const errText = await upstream.text();
+    return {
+      error: errText.slice(0, 500) || `Voice service returned ${upstream.status}`,
+      status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
+    };
+  }
+
+  const json = (await upstream.json()) as { enrollment_id: string };
+  return { enrollmentId: json.enrollment_id, clipCount: args.clips.length };
+}
+
 export async function proxyVoiceSynthesis(
-  args: { childId: number } & VoiceSpeakInput,
+  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
 ): Promise<{ buffer: Buffer; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
@@ -60,7 +107,7 @@ export async function proxyVoiceSynthesis(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args);
+  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
   if ("error" in built) return built;
   const form = built;
 
@@ -109,7 +156,7 @@ export async function proxyVoiceSynthesis(
 
 /** Pipe-through stream from `POST /synthesize/stream` (AUX1-framed WAV chunks). */
 export async function proxyVoiceSynthesisStream(
-  args: { childId: number } & VoiceSpeakInput,
+  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
 ): Promise<{ stream: Readable; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
@@ -122,7 +169,7 @@ export async function proxyVoiceSynthesisStream(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args);
+  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
   if ("error" in built) return built;
   const form = built;
 

@@ -24,7 +24,7 @@ import {
   serializeVoiceSystemSummary,
   serializeVoiceUsageSummary,
 } from "./voiceTelemetry";
-import { proxyVoiceSynthesis, proxyVoiceSynthesisStream } from "./voiceTtsProxy";
+import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream } from "./voiceTtsProxy";
 import { applyAdaptiveEvent, getAdaptiveReadModel } from "./adaptiveEngine";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { createMailgunReceivingAdapter } from "./mail/providers/mailgunAdapter";
@@ -710,6 +710,70 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
   });
 
+  // —— Multi-clip voice enrollment (wizard flow) ——
+  app.post(api.voiceEnroll.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const input = api.voiceEnroll.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+
+      const board = normalizeCommunicationBoard(existing.communicationBoard);
+      if (!board.voice?.caregiverConsentAt) {
+        await recordSystemVoiceEvent(storage, {
+          component: "routes",
+          eventType: "consent_blocked",
+          provider: "server",
+          failureCode: "voice_enroll_consent_required",
+        });
+        return res.status(403).json({ message: "Enable caregiver consent for voice features before enrolling." });
+      }
+
+      for (const clip of input.clips) {
+        const buf = Buffer.from(clip.audioBase64, "base64");
+        if (buf.length < 800) return res.status(400).json({ message: "One or more clips are too short." });
+        if (buf.length > 6 * 1024 * 1024) return res.status(400).json({ message: "One or more clips exceed 6 MB." });
+      }
+
+      const result = await proxyVoiceEnroll({ childId, ...input });
+      if ("error" in result) {
+        return res.status(result.status).json({ message: result.error });
+      }
+
+      // Persist the combined stitched sample (first clip) for fallback playback
+      const firstClip = input.clips[0]!;
+      const firstBuf = Buffer.from(firstClip.audioBase64, "base64");
+      await storeVoiceSample(childId, firstBuf, firstClip.mimeType);
+
+      const voice = {
+        ...board.voice,
+        enrollmentStatus: "uploaded" as const,
+        enrollmentId: result.enrollmentId,
+        enrollmentClipCount: result.clipCount,
+        referenceAudioUrl: api.communicationVoice.get.path,
+      };
+      const profile = await storage.updateChildProfile(childId, {
+        communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
+      });
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      await recordBehavioralVoiceEvent(storage, {
+        childId,
+        board: profile.communicationBoard,
+        eventType: "voice_sample_enrolled",
+        provider: "server",
+        uiActionId: "voiceEnrollmentWizard",
+      });
+      res.json({ enrollmentId: result.enrollmentId, clipCount: result.clipCount });
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input", field: err.errors[0]?.path.join(".") });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
   app.post(api.voiceAnalytics.event.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
@@ -876,7 +940,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
-      const result = await proxyVoiceSynthesis({ childId, ...input });
+      const enrollmentId = board.voice?.enrollmentId ?? null;
+      const result = await proxyVoiceSynthesis({ childId, enrollmentId, ...input });
       if ("error" in result) {
         return res.status(result.status).json({ message: result.error });
       }
@@ -910,7 +975,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
-      const result = await proxyVoiceSynthesisStream({ childId, ...input });
+      const enrollmentIdStream = board.voice?.enrollmentId ?? null;
+      const result = await proxyVoiceSynthesisStream({ childId, enrollmentId: enrollmentIdStream, ...input });
       if ("error" in result) {
         return res.status(result.status).json({ message: result.error });
       }
