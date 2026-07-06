@@ -3,6 +3,7 @@
  * Set VOICE_TTS_SERVICE_URL to the base URL (no trailing slash required).
  */
 import { Readable } from "node:stream";
+import { z } from "zod";
 import { getVoiceSample } from "./voiceSamples";
 import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
@@ -89,8 +90,11 @@ export async function proxyVoiceEnroll(
     };
   }
 
-  const json = (await upstream.json()) as { enrollment_id: string };
-  return { enrollmentId: json.enrollment_id, clipCount: args.clips.length };
+  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(await upstream.json());
+  if (!parsed.success) {
+    return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
+  }
+  return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length };
 }
 
 export async function proxyVoiceSynthesis(

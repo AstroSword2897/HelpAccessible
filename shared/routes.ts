@@ -69,12 +69,16 @@ export const voiceSpeakBodySchema = z.object({
   emotion: z.enum(['neutral', 'happy', 'calm', 'serious', 'excited', 'whisper', 'warm', 'playful']).optional(),
 });
 
+export const VOICE_CLIP_MAX_BYTES = 6 * 1024 * 1024;
+export const VOICE_CLIP_BASE64_MAX_CHARS = Math.ceil(VOICE_CLIP_MAX_BYTES / 3) * 4;
+export const VOICE_CLIPS_MAX_TOTAL_BYTES = VOICE_CLIP_MAX_BYTES * 12;
+
 /** Body for multi-clip voice enrollment (guided recording wizard). */
 export const voiceEnrollBodySchema = z.object({
   childId: z.number().int().positive().optional(),
   clips: z.array(
     z.object({
-      audioBase64: z.string().max(10_000_000),
+      audioBase64: z.string().max(VOICE_CLIP_BASE64_MAX_CHARS),
       mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
     }),
   ).min(1).max(12),

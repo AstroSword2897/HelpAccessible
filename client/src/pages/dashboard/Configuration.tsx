@@ -557,9 +557,23 @@ export default function Configuration() {
                     type="checkbox"
                     className="mt-1 h-5 w-5 rounded border-border accent-primary"
                     checked={formData.voiceConsentChecked}
-                    onChange={(e) =>
-                      setFormData((prev) => ({ ...prev, voiceConsentChecked: e.target.checked }))
-                    }
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setFormData((prev) => ({ ...prev, voiceConsentChecked: checked }));
+                      if (checked && profile && !profile.communicationBoard?.voice?.caregiverConsentAt) {
+                        const serverBoard = normalizeCommunicationBoard(profile.communicationBoard);
+                        updateProfile({
+                          childId: profile.id,
+                          communicationBoard: normalizeCommunicationBoard({
+                            ...serverBoard,
+                            voice: {
+                              ...serverBoard.voice,
+                              caregiverConsentAt: new Date().toISOString(),
+                            },
+                          }),
+                        });
+                      }
+                    }}
                   />
                   <span className="text-sm">
                     I consent to storing a caregiver voice sample for this child&apos;s communication board (required before recording).
@@ -651,7 +665,7 @@ export default function Configuration() {
                       <button
                         type="button"
                         onClick={() => setShowEnrollWizard(true)}
-                        disabled={!formData.voiceConsentChecked}
+                        disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-primary text-primary text-sm font-medium hover:bg-primary/5 disabled:opacity-50"
                       >
                         <RotateCcw className="w-4 h-4" /> Re-enroll voice
@@ -671,7 +685,7 @@ export default function Configuration() {
                     <button
                       type="button"
                       onClick={() => setShowEnrollWizard(true)}
-                      disabled={!formData.voiceConsentChecked}
+                      disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 hover:opacity-90"
                     >
                       <Wand2 className="w-4 h-4" />

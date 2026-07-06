@@ -2,7 +2,7 @@ import type { Express, Request, Response, NextFunction } from "express";
 import type { Server } from "http";
 import { randomBytes } from "crypto";
 import { storage } from "./storage";
-import { api, authApi } from "@shared/routes";
+import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 import { z } from "zod";
 import { hashPassword, verifyPassword, verifyRecaptchaV3, verifyRecaptchaV2 } from "./auth";
 import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "./security/token";
@@ -731,10 +731,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(403).json({ message: "Enable caregiver consent for voice features before enrolling." });
       }
 
+      let totalBytes = 0;
       for (const clip of input.clips) {
         const buf = Buffer.from(clip.audioBase64, "base64");
         if (buf.length < 800) return res.status(400).json({ message: "One or more clips are too short." });
-        if (buf.length > 6 * 1024 * 1024) return res.status(400).json({ message: "One or more clips exceed 6 MB." });
+        if (buf.length > VOICE_CLIP_MAX_BYTES) return res.status(400).json({ message: "One or more clips exceed 6 MB." });
+        totalBytes += buf.length;
+      }
+      if (totalBytes > VOICE_CLIPS_MAX_TOTAL_BYTES) {
+        return res.status(400).json({ message: "Total enrollment audio exceeds the maximum allowed size." });
       }
 
       const result = await proxyVoiceEnroll({ childId, ...input });
@@ -742,7 +747,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(result.status).json({ message: result.error });
       }
 
-      // Persist the combined stitched sample (first clip) for fallback playback
+      // Persist the first clip as a playback reference; voice quality comes from the averaged embeddings
       const firstClip = input.clips[0]!;
       const firstBuf = Buffer.from(firstClip.audioBase64, "base64");
       await storeVoiceSample(childId, firstBuf, firstClip.mimeType);
