@@ -6,11 +6,18 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useToast } from "@/hooks/use-toast";
 import { authApi } from "@shared/routes";
-import { Compass, LayoutGrid, Sparkles, TabletSmartphone, UserRoundCheck, Loader2, ShieldCheck } from "lucide-react";
+import { ChevronDown, Loader2, TabletSmartphone } from "lucide-react";
 
 const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
 type NextAction = "/child" | "/assessment" | "/dashboard/config" | "/dashboard";
+
+const NEXT_OPTIONS: Array<{ value: NextAction; title: string }> = [
+  { value: "/child", title: "Open child tablet" },
+  { value: "/assessment", title: "Run skill assessment" },
+  { value: "/dashboard/config", title: "Configure tablet" },
+  { value: "/dashboard", title: "Go to dashboard" },
+];
 
 export default function Onboarding() {
   const search = useSearch();
@@ -22,7 +29,8 @@ export default function Onboarding() {
   const [caregiverName, setCaregiverName] = useState("");
   const [childName, setChildName] = useState("");
   const [responsibilityChecked, setResponsibilityChecked] = useState(false);
-  const [nextAction, setNextAction] = useState<NextAction>("/dashboard/config");
+  const [nextAction, setNextAction] = useState<NextAction>("/child");
+  const [showMoreDestinations, setShowMoreDestinations] = useState(false);
   const [saving, setSaving] = useState(false);
 
   const setupMode = useMemo(() => new URLSearchParams(search).get("setup") === "1", [search]);
@@ -41,7 +49,7 @@ export default function Onboarding() {
 
     const desiredName = childName.trim();
     if (!desiredName) {
-      throw new Error("Add the first child name before continuing.");
+      throw new Error("Enter your child's name to continue.");
     }
 
     const res = await fetch(authApi.createChild.path, {
@@ -52,20 +60,19 @@ export default function Onboarding() {
     });
     const body = (await res.json().catch(() => ({}))) as { id?: number; message?: string };
     if (!res.ok || typeof body.id !== "number") {
-      throw new Error(body.message ?? "Could not create the first child profile.");
+      throw new Error(body.message ?? "Could not create the child profile.");
     }
     setActiveChildId(body.id);
     await refetch();
     return body.id;
   }
 
-  async function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
+  async function finishSetup(destination: NextAction) {
     if (!responsibilityChecked) {
       toast({
         variant: "destructive",
-        title: "Confirm caregiver responsibility",
-        description: "Please acknowledge the child-data and consent notice before continuing.",
+        title: "Please confirm",
+        description: "Check the consent box to continue.",
       });
       return;
     }
@@ -82,7 +89,7 @@ export default function Onboarding() {
         });
         if (!res.ok) {
           const body = (await res.json().catch(() => ({}))) as { message?: string };
-          throw new Error(body.message ?? "Could not update your caregiver name.");
+          throw new Error(body.message ?? "Could not update your name.");
         }
       }
 
@@ -90,23 +97,16 @@ export default function Onboarding() {
       const desiredChildName = childName.trim();
       const currentChildName = profile?.name ?? activeChild?.name ?? "";
       if (desiredChildName && desiredChildName !== currentChildName) {
-        await updateChildProfile.mutateAsync({
-          childId,
-          name: desiredChildName,
-        });
+        await updateChildProfile.mutateAsync({ childId, name: desiredChildName });
       }
 
-      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+      try { window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1"); } catch { /* restricted browser */ }
       await refetch();
-      toast({
-        title: "Setup saved",
-        description: "Your caregiver onboarding is complete. We’re taking you to the next step.",
-      });
-      window.location.href = nextAction;
+      window.location.href = destination;
     } catch (err) {
       toast({
         variant: "destructive",
-        title: "Couldn’t finish setup",
+        title: "Setup not saved",
         description: err instanceof Error ? err.message : "Please try again.",
       });
     } finally {
@@ -114,206 +114,96 @@ export default function Onboarding() {
     }
   }
 
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    await finishSetup(nextAction);
+  }
+
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] px-4 py-8 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_32%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
-      <div className="mx-auto max-w-6xl">
-        <div className="grid gap-8 lg:grid-cols-[0.95fr_1.05fr] lg:items-start">
-          <section className="rounded-[2rem] border border-white/60 bg-white/75 p-8 shadow-xl shadow-sky-100/60 backdrop-blur dark:border-white/10 dark:bg-slate-900/70 dark:shadow-sky-950/30">
-            <AppLogoLockup subtitle="Guided caregiver onboarding" className="items-start text-left" />
-            <p className="mt-8 text-xs font-semibold uppercase tracking-[0.22em] text-primary">
-              {setupMode ? "Welcome to AuXel" : "Finish your setup"}
-            </p>
-            <h1 className="mt-3 text-3xl font-display font-bold text-slate-900 dark:text-slate-50">
-              {setupMode ? "Start with a clear first-run path" : "Review your caregiver context before diving in"}
-            </h1>
-            <p className="mt-4 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-300">
-              Confirm the caregiver name, make sure the first child profile looks right, and choose the most helpful next step:
-              the tablet, the assessment, or the dashboard.
-            </p>
+    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] px-4 py-10 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_32%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+      <div className="mx-auto max-w-lg">
+        <AppLogoLockup
+          subtitle={setupMode ? "Welcome" : "Quick setup"}
+          className="items-center text-center"
+        />
 
-            <div className="mt-8 grid gap-4">
-              {[
-                {
-                  title: "1. Confirm identity",
-                  description: "Check the name you want to use inside the caregiver workspace.",
-                  icon: <UserRoundCheck className="h-5 w-5 text-primary" aria-hidden />,
-                },
-                {
-                  title: "2. Confirm child context",
-                  description: "Child settings, activity, and voice features should stay tied to the correct child profile.",
-                  icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
-                },
-                {
-                  title: "3. Pick the best next step",
-                  description: "Choose configuration, assessment, the child tablet, or the dashboard overview based on what you need first.",
-                  icon: <Compass className="h-5 w-5 text-primary" aria-hidden />,
-                },
-              ].map((item) => (
-                <div
-                  key={item.title}
-                  className="rounded-2xl border border-slate-200/70 bg-white/85 px-4 py-4 shadow-sm dark:border-slate-800 dark:bg-slate-950/70"
-                >
-                  <div className="flex items-start gap-3">
-                    <div className="mt-0.5">{item.icon}</div>
-                    <div>
-                      <div className="font-semibold text-slate-900 dark:text-slate-50">{item.title}</div>
-                      <div className="mt-1 text-sm leading-6 text-slate-600 dark:text-slate-300">{item.description}</div>
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
+        <section className="mt-10 rounded-[2rem] border border-slate-200/80 bg-card p-8 shadow-xl shadow-slate-200/50 dark:border-slate-800 dark:shadow-black/20">
+          <h1 className="text-center text-2xl font-display font-bold text-foreground">
+            Name your child, then open the tablet
+          </h1>
+          <p className="mt-2 text-center text-sm text-muted-foreground">
+            Talk works right away. Assessment unlocks lessons later.
+          </p>
 
-            <div className="mt-8 rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-4 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
-              AuXel helps caregivers manage communication support. It does not replace licensed medical evaluation, emergency, or
-              crisis services.
-            </div>
-          </section>
-
-          <section className="rounded-[2rem] border border-slate-200/80 bg-card p-8 shadow-xl shadow-slate-200/60 dark:border-slate-800 dark:shadow-black/20">
-            <form onSubmit={handleSubmit} className="space-y-8">
+          <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+            <div className="grid gap-4 sm:grid-cols-2">
               <div>
-                <h2 className="text-2xl font-display font-bold text-foreground">
-                  Welcome{user?.name ? `, ${user.name}` : ""}.
-                </h2>
-                <p className="mt-2 text-sm leading-6 text-muted-foreground">
-                  This lightweight setup keeps your first-run experience intentional instead of sending you straight into a blank dashboard.
-                </p>
-              </div>
-
-              <div className="grid gap-5 md:grid-cols-2">
-                <div className="rounded-3xl border border-border/70 bg-background p-5">
-                  <label htmlFor="caregiver-name" className="block text-sm font-medium text-foreground">
-                    Caregiver display name
-                  </label>
-                  <input
-                    id="caregiver-name"
-                    type="text"
-                    value={caregiverName}
-                    onChange={(e) => setCaregiverName(e.target.value)}
-                    placeholder="e.g. Alex or Parent"
-                    className="mt-2 w-full rounded-2xl border-2 border-border bg-card px-4 py-3 placeholder:text-muted-foreground/60"
-                  />
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                    This is how the app addresses you in the caregiver workspace.
-                  </p>
-                </div>
-
-                <div className="rounded-3xl border border-border/70 bg-background p-5">
-                  <label htmlFor="child-name" className="block text-sm font-medium text-foreground">
-                    {children.length ? "Primary child profile name" : "First child profile name"}
-                  </label>
-                  <input
-                    id="child-name"
-                    type="text"
-                    value={childName}
-                    onChange={(e) => setChildName(e.target.value)}
-                    placeholder="Child name"
-                    className="mt-2 w-full rounded-2xl border-2 border-border bg-card px-4 py-3 placeholder:text-muted-foreground/60"
-                  />
-                  <p className="mt-2 text-xs leading-5 text-muted-foreground">
-                    {children.length
-                      ? "This profile becomes the active child context used across the dashboard, assessment, and tablet."
-                      : "We’ll create the first child profile using this name before taking you to the next step."}
-                  </p>
-                </div>
-              </div>
-
-              <div>
-                <h3 className="text-lg font-semibold text-foreground">What do you want to do first?</h3>
-                <p className="mt-1 text-sm text-muted-foreground">
-                  Pick the next screen that will be most useful right now. You can reach the others from navigation afterward.
-                </p>
-                <div className="mt-4 grid gap-4 md:grid-cols-2">
-                  {[
-                    {
-                      value: "/dashboard/config",
-                      title: "Configure the tablet",
-                      description: "Theme, complexity, communication buttons, and voice preferences.",
-                      icon: <Sparkles className="h-5 w-5 text-primary" aria-hidden />,
-                    },
-                    {
-                      value: "/assessment",
-                      title: "Run the skill assessment",
-                      description: "Map support needs before changing tablet complexity.",
-                      icon: <Compass className="h-5 w-5 text-primary" aria-hidden />,
-                    },
-                    {
-                      value: "/child",
-                      title: "Open the child tablet",
-                      description: "Try the communication board right away.",
-                      icon: <TabletSmartphone className="h-5 w-5 text-primary" aria-hidden />,
-                    },
-                    {
-                      value: "/dashboard",
-                      title: "Review the dashboard",
-                      description: "See the caregiver overview and available follow-up actions.",
-                      icon: <LayoutGrid className="h-5 w-5 text-primary" aria-hidden />,
-                    },
-                  ].map((option) => (
-                    <label
-                      key={option.value}
-                      className={`cursor-pointer rounded-3xl border p-5 transition-all ${
-                        nextAction === option.value
-                          ? "border-primary bg-primary/5 ring-2 ring-primary/15"
-                          : "border-border/70 bg-background hover:border-primary/40"
-                      }`}
-                    >
-                      <input
-                        type="radio"
-                        name="next-action"
-                        value={option.value}
-                        checked={nextAction === option.value}
-                        onChange={() => setNextAction(option.value as NextAction)}
-                        className="sr-only"
-                      />
-                      <div className="flex items-start gap-3">
-                        <div className="rounded-xl bg-primary/10 p-2">{option.icon}</div>
-                        <div>
-                          <div className="font-semibold text-foreground">{option.title}</div>
-                          <div className="mt-1 text-sm leading-6 text-muted-foreground">{option.description}</div>
-                        </div>
-                      </div>
-                    </label>
-                  ))}
-                </div>
-              </div>
-
-              <div className="rounded-3xl border border-slate-200 bg-slate-50/80 p-5 dark:border-slate-800 dark:bg-slate-950/60">
-                <label className="flex items-start gap-3">
-                  <input
-                    type="checkbox"
-                    checked={responsibilityChecked}
-                    onChange={(e) => setResponsibilityChecked(e.target.checked)}
-                    className="mt-1 h-5 w-5 rounded border-border accent-primary"
-                  />
-                  <span className="text-sm leading-6 text-slate-700 dark:text-slate-200">
-                    I understand that child data is caregiver-managed, voice enrollment requires caregiver consent, and AuXel is not a
-                    substitute for licensed medical or emergency care.
-                  </span>
+                <label htmlFor="caregiver-name" className="block text-sm font-medium text-foreground">
+                  Your name
                 </label>
+                <input
+                  id="caregiver-name"
+                  type="text"
+                  value={caregiverName}
+                  onChange={(e) => setCaregiverName(e.target.value)}
+                  placeholder="Caregiver"
+                  className="mt-1.5 w-full rounded-2xl border-2 border-border bg-background px-4 py-3"
+                />
               </div>
+              <div>
+                <label htmlFor="child-name" className="block text-sm font-medium text-foreground">
+                  Child&apos;s name
+                </label>
+                <input
+                  id="child-name"
+                  type="text"
+                  value={childName}
+                  onChange={(e) => setChildName(e.target.value)}
+                  placeholder="Child"
+                  required
+                  className="mt-1.5 w-full rounded-2xl border-2 border-border bg-background px-4 py-3"
+                />
+              </div>
+            </div>
 
-              <div className="flex flex-wrap gap-3">
-                <button
-                  type="submit"
-                  disabled={saving || updateChildProfile.isPending}
-                  className="inline-flex items-center gap-2 rounded-2xl bg-primary px-6 py-3 font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                >
-                  {saving || updateChildProfile.isPending ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-                  Save and continue
-                </button>
-                <button
-                  type="button"
-                  onClick={async () => {
-                    if (!responsibilityChecked) {
-                      toast({
-                        variant: "destructive",
-                        title: "Confirm caregiver responsibility",
-                        description: "Please acknowledge the consent notice before skipping.",
-                      });
-                      return;
-                    }
+            <label className="flex items-start gap-3 rounded-2xl border border-border/70 bg-muted/30 px-4 py-3">
+              <input
+                type="checkbox"
+                checked={responsibilityChecked}
+                onChange={(e) => setResponsibilityChecked(e.target.checked)}
+                className="mt-0.5 h-5 w-5 rounded accent-primary"
+              />
+              <span className="text-sm text-foreground">
+                I manage this child&apos;s data and understand AuXel is not emergency or medical care.
+              </span>
+            </label>
+
+            <button
+              type="submit"
+              disabled={saving || updateChildProfile.isPending}
+              className="flex w-full items-center justify-center gap-2 rounded-2xl bg-primary px-6 py-4 text-lg font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
+            >
+              {saving || updateChildProfile.isPending ? (
+                <Loader2 className="h-5 w-5 animate-spin" aria-hidden />
+              ) : (
+                <TabletSmartphone className="h-5 w-5" aria-hidden />
+              )}
+              Open child tablet
+            </button>
+
+            <div className="text-center">
+              <button
+                type="button"
+                onClick={() => setShowMoreDestinations((v) => !v)}
+                className="inline-flex items-center gap-1 text-sm font-medium text-muted-foreground hover:text-foreground"
+              >
+                Other destinations
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform ${showMoreDestinations ? "rotate-180" : ""}`}
+                  aria-hidden
+                />
+              </button>
+            </div>
 
                     setSaving(true);
                     try {
@@ -342,9 +232,17 @@ export default function Onboarding() {
                   Skip for now
                 </button>
               </div>
-            </form>
-          </section>
-        </div>
+            )}
+          </form>
+
+          <details className="mt-6 text-xs text-muted-foreground">
+            <summary className="cursor-pointer font-medium text-foreground">Privacy &amp; medical notice</summary>
+            <p className="mt-2 leading-5">
+              Child data is caregiver-managed. Voice cloning requires explicit consent in Configuration. AuXel supports
+              communication and behavior tracking — it does not replace licensed clinical evaluation or emergency services.
+            </p>
+          </details>
+        </section>
       </div>
     </div>
   );

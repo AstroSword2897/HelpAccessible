@@ -819,6 +819,25 @@ export const therapistChildLinks = pgTable("therapist_child_links", {
   expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
 });
 
+export const crisisSignalSnapshots = pgTable(
+  "crisis_signal_snapshots",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    capturedAt: timestamp("captured_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    source: text("source").notNull(),
+    windowDays: integer("window_days").notNull().default(28),
+    patternIds: jsonb("pattern_ids").$type<string[]>().notNull().default([]),
+    actionPatternIds: jsonb("action_pattern_ids").$type<string[]>().notNull().default([]),
+    recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
+    abcEventCount: integer("abc_event_count").notNull().default(0),
+    tabletSummary: jsonb("tablet_summary").$type<Record<string, unknown>>().notNull().default({}),
+  },
+  (t) => ({
+    crisisSignalSnapshotsChildIdx: index("idx_css_child_captured").on(t.childId, t.capturedAt),
+  }),
+);
+
 export const crisisEvents = pgTable("crisis_events", {
   id: serial("id").primaryKey(),
   childId: integer("child_id").notNull(),
@@ -844,6 +863,8 @@ export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   status: text("status").notNull().default("pending"),
   deliveredAt: timestamp("delivered_at", { withTimezone: true, mode: "date" }),
   failureReason: text("failure_reason"),
+  attemptCount: integer("attempt_count").notNull().default(0),
+  lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 });
 
@@ -858,9 +879,21 @@ export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
 
 export type TherapistInvite = typeof therapistInvites.$inferSelect;
 export type TherapistChildLink = typeof therapistChildLinks.$inferSelect;
+export type CrisisSignalSnapshot = typeof crisisSignalSnapshots.$inferSelect;
 export type CrisisEvent = typeof crisisEvents.$inferSelect;
 export type CrisisAlertDelivery = typeof crisisAlertDeliveries.$inferSelect;
 export type CrisisSuppressionRule = typeof crisisSuppressionRules.$inferSelect;
+
+export type InsertCrisisSignalSnapshot = {
+  childId: number;
+  source: string;
+  windowDays: number;
+  patternIds: string[];
+  actionPatternIds: string[];
+  recommendationIds: string[];
+  abcEventCount: number;
+  tabletSummary: Record<string, unknown>;
+};
 
 export type InsertCrisisEvent = {
   childId: number;
@@ -924,17 +957,33 @@ export type InsertTabletEvent = z.infer<typeof insertTabletEventSchema>;
 export const behaviorEventSeveritySchema = z.enum(["low", "medium", "high"]);
 export type BehaviorEventSeverity = z.infer<typeof behaviorEventSeveritySchema>;
 
+export const familiaritySchema = z.enum(["known", "novel"]);
+export type Familiarity = z.infer<typeof familiaritySchema>;
+
+export const analysisPeriodSchema = z.enum(["baseline", "intervention"]);
+export type AnalysisPeriod = z.infer<typeof analysisPeriodSchema>;
+
 export const behaviorEvents = pgTable(
   "behavior_events",
   {
     id: serial("id").primaryKey(),
     childId: integer("child_id").notNull(),
+    /** Antecedent — what happened immediately before the behavior. */
     antecedent: text("antecedent").notNull(),
+    /** Topography — observable behavior description. */
     behavior: text("behavior").notNull(),
+    /** Consequence — what followed the behavior (required for future function analysis). */
     consequence: text("consequence").notNull(),
     severity: text("severity").$type<BehaviorEventSeverity>().notNull().default("medium"),
     contextTags: jsonb("context_tags").$type<string[]>().notNull().default([]),
     notes: text("notes"),
+    /** Episode duration in milliseconds when known. */
+    durationMs: integer("duration_ms"),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    settingFamiliarity: text("setting_familiarity").$type<Familiarity>().notNull().default("known"),
+    personFamiliarity: text("person_familiarity").$type<Familiarity>().notNull().default("known"),
+    /** baseline vs intervention phase for trend queries. */
+    analysisPeriod: text("analysis_period").$type<AnalysisPeriod>().notNull().default("intervention"),
     occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
@@ -952,3 +1001,58 @@ export const insertBehaviorEventSchema = createInsertSchema(behaviorEvents).omit
 
 export type BehaviorEvent = typeof behaviorEvents.$inferSelect;
 export type InsertBehaviorEvent = z.infer<typeof insertBehaviorEventSchema>;
+
+export const skillDomainSchema = z.enum([
+  "communication",
+  "self-regulation",
+  "social",
+  "adaptive",
+  "academic",
+  "motor",
+]);
+export type SkillDomain = z.infer<typeof skillDomainSchema>;
+
+export const promptLevelSchema = z.enum(["full", "partial", "gesture", "independent"]);
+export type PromptLevel = z.infer<typeof promptLevelSchema>;
+
+export const skillTargets = pgTable("skill_targets", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  domain: text("domain").$type<SkillDomain>().notNull(),
+  label: text("label").notNull(),
+  masteryCriteriaJson: jsonb("mastery_criteria_json")
+    .$type<{ consecutiveSessions: number; accuracyThreshold: number; promptLevel: PromptLevel }>()
+    .notNull(),
+  maintainedSince: timestamp("maintained_since", { withTimezone: true, mode: "date" }),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
+});
+
+export const skillSessionLogs = pgTable("skill_session_logs", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  skillTargetId: integer("skill_target_id").notNull(),
+  occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+  promptLevel: text("prompt_level").$type<PromptLevel>().notNull().default("full"),
+  responseCorrect: boolean("response_correct").notNull(),
+  settingFamiliarity: text("setting_familiarity").$type<Familiarity>().notNull().default("known"),
+  personFamiliarity: text("person_familiarity").$type<Familiarity>().notNull().default("known"),
+  reinforcerUsed: text("reinforcer_used"),
+  notes: text("notes"),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export const learnerProfiles = pgTable("learner_profile", {
+  childId: integer("child_id").primaryKey(),
+  reinforcerCategories: jsonb("reinforcer_categories").$type<string[]>().notNull().default([]),
+  regulationStrategies: jsonb("regulation_strategies").$type<string[]>().notNull().default([]),
+  knownDifficultyContexts: jsonb("known_difficulty_contexts").$type<string[]>().notNull().default([]),
+  availableSettings: jsonb("available_settings").$type<string[]>().notNull().default([]),
+  highAversionTriggers: jsonb("high_aversion_triggers").$type<string[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export type LearnerProfileRow = typeof learnerProfiles.$inferSelect;
+export type InsertLearnerProfile = typeof learnerProfiles.$inferInsert;
+export type SkillTargetRow = typeof skillTargets.$inferSelect;
+export type SkillSessionLogRow = typeof skillSessionLogs.$inferSelect;

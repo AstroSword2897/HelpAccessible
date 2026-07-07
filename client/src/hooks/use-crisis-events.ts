@@ -1,4 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import type { CrisisDeliverySummary } from "@shared/behavior/crisisDeliveryCopy";
+
+export type { CrisisDeliverySummary };
 
 export type CrisisEventItem = {
   id: number;
@@ -9,6 +12,7 @@ export type CrisisEventItem = {
   title: string;
   description: string;
   firedAt: string;
+  deliverySummary?: CrisisDeliverySummary;
 };
 
 export type CrisisEventsResponse = {

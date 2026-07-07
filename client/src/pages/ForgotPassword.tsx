@@ -53,7 +53,7 @@ function allowMailTransportDebug(search: string): boolean {
   } catch {
     // ignore malformed search strings
   }
-  return window.localStorage.getItem("auxel.debugMailTransport") === "1";
+  try { return window.localStorage.getItem("auxel.debugMailTransport") === "1"; } catch { return false; }
 }
 
 function extractResetToken(body: unknown): string | null {

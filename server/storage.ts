@@ -26,6 +26,13 @@ import {
   crisisSuppressionRules,
   tabletEvents,
   behaviorEvents,
+  learnerProfiles,
+  skillTargets,
+  skillSessionLogs,
+  type LearnerProfileRow,
+  type InsertLearnerProfile,
+  type SkillTargetRow,
+  type SkillSessionLogRow,
   users,
   sessions,
   passwordResetTokens,
@@ -77,7 +84,9 @@ import {
   type BehaviorEvent,
   type InsertBehaviorEvent,
   type InsertCrisisEvent,
+  type InsertCrisisSignalSnapshot,
   type CrisisEvent,
+  type CrisisSignalSnapshot,
   type CrisisTriggerType,
   type CrisisStatus,
   type CrisisSuppressionRule,
@@ -89,6 +98,7 @@ import {
   type AssessmentDomainScores,
   type CommunicationBoardSettings,
 } from "@shared/schema";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import { lt } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -209,6 +219,11 @@ export interface IStorage {
   listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
   replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]>;
   appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]>;
+  applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]>;
   recordInterventionCompletion(
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
@@ -229,6 +244,17 @@ export interface IStorage {
     childId: number,
     options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
   ): Promise<BehaviorEvent[]>;
+
+  getLearnerProfile(childId: number): Promise<import("@shared/schema").LearnerProfileRow | undefined>;
+  upsertLearnerProfile(
+    childId: number,
+    profile: Omit<import("@shared/schema").InsertLearnerProfile, "childId">,
+  ): Promise<import("@shared/schema").LearnerProfileRow>;
+  listSkillTargets(childId: number): Promise<import("@shared/schema").SkillTargetRow[]>;
+  listSkillSessionLogs(
+    childId: number,
+    options?: { limit?: number },
+  ): Promise<import("@shared/schema").SkillSessionLogRow[]>;
 
   createTherapistInvite(row: {
     token: string;
@@ -255,6 +281,9 @@ export interface IStorage {
   getLinkedTherapistsForChild(childId: number): Promise<User[]>;
   getActiveChildIdsForCrisisSweep(days: number): Promise<number[]>;
 
+  listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]>;
+  insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot>;
+
   insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent>;
   getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType): Promise<CrisisEvent | undefined>;
   getCrisisEvent(id: number): Promise<CrisisEvent | undefined>;
@@ -277,17 +306,42 @@ export interface IStorage {
     crisisEventId: number;
     recipientId: number;
     channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
     deliveredAt?: Date | null;
     failureReason?: string | null;
+    attemptCount?: number;
+    lastAttemptAt?: Date | null;
   }): Promise<void>;
   updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ): Promise<void>;
+  listFailedCrisisEmailDeliveries(): Promise<
+    Array<{
+      crisisEventId: number;
+      recipientId: number;
+      channel: string;
+      status: string;
+      failureReason: string | null;
+      attemptCount: number;
+      lastAttemptAt: Date | null;
+      createdAt: Date;
+    }>
+  >;
+  listCrisisAlertDeliveriesForRecipient(
+    crisisEventId: number,
+    recipientId: number,
+  ): Promise<
+    Array<{
+      channel: "in_app" | "email";
+      status: "pending" | "delivered" | "failed" | "failed_permanent";
+    }>
+  >;
   getCrisisSuppressionRules(childId: number): Promise<CrisisSuppressionRule[]>;
   upsertCrisisSuppressionRule(row: {
     childId: number;
@@ -1164,6 +1218,49 @@ export class DatabaseStorage implements IStorage {
     return rows;
   }
 
+  async applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      let inserted: CarePlanItem[] = [];
+      if (items.length > 0) {
+        const now = new Date();
+        inserted = await tx
+          .insert(carePlanItems)
+          .values(
+            items.map((item) => ({
+              childId,
+              goalText: item.goalText,
+              reviewDate: item.reviewDate,
+              notes: null,
+              status: item.status,
+              source: item.source,
+              interventionId: item.interventionId,
+              sourcePatternId: item.sourcePatternId,
+              sourceRuleId: item.sourceRuleId,
+              appliedAt: now,
+              createdAt: now,
+              updatedAt: now,
+            })),
+          )
+          .returning();
+      }
+      await tx.insert(outcomeSnapshots).values({
+        childId,
+        windowDays: snapshot.windowDays,
+        patternIds: snapshot.patternIds,
+        severityCounts: snapshot.severityCounts,
+        abcEventCount: snapshot.abcEventCount,
+        recommendationIds: snapshot.recommendationIds,
+        adherence7d: snapshot.adherence7d ?? null,
+      });
+      return inserted;
+    });
+  }
+
   async recordInterventionCompletion(
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
@@ -1296,9 +1393,11 @@ export class DatabaseStorage implements IStorage {
 
   async createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent> {
     const database = requireDatabase();
-    const contextTags = Array.isArray(event.contextTags)
-      ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
-      : [];
+    const contextTags = normalizeTagsForStorage(
+      Array.isArray(event.contextTags)
+        ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
+        : [],
+    );
     const [row] = await database
       .insert(behaviorEvents)
       .values({
@@ -1337,6 +1436,44 @@ export class DatabaseStorage implements IStorage {
       .offset(offset);
   }
 
+  async getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
+    const database = requireDatabase();
+    const [row] = await database.select().from(learnerProfiles).where(eq(learnerProfiles.childId, childId)).limit(1);
+    return row;
+  }
+
+  async upsertLearnerProfile(
+    childId: number,
+    profile: Omit<InsertLearnerProfile, "childId">,
+  ): Promise<LearnerProfileRow> {
+    const database = requireDatabase();
+    const [row] = await database
+      .insert(learnerProfiles)
+      .values({ childId, ...profile, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: learnerProfiles.childId,
+        set: { ...profile, updatedAt: new Date() },
+      })
+      .returning();
+    return row;
+  }
+
+  async listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
+    const database = requireDatabase();
+    return database.select().from(skillTargets).where(eq(skillTargets.childId, childId));
+  }
+
+  async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+    const database = requireDatabase();
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
+    return database
+      .select()
+      .from(skillSessionLogs)
+      .where(eq(skillSessionLogs.childId, childId))
+      .orderBy(desc(skillSessionLogs.occurredAt))
+      .limit(limit);
+  }
+
   async createTherapistInvite(row: Parameters<IStorage["createTherapistInvite"]>[0]) {
     return phase4Db.dbCreateTherapistInvite(requireDatabase(), row);
   }
@@ -1370,6 +1507,12 @@ export class DatabaseStorage implements IStorage {
   async getActiveChildIdsForCrisisSweep(days: number) {
     return phase4Db.dbGetActiveChildIdsForCrisisSweep(requireDatabase(), days);
   }
+  async listCrisisSignalSnapshots(childId: number, limit: number) {
+    return phase4Db.dbListCrisisSignalSnapshots(requireDatabase(), childId, limit);
+  }
+  async insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot) {
+    return phase4Db.dbInsertCrisisSignalSnapshot(requireDatabase(), snapshot);
+  }
   async insertCrisisEvent(event: InsertCrisisEvent) {
     return phase4Db.dbInsertCrisisEvent(requireDatabase(), event);
   }
@@ -1392,8 +1535,10 @@ export class DatabaseStorage implements IStorage {
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ) {
     return phase4Db.dbUpdateCrisisAlertDelivery(
       requireDatabase(),
@@ -1402,7 +1547,15 @@ export class DatabaseStorage implements IStorage {
       channel,
       status,
       failureReason,
+      attemptCount,
+      lastAttemptAt,
     );
+  }
+  async listFailedCrisisEmailDeliveries() {
+    return phase4Db.dbListFailedCrisisEmailDeliveries(requireDatabase());
+  }
+  async listCrisisAlertDeliveriesForRecipient(crisisEventId: number, recipientId: number) {
+    return phase4Db.dbListCrisisAlertDeliveriesForRecipient(requireDatabase(), crisisEventId, recipientId);
   }
   async getCrisisSuppressionRules(childId: number) {
     return phase4Db.dbGetCrisisSuppressionRules(requireDatabase(), childId);
@@ -1480,10 +1633,19 @@ export class MemoryStorage implements IStorage {
     status: string;
     deliveredAt: Date | null;
     failureReason: string | null;
+    attemptCount: number;
+    lastAttemptAt: Date | null;
     createdAt: Date;
   }> = [];
   private nextCrisisAlertDeliveryId = 1;
   private crisisSuppressionRulesList: CrisisSuppressionRule[] = [];
+  private crisisSignalSnapshotsList: CrisisSignalSnapshot[] = [];
+  private nextCrisisSignalSnapshotId = 1;
+  private learnerProfilesMap = new Map<number, LearnerProfileRow>();
+  private skillTargetsList: SkillTargetRow[] = [];
+  private skillSessionLogsList: SkillSessionLogRow[] = [];
+  private nextSkillTargetId = 1;
+  private nextSkillSessionLogId = 1;
   private nextCrisisSuppressionRuleId = 1;
   private tabletEvents: TabletEvent[] = [];
   private nextTabletEventId = 1;
@@ -2256,6 +2418,22 @@ export class MemoryStorage implements IStorage {
     return inserted;
   }
 
+  async applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]> {
+    const inserted = await this.appendCarePlanItems(childId, items);
+    try {
+      await this.insertOutcomeSnapshot(childId, snapshot);
+      return inserted;
+    } catch (err) {
+      const insertedIds = new Set(inserted.map((i) => i.id));
+      this.carePlanItems = this.carePlanItems.filter((i) => !insertedIds.has(i.id));
+      throw err;
+    }
+  }
+
   async recordInterventionCompletion(
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
@@ -2376,8 +2554,13 @@ export class MemoryStorage implements IStorage {
       behavior: event.behavior,
       consequence: event.consequence,
       severity: (event.severity as any) ?? "medium",
-      contextTags: (event.contextTags as any) ?? [],
+      contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
       notes: (event.notes as any) ?? null,
+      durationMs: (event as any).durationMs ?? null,
+      endedAt: (event as any).endedAt ?? null,
+      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
+      personFamiliarity: (event as any).personFamiliarity ?? "known",
+      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
       occurredAt: event.occurredAt as any,
       createdAt: new Date(),
     };
@@ -2488,7 +2671,37 @@ export class MemoryStorage implements IStorage {
     for (const s of this.outcomeSnapshotsList) {
       if (new Date(s.snapshotAt).getTime() >= since) ids.add(s.childId);
     }
+    for (const e of this.behaviorEvents) {
+      if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+    }
+    for (const e of this.tabletEvents) {
+      if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+    }
     return Array.from(ids);
+  }
+
+  async listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]> {
+    return this.crisisSignalSnapshotsList
+      .filter((s) => s.childId === childId)
+      .sort((a, b) => new Date(b.capturedAt as Date).getTime() - new Date(a.capturedAt as Date).getTime())
+      .slice(0, limit);
+  }
+
+  async insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot> {
+    const row: CrisisSignalSnapshot = {
+      id: this.nextCrisisSignalSnapshotId++,
+      childId: snapshot.childId,
+      capturedAt: new Date(),
+      source: snapshot.source,
+      windowDays: snapshot.windowDays,
+      patternIds: snapshot.patternIds,
+      actionPatternIds: snapshot.actionPatternIds,
+      recommendationIds: snapshot.recommendationIds,
+      abcEventCount: snapshot.abcEventCount,
+      tabletSummary: snapshot.tabletSummary,
+    };
+    this.crisisSignalSnapshotsList.push(row);
+    return row;
   }
 
   async insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent> {
@@ -2517,7 +2730,7 @@ export class MemoryStorage implements IStorage {
       (e) =>
         e.childId === childId &&
         e.triggerType === triggerType &&
-        (e.status === "open" || e.status === "acknowledged"),
+        (e.status === "open" || e.status === "acknowledged" || e.status === "escalated"),
     );
   }
 
@@ -2551,6 +2764,8 @@ export class MemoryStorage implements IStorage {
       status: row.status,
       deliveredAt: row.deliveredAt ?? null,
       failureReason: row.failureReason ?? null,
+      attemptCount: row.attemptCount ?? 0,
+      lastAttemptAt: row.lastAttemptAt ?? null,
       createdAt: new Date(),
     });
   }
@@ -2559,8 +2774,10 @@ export class MemoryStorage implements IStorage {
     crisisEventId: number,
     recipientId: number,
     channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
     failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
   ) {
     const row = this.crisisAlertDeliveriesList.find(
       (d) =>
@@ -2572,7 +2789,24 @@ export class MemoryStorage implements IStorage {
       row.status = status;
       row.failureReason = failureReason ?? null;
       row.deliveredAt = status === "delivered" ? new Date() : row.deliveredAt;
+      if (attemptCount != null) row.attemptCount = attemptCount;
+      if (lastAttemptAt !== undefined) row.lastAttemptAt = lastAttemptAt;
     }
+  }
+
+  async listFailedCrisisEmailDeliveries() {
+    return this.crisisAlertDeliveriesList.filter(
+      (d) => d.channel === "email" && d.status === "failed",
+    );
+  }
+
+  async listCrisisAlertDeliveriesForRecipient(crisisEventId: number, recipientId: number) {
+    return this.crisisAlertDeliveriesList
+      .filter((d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId)
+      .map((d) => ({
+        channel: d.channel as "in_app" | "email",
+        status: d.status as "pending" | "delivered" | "failed" | "failed_permanent",
+      }));
   }
 
   async getCrisisSuppressionRules(childId: number) {
@@ -2596,6 +2830,36 @@ export class MemoryStorage implements IStorage {
       createdByEvent: row.createdByEvent ?? null,
       createdAt: new Date(),
     });
+  }
+
+  async getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
+    return this.learnerProfilesMap.get(childId);
+  }
+
+  async upsertLearnerProfile(
+    childId: number,
+    profile: Omit<InsertLearnerProfile, "childId">,
+  ): Promise<LearnerProfileRow> {
+    const row: LearnerProfileRow = {
+      childId,
+      reinforcerCategories: profile.reinforcerCategories ?? [],
+      regulationStrategies: profile.regulationStrategies ?? [],
+      knownDifficultyContexts: profile.knownDifficultyContexts ?? [],
+      availableSettings: profile.availableSettings ?? [],
+      highAversionTriggers: profile.highAversionTriggers ?? [],
+      updatedAt: new Date(),
+    };
+    this.learnerProfilesMap.set(childId, row);
+    return row;
+  }
+
+  async listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
+    return this.skillTargetsList.filter((t) => t.childId === childId && !t.archivedAt);
+  }
+
+  async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+    const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
+    return this.skillSessionLogsList.filter((s) => s.childId === childId).slice(0, limit);
   }
 }
 

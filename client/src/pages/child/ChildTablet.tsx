@@ -642,9 +642,12 @@ export default function ChildTablet() {
               {!hasAssessment ? (
                 <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full border-2 border-amber-200 bg-amber-50/50">
                   <Star className="w-20 h-20 text-slate-400 mx-auto mb-6" />
-                  <h2 className="text-2xl font-display font-bold text-foreground mb-4">Learn is locked</h2>
-                  <p className="text-muted-foreground mb-6">
-                    Learn and Play are based on the skill assessment. Complete the assessment first so we can tailor content to your child.
+                  <h2 className="text-2xl font-display font-bold text-foreground mb-4">Lessons unlock after assessment</h2>
+                  <p className="text-muted-foreground mb-2">
+                    <strong className="font-semibold text-foreground">Talk works now.</strong> Learn and Play need a short skill assessment so lessons match your child.
+                  </p>
+                  <p className="text-sm text-muted-foreground mb-6">
+                    Caregivers complete the assessment; taps on Talk still save to your dashboard.
                   </p>
                   <Link href="/assessment">
                     <button className="px-8 py-4 rounded-2xl font-semibold bg-sky-400 text-white shadow-md hover:bg-sky-500 transition-colors">
@@ -752,9 +755,9 @@ export default function ChildTablet() {
               {!hasAssessment ? (
                 <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full border-2 border-amber-200 bg-amber-50/50">
                   <Gamepad2 className="w-20 h-20 text-slate-400 mx-auto mb-6" />
-                  <h2 className="text-2xl font-display font-bold text-foreground mb-4">Play is locked</h2>
+                  <h2 className="text-2xl font-display font-bold text-foreground mb-4">Games unlock after assessment</h2>
                   <p className="text-muted-foreground mb-6">
-                    Learn and Play are based on the skill assessment. Complete the assessment first so we can tailor content to your child.
+                    Talk works now. Complete the skill assessment to unlock games matched to your child.
                   </p>
                   <Link href="/assessment">
                     <button className="px-8 py-4 rounded-2xl font-semibold bg-sky-400 text-white shadow-md hover:bg-sky-500 transition-colors">

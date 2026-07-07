@@ -1,0 +1,158 @@
+flowchart TB
+    subgraph L0["L0 · Actors"]
+        Child["Child"]
+        Caregiver["Caregiver / Parent"]
+        Therapist["Therapist read-only"]
+        Clinician["Clinician export"]
+    end
+
+    subgraph L1["L1 · Client Tier — React 18 + Vite + TanStack Query"]
+        subgraph L1_Child["Child Experience /child"]
+            CT["ChildTablet.tsx"]
+            CT_Talk["Talk · AAC board · ASL · TTS"]
+            CT_Learn["Learn · prompts · session_logs"]
+            CT_Play["Play · games"]
+            CT_Reg["Regulation mode"]
+            CT_Q["Offline queue · use-tablet-events"]
+            CT --> CT_Talk & CT_Learn & CT_Play & CT_Reg --> CT_Q
+        end
+        subgraph L1_Dash["Caregiver Dashboard"]
+            OV["Overview · SOS · crisis"]
+            CFG["Configuration · voice · board"]
+            ABC["AbcLog · ABC + recs"]
+            LOGS["Logs / analytics"]
+            VP["Visit Packet"]
+            THD["Therapist Dashboard"]
+            ADP["Adaptive Explainability"]
+        end
+        subgraph L1_Other["Onboarding & Auth"]
+            ONB["Onboarding /welcome"]
+            ASM["Skill Assessment"]
+            AUTH["Login · auxel_session cookie"]
+        end
+    end
+
+    subgraph L2["L2 · API Gateway — Express"]
+        subgraph L2_Auth["Auth & Children"]
+            A1["POST signup login logout"]
+            A2["GET me · children CRUD"]
+        end
+        subgraph L2_Events["Event Ingestion"]
+            E1["POST /api/tablet/events"]
+            E2["POST /api/behavior-events"]
+            E3["POST /api/session-logs"]
+        end
+        subgraph L2_Behavior["Behavior APIs"]
+            B1["GET patterns"]
+            B2["GET recommendations"]
+            B3["GET /api/behavior/journey"]
+            B4["POST care-plan apply"]
+            B5["POST intervention complete"]
+            B6["GET outcomes"]
+        end
+        subgraph L2_Other["Adaptive · Crisis · Voice"]
+            AD1["GET/POST /api/adaptive/*"]
+            C1["POST /api/crisis/sos"]
+            V1["POST /api/voice/speak"]
+        end
+    end
+
+    subgraph L3["L3 · Application Services — server/"]
+        STOR["storage.ts IStorage"]
+        ADE["adaptiveEngine.ts"]
+        BE3["behaviorPhase3.ts"]
+        BAS["behaviorAuditService.ts"]
+        BPC["behaviorPipelineCache.ts Redis"]
+        JE["journeyEngine.ts"]
+        CE["crisisEngine.ts"]
+        VTP["voiceTtsProxy.ts"]
+    end
+
+    subgraph L4["L4 · Domain Compute — shared/"]
+        subgraph L4_Behavior["Behavior Domain"]
+            PIPE["runBehaviorPipeline B1-B6"]
+            REG["PatternMatcherRegistry"]
+            AC["analyzeChild sync API"]
+            PM["computePatternMetrics"]
+            PD["detectBehaviorPatterns"]
+            INF["generateInferences R1-R7"]
+            IR["evaluateInterventionRecommendations"]
+            J5["buildLearnerJourneyResult"]
+            PAT["10 patternIds"]
+            CAT["10 interventionIds"]
+            GATES["4 progression gates"]
+            PM --> PIPE
+            REG --> PIPE
+            PD --> PIPE
+            PIPE --> AC
+            PIPE --> INF & IR
+            INF --> J5
+        end
+        subgraph L4_Adaptive["Adaptive Domain — not RL"]
+            RED["reducer.ts state vector"]
+            POL["8 ADAPTIVE_POLICY_RULES"]
+            LND["5 landscapes"]
+            UIC["uiContract → tablet"]
+            RED --> POL --> LND --> UIC
+        end
+    end
+
+    subgraph L5["L5 · Data Access — Drizzle ORM"]
+        DBA["IStorage · DatabaseStorage"]
+    end
+
+    subgraph L6["L6 · PostgreSQL"]
+        T1["behavior_events · tablet_events"]
+        T2["care_plan · outcomes · crisis"]
+        T3["skill_targets · skill_session_logs · learner_profile"]
+        T4["adaptive snapshots · audit"]
+    end
+
+    subgraph L7["L7 · External"]
+        VOICE["voice-service Coqui XTTS"]
+        REDIS["Redis sessions optional"]
+        MG["Mailgun email"]
+        FUTURE["Future wearables — not built"]
+    end
+
+    subgraph L8["L8 · Closed Loops & Outputs"]
+        LOOP["Events → Patterns → Recs → Care Plan → Complete → Outcomes"]
+        CRISIS["pattern_threshold · caregiver_sos · recommendation_neglect"]
+    end
+
+    Child --> CT
+    Caregiver --> OV & CFG & ABC
+    CT_Q --> E1
+    ABC --> E2
+    E1 & E2 --> STOR
+    B1 & B2 & B3 --> BE3
+    BE3 --> BPC --> PIPE
+    B4 --> BAS --> STOR
+    STOR --> DBA --> L6
+    E1 --> ADE --> L4_Adaptive
+    B1 --> AC
+    B2 --> BE3
+    B3 --> JE --> J5
+    CE --> CRISIS --> OV
+    IR --> LOOP --> OV & ABC
+    VTP --> VOICE
+    UIC -.-> CT
+    A1 --> REDIS
+
+    classDef actor fill:#1e293b,stroke:#0f172a,color:#fff
+    classDef client fill:#eff6ff,stroke:#2563eb
+    classDef api fill:#f0fdf4,stroke:#16a34a
+    classDef service fill:#ecfdf5,stroke:#059669
+    classDef engine fill:#e0e7ff,stroke:#4f46e5
+    classDef data fill:#fef3c7,stroke:#d97706
+    classDef external fill:#f3f4f6,stroke:#6b7280
+    classDef crisis fill:#fce7f3,stroke:#db2777
+
+    class Child,Caregiver,Therapist,Clinician actor
+    class L1_Child,L1_Dash,L1_Other client
+    class L2_Auth,L2_Events,L2_Behavior,L2_Other api
+    class STOR,ADE,BE3,JE,CE,VTP service
+    class L4_Behavior,L4_Adaptive engine
+    class L5,L6 data
+    class VOICE,REDIS,MG external
+    class CRISIS,LOOP crisis

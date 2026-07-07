@@ -1,0 +1,373 @@
+import type { AnalyticsConfig } from "./analytics/config";
+import type { Inference, Insight } from "./analytics/types";
+import type { PatternDetectionMetrics } from "./patternDetection";
+import type { LearnerProfile } from "./journey/types";
+import type { SkillStateMap } from "./journey/skillState";
+
+export type InferenceContext = {
+  insights: Insight[];
+  metrics: PatternDetectionMetrics;
+  config: AnalyticsConfig;
+  learnerProfile: LearnerProfile | null;
+  skillState: SkillStateMap;
+  promptLevelDistribution?: { full: number; partial: number; independent: number };
+};
+
+export type InferenceRule = {
+  id: string;
+  enabled: boolean;
+  when: (ctx: InferenceContext) => boolean;
+  build: (ctx: InferenceContext) => Inference;
+};
+
+function findInsight(ctx: InferenceContext, patternId: Insight["patternId"]): Insight | undefined {
+  return ctx.insights.find((i) => i.patternId === patternId);
+}
+
+function findAllInsights(ctx: InferenceContext, patternId: Insight["patternId"]): Insight[] {
+  return ctx.insights.filter((i) => i.patternId === patternId);
+}
+
+function dominantAntecedent(ctx: InferenceContext): string | null {
+  const correlations = findAllInsights(ctx, "A_B_HIGH_CORRELATION").concat(
+    findAllInsights(ctx, "A_B_HIGH_CORRELATION_ESCALATING"),
+  );
+  if (correlations.length === 0) return null;
+  const first = correlations[0]?.evidence.antecedents?.[0];
+  return first ?? correlations[0]?.evidence.sampleLabels?.[0] ?? null;
+}
+
+function profileDeferredNote(ctx: InferenceContext): string[] {
+  return ctx.learnerProfile == null ? ["PROFILE_INCOMPLETE: personalization deferred"] : [];
+}
+
+/** R1 — safety */
+const ruleR1: InferenceRule = {
+  id: "R1",
+  enabled: true,
+  when: (ctx) => {
+    const rs = ctx.metrics.recoveryStats;
+    return (
+      findInsight(ctx, "SEVERITY_RISING") != null &&
+      rs != null &&
+      rs.recoveryRate < 0.3
+    );
+  },
+  build: (ctx) => {
+    const profile = ctx.learnerProfile;
+    const ant = dominantAntecedent(ctx);
+    const rs = ctx.metrics.recoveryStats!;
+    const rationale = [
+      `Recovery rate ${(rs.recoveryRate * 100).toFixed(0)}% with rising high-severity rate.`,
+      ...(rs.recoveryConfidenceRationale ? [rs.recoveryConfidenceRationale] : []),
+      ...profileDeferredNote(ctx),
+    ];
+    let priority: Inference["priority"] = 1;
+    const suggestedActions = ["Schedule an immediate clinical review of recent high-severity episodes."];
+
+    if (profile && ant && profile.highAversionTriggers.includes(ant)) {
+      priority = 0;
+      rationale.push(`Dominant antecedent "${ant}" is in known high-aversion triggers.`);
+      if (profile.regulationStrategies.length > 0) {
+        suggestedActions.push(
+          ...profile.regulationStrategies.map((s) => `Offer regulation strategy: ${s}`),
+        );
+      }
+    } else if (profile && profile.regulationStrategies.length > 0) {
+      suggestedActions.push(
+        ...profile.regulationStrategies.slice(0, 2).map((s) => `Consider: ${s}`),
+      );
+    }
+
+    return {
+      priority,
+      summary: "High-severity trend with low communication recovery — review urgently",
+      rationale,
+      suggestedActions,
+      confirmed: false,
+      ruleId: "R1",
+    };
+  },
+};
+
+/** R2 — antecedent audit */
+const ruleR2: InferenceRule = {
+  id: "R2",
+  enabled: true,
+  when: (ctx) => {
+    const loops = findAllInsights(ctx, "A_B_HIGH_CORRELATION").concat(
+      findAllInsights(ctx, "A_B_HIGH_CORRELATION_ESCALATING"),
+    );
+    const antecedents = new Set<string>();
+    for (const p of loops) {
+      for (const a of p.evidence.antecedents ?? p.evidence.sampleLabels ?? []) {
+        if (a) antecedents.add(a);
+      }
+    }
+    return antecedents.size >= 3;
+  },
+  build: (ctx) => {
+    const profile = ctx.learnerProfile;
+    const loops = findAllInsights(ctx, "A_B_HIGH_CORRELATION").concat(
+      findAllInsights(ctx, "A_B_HIGH_CORRELATION_ESCALATING"),
+    );
+    const antecedents = [
+      ...Array.from(
+        new Set(
+          loops.flatMap((p) => p.evidence.antecedents ?? p.evidence.sampleLabels ?? []),
+        ),
+      ),
+    ];
+    const tags: string[] = [];
+    const suggestedActions = [`Review antecedent patterns: ${antecedents.slice(0, 5).join(", ")}`];
+
+    if (profile) {
+      for (const a of antecedents) {
+        if (!profile.knownDifficultyContexts.includes(a)) {
+          tags.push("NEW_AVERSION_CANDIDATE");
+          suggestedActions.push(`Novel trigger candidate: "${a}" — add to difficulty contexts after review.`);
+        } else {
+          tags.push("INTERVENTION_OVERDUE");
+          suggestedActions.push(`Known trigger "${a}" still correlating — verify intervention fidelity.`);
+        }
+      }
+    }
+
+    return {
+      priority: 2,
+      summary: "Multiple antecedent correlations detected — antecedent audit recommended",
+      rationale: [
+        `${antecedents.length} distinct antecedents correlate with behavior in this window.`,
+        ...profileDeferredNote(ctx),
+      ],
+      suggestedActions,
+      tags: tags.length ? tags : undefined,
+      confirmed: false,
+      ruleId: "R2",
+    };
+  },
+};
+
+/** R3 — engagement gap */
+const ruleR3: InferenceRule = {
+  id: "R3",
+  enabled: true,
+  when: (ctx) => {
+    const gap = findInsight(ctx, "ENGAGEMENT_GAP");
+    return gap != null && gap.evidence.nearMissLookback !== true;
+  },
+  build: (ctx) => {
+    const dist = ctx.promptLevelDistribution;
+    const allFull =
+      dist != null && dist.full > 0 && dist.partial === 0 && dist.independent === 0;
+
+    if (allFull) {
+      return {
+        priority: 2,
+        summary: "Communication gap with full-prompt dependency — prompt fading may be stalled",
+        rationale: [
+          "No tablet communication in window; recent taps all used full prompt level.",
+          ...profileDeferredNote(ctx),
+        ],
+        suggestedActions: [
+          "Review communication schedule and prompt-fading plan with your clinical team.",
+        ],
+        tags: ["PROMPT_DEPENDENCY_STALLED"],
+        confirmed: false,
+        ruleId: "R3",
+      };
+    }
+
+    return {
+      priority: 2,
+      summary: "ABC logged without tablet communication — review communication schedule",
+      rationale: ["Behavior data exists but no communication taps in the analysis window.", ...profileDeferredNote(ctx)],
+      suggestedActions: ["Review daily communication opportunities and tablet access."],
+      confirmed: false,
+      ruleId: "R3",
+    };
+  },
+};
+
+/** R4 — context tags */
+const ruleR4: InferenceRule = {
+  id: "R4",
+  enabled: true,
+  when: (ctx) => findAllInsights(ctx, "HIGH_CONTEXT_TAG_LOAD").length >= 2,
+  build: (ctx) => {
+    const tags = findAllInsights(ctx, "HIGH_CONTEXT_TAG_LOAD").flatMap(
+      (p) => p.evidence.sampleLabels ?? [],
+    );
+    return {
+      priority: 2,
+      summary: "Multiple high-intensity context signals active",
+      rationale: [`${tags.length} context tags linked to high-severity entries.`],
+      suggestedActions: tags.map((t) => `Review environment around "${t}" contexts.`),
+      confirmed: false,
+      ruleId: "R4",
+    };
+  },
+};
+
+/**
+ * R5 — reinforcer satiation heuristic.
+ * Guard: if ABC volume also dropped ≥30%, decline likely reflects reduced exposure (illness, holiday, etc.).
+ * See CF-6.
+ */
+const ruleR5: InferenceRule = {
+  id: "R5",
+  enabled: false,
+  when: (ctx) => {
+    const recent = ctx.metrics.recentAvgCommunicationsPerDay;
+    const prior = ctx.metrics.priorAvgCommunicationsPerDay;
+    if (recent == null || prior == null || prior <= 0) return false;
+
+    const commDecline = (prior - recent) / prior;
+    const abcDecline =
+      ctx.metrics.priorAbcEventCount > 0 &&
+      ctx.metrics.recentAbcEventCount / ctx.metrics.priorAbcEventCount <
+        ctx.config.reinforcerSatiationAbcDeclineRatio;
+
+    return (
+      commDecline > ctx.config.reinforcerSatiationCommDeclineThreshold &&
+      !abcDecline &&
+      prior >= 1
+    );
+  },
+  build: (ctx) => {
+    const profile = ctx.learnerProfile;
+    const used = new Set<string>();
+    const unused =
+      profile?.reinforcerCategories.filter((c) => {
+        if (used.has(c)) return false;
+        return true;
+      }) ?? [];
+
+    return {
+      priority: 3,
+      summary: "Possible reinforcer satiation or motivating operation shift",
+      rationale: [
+        "Communication frequency declined >30% week-over-week while ABC logging remained stable.",
+        ...profileDeferredNote(ctx),
+      ],
+      suggestedActions: profile
+        ? [
+            "Conduct preference reassessment.",
+            ...unused.slice(0, 2).map((c) => `Try reinforcer category not used this window: ${c}`),
+          ]
+        : ["Conduct preference reassessment with your clinical team."],
+      confirmed: false,
+      ruleId: "R5",
+    };
+  },
+};
+
+/** R6 — prompt fading opportunity */
+const ruleR6: InferenceRule = {
+  id: "R6",
+  enabled: false,
+  when: (ctx) => {
+    if (ctx.skillState.size === 0) return false;
+    for (const state of Array.from(ctx.skillState.values())) {
+      if (state.consecutivePartialSessions >= 5) return true;
+    }
+    return false;
+  },
+  build: (ctx) => {
+    let target: { label: string; count: number } | null = null;
+    for (const state of Array.from(ctx.skillState.values())) {
+      if (state.consecutivePartialSessions >= 5) {
+        target = { label: state.label, count: state.consecutivePartialSessions };
+        break;
+      }
+    }
+    return {
+      priority: 2,
+      summary: "Prompt fading opportunity — partial prompts sustained across sessions",
+      rationale: [
+        `${target?.count ?? 5}+ consecutive sessions at partial prompt on "${target?.label ?? "target"}".`,
+      ],
+      suggestedActions: [
+        `Probe independence: partial → gesture → independent for "${target?.label ?? "target"}".`,
+      ],
+      confirmed: false,
+      ruleId: "R6",
+    };
+  },
+};
+
+/** R7 — generalization readiness */
+const ruleR7: InferenceRule = {
+  id: "R7",
+  enabled: false,
+  when: (ctx) => {
+    if (ctx.learnerProfile == null) return false;
+    for (const state of Array.from(ctx.skillState.values())) {
+      if (state.masteryMet && state.generalizationTrialCount < 3 && state.allKnownSettings) {
+        return true;
+      }
+    }
+    return false;
+  },
+  build: (ctx) => {
+    const profile = ctx.learnerProfile!;
+    const settings = profile.availableSettings.slice(0, 2);
+    return {
+      priority: 2,
+      summary: "Generalization probe warranted for mastered skill in familiar settings only",
+      rationale: ["Skill mastery met in known settings; novel setting trials not yet logged."],
+      suggestedActions: settings.map((s) => `Plan generalization probe in: ${s}`),
+      confirmed: false,
+      ruleId: "R7",
+    };
+  },
+};
+
+export const INFERENCE_RULES: InferenceRule[] = [ruleR1, ruleR2, ruleR3, ruleR4, ruleR5, ruleR6, ruleR7];
+
+export function enableInferenceRulesPhase4b(rules: InferenceRule[] = INFERENCE_RULES): InferenceRule[] {
+  return rules.map((r) =>
+    r.id === "R5" || r.id === "R6" || r.id === "R7" ? { ...r, enabled: true } : r,
+  );
+}
+
+export function generateInferences(ctx: InferenceContext, rules: InferenceRule[] = INFERENCE_RULES): Inference[] {
+  const fired: Inference[] = [];
+
+  for (const rule of rules) {
+    if (!rule.enabled) continue;
+    try {
+      if (rule.when(ctx)) {
+        fired.push(rule.build(ctx));
+      }
+    } catch {
+      // skip malformed rule evaluation
+    }
+  }
+
+  const priorityZero = fired.filter((i) => i.priority === 0);
+  const rest = fired
+    .filter((i) => i.priority !== 0)
+    .sort((a, b) => a.priority - b.priority || (a.ruleId ?? "").localeCompare(b.ruleId ?? ""))
+    .slice(0, 3);
+
+  return [...priorityZero, ...rest];
+}
+
+export function computePromptLevelDistribution(
+  tabletEvents: { eventType: string; payload: Record<string, unknown>; occurredAt: unknown }[],
+  windowStartMs: number,
+  nowMs: number,
+): { full: number; partial: number; independent: number } {
+  const dist = { full: 0, partial: 0, independent: 0 };
+  for (const e of tabletEvents) {
+    if (e.eventType !== "communication_tap") continue;
+    const ms = new Date(String(e.occurredAt ?? "")).getTime();
+    if (!Number.isFinite(ms) || ms < windowStartMs || ms > nowMs) continue;
+    const level = String(e.payload?.promptLevel ?? "independent");
+    if (level === "full") dist.full += 1;
+    else if (level === "partial") dist.partial += 1;
+    else dist.independent += 1;
+  }
+  return dist;
+}

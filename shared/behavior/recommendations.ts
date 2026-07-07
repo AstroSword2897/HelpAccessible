@@ -1,10 +1,10 @@
 import { z } from "zod";
 import type { BehaviorEvent, TabletEvent } from "../schema";
 import { computeBehaviorPatterns, type BehaviorPatternSummary } from "../behaviorPatterns";
-import { detectBehaviorPatterns, computePatternMetrics } from "./patternDetection";
+import { runBehaviorPipeline } from "./engine/pipeline";
+import { behaviorEngineTraceSchema } from "./engine/types";
 import { detectedPatternSchema } from "./patternTaxonomy";
 import {
-  evaluateInterventionRecommendations,
   rankedInterventionSchema,
   suppressionEntrySchema,
   recommendationTraceStepSchema,
@@ -19,12 +19,13 @@ export const behaviorRecommendationsSchema = z.object({
   recommendations: z.array(rankedInterventionSchema),
   suppressed: z.array(suppressionEntrySchema),
   trace: z.array(recommendationTraceStepSchema),
-  /** Snapshot metrics used for deterministic replay/debug. */
   metricsDigest: z.object({
     abcEventCount: z.number().int().nonnegative(),
     tabletEventCount: z.number().int().nonnegative(),
     patternCount: z.number().int().nonnegative(),
   }),
+  /** Present when requested via ?trace=1 or includeEngineTrace */
+  engineTrace: behaviorEngineTraceSchema.optional(),
 });
 
 export type BehaviorRecommendations = z.infer<typeof behaviorRecommendationsSchema>;
@@ -36,44 +37,34 @@ export function computeBehaviorRecommendations(input: {
   windowDays?: number;
   now?: Date;
   engineContext?: RecommendationEngineContext;
+  includeEngineTrace?: boolean;
+  usePatternRegistry?: boolean;
+  applyOutcomeFeedback?: boolean;
 }): BehaviorRecommendations {
-  const windowDays = input.windowDays ?? 28;
-  const now = input.now ?? new Date();
-
-  const metrics = computePatternMetrics({
+  const pipelineResult = runBehaviorPipeline({
+    childId: input.childId,
     behaviorEvents: input.behaviorEvents,
     tabletEvents: input.tabletEvents,
-    windowDays,
-    now,
-  });
-  const patterns = detectBehaviorPatterns(metrics);
-  const { recommendations, suppressed, trace } = evaluateInterventionRecommendations({
-    patterns,
-    context: { ...input.engineContext, now },
+    windowDays: input.windowDays,
+    now: input.now,
+    engineContext: input.engineContext,
+    usePatternRegistry: input.usePatternRegistry,
+    applyOutcomeFeedback: input.applyOutcomeFeedback,
   });
 
   return behaviorRecommendationsSchema.parse({
-    childId: input.childId,
-    computedAt: now.toISOString(),
-    windowDays,
-    patterns,
-    recommendations,
-    suppressed,
-    trace,
-    metricsDigest: {
-      abcEventCount: metrics.abcEventCount,
-      tabletEventCount:
-        input.tabletEvents.filter((e) => {
-          const ms = new Date(String(e.occurredAt ?? "")).getTime();
-          const start = now.getTime() - windowDays * 24 * 60 * 60 * 1000;
-          return Number.isFinite(ms) && ms >= start && ms <= now.getTime();
-        }).length,
-      patternCount: patterns.length,
-    },
+    childId: pipelineResult.childId,
+    computedAt: pipelineResult.computedAt,
+    windowDays: pipelineResult.windowDays,
+    patterns: pipelineResult.patterns,
+    recommendations: pipelineResult.recommendations,
+    suppressed: pipelineResult.suppressed,
+    trace: pipelineResult.recommendationTrace,
+    metricsDigest: pipelineResult.metricsDigest,
+    ...(input.includeEngineTrace ? { engineTrace: pipelineResult.engineTrace } : {}),
   });
 }
 
-/** Compose full pattern summary (analytics) + recommendations (action layer). */
 export function computeBehaviorActionModel(input: {
   childId: number;
   behaviorEvents: BehaviorEvent[];

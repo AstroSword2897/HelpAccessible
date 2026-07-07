@@ -2,12 +2,7 @@ import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
 import type { CrisisSeverity, CrisisTriggerType } from "@shared/schema";
 import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisisCopy";
 
-function appUrl(): string {
-  return (process.env.PUBLIC_APP_URL ?? process.env.APP_URL ?? "http://localhost:5000").replace(
-    /\/$/,
-    "",
-  );
-}
+import { getAppUrl } from "./appUrl";
 
 export async function sendTherapistInviteEmail(args: {
   to: string;
@@ -46,7 +41,7 @@ export async function sendCrisisAlertEmail(args: {
 
   const title = crisisEventTitle(args.triggerType, args.severity);
   const description = crisisEventDescription(args.triggerType, args.triggerPayload);
-  const dashboardUrl = `${appUrl()}/dashboard`;
+  const dashboardUrl = `${getAppUrl()}/dashboard`;
 
   const result = await sendMailgunMessage({
     from,

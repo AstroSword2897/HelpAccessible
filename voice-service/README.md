@@ -19,9 +19,38 @@ Then start this service and use **Speak → Server** mode on the tablet (after c
 
 ## Quick start (GPU machine)
 
+Coqui **TTS requires Python 3.11** (not 3.12+). From the repo root:
+
+```bash
+# 1. Python 3.11 (macOS Homebrew example)
+brew install python@3.11
+
+# 2. Virtualenv + dev tooling (ruff, mypy, pylint, radon, xenon)
+/opt/homebrew/bin/python3.11 -m venv .venv
+source .venv/bin/activate   # Windows: .venv\Scripts\activate
+pip install -U pip setuptools wheel
+pip install -r requirements-dev.txt
+
+# 3. Voice runtime (torch, Coqui TTS, FastAPI — multi-GB download on first run)
+pip install -r voice-service/requirements.txt
+
+# 4. Start service
+cd voice-service
+uvicorn main:app --host 0.0.0.0 --port 8080
+```
+
+Static analysis (from repo root, with venv active):
+
+```bash
+ruff check voice-service --fix && ruff format voice-service && mypy . \
+  && pylint voice-service/main.py && radon cc voice-service -s && xenon voice-service --max-absolute B
+```
+
+Legacy layout (venv inside `voice-service/` only):
+
 ```bash
 cd voice-service
-python -m venv .venv
+python3.11 -m venv .venv
 source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 uvicorn main:app --host 0.0.0.0 --port 8080

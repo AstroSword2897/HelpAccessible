@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { computeBehaviorPatterns } from "./behaviorPatterns";
 import { evaluateInterventionRecommendations } from "./behavior/interventionRules";
-import { detectBehaviorPatterns, computePatternMetrics } from "./behavior/patternDetection";
+import { computePatternMetrics, detectBehaviorPatterns } from "./behavior/patternDetection";
 import { computeBehaviorRecommendations } from "./behavior/recommendations";
 import type { BehaviorEvent, TabletEvent } from "./schema";
 
@@ -16,9 +16,22 @@ function abc(partial: Partial<BehaviorEvent> & Pick<BehaviorEvent, "id" | "occur
     severity: partial.severity ?? "medium",
     contextTags: partial.contextTags ?? [],
     notes: partial.notes ?? null,
+    durationMs: null,
+    endedAt: null,
+    settingFamiliarity: "known",
+    personFamiliarity: "known",
+    analysisPeriod: "intervention",
     createdAt: partial.occurredAt,
     ...partial,
   };
+}
+
+function priorPeriodAbc(partial: Partial<BehaviorEvent> & Pick<BehaviorEvent, "id">): BehaviorEvent {
+  return abc({
+    occurredAt: new Date(`2026-04-${String(10 + (partial.id % 10)).padStart(2, "0")}T10:00:00Z`),
+    severity: "medium",
+    ...partial,
+  });
 }
 
 function tablet(partial: Partial<TabletEvent> & Pick<TabletEvent, "id" | "eventType" | "occurredAt">): TabletEvent {
@@ -34,10 +47,15 @@ function tablet(partial: Partial<TabletEvent> & Pick<TabletEvent, "id" | "eventT
 describe("behavior pattern taxonomy", () => {
   it("emits stable pattern IDs instead of ad-hoc insight strings", () => {
     const behaviorEvents: BehaviorEvent[] = [
-      abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high", contextTags: ["noise"] }),
-      abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high", contextTags: ["noise"] }),
-      abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
-      abc({ id: 4, occurredAt: new Date("2026-05-20T10:00:00Z"), severity: "medium" }),
+      abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high", antecedent: "math", behavior: "leave" }),
+      abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high", antecedent: "math", behavior: "leave" }),
+      abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high", antecedent: "math", behavior: "leave" }),
+      abc({ id: 4, occurredAt: new Date("2026-05-12T10:00:00Z"), severity: "high" }),
+      abc({ id: 5, occurredAt: new Date("2026-05-11T10:00:00Z"), severity: "medium" }),
+      priorPeriodAbc({ id: 6, severity: "medium" }),
+      priorPeriodAbc({ id: 7, severity: "medium" }),
+      priorPeriodAbc({ id: 8, severity: "medium" }),
+      priorPeriodAbc({ id: 9, severity: "high" }),
     ];
 
     const summary = computeBehaviorPatterns({
@@ -47,7 +65,7 @@ describe("behavior pattern taxonomy", () => {
       now: NOW,
     });
 
-    expect(summary.detectedPatterns.some((p) => p.patternId === "A_B_ESCAPE_LOOP_ESCALATING")).toBe(true);
+    expect(summary.detectedPatterns.some((p) => p.patternId === "A_B_HIGH_CORRELATION_ESCALATING")).toBe(true);
     expect(summary.detectedPatterns.some((p) => p.patternId === "SEVERITY_RISING")).toBe(true);
     expect(summary.insights.every((i) => i.id === i.patternId)).toBe(true);
     expect(summary.insights.some((i) => i.id === "severity-rising")).toBe(false);
@@ -81,6 +99,12 @@ describe("intervention rule engine", () => {
         abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" }),
         abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high" }),
         abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
+        abc({ id: 4, occurredAt: new Date("2026-05-12T10:00:00Z"), severity: "high" }),
+        abc({ id: 5, occurredAt: new Date("2026-05-11T10:00:00Z"), severity: "medium" }),
+        priorPeriodAbc({ id: 6, severity: "medium" }),
+        priorPeriodAbc({ id: 7, severity: "medium" }),
+        priorPeriodAbc({ id: 8, severity: "medium" }),
+        priorPeriodAbc({ id: 9, severity: "high" }),
       ],
       tabletEvents: [],
       now: NOW,
@@ -104,6 +128,12 @@ describe("intervention rule engine", () => {
         abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" }),
         abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high" }),
         abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
+        abc({ id: 4, occurredAt: new Date("2026-05-12T10:00:00Z"), severity: "high" }),
+        abc({ id: 5, occurredAt: new Date("2026-05-11T10:00:00Z"), severity: "medium" }),
+        priorPeriodAbc({ id: 6, severity: "medium" }),
+        priorPeriodAbc({ id: 7, severity: "medium" }),
+        priorPeriodAbc({ id: 8, severity: "medium" }),
+        priorPeriodAbc({ id: 9, severity: "high" }),
       ],
       tabletEvents: [],
       now: NOW,

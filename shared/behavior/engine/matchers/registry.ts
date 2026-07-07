@@ -1,0 +1,62 @@
+import type { BehaviorPatternId } from "../../patternTaxonomy";
+import { resolveConflictingPatterns } from "../../conflicts";
+import { mergeAnalyticsConfig } from "../../analytics/config";
+import { detectBehaviorPatterns } from "../../patternDetection";
+import type { PatternDetectionMetrics } from "../../patternDetection";
+import type { DetectedPattern } from "../../patternTaxonomy";
+import { matchAbCorrelation } from "./abCorrelation";
+import { engagementGapMatcher } from "./engagementGap";
+import { lowRecoveryRateMatcher } from "./lowRecoveryRate";
+import { severityRisingMatcher } from "./severityRising";
+import type { PatternMatcher } from "./types";
+
+const REGISTRY_MATCHERS: PatternMatcher[] = [
+  severityRisingMatcher,
+  lowRecoveryRateMatcher,
+  engagementGapMatcher,
+];
+
+export const REGISTRY_PATTERN_IDS = new Set<BehaviorPatternId>([
+  "SEVERITY_RISING",
+  "A_B_HIGH_CORRELATION",
+  "A_B_HIGH_CORRELATION_ESCALATING",
+  "LOW_RECOVERY_RATE",
+  "ENGAGEMENT_GAP",
+]);
+
+export function getPatternMatcherRegistry(): Map<BehaviorPatternId, PatternMatcher> {
+  const map = new Map<BehaviorPatternId, PatternMatcher>();
+  for (const matcher of REGISTRY_MATCHERS) {
+    map.set(matcher.id, matcher);
+  }
+  return map;
+}
+
+export function detectPatternsWithRegistry(
+  metrics: PatternDetectionMetrics,
+  configInput?: Parameters<typeof mergeAnalyticsConfig>[0],
+  useRegistry = true,
+): DetectedPattern[] {
+  if (!useRegistry) {
+    return detectBehaviorPatterns(metrics, configInput);
+  }
+
+  const config = mergeAnalyticsConfig({ windowDays: metrics.windowDays, ...configInput });
+  const registryPatterns: DetectedPattern[] = [];
+
+  const severity = severityRisingMatcher.match(metrics, config);
+  if (severity) registryPatterns.push(severity);
+
+  registryPatterns.push(...matchAbCorrelation(metrics, config));
+
+  const recovery = lowRecoveryRateMatcher.match(metrics, config);
+  if (recovery) registryPatterns.push(recovery);
+
+  const engagement = engagementGapMatcher.match(metrics, config);
+  if (engagement) registryPatterns.push(engagement);
+
+  const legacy = detectBehaviorPatterns(metrics, configInput);
+  const legacyFiltered = legacy.filter((p) => !REGISTRY_PATTERN_IDS.has(p.patternId));
+
+  return resolveConflictingPatterns([...registryPatterns, ...legacyFiltered]).slice(0, 10);
+}

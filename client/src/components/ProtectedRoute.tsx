@@ -35,7 +35,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   // Enforce completion of the guided first-run flow before letting caregivers into the main app.
   const onboardingComplete =
-    typeof window !== "undefined" && window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1";
+    (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
   const isWelcomeRoute = location === "/welcome";
 
   if (!isWelcomeRoute) {

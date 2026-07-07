@@ -15,6 +15,7 @@ export const applyRecommendationsBodySchema = z
   .object({
     childId: z.number().int().positive().optional(),
     recommendationRanks: z.array(z.number().int().positive()).min(1).max(6).optional(),
+    idempotencyKey: z.string().min(8).max(128).optional(),
   })
   .strict();
 

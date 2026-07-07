@@ -52,6 +52,9 @@ describe("ChildTablet user flows (functional)", () => {
     server.use(
       http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
       http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+      http.post("/api/tablet/events", async () =>
+        HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
+      ),
       http.post("/api/session-logs", async ({ request }) => {
         const body = await request.json();
         const row = { body, at: new Date().toISOString() };
@@ -111,6 +114,9 @@ describe("ChildTablet user flows (functional)", () => {
     server.use(
       http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
       http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+      http.post("/api/tablet/events", async () =>
+        HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
+      ),
       http.post("/api/session-logs", async ({ request }) => {
         const body = await request.json();
         const row = { body, at: new Date().toISOString() };
@@ -140,7 +146,7 @@ describe("ChildTablet user flows (functional)", () => {
     fireEvent.click(screen.getByRole("button", { name: /learn/i }));
 
     await waitFor(() => {
-      expect(screen.getByText(/learn is locked/i)).toBeInTheDocument();
+      expect(screen.getByText(/lessons unlock after assessment/i)).toBeInTheDocument();
     });
     expect(screen.getByRole("link", { name: /skill assessment/i })).toHaveAttribute("href", "/assessment");
 

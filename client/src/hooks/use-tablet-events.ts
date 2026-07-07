@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@shared/routes";
-import { apiFetch } from "@/lib/apiFetch";
+import { apiFetch, ApiError } from "@/lib/apiFetch";
 import type { TabletEventType } from "@shared/schema";
 
 type PendingTabletEvent = {
@@ -13,6 +13,7 @@ type PendingTabletEvent = {
 const STORAGE_KEY = "auxel_tablet_event_queue_v1";
 const MAX_QUEUE = 300;
 const FLUSH_MAX_BATCH = 25;
+const MAX_FLUSH_FAILURES = 8;
 
 function safeParseQueue(raw: string | null): PendingTabletEvent[] {
   if (!raw) return [];
@@ -31,19 +32,29 @@ function uuid(): string {
 
 export function useTabletEvents(childId: number | null) {
   const [queuedCount, setQueuedCount] = useState(0);
+  const [syncPending, setSyncPending] = useState(false);
   const flushingRef = useRef(false);
+  const flushFailuresRef = useRef(0);
 
   const enabled = childId != null;
 
   const readQueue = () => {
     if (typeof window === "undefined") return [] as PendingTabletEvent[];
-    return safeParseQueue(window.localStorage.getItem(STORAGE_KEY));
+    try {
+      return safeParseQueue(window.localStorage.getItem(STORAGE_KEY));
+    } catch {
+      return [] as PendingTabletEvent[];
+    }
   };
 
   const writeQueue = (next: PendingTabletEvent[]) => {
     if (typeof window === "undefined") return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, MAX_QUEUE)));
-    setQueuedCount(next.length);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, MAX_QUEUE)));
+      setQueuedCount(next.length);
+    } catch {
+      // localStorage unavailable in restricted browsers (e.g. Safari private mode)
+    }
   };
 
   useEffect(() => {
@@ -70,48 +81,60 @@ export function useTabletEvents(childId: number | null) {
   async function flushOnce(): Promise<void> {
     if (!enabled) return;
     if (flushingRef.current) return;
+    if (flushFailuresRef.current >= MAX_FLUSH_FAILURES) return;
+
     flushingRef.current = true;
+    setSyncPending(true);
     try {
       const q = readQueue();
       if (q.length === 0) return;
       const batch = q.slice(0, FLUSH_MAX_BATCH);
 
-      // Convert occurredAt back to Date for zod/drizzle date schema.
-      const events = batch.map((e) => ({
-        clientEventId: e.clientEventId,
-        eventType: e.eventType,
-        payload: e.payload,
-        occurredAt: new Date(e.occurredAt),
-      }));
+      const body = api.tabletEvents.ingest.input.parse({
+        childId,
+        events: batch.map((e) => ({
+          clientEventId: e.clientEventId,
+          eventType: e.eventType,
+          payload: e.payload,
+          occurredAt: e.occurredAt,
+        })),
+      });
 
       await apiFetch(api.tabletEvents.ingest.path, {
         method: api.tabletEvents.ingest.method,
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ childId, events }),
+        body: JSON.stringify(body),
         on401: "redirect",
       });
 
-      // Remove sent batch (server dedupes by clientEventId, but we don't want endless resends).
+      flushFailuresRef.current = 0;
       const remaining = q.slice(batch.length);
       writeQueue(remaining);
+    } catch (err) {
+      flushFailuresRef.current += 1;
+      const message = err instanceof ApiError ? err.message : "Tablet sync failed";
+      if (import.meta.env.DEV) {
+        console.warn("[tablet-events] flush failed:", message);
+      }
     } finally {
       flushingRef.current = false;
+      setSyncPending(readQueue().length > 0);
     }
   }
 
   useEffect(() => {
     if (!enabled) return;
 
-    // Periodic flush
     const id = window.setInterval(() => {
       void flushOnce();
     }, 2000);
 
-    // Flush on regain network
-    const onOnline = () => void flushOnce();
+    const onOnline = () => {
+      flushFailuresRef.current = 0;
+      void flushOnce();
+    };
     window.addEventListener("online", onOnline);
 
-    // Flush when tab becomes visible
     const onVisibility = () => {
       if (document.visibilityState === "visible") void flushOnce();
     };
@@ -128,6 +151,6 @@ export function useTabletEvents(childId: number | null) {
     enqueue,
     flushOnce,
     queuedCount,
+    syncPending,
   };
 }
-

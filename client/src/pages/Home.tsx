@@ -20,7 +20,7 @@ const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 export default function Home() {
   const { user, isLoading, logout, children } = useAuth();
   const onboardingComplete =
-    typeof window !== "undefined" && window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1";
+    (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
   const canOpenDashboard = onboardingComplete && children.length > 0;
 
   return (

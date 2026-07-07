@@ -290,7 +290,9 @@ For each `(pattern, rule)` tuple:
 
 #### `GET /api/behavior/recommendations`
 
-Query: `childId?`, `windowDays?` (default 28).
+Query: `childId?`, `windowDays?` (default 28), `trace?` (`1` includes `engineTrace` with BCBA-readable summary, evidence metadata, and stage timings).
+
+Evidence map: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md). PR checklist: [`.github/PULL_REQUEST_TEMPLATE/behavior-engine.md`](.github/PULL_REQUEST_TEMPLATE/behavior-engine.md).
 
 Response (`behaviorRecommendationsSchema`):
 
@@ -312,9 +314,12 @@ Response (`behaviorRecommendationsSchema`):
   }],
   "suppressed": [{ "interventionId": "START_SHORT_LEARN_LESSON", "reason": "contraindication", "detail": "..." }],
   "trace": [ "... global evaluation log ..." ],
-  "metricsDigest": { "abcEventCount": 5, "tabletEventCount": 12, "patternCount": 2 }
+  "metricsDigest": { "abcEventCount": 5, "tabletEventCount": 12, "patternCount": 2 },
+  "engineTrace": { "humanSummary": "...", "clinicianReviewRequired": false, "patternSteps": [], "recommendationSteps": [], "stageDurationsMs": { "total": 12 } }
 }
 ```
+
+`engineTrace` is included only when `?trace=1`.
 
 **No LLM on this path.** `POST /api/assessment/analyze` → `aiSummary` is a separate caregiver narrative feature.
 
@@ -426,16 +431,18 @@ See migrations `013`–`015`, `shared/behavior/carePlanPatch.ts`, `POST /api/car
 | Therapist invite + read-only APIs | `POST/GET/DELETE /api/therapist/invites`, `GET /api/therapist/children/:id/*` |
 | Crisis engine | `server/crisisEngine.ts` — pattern threshold, recommendation neglect, caregiver SOS |
 | Crisis lifecycle | `POST /api/crisis/sos`, `GET /api/crisis/events`, acknowledge / escalate / resolve |
+| Crisis hardening | Escalated-state SOS dedup; `deliverySummary` on events; resolve + compact banner; HTTP/UI tests (`server/crisisRoutes.test.ts`, `CrisisBanner.test.tsx`) |
 | UI | Overview SOS + crisis banner; Account therapist invite; `/dashboard/therapist` |
 
 Apply migrations before deploy: `npm run db:push` (or run `migrations/013`–`019` SQL).
 
-#### Phase 5 — Hardening (next)
+#### Phase 5 — Hardening (in progress)
 
 - Unit test **every row** in `PATTERN_INTERVENTION_MAP`
 - Integration: child A events never affect child B recommendations
 - Tablet dedupe: replay same `clientEventId` → patterns unchanged
 - Optional: cache pattern recompute keyed by `(childId, max(occurredAt))`
+- Crisis: shared delivery-status copy (`shared/behavior/crisisDeliveryCopy.ts`); SOS awaits `deliverCrisisAlert` before `deliverySummary` response
 
 #### Explicitly deferred (do not build yet)
 
@@ -645,6 +652,8 @@ Cookies: **httpOnly**, **SameSite=lax**, **Secure** when `NODE_ENV=production`.
 
 ## API behavior & limits
 
+- **Health probe:** `GET /health` → `{"status":"ok"}` (JSON). Registered before the SPA fallback in `server/index.ts` and `server/routes.ts`. Use this for load balancers — not `/` (which serves the React app).
+- **API namespace:** All JSON APIs live under `/api/*`. Unmatched `/api` paths return JSON 404, never SPA HTML. See `server/routing.test.ts`.
 - **Global:** `apiRateLimit` — **300 requests / minute / IP** on `/api/*`.
 - **Auth POSTs:** `authRateLimit` — **10 requests / 15 minutes / IP** on signup, login, forgot-password, verify-reset-otp, reset-password.
 - **Forgot password:** additionally **3 OTP emails / 10 minutes / email address** to limit abuse.
@@ -691,7 +700,8 @@ npm run test:watch
 # HTTP load (k6): see test/load/README.md — requires running server + session cookie
 ```
 
-- **~2800+ default tests** including **`shared/configExhaustive.test.ts`** and **`test/property/communication-board.property.test.ts`** (fast-check invariants).
+- **~2960+ default tests** including crisis HTTP/UI coverage (`server/crisisRoutes.test.ts`, `server/routing.test.ts`, `CrisisBanner.test.tsx`, `use-crisis-events.test.tsx`).
+- **`npm run verify:routes`** — quick regression for `/health` and `/api` JSON routing.
 - **`test/stress/`** — deterministic high iteration counts, **async concurrency** (`communication-board.concurrent.test.ts`), optional **heap** test (`communication-board.memory.test.ts` with `--expose-gc`). These complement but do **not** replace **k6** load tests.
 - **`test/load/k6-session-logs.js`** — optional **parallel HTTP** load against `POST /api/session-logs` (see `test/load/README.md`).
 - **`client/src/pages/child/ChildTablet.functional.test.tsx`** — RTL + MSW; writes **`test-results/frontend-functional-flow.jsonl`** (gitignored).
@@ -760,10 +770,11 @@ HelpAccessible/
 npm run dev        # Dev server + Vite (see package.json for PORT)
 npm run check      # TypeScript
 npm test           # Full Vitest suite
+npm run verify:routes  # /health + /api routing regression
 npm run test:watch
 npm run db:push    # Push Drizzle schema to Postgres
-npm run build      # Production bundle
-npm start          # Run production build (see package.json)
+npm run build      # Production bundle (client + server)
+npm start          # Rebuilds via prestart, then runs dist/index.cjs
 ```
 
 ---
@@ -772,8 +783,10 @@ npm start          # Run production build (see package.json)
 
 | Symptom | What to check |
 | --------|---------------|
+| **`/health` or `/api` returns HTML** | Stale production bundle or wrong process on the port. Run `npx kill-port 3000 && npm run build && npm start`, then `curl -i http://localhost:3000/health` — expect `Content-Type: application/json`. `npm start` runs `prestart` (rebuild) automatically. |
 | **“Failed to fetch”** | `npm run dev` running; correct origin; no mixed-content blocking HTTPS API from HTTP page. |
 | **Port in use** | `PORT=5001 npm run dev` (or any free port). |
+| **localhost refused to connect** | No server running — start `npm run dev` or `npm start` and keep the terminal open. |
 | **DB errors** | `DATABASE_URL` correct; database reachable; `npm run db:push` run once. |
 | **Redirect to `/login`** | Session expired or cookie blocked; sign in again. |
 | **401 spam in logs when logged out** | Expected for `/api/auth/me` — client treats as signed-out; see INTEGRATION. |
@@ -784,8 +797,17 @@ npm start          # Run production build (see package.json)
 ## Production build & run
 
 ```bash
-npm run build
-npm start
+npm start          # prestart runs npm run build, then node dist/index.cjs
+# or explicitly:
+npm run build && NODE_ENV=production node dist/index.cjs
+```
+
+**Verify routing after deploy:**
+
+```bash
+curl -i http://localhost:3000/health    # 200 application/json
+curl -i http://localhost:3000/api         # 404 application/json (not HTML)
+curl -i http://localhost:3000/            # 200 text/html (SPA)
 ```
 
 Serve behind HTTPS termination at your reverse proxy; set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Configure **`PUBLIC_APP_URL`** for correct password-reset links.
@@ -798,4 +820,4 @@ MIT (see **package.json** / repository policy).
 
 ---
 
-*Last expanded: behavioral closed-loop roadmap, event/pattern/recommendation architecture, and contributor execution guide.*
+*Last expanded: crisis module hardening, `/health` routing contract, behavioral closed-loop roadmap, and contributor execution guide.*

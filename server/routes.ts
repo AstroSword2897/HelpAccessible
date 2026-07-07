@@ -35,7 +35,7 @@ import {
 } from "./mail/service";
 import { ensureTemporaryEmergencyAccount } from "./temporaryEmergencyAccount";
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
-import { computeBehaviorRecommendations } from "@shared/behavior/recommendations";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
   carePlanPatchFromRecommendations,
   toCarePlanItemSnapshot,
@@ -55,8 +55,10 @@ import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/int
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents } from "./behaviorPhase3";
-import { registerPhase4Routes, runCrisisEvaluationForChild, runCrisisSweep } from "./registerPhase4Routes";
+import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "./behaviorPhase3";
+import { applyRecommendationsWithAudit } from "./behaviorAuditService";
+import { assessLearnerJourney } from "./journeyEngine";
+import { registerPhase4Routes, runCrisisEvaluationForChildWithDelivery, runCrisisSweep } from "./registerPhase4Routes";
 import { requireCaregiver } from "./phase4Middleware";
 
 const SESSION_DAYS = 30;
@@ -209,6 +211,11 @@ function setSessionCookie(res: Response, token: string, cookieName: string): voi
 }
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
+  // Load balancers / probes — register before session and SPA fallback.
+  app.get("/health", (_req, res) => {
+    res.json({ status: "ok" });
+  });
+
   const sessionStore = getRuntimeSessionStore();
   const mailAdapter = createMailgunReceivingAdapter();
   // Security gate: emergency password reset hook must never run in production.
@@ -1055,6 +1062,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         childId,
       }));
       const result = await storage.ingestTabletEvents(childId, events);
+      runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
+        console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),
+      );
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -1123,7 +1133,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const row = await storage.createBehaviorEvent({
         ...input,
         childId,
-        contextTags: input.contextTags ?? [],
+        contextTags: normalizeTagsForStorage(input.contextTags ?? []),
         notes: input.notes ?? null,
         occurredAt: input.occurredAt as any,
       });
@@ -1148,7 +1158,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         // Do not fail ABC logging if adaptive update fails.
       }
 
-      runCrisisEvaluationForChild(storage, childId).catch((e) =>
+      runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
         console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
       );
 
@@ -1206,10 +1216,36 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
-      const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays);
+      const includeTrace = parsed?.success && parsed.data?.trace === "1";
+      const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays, {
+        includeEngineTrace: includeTrace,
+      });
       res.json(recommendations);
     } catch (err) {
       console.error("[behavior/recommendations]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorJourney.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.behaviorJourney.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({
+          message: parsed.error.errors[0]?.message ?? "Invalid query",
+        });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed?.success ? (parsed.data?.windowDays ?? 28) : 28;
+      const result = await assessLearnerJourney(storage, childId, { windowDays });
+      res.json(result);
+    } catch (err) {
+      console.error("[behavior/journey]", err);
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -1256,25 +1292,38 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(400).json({ message: patchResult.error.code });
       }
 
-      const inserted =
-        patchResult.value.append.length > 0
-          ? await storage.appendCarePlanItems(childId, patchResult.value.append)
-          : [];
-
       const [abcEvents] = await Promise.all([
         storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
       ]);
 
-      storage
-        .insertOutcomeSnapshot(childId, {
-          windowDays: 28,
-          patternIds: recs.patterns.map((p) => p.patternId),
-          severityCounts: severityCountsFromAbcEvents(abcEvents),
-          abcEventCount: recs.metricsDigest.abcEventCount,
-          recommendationIds: recs.recommendations.map((r) => r.interventionId),
-          adherence7d: null,
-        })
-        .catch((e) => console.error("[apply-recommendations] snapshot failed", e));
+      let inserted: import("@shared/schema").CarePlanItem[] = [];
+      if (patchResult.value.append.length > 0) {
+        const auditResult = await applyRecommendationsWithAudit(storage, {
+          childId,
+          items: patchResult.value.append,
+          snapshot: {
+            windowDays: 28,
+            patternIds: recs.patterns.map((p) => p.patternId),
+            severityCounts: severityCountsFromAbcEvents(abcEvents),
+            abcEventCount: recs.metricsDigest.abcEventCount,
+            recommendationIds: recs.recommendations.map((r) => r.interventionId),
+            adherence7d: null,
+          },
+          idempotencyKey: buildRecommendationsIdempotencyKey(
+            childId,
+            recs,
+            parsed.data.idempotencyKey,
+          ),
+        });
+
+        if (!auditResult.ok) {
+          if (auditResult.reason === "duplicate") {
+            return res.status(409).json({ message: "Duplicate idempotency key" });
+          }
+          throw auditResult.error;
+        }
+        inserted = auditResult.inserted;
+      }
 
       return res.json(
         applyRecommendationsResponseSchema.parse({
@@ -1684,6 +1733,14 @@ Respond with a JSON object only: { "summary": "2-4 sentences", "suggestedDomainS
   });
 
   registerPhase4Routes(app, storage);
+
+  // Unmatched API paths return JSON 404 (never SPA HTML).
+  app.get("/api", (_req, res) => {
+    res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
+  });
+  app.use("/api", (_req, res) => {
+    res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
+  });
 
   return httpServer;
 }
