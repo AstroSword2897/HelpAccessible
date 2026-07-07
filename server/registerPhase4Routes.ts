@@ -519,7 +519,11 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       },
     });
 
-    deliverCrisisAlert(event, storage).catch((e) => console.error("[sos] alert delivery", e));
+    try {
+      await deliverCrisisAlert(event, storage);
+    } catch (e) {
+      console.error("[sos] alert delivery", e);
+    }
     runCrisisEvaluationForChild(storage, childId, "manual_sos").catch(() => {});
 
     const deliverySummary = await buildDeliverySummary(

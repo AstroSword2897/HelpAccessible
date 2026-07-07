@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
+import { crisisDeliveryStatusLine } from "@shared/behavior/crisisDeliveryCopy";
 import { useCrisisEvents, useCrisisTransition } from "@/hooks/use-crisis-events";
 import { useToast } from "@/hooks/use-toast";
 
@@ -8,21 +9,6 @@ const severityStyles: Record<string, string> = {
   urgent: "border-orange-500/60 bg-orange-500/15",
   critical: "border-red-600/70 bg-red-600/15",
 };
-
-function deliveryStatusLine(
-  summary?: { inApp: string; email: string },
-): string | null {
-  if (!summary) return null;
-  const parts: string[] = [];
-  if (summary.inApp === "delivered") parts.push("In-app: seen");
-  else parts.push("In-app: pending");
-  if (summary.email === "not_configured") parts.push("Email: not set up");
-  else if (summary.email === "delivered") parts.push("Email: sent");
-  else if (summary.email === "pending") parts.push("Email: sending…");
-  else if (summary.email === "failed" || summary.email === "failed_permanent")
-    parts.push("Email: could not send (will retry)");
-  return parts.join(" · ");
-}
 
 export function CrisisBanner({ childId }: { childId: number }) {
   const { data } = useCrisisEvents(childId);
@@ -47,7 +33,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
   if (open.length === 0) return null;
 
   const isCompact = primary.status === "acknowledged" || primary.status === "escalated";
-  const deliveryLine = deliveryStatusLine(primary.deliverySummary);
+  const deliveryLine = crisisDeliveryStatusLine(primary.deliverySummary);
 
   const resolveButton = (
     <button

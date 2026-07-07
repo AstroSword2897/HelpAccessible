@@ -8,6 +8,7 @@ import { MemoryStorage, resetStorageForTests } from "./storage";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import * as crisisAlerts from "./crisisAlerts";
 import * as behaviorPhase3 from "./behaviorPhase3";
+import * as crisisEmail from "./crisisEmail";
 
 type JsonRequest = {
   method: string;
@@ -128,6 +129,27 @@ describe("POST /api/crisis/sos", () => {
       expect(res.json.isDuplicate).toBe(false);
       expect(res.json.severity).toBe("urgent");
       expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalled();
+    });
+  });
+
+  it("returns deliverySummary with queued email after delivery rows are inserted", async () => {
+    vi.restoreAllMocks();
+    vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(201);
+      const summary = res.json.deliverySummary as { inApp: string; email: string };
+      expect(summary.inApp).toBe("pending");
+      // Rows exist after await deliverCrisisAlert (not not_configured); email may be delivered if send mock succeeds.
+      expect(summary.email).not.toBe("not_configured");
     });
   });
 

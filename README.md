@@ -442,7 +442,7 @@ Apply migrations before deploy: `npm run db:push` (or run `migrations/013`–`01
 - Integration: child A events never affect child B recommendations
 - Tablet dedupe: replay same `clientEventId` → patterns unchanged
 - Optional: cache pattern recompute keyed by `(childId, max(occurredAt))`
-- Crisis: shared delivery-status copy; await alert delivery before SOS `deliverySummary` response
+- Crisis: shared delivery-status copy (`shared/behavior/crisisDeliveryCopy.ts`); SOS awaits `deliverCrisisAlert` before `deliverySummary` response
 
 #### Explicitly deferred (do not build yet)
 

@@ -30,32 +30,7 @@ import {
 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { useState } from "react";
-
-function sosToastCopy(data: {
-  isDuplicate?: boolean;
-  deliverySummary?: { email?: string };
-}): { title: string; description: string } {
-  if (data.isDuplicate) {
-    return { title: "SOS already active", description: "An open alert is already on record for this child." };
-  }
-  const email = data.deliverySummary?.email;
-  if (email === "failed" || email === "failed_permanent") {
-    return {
-      title: "SOS recorded",
-      description: "Email could not be sent (will retry). Your alert is saved in the app.",
-    };
-  }
-  if (email === "not_configured") {
-    return {
-      title: "SOS recorded",
-      description: "Alert saved in the app. Add an email in settings for team notifications.",
-    };
-  }
-  return {
-    title: "SOS recorded",
-    description: "Notifying your team — check the banner for status.",
-  };
-}
+import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 
 export default function Overview() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
@@ -281,7 +256,7 @@ export default function Overview() {
                   },
                   {
                     onSuccess: (data) => {
-                      const copy = sosToastCopy(data as Parameters<typeof sosToastCopy>[0]);
+                      const copy = crisisSosToastCopy(data as Parameters<typeof crisisSosToastCopy>[0]);
                       toast(copy);
                       setSosNote("");
                     },
