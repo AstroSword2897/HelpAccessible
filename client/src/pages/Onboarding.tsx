@@ -100,7 +100,7 @@ export default function Onboarding() {
         await updateChildProfile.mutateAsync({ childId, name: desiredChildName });
       }
 
-      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+      try { window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1"); } catch { /* restricted browser */ }
       await refetch();
       window.location.href = destination;
     } catch (err) {
@@ -205,26 +205,32 @@ export default function Onboarding() {
               </button>
             </div>
 
-            {showMoreDestinations && (
-              <div className="grid gap-2">
-                {NEXT_OPTIONS.filter((o) => o.value !== "/child").map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    disabled={saving}
-                    onClick={() => {
-                      setNextAction(option.value);
-                      void finishSetup(option.value);
-                    }}
-                    className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition-colors ${
-                      nextAction === option.value
-                        ? "border-primary bg-primary/5 text-foreground"
-                        : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
-                    }`}
-                  >
-                    {option.title}
-                  </button>
-                ))}
+                    setSaving(true);
+                    try {
+                      // Even when skipping, we need at least one child profile so the main app isn't blank.
+                      await ensureChildProfile();
+                      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+                      await refetch();
+                      toast({
+                        title: "Setup saved",
+                        description: "You can finish details anytime from your dashboard.",
+                      });
+                      window.location.href = "/dashboard";
+                    } catch (err) {
+                      toast({
+                        variant: "destructive",
+                        title: "Couldn’t skip for now",
+                        description: err instanceof Error ? err.message : "Please try again.",
+                      });
+                    } finally {
+                      setSaving(false);
+                    }
+                  }}
+                  disabled={saving || updateChildProfile.isPending}
+                  className="rounded-2xl border border-border px-6 py-3 font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  Skip for now
+                </button>
               </div>
             )}
           </form>

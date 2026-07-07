@@ -40,13 +40,21 @@ export function useTabletEvents(childId: number | null) {
 
   const readQueue = () => {
     if (typeof window === "undefined") return [] as PendingTabletEvent[];
-    return safeParseQueue(window.localStorage.getItem(STORAGE_KEY));
+    try {
+      return safeParseQueue(window.localStorage.getItem(STORAGE_KEY));
+    } catch {
+      return [] as PendingTabletEvent[];
+    }
   };
 
   const writeQueue = (next: PendingTabletEvent[]) => {
     if (typeof window === "undefined") return;
-    window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, MAX_QUEUE)));
-    setQueuedCount(next.length);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, MAX_QUEUE)));
+      setQueuedCount(next.length);
+    } catch {
+      // localStorage unavailable in restricted browsers (e.g. Safari private mode)
+    }
   };
 
   useEffect(() => {
