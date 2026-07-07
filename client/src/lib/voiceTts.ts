@@ -263,6 +263,7 @@ export async function speakCommunicationPhrase(
   options?: {
     childId?: number;
     uiActionId?: string;
+    emotion?: string;
     onServerUnavailable?: () => void;
   },
 ): Promise<void> {
@@ -293,10 +294,11 @@ export async function speakCommunicationPhrase(
     return;
   }
   try {
-    await speakServerTts(text, undefined, {
-      childId: options?.childId,
-      uiActionId: options?.uiActionId,
-    });
+    await speakServerTts(
+      text,
+      options?.emotion ? { emotion: options.emotion as VoiceSpeakInput["emotion"] } : undefined,
+      { childId: options?.childId, uiActionId: options?.uiActionId },
+    );
   } catch {
     options?.onServerUnavailable?.();
   }

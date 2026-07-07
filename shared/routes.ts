@@ -66,8 +66,23 @@ export const voiceSpeakBodySchema = z.object({
   repetitionPenalty: z.number().min(0.5).max(20).optional(),
   topK: z.number().int().min(1).max(100).optional(),
   topP: z.number().min(0.05).max(1).optional(),
-  /** Heuristic preset mapped to temperature on the Python side if `temperature` is unset. */
-  emotion: z.enum(['neutral', 'happy', 'serious']).optional(),
+  /** Tone preset — maps to temperature + speed on the Python side. */
+  emotion: z.enum(['neutral', 'happy', 'calm', 'serious', 'excited', 'whisper', 'warm', 'playful']).optional(),
+});
+
+export const VOICE_CLIP_MAX_BYTES = 6 * 1024 * 1024;
+export const VOICE_CLIP_BASE64_MAX_CHARS = Math.ceil(VOICE_CLIP_MAX_BYTES / 3) * 4;
+export const VOICE_CLIPS_MAX_TOTAL_BYTES = VOICE_CLIP_MAX_BYTES * 12;
+
+/** Body for multi-clip voice enrollment (guided recording wizard). */
+export const voiceEnrollBodySchema = z.object({
+  childId: z.number().int().positive().optional(),
+  clips: z.array(
+    z.object({
+      audioBase64: z.string().max(VOICE_CLIP_BASE64_MAX_CHARS),
+      mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
+    }),
+  ).min(1).max(12),
 });
 
 export const voiceTelemetryProviderSchema = z.enum(['browser', 'server', 'unknown']);
@@ -447,6 +462,16 @@ export const api = {
       },
     },
   },
+  voiceEnroll: {
+    method: 'POST' as const,
+    path: '/api/communication/voice-enroll' as const,
+    input: voiceEnrollBodySchema,
+    responses: {
+      200: z.object({ enrollmentId: z.string(), clipCount: z.number() }),
+      400: z.object({ message: z.string() }),
+      403: z.object({ message: z.string() }),
+    },
+  },
   communicationVoice: {
     upload: {
       method: 'POST' as const,
@@ -672,6 +697,7 @@ export type CarePlanItemsListResponse = z.infer<typeof api.carePlanItems.list.re
 export type CarePlanItemsReplaceInput = z.infer<typeof api.carePlanItems.replace.input>;
 export type CarePlanItemsReplaceResponse = z.infer<typeof api.carePlanItems.replace.responses[201]>;
 export type VoiceSpeakInput = z.infer<typeof voiceSpeakBodySchema>;
+export type VoiceEnrollInput = z.infer<typeof voiceEnrollBodySchema>;
 export type VerifyResetOtpInput = z.infer<typeof authApi.verifyResetOtp.input>;
 export type VoiceAnalyticsEventInput = z.infer<typeof voiceAnalyticsEventIngestSchema>;
 export type VoiceAnalyticsChildSummary = z.infer<typeof voiceAnalyticsChildSummarySchema>;

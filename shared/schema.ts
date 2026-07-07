@@ -31,6 +31,17 @@ export type CommunicationIntentKey = "need" | "distress" | "refusal" | "help";
 /** How the tablet speaks AAC messages (neural clone is a future server integration). */
 export type VoiceCloneTtsMode = "off" | "browser" | "server";
 
+/** Named tone presets for neural TTS — map to temperature + speed in the voice service. */
+export type VoiceTone =
+  | "neutral"
+  | "happy"
+  | "calm"
+  | "serious"
+  | "excited"
+  | "whisper"
+  | "warm"
+  | "playful";
+
 /**
  * Voice enrollment + TTS for the communication board (optional).
  * Reference audio is stored server-side; neural cloning is pluggable via `server` mode + env.
@@ -44,6 +55,12 @@ export type CommunicationBoardVoiceSettings = {
   ttsMode?: VoiceCloneTtsMode;
   /** Spoken line when child uses “Speak” (defaults to card message) */
   speakPhraseByIntent?: Partial<Record<CommunicationIntentKey, string>>;
+  /** Averaged multi-clip enrollment ID from the Python voice service cache */
+  enrollmentId?: string | null;
+  /** Number of phrases recorded during guided enrollment */
+  enrollmentClipCount?: number;
+  /** Active tone preset for server TTS */
+  defaultTone?: VoiceTone;
 };
 
 /**

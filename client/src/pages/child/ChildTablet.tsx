@@ -148,6 +148,7 @@ export default function ChildTablet() {
     [domainScores],
   );
   const voiceTtsMode = board.voice?.ttsMode ?? "off";
+  const voiceDefaultTone = board.voice?.defaultTone ?? "neutral";
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
@@ -594,6 +595,7 @@ export default function ChildTablet() {
                     });
                     await speakCommunicationPhrase(card.speakPhrase, voiceTtsMode, {
                       childId: childId ?? undefined,
+                      emotion: voiceDefaultTone,
                       onServerUnavailable: () => {
                         toast({
                           title: "Neural voice",
