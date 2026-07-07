@@ -6,7 +6,6 @@ afterEach(() => {
   process.env = { ...originalEnv };
   vi.resetModules();
   vi.restoreAllMocks();
-  vi.unmock("ioredis");
 });
 
 describe("runtime session store", () => {

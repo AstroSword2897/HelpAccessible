@@ -5,10 +5,14 @@ const ACTIVE_CHILD_STORAGE_KEY = "auxel_active_child_id";
 
 function readStoredChildId(): number | null {
   if (typeof window === "undefined") return null;
-  const raw = window.localStorage.getItem(ACTIVE_CHILD_STORAGE_KEY);
-  if (!raw) return null;
-  const parsed = Number(raw);
-  return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_CHILD_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = Number(raw);
+    return Number.isInteger(parsed) && parsed > 0 ? parsed : null;
+  } catch {
+    return null;
+  }
 }
 
 export function useActiveChild() {
@@ -30,10 +34,14 @@ export function useActiveChild() {
   const setActiveChildId = (next: number | null) => {
     setActiveChildIdState(next);
     if (typeof window === "undefined") return;
-    if (next == null) {
-      window.localStorage.removeItem(ACTIVE_CHILD_STORAGE_KEY);
-    } else {
-      window.localStorage.setItem(ACTIVE_CHILD_STORAGE_KEY, String(next));
+    try {
+      if (next == null) {
+        window.localStorage.removeItem(ACTIVE_CHILD_STORAGE_KEY);
+      } else {
+        window.localStorage.setItem(ACTIVE_CHILD_STORAGE_KEY, String(next));
+      }
+    } catch {
+      // localStorage unavailable in restricted browsers (e.g. Safari private mode)
     }
   };
 
