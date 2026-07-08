@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs } from "@/hooks/use-session-logs";
 import { useActiveChild } from "@/hooks/use-active-child";

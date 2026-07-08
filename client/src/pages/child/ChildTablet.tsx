@@ -266,7 +266,11 @@ export default function ChildTablet() {
       | { eventType: "GAME_COMPLETED"; payload: { correct: boolean; responseTimeMs?: number } }
       | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: Mode } }
       | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
-      | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} },
+      | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} }
+      | {
+          eventType: "SENSORY_OVERLOAD_DETECTED";
+          payload: { channel: "sound" | "visual" | "haptic"; intensity: number };
+        },
   ) {
     if (childId == null) return;
     try {

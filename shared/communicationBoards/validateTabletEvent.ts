@@ -1,9 +1,8 @@
-import type { TabletEventType } from "../schema";
 import { getAacHotspot } from "./registry";
 import { communicationTapPayloadSchema } from "./types";
 
 export type TabletEventIngestRow = {
-  eventType: TabletEventType;
+  eventType: string;
   payload: Record<string, unknown>;
 };
 

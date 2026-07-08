@@ -658,7 +658,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const recent = all
       .filter((e) => e.status === "resolved" && new Date(e.firedAt as Date).getTime() >= thirtyDaysAgo)
       .slice(0, 10)
-      .map(serializeCrisisEvent);
+      .map((e) => serializeCrisisEvent(e));
 
     res.json(crisisEventListResponseSchema.parse({ schemaVersion: VERSION_CRISIS, childId, open, recent }));
   });

@@ -476,7 +476,9 @@ export default function Configuration() {
                                   const current = prev.communicationBoard.enabledBoardIds ??
                                     normalizeEnabledBoardIds(undefined);
                                   const next = e.target.checked
-                                    ? [...new Set([...current, board.id])]
+                                    ? current.includes(board.id)
+                                      ? current
+                                      : [...current, board.id]
                                     : current.filter((id) => id !== board.id);
                                   return {
                                     ...prev,
