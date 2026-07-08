@@ -3,7 +3,12 @@ import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import { loadBehaviorRecommendations } from "./behaviorPhase3";
 import type { IStorage } from "./storage";
 
-export type CrisisEvaluationSource = "abc_ingest" | "tablet_ingest" | "sweep" | "manual_sos";
+export type CrisisEvaluationSource =
+  | "abc_ingest"
+  | "tablet_ingest"
+  | "sweep"
+  | "manual_sos"
+  | "child_safety_signal";
 
 export type CrisisEvaluationInput = {
   childId: number;
@@ -31,6 +36,7 @@ export const SUPPRESSION_AFTER_RESOLUTION: Record<CrisisTriggerType, number> = {
   pattern_threshold: 72,
   caregiver_sos: 24,
   recommendation_neglect: 48,
+  child_safety_signal: 12,
 };
 
 const NEGLECT_THRESHOLD_DAYS = 5;

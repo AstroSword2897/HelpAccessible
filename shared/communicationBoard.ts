@@ -3,6 +3,10 @@
  * UI maps `icons` ids to Lucide components on the client.
  */
 import type { AssessmentDomainScores } from "./schema";
+import {
+  normalizeActiveBoardId,
+  normalizeEnabledBoardIds,
+} from "./communicationBoards/registry";
 import type {
   CommunicationBoardSettings,
   CommunicationBoardVoiceSettings,
@@ -188,6 +192,15 @@ export function normalizeCommunicationBoard(raw: unknown): CommunicationBoardSet
       if (Object.keys(vv.speakPhraseByIntent).length === 0) delete vv.speakPhraseByIntent;
     }
     if (Object.keys(vv).length > 0) base.voice = vv;
+  }
+
+  const enabledRaw = o.enabledBoardIds;
+  if (Array.isArray(enabledRaw)) {
+    base.enabledBoardIds = normalizeEnabledBoardIds(enabledRaw);
+  }
+  if (typeof o.activeBoardId === "string") {
+    const enabled = base.enabledBoardIds ?? normalizeEnabledBoardIds(undefined);
+    base.activeBoardId = normalizeActiveBoardId(o.activeBoardId, enabled);
   }
 
   return base;

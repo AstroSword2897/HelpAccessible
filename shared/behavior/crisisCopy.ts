@@ -16,6 +16,8 @@ export function crisisEventTitle(triggerType: CrisisTriggerType, severity: Crisi
         : severity === "urgent"
           ? "Urgent: recommendations not followed"
           : "Recommendations need attention";
+    case "child_safety_signal":
+      return severity === "critical" ? "Child safety signal — critical" : "Child safety signal";
     default:
       return "Crisis alert";
   }
@@ -40,6 +42,11 @@ export function crisisEventDescription(
       const days = payload.daysSinceRecommended;
       const ids = Array.isArray(payload.interventionIds) ? payload.interventionIds.join(", ") : "";
       return `Recommended interventions (${ids}) have had no logged completions for ${days ?? "?"} day(s).`;
+    }
+    case "child_safety_signal": {
+      const label = typeof payload.tileLabel === "string" ? payload.tileLabel : "Safety concern";
+      const boardId = typeof payload.boardId === "string" ? payload.boardId : "unknown board";
+      return `Child used a safety tile on ${boardId}: ${label}. Review immediately.`;
     }
     default:
       return "Review the crisis event details in the dashboard.";

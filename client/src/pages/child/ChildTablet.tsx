@@ -19,6 +19,11 @@ import { useToast } from "@/hooks/use-toast";
 import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
 import { useTabletEvents } from "@/hooks/use-tablet-events";
 import { CommunicationIntentIcon } from "@/lib/communicationIcons";
+import { useChildSafetySignal } from "@/hooks/use-child-safety-signal";
+import { BoardImageRenderer } from "@/components/child/BoardImageRenderer";
+import { BoardPicker } from "@/components/child/BoardPicker";
+import { MessageBar } from "@/components/child/MessageBar";
+import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import {
   assessmentFocusSummary,
   aslUrlForIntent,
@@ -29,6 +34,12 @@ import {
   resolvedLabel,
   resolvedSpeakPhrase,
 } from "@shared/communicationBoard";
+import {
+  getAacBoard,
+  normalizeActiveBoardId,
+  normalizeEnabledBoardIds,
+  type AacHotspot,
+} from "@shared/communicationBoards";
 import { speakCommunicationPhrase } from "@/lib/voiceTts";
 import type { CommunicationIntentKey, Prompt } from "@shared/schema";
 
@@ -52,6 +63,11 @@ type GameFeedback = {
 };
 
 const ASL_DICTIONARY_BASE = "https://www.signasl.org/sign";
+const ACTIVE_BOARD_STORAGE_PREFIX = "auxel_active_board_v1:";
+
+function activeBoardStorageKey(childId: number) {
+  return `${ACTIVE_BOARD_STORAGE_PREFIX}${childId}`;
+}
 
 /* American Sign Language – common signs (links to real ASL videos on SignASL.org) */
 const ASL_COMMON_SIGNS: Array<{ label: string; signPath: string }> = [
@@ -122,6 +138,9 @@ export default function ChildTablet() {
   const [gameFeedback, setGameFeedback] = useState<GameFeedback | null>(null);
   const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
   const [gameActive, setGameActive] = useState(false);
+  const [activeBoardId, setActiveBoardId] = useState("core");
+  const [boardPageIndex, setBoardPageIndex] = useState(0);
+  const [messageBuffer, setMessageBuffer] = useState("");
   const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
@@ -130,6 +149,7 @@ export default function ChildTablet() {
   const { toast } = useToast();
   const childId = profile?.id ?? activeChildId ?? null;
   const tabletEvents = useTabletEvents(childId);
+  const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
   const { data: uiContract } = useAdaptiveUiContract(childId);
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
@@ -143,6 +163,27 @@ export default function ChildTablet() {
     () => normalizeCommunicationBoard(profile?.communicationBoard),
     [profile?.communicationBoard],
   );
+  const enabledBoardIds = useMemo(
+    () => board.enabledBoardIds ?? normalizeEnabledBoardIds(undefined),
+    [board.enabledBoardIds],
+  );
+  const activeBoard = useMemo(() => getAacBoard(activeBoardId), [activeBoardId]);
+
+  useEffect(() => {
+    if (childId == null) return;
+    const fromProfile = board.activeBoardId;
+    const fromStorage =
+      typeof window !== "undefined" ? window.localStorage.getItem(activeBoardStorageKey(childId)) : null;
+    const next = normalizeActiveBoardId(fromProfile ?? fromStorage, enabledBoardIds);
+    setActiveBoardId(next);
+    setBoardPageIndex(0);
+    setMessageBuffer("");
+  }, [childId, board.activeBoardId, enabledBoardIds.join(",")]);
+
+  useEffect(() => {
+    setBoardPageIndex(0);
+    setMessageBuffer("");
+  }, [activeBoardId]);
   const orderedIntents = useMemo(
     () => orderIntentsForAssessment(domainScores),
     [domainScores],
@@ -284,13 +325,121 @@ export default function ChildTablet() {
     });
   }
 
+  async function speakPhrase(text: string) {
+    if (!soundPrefOn || !allowedActions.has("playVoice")) return;
+    await speakCommunicationPhrase(text, voiceTtsMode, {
+      childId: childId ?? undefined,
+      emotion: voiceDefaultTone,
+      onServerUnavailable: () => {
+        toast({
+          title: "Neural voice",
+          description:
+            "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
+        });
+      },
+    });
+  }
+
+  function handleBoardChange(nextBoardId: string) {
+    setActiveBoardId(nextBoardId);
+    if (childId != null && typeof window !== "undefined") {
+      window.localStorage.setItem(activeBoardStorageKey(childId), nextBoardId);
+    }
+  }
+
+  async function handleBoardHotspot(hotspot: AacHotspot) {
+    if (!activeBoard) return;
+
+    const payload = {
+      boardId: activeBoard.id,
+      tileId: hotspot.tileId,
+      page: hotspot.page,
+      text: hotspot.speak,
+      kind: hotspot.kind,
+      ...(hotspot.painCategory
+        ? { painComposition: { [hotspot.painCategory]: hotspot.label } }
+        : {}),
+    };
+
+    tabletEvents.enqueue("communication_tap", payload);
+    await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`);
+
+    if (hotspot.kind === "letter") {
+      setMessageBuffer((prev) => `${prev}${hotspot.speak}`);
+      await speakPhrase(hotspot.speak);
+      return;
+    }
+
+    if (activeBoard.layout === "spell") {
+      setMessageBuffer((prev) => (prev ? `${prev} ${hotspot.speak}` : hotspot.speak));
+    }
+
+    await speakPhrase(hotspot.speak);
+    await emitAdaptiveEvent({
+      eventType: "COMMUNICATION_SUCCEEDED",
+      payload: { modality: "aac" },
+    });
+
+    if (hotspot.adaptiveSignal === "distress") {
+      await emitAdaptiveEvent({
+        eventType: "SENSORY_OVERLOAD_DETECTED",
+        payload: { channel: "visual", intensity: 0.7 },
+      });
+    }
+
+    if (hotspot.kind === "safety" && hotspot.routeTo === "crisis" && childId != null) {
+      try {
+        const result = await triggerChildSafetySignal({
+          childId,
+          boardId: activeBoard.id,
+          tileId: hotspot.tileId,
+        });
+        notify("Help is on the way", result.message ?? "A grown-up has been notified.");
+      } catch (err) {
+        notify("Could not send alert", err instanceof Error ? err.message : "Please try again.");
+      }
+      return;
+    }
+
+    if (activeBoard.layout !== "spell") {
+      notify("Message sent", hotspot.speak);
+    }
+  }
+
+  async function handlePainCompose(
+    statement: string,
+    parts: { location?: string; quality?: string; severity?: string },
+  ) {
+    if (!activeBoard) return;
+    tabletEvents.enqueue("communication_tap", {
+      boardId: activeBoard.id,
+      tileId: "pain-composed",
+      text: statement,
+      kind: "scale-point",
+      painComposition: parts,
+    });
+    await createLog("communication", statement);
+    await speakPhrase(statement);
+    await emitAdaptiveEvent({
+      eventType: "COMMUNICATION_SUCCEEDED",
+      payload: { modality: "aac" },
+    });
+    notify("Pain message sent", statement);
+  }
+
   async function handleCommunicate(type: CommunicationIntent) {
     const card = communicationCards.find((item) => item.intent === type);
     if (!card) {
       return;
     }
 
-    tabletEvents.enqueue("communication_tap", { intent: type });
+    tabletEvents.enqueue("communication_tap", {
+      intent: type,
+      boardId: "core",
+      tileId: type,
+      text: card.speakPhrase,
+      kind: "phrase",
+    });
     await createLog("communication", card.details);
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
@@ -561,52 +710,122 @@ export default function ChildTablet() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.2 }}
-              className="h-full flex flex-col"
+              className="h-full flex flex-col gap-3"
             >
-              {communicateHint && hasAssessment && (
-                <p className="text-center text-sm text-muted-foreground mb-3 px-2 shrink-0 max-w-2xl mx-auto">
+              <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 px-1">
+                <BoardPicker
+                  enabledBoardIds={enabledBoardIds}
+                  activeBoardId={activeBoardId}
+                  onChange={handleBoardChange}
+                />
+                {activeBoard && activeBoard.pages.length > 1 && (
+                  <div className="flex gap-2">
+                    {activeBoard.pages.map((page, index) => (
+                      <button
+                        key={page.path}
+                        type="button"
+                        onClick={() => setBoardPageIndex(index)}
+                        className={`px-3 py-1.5 rounded-lg text-sm font-medium border ${
+                          boardPageIndex === index
+                            ? "bg-primary text-primary-foreground border-primary"
+                            : "bg-white/90 border-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {page.label ?? `Page ${index + 1}`}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {communicateHint && hasAssessment && activeBoardId === "core" && (
+                <p className="text-center text-sm text-muted-foreground px-2 shrink-0 max-w-2xl mx-auto">
                   {communicateHint}
                 </p>
               )}
-              <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
-              {visibleCommunicationCards.map((card) => (
-                <CommunicationButton
-                  key={card.intent}
-                  icon={
-                    <CommunicationIntentIcon
-                      iconId={card.iconId}
-                      className={card.iconClassName}
+
+              <div className="flex-1 min-h-0 flex flex-col gap-3">
+                {activeBoardId === "core" || !activeBoard || activeBoard.layout === "core-intents" ? (
+                  <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
+                    {visibleCommunicationCards.map((card) => (
+                      <CommunicationButton
+                        key={card.intent}
+                        icon={
+                          <CommunicationIntentIcon
+                            iconId={card.iconId}
+                            className={card.iconClassName}
+                          />
+                        }
+                        label={card.label}
+                        color={card.color}
+                        shadowColor={card.shadowColor}
+                        aslSignUrl={card.aslSignUrl}
+                        disabled={isBusy}
+                        onClick={() => void handleCommunicate(card.intent)}
+                        speakPhrase={card.speakPhrase}
+                        voiceTtsMode={voiceTtsMode}
+                        soundEnabled={soundPrefOn && allowedActions.has("playVoice")}
+                        onSpeak={async () => {
+                          tabletEvents.enqueue("voice_playback_requested", {
+                            intent: card.intent,
+                            ttsMode: voiceTtsMode,
+                            boardId: "core",
+                          });
+                          await emitAdaptiveEvent({
+                            eventType: "VOICE_PLAYBACK_REQUESTED",
+                            payload: { provider: voiceTtsMode === "server" ? "server" : "browser" },
+                          });
+                          await speakPhrase(card.speakPhrase);
+                        }}
+                      />
+                    ))}
+                  </div>
+                ) : activeBoard.layout === "pain-composer" ? (
+                  <div className="flex flex-col gap-3 flex-1 min-h-0">
+                    <div className="flex-1 min-h-[40%]">
+                      <BoardImageRenderer
+                        board={activeBoard}
+                        pageIndex={boardPageIndex}
+                        disabled={isBusy}
+                        onHotspotTap={(hotspot) => void handleBoardHotspot(hotspot)}
+                      />
+                    </div>
+                    <PainScaleComposer
+                      board={activeBoard}
+                      disabled={isBusy}
+                      onCompose={(statement, parts) => void handlePainCompose(statement, parts)}
                     />
-                  }
-                  label={card.label}
-                  color={card.color}
-                  shadowColor={card.shadowColor}
-                  aslSignUrl={card.aslSignUrl}
-                  disabled={isBusy}
-                  onClick={() => void handleCommunicate(card.intent)}
-                  speakPhrase={card.speakPhrase}
-                  voiceTtsMode={voiceTtsMode}
-                  soundEnabled={soundPrefOn && allowedActions.has("playVoice")}
-                  onSpeak={async () => {
-                    tabletEvents.enqueue("voice_playback_requested", { intent: card.intent, ttsMode: voiceTtsMode });
-                    await emitAdaptiveEvent({
-                      eventType: "VOICE_PLAYBACK_REQUESTED",
-                      payload: { provider: voiceTtsMode === "server" ? "server" : "browser" },
-                    });
-                    await speakCommunicationPhrase(card.speakPhrase, voiceTtsMode, {
-                      childId: childId ?? undefined,
-                      emotion: voiceDefaultTone,
-                      onServerUnavailable: () => {
-                        toast({
-                          title: "Neural voice",
-                          description:
-                            "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
-                        });
-                      },
-                    });
-                  }}
-                />
-              ))}
+                  </div>
+                ) : (
+                  <div className="flex-1 min-h-0">
+                    <BoardImageRenderer
+                      board={activeBoard}
+                      pageIndex={boardPageIndex}
+                      disabled={isBusy}
+                      onHotspotTap={(hotspot) => void handleBoardHotspot(hotspot)}
+                    />
+                  </div>
+                )}
+
+                {(activeBoard?.layout === "spell" || activeBoard?.pages[boardPageIndex]?.label === "Alphabet") && (
+                  <MessageBar
+                    message={messageBuffer}
+                    disabled={isBusy}
+                    onClear={() => setMessageBuffer("")}
+                    onSpeak={() => {
+                      if (!messageBuffer.trim()) return;
+                      void speakPhrase(messageBuffer.trim());
+                      tabletEvents.enqueue("communication_tap", {
+                        boardId: activeBoard?.id ?? "alphabet",
+                        tileId: "spelled-message",
+                        text: messageBuffer.trim(),
+                        kind: "phrase",
+                      });
+                      void createLog("communication", messageBuffer.trim());
+                      notify("Message spoken", messageBuffer.trim());
+                    }}
+                  />
+                )}
               </div>
             <div className="mt-4 w-full max-w-3xl mx-auto px-2 shrink-0">
               <p className="text-center text-sm font-semibold text-foreground mb-2">American Sign Language (ASL) – watch real signs</p>

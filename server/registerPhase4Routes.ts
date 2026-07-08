@@ -43,6 +43,7 @@ import { loadBehaviorRecommendations } from "./behaviorPhase3";
 import { computeAdherence7d, computeFrequencyTrend } from "@shared/behavior/outcomes";
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { getRuntimeSessionStore } from "./sessionStore";
+import { childSafetySignalBodySchema, getAacHotspot, isSafetyHotspot } from "@shared/communicationBoards";
 import { addDays, toISODate } from "@shared/behavior/primitives";
 
 type AuthReq = Request & { sessionUser: { id: number; email: string; name: string; role?: string } };
@@ -541,6 +542,89 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       firedAt: new Date(event.firedAt as Date).toISOString(),
       isDuplicate: false,
       message: "SOS alert created. Delivery has been queued for caregivers and linked therapists.",
+      deliverySummary,
+    });
+  });
+
+  app.post("/api/crisis/child-signal", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = childSafetySignalBodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
+    }
+
+    const childId =
+      parsed.data.childId ?? (req as AuthReq & { defaultChildId?: number }).defaultChildId;
+    if (childId == null) return apiErr(res, 400, "VALIDATION_ERROR", "childId required.");
+
+    const child = await storage.getChildProfile(childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
+    if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+
+    const { boardId, tileId } = parsed.data;
+    if (!isSafetyHotspot(boardId, tileId)) {
+      return apiErr(res, 400, "VALIDATION_ERROR", "Tile is not a registered safety signal.");
+    }
+
+    const hotspot = getAacHotspot(boardId, tileId);
+    if (!hotspot) {
+      return apiErr(res, 400, "VALIDATION_ERROR", "Unknown safety tile.");
+    }
+
+    const existing = await storage.getOpenCrisisEvent(childId, "child_safety_signal");
+    if (existing) {
+      const deliverySummary = await buildDeliverySummary(
+        storage,
+        existing.id,
+        req.sessionUser.id,
+        req.sessionUser.email,
+      );
+      return res.status(200).json({
+        schemaVersion: VERSION_CRISIS,
+        eventId: existing.id,
+        status: existing.status,
+        firedAt: new Date(existing.firedAt as Date).toISOString(),
+        isDuplicate: true,
+        message: "A safety alert is already open for this child.",
+        deliverySummary,
+      });
+    }
+
+    const event = await storage.insertCrisisEvent({
+      childId,
+      triggerType: "child_safety_signal",
+      severity: "critical",
+      triggerPayload: {
+        boardId,
+        tileId,
+        tileLabel: hotspot.label,
+        speak: hotspot.speak,
+        triggeredAt: new Date().toISOString(),
+        source: "child_tablet",
+      },
+    });
+
+    try {
+      await deliverCrisisAlert(event, storage);
+    } catch (e) {
+      console.error("[child-signal] alert delivery", e);
+    }
+
+    const deliverySummary = await buildDeliverySummary(
+      storage,
+      event.id,
+      req.sessionUser.id,
+      req.sessionUser.email,
+    );
+
+    res.status(201).json({
+      schemaVersion: VERSION_CRISIS,
+      eventId: event.id,
+      severity: event.severity,
+      status: event.status,
+      firedAt: new Date(event.firedAt as Date).toISOString(),
+      isDuplicate: false,
+      message: "Safety alert sent. A grown-up has been notified.",
       deliverySummary,
     });
   });

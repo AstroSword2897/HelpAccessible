@@ -223,6 +223,41 @@ describe("POST /api/crisis/sos", () => {
   });
 });
 
+describe("POST /api/crisis/child-signal", () => {
+  it("fires child_safety_signal for registered safety tiles", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/child-signal",
+        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.isDuplicate).toBe(false);
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalled();
+    });
+
+    const open = await storage.getOpenCrisisEvent(child.id, "child_safety_signal");
+    expect(open).toBeDefined();
+  });
+
+  it("rejects non-safety tiles", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/child-signal",
+        body: { childId: child.id, boardId: "mental-health", tileId: "safe" },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+});
+
 describe("GET /api/crisis/events", () => {
   it("includes open, acknowledged, and escalated; excludes resolved", async () => {
     const storage = new MemoryStorage();

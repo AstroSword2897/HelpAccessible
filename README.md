@@ -36,7 +36,7 @@ This repository contains the **React client**, **Express API**, **shared types**
 
 ## Why AuXel
 
-- **Child-centered communication** — Big-button intents (needs, distress, refusal, help) with optional ASL links, plus lesson and play modes whose difficulty tracks profile and assessment.
+- **Child-centered communication** — Core Talk (needs, distress, refusal, help) plus **AAC board packs** (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet) behind a frequency-grouped dropdown; optional ASL links; lesson and play modes whose difficulty tracks profile and assessment.
 - **Caregiver clarity** — One place for profile, spectrum placement, recommended tablet complexity, and **session logs** tied to the child.
 - **No substitute for clinicians** — Screening and “Diagnose” content is educational and preparatory; formal diagnosis and medical decisions stay with professionals (see [Diagnose](client/src/pages/dashboard/Diagnose.tsx) disclaimers).
 
@@ -141,7 +141,7 @@ Every behavior endpoint:
 
 | Event type | When emitted | Example payload keys |
 |------------|--------------|----------------------|
-| `communication_tap` | Talk button pressed | `intent` |
+| `communication_tap` | Core Talk button or board-pack tile tapped | Core: `intent`. Board packs: `boardId`, `tileId`, `text`, `kind` (validated server-side via `shared/communicationBoards/`) |
 | `mode_switch` | Talk / Learn / Play switch | `mode` |
 | `prompt_started` | Learn lesson begins | `promptText` |
 | `prompt_answered` | Child answers prompt | (lesson metadata) |
@@ -429,8 +429,9 @@ See migrations `013`–`015`, `shared/behavior/carePlanPatch.ts`, `POST /api/car
 |-------------|----------|
 | Migrations `016`–`019` | `users.role`, therapist invites/links, crisis events |
 | Therapist invite + read-only APIs | `POST/GET/DELETE /api/therapist/invites`, `GET /api/therapist/children/:id/*` |
-| Crisis engine | `server/crisisEngine.ts` — pattern threshold, recommendation neglect, caregiver SOS |
-| Crisis lifecycle | `POST /api/crisis/sos`, `GET /api/crisis/events`, acknowledge / escalate / resolve |
+| Crisis engine | `server/crisisEngine.ts` — pattern threshold, recommendation neglect, caregiver SOS, **child safety signal** |
+| Child safety signal | Mental Health board safety tiles → `POST /api/crisis/child-signal` (server resolves tile from registry) |
+| Crisis lifecycle | `POST /api/crisis/sos`, `POST /api/crisis/child-signal`, `GET /api/crisis/events`, acknowledge / escalate / resolve |
 | Crisis hardening | Escalated-state SOS dedup; `deliverySummary` on events; resolve + compact banner; HTTP/UI tests (`server/crisisRoutes.test.ts`, `CrisisBanner.test.tsx`) |
 | UI | Overview SOS + crisis banner; Account therapist invite; `/dashboard/therapist` |
 
@@ -468,19 +469,32 @@ shared/behaviorPatterns.ts           # computeBehaviorPatterns (analytics summar
 shared/behaviorPatterns.test.ts      # taxonomy + rules + integration tests
 shared/routes.ts                     # Zod API contracts
 shared/schema.ts                     # tablet_events, behavior_events, care_plan_items Drizzle tables
+shared/communicationBoard.ts         # Core Talk intents, presets, assessment ordering
+shared/communicationBoards/          # Board pack registry, phrases, hotspots, ingest validation
 
-server/routes.ts                     # HTTP handlers
+server/routes.ts                     # HTTP handlers (+ communication_tap registry validation)
+server/registerPhase4Routes.ts       # Crisis routes incl. POST /api/crisis/child-signal
 server/storage.ts                    # ingestTabletEvents, listBehaviorEvents, replaceCarePlanItems
 server/adaptiveEngine.ts             # Parallel adaptive track (not recommendation audit)
 
 client/src/hooks/
   use-tablet-events.ts               # Offline queue + flush
+  use-tablet-events-list.ts          # GET /api/tablet/events for Logs / Visit Packet
+  use-child-safety-signal.ts         # POST /api/crisis/child-signal from safety tiles
   use-behavior-events.ts             # ABC CRUD + query invalidation
   use-behavior-patterns.ts           # GET /api/behavior-events/patterns
   use-behavior-recommendations.ts    # GET /api/behavior/recommendations
 
+client/src/components/child/
+  BoardPicker.tsx                    # Frequency-grouped board dropdown
+  BoardImageRenderer.tsx             # Image board + hotspot overlay
+  MessageBar.tsx                     # Spell / compose bar
+  PainScaleComposer.tsx              # Pain scale board UI
+
+client/public/boards/                # Board pack PNG assets (Lingraphica-derived)
+
 client/src/pages/
-  child/ChildTablet.tsx              # Event producer
+  child/ChildTablet.tsx              # Event producer (Core Talk + board packs)
   dashboard/Overview.tsx             # “What to do next”
   dashboard/AbcLog.tsx               # ABC + recommendations
   dashboard/VisitPacket.tsx          # Clinician export
@@ -532,7 +546,7 @@ migrations/019_crisis_suppress.sql
 | **Dashboard** | `/dashboard` (Overview + **what to do next**), `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
 | **Behavior loop** | `/dashboard/abc-log`, `/dashboard/visit-packet`; APIs under `/api/behavior-events`, `/api/behavior/recommendations` |
 | **Adaptive / voice** | `/dashboard/adaptive`, `/dashboard/voice-analytics` |
-| **Child tablet** | `/child` — Talk / Learn / Play; structured **tablet event** ingestion |
+| **Child tablet** | `/child` — Talk (Core + board packs) / Learn / Play; structured **tablet event** ingestion; Mental Health safety tiles → crisis alert |
 | **Skill assessment** | `/assessment` — multi-step questionnaire + optional AI summary |
 | **Dev only** | `/dashboard/test-inbox` (when `import.meta.env.DEV`) |
 
@@ -753,7 +767,8 @@ HelpAccessible/
 │       └── pages/
 ├── server/                 # Express, routes, storage, security
 ├── shared/                 # Drizzle schema, routes, config, tests
-│   └── behavior/           # Pattern taxonomy, detection, intervention rules, recommendations
+│   ├── behavior/           # Pattern taxonomy, detection, intervention rules, recommendations
+│   └── communicationBoards/  # AAC board pack registry, phrases, hotspots, validation
 ├── migrations/             # Optional raw SQL (010–012: care plan, tablet, behavior events)
 ├── test/                   # Vitest setup (MSW, etc.)
 ├── docs/                   # Deep-dive documentation
@@ -820,4 +835,4 @@ MIT (see **package.json** / repository policy).
 
 ---
 
-*Last expanded: crisis module hardening, `/health` routing contract, behavioral closed-loop roadmap, and contributor execution guide.*
+*Last expanded: AAC board packs (registry + tablet UI + child safety signal), crisis module hardening, `/health` routing contract, and behavioral closed-loop roadmap.*

@@ -18,6 +18,12 @@ import {
   normalizeCommunicationBoard,
   resolvedIconId,
 } from "@shared/communicationBoard";
+import {
+  AAC_BOARD_CATALOG,
+  FREQUENCY_TIER_LABELS,
+  normalizeEnabledBoardIds,
+  type AacFrequencyTier,
+} from "@shared/communicationBoards";
 import { CommunicationIntentIconPreview } from "@/lib/communicationIcons";
 import { api } from "@shared/routes";
 import type {
@@ -438,6 +444,64 @@ export default function Configuration() {
               <p className="text-sm text-muted-foreground">
                 Choose icons and optional short labels for each core message on the Talk screen. Order of buttons on the tablet can follow the skill assessment (lower domain scores surface first). Default text is shown if you leave a label blank.
               </p>
+
+              <div className="rounded-xl border border-border bg-background p-4 space-y-4">
+                <div>
+                  <h3 className="font-medium text-foreground">Communication board packs</h3>
+                  <p className="text-sm text-muted-foreground mt-1">
+                    Choose which boards appear in the child tablet dropdown, grouped by how often your child may need them.
+                  </p>
+                </div>
+                {(["daily", "sometimes", "rare"] as AacFrequencyTier[]).map((tier) => (
+                  <div key={tier} className="space-y-2">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                      {FREQUENCY_TIER_LABELS[tier]}
+                    </p>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {AAC_BOARD_CATALOG.filter((b) => b.frequencyTier === tier).map((board) => {
+                        const enabled = (formData.communicationBoard.enabledBoardIds ??
+                          normalizeEnabledBoardIds(undefined)) as string[];
+                        const checked = enabled.includes(board.id);
+                        return (
+                          <label
+                            key={board.id}
+                            className="flex items-start gap-3 rounded-lg border border-border/60 p-3 cursor-pointer"
+                          >
+                            <input
+                              type="checkbox"
+                              className="mt-1 h-4 w-4 accent-primary"
+                              checked={checked}
+                              onChange={(e) => {
+                                setFormData((prev) => {
+                                  const current = prev.communicationBoard.enabledBoardIds ??
+                                    normalizeEnabledBoardIds(undefined);
+                                  const next = e.target.checked
+                                    ? [...new Set([...current, board.id])]
+                                    : current.filter((id) => id !== board.id);
+                                  return {
+                                    ...prev,
+                                    communicationBoard: {
+                                      ...prev.communicationBoard,
+                                      enabledBoardIds: normalizeEnabledBoardIds(next),
+                                    },
+                                  };
+                                });
+                              }}
+                            />
+                            <span>
+                              <span className="font-medium text-sm">{board.title}</span>
+                              <span className="block text-xs text-muted-foreground capitalize">
+                                {board.owningModule} module
+                              </span>
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
               <div className="space-y-5">
                 {COMMUNICATION_INTENTS.map((intent) => (
                   <div

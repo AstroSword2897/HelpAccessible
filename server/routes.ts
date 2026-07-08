@@ -16,6 +16,7 @@ import {
 import { apiRateLimit, authRateLimit } from "./security/rateLimit";
 import { assertOwnsChild } from "./security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
+import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "./voiceSamples";
 import { pipeline } from "node:stream/promises";
 import {
@@ -1061,6 +1062,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         ...e,
         childId,
       }));
+      for (const event of events) {
+        const check = validateTabletEventPayload({
+          eventType: event.eventType,
+          payload: (event.payload ?? {}) as Record<string, unknown>,
+        });
+        if (!check.ok) {
+          return res.status(400).json({ message: check.message, field: "events.payload" });
+        }
+      }
       const result = await storage.ingestTabletEvents(childId, events);
       runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
         console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),

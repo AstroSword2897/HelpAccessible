@@ -5,6 +5,8 @@ import { useChildProfile } from "@/hooks/use-child-profile";
 import { useSessionLogs } from "@/hooks/use-session-logs";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
+import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
+import { getAacBoard } from "@shared/communicationBoards";
 import { useBehaviorEvents } from "@/hooks/use-behavior-events";
 import { format } from "date-fns";
 import { FileText, Activity, Stethoscope, AlertTriangle, Printer, TrendingUp } from "lucide-react";
@@ -28,6 +30,19 @@ export default function VisitPacket() {
   const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId, limit: 60 });
   const { data: patterns, isLoading: patternsLoading } = useBehaviorPatterns(activeChildId);
   const { data: abcEvents, isLoading: abcLoading } = useBehaviorEvents(activeChildId);
+  const { data: tabletTaps } = useTabletEventsList(activeChildId, {
+    eventType: "communication_tap",
+    limit: 15,
+  });
+
+  function formatTabletTap(payload: Record<string, unknown> | null | undefined): string {
+    if (!payload) return "Communication";
+    const boardId = typeof payload.boardId === "string" ? payload.boardId : undefined;
+    const text = typeof payload.text === "string" ? payload.text : undefined;
+    const boardTitle = boardId ? getAacBoard(boardId)?.title ?? boardId : undefined;
+    if (boardTitle && text) return `${boardTitle}: ${text}`;
+    return text ?? "Communication";
+  }
 
   const sortedLogs = useMemo(() => {
     return [...(logs ?? [])].sort((a, b) => toMs(b.createdAt) - toMs(a.createdAt));
@@ -222,6 +237,24 @@ export default function VisitPacket() {
                 <div className="text-sm text-muted-foreground mt-2">No communication events recorded yet.</div>
               )}
             </div>
+
+            {tabletTaps && tabletTaps.length > 0 && (
+              <div className="mt-6">
+                <div className="text-sm font-semibold">Board pack taps (structured)</div>
+                <ul className="mt-2 text-sm text-muted-foreground space-y-2">
+                  {tabletTaps.slice(0, 8).map((tap) => (
+                    <li key={tap.id} className="border-b border-border/40 last:border-0 pb-2 last:pb-0">
+                      <div className="text-muted-foreground text-xs">
+                        {tap.occurredAt ? format(new Date(tap.occurredAt), "MMM d, h:mm a") : "—"}
+                      </div>
+                      <div className="text-foreground font-medium">
+                        {formatTabletTap(tap.payload as Record<string, unknown>)}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </section>
         </div>
 

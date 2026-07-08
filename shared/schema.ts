@@ -74,6 +74,10 @@ export type CommunicationBoardSettings = {
   labels?: Partial<Record<CommunicationIntentKey, string>>;
   /** Voice sample enrollment + TTS mode (see docs/VOICE.md) */
   voice?: CommunicationBoardVoiceSettings;
+  /** AAC board pack ids enabled for this child (see shared/communicationBoards) */
+  enabledBoardIds?: string[];
+  /** Last-selected board on the child tablet */
+  activeBoardId?: string;
 };
 
 export type VoiceTelemetryPrivacyClass = "identity" | "behavioral" | "system";
@@ -781,6 +785,7 @@ export const crisisTriggerTypeSchema = z.enum([
   "pattern_threshold",
   "caregiver_sos",
   "recommendation_neglect",
+  "child_safety_signal",
 ]);
 export type CrisisTriggerType = z.infer<typeof crisisTriggerTypeSchema>;
 

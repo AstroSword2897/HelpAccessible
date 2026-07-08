@@ -4,7 +4,8 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { format } from "date-fns";
 import { MessageSquare, Star, Gamepad2, AlertCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "wouter";
+import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
+import { getAacBoard } from "@shared/communicationBoards";
 
 export default function Logs() {
   const PAGE_SIZE = 50;
@@ -24,6 +25,22 @@ export default function Logs() {
     const end = offset + (logs?.length ?? 0);
     return end >= start ? `${start}–${end}` : "0";
   }, [logs?.length, offset]);
+
+  const { data: tabletTaps } = useTabletEventsList(activeChildId, {
+    eventType: "communication_tap",
+    limit: 20,
+  });
+
+  function formatTabletTap(payload: Record<string, unknown> | null | undefined): string {
+    if (!payload) return "Communication";
+    const boardId = typeof payload.boardId === "string" ? payload.boardId : undefined;
+    const text = typeof payload.text === "string" ? payload.text : undefined;
+    const intent = typeof payload.intent === "string" ? payload.intent : undefined;
+    const boardTitle = boardId ? getAacBoard(boardId)?.title ?? boardId : undefined;
+    if (boardTitle && text) return `${boardTitle}: ${text}`;
+    if (intent && text) return `Core Talk: ${text}`;
+    return text ?? intent ?? "Communication";
+  }
 
   const getIcon = (type: string) => {
     if (type === 'communication') return <MessageSquare className="w-4 h-4 text-blue-500" />;
@@ -82,6 +99,27 @@ export default function Logs() {
           </div>
         </div>
       </div>
+
+      {tabletTaps && tabletTaps.length > 0 && (
+        <div className="mb-6 bg-card border rounded-2xl shadow-sm p-6">
+          <h2 className="text-lg font-semibold mb-2">Recent board taps</h2>
+          <p className="text-sm text-muted-foreground mb-4">
+            Structured communication taps from the child tablet board packs.
+          </p>
+          <ul className="space-y-2 text-sm">
+            {tabletTaps.slice(0, 10).map((tap) => (
+              <li key={tap.id} className="flex justify-between gap-4 border-b border-border/40 pb-2 last:border-0">
+                <span className="text-foreground font-medium">
+                  {formatTabletTap(tap.payload as Record<string, unknown>)}
+                </span>
+                <span className="text-muted-foreground shrink-0">
+                  {tap.occurredAt ? format(new Date(tap.occurredAt), "MMM d, h:mm a") : "—"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
         {isLoading ? (
