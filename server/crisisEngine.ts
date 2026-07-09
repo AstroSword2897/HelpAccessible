@@ -41,6 +41,15 @@ export const SUPPRESSION_AFTER_RESOLUTION: Record<CrisisTriggerType, number> = {
 
 const NEGLECT_THRESHOLD_DAYS = 5;
 const WINDOW_DAYS = 28;
+const MIN_PERSISTENT_SNAPSHOTS = 2;
+const MAX_SNAPSHOT_AGE_DAYS = 21;
+
+export const CRISIS_BEHAVIOR_TUNING = {
+  windowDays: WINDOW_DAYS,
+  neglectThresholdDays: NEGLECT_THRESHOLD_DAYS,
+  minPersistentSnapshots: MIN_PERSISTENT_SNAPSHOTS,
+  maxSnapshotAgeDays: MAX_SNAPSHOT_AGE_DAYS,
+};
 
 function patternThresholdSeverity(actionPatternCount: number): CrisisSeverity {
   if (actionPatternCount >= 3) return "critical";
@@ -52,6 +61,18 @@ function neglectSeverity(days: number): CrisisSeverity {
   if (days >= 14) return "critical";
   if (days >= 8) return "urgent";
   return "warning";
+}
+
+function daysBetween(later: Date, earlier: Date): number {
+  return Math.max(0, Math.floor((later.getTime() - earlier.getTime()) / 86_400_000));
+}
+
+function persistentIdsAcross<T extends { recommendationIds: string[] | null }>(
+  snapshots: T[],
+): string[] {
+  if (snapshots.length === 0) return [];
+  const sets = snapshots.map((s) => new Set(s.recommendationIds ?? []));
+  return Array.from(sets[0]).filter((id) => sets.every((set) => set.has(id)));
 }
 
 async function recordSignalSnapshot(
@@ -163,49 +184,66 @@ export async function evaluateCrisisTriggers(
         checked: false,
         reason: `Suppressed until ${suppressedUntil.toISOString()}`,
       });
-    } else if (outcomeSnapshots.length >= 2) {
-      const thresholdDate = new Date(now.getTime() - NEGLECT_THRESHOLD_DAYS * 86_400_000);
-      const recentSnapshots = outcomeSnapshots.filter(
-        (s) => new Date(s.snapshotAt as Date) >= thresholdDate,
+    } else if (outcomeSnapshots.length >= MIN_PERSISTENT_SNAPSHOTS) {
+      const freshnessDate = new Date(now.getTime() - MAX_SNAPSHOT_AGE_DAYS * 86_400_000);
+      const freshSnapshots = outcomeSnapshots.filter(
+        (s) => new Date(s.snapshotAt as Date) >= freshnessDate,
       );
 
-      if (recentSnapshots.length >= 2) {
-        const allIds = recentSnapshots.map((s) => new Set(s.recommendationIds ?? []));
-        const persistent = Array.from(allIds[0]).filter((id) => allIds.every((set) => set.has(id)));
-        const neglected = persistent.filter((id) => !lastCompletions[id]);
+      if (freshSnapshots.length >= MIN_PERSISTENT_SNAPSHOTS) {
+        const recentPersistent = persistentIdsAcross(freshSnapshots.slice(0, MIN_PERSISTENT_SNAPSHOTS));
+        const neglectedWithAge = recentPersistent
+          .map((id) => {
+            const firstSeenSnapshot = [...freshSnapshots]
+              .reverse()
+              .find((s) => (s.recommendationIds ?? []).includes(id));
+            const firstSeenAt = firstSeenSnapshot
+              ? new Date(firstSeenSnapshot.snapshotAt as Date)
+              : now;
+            const completedAt = lastCompletions[id];
+            const completedAfterRecommendation =
+              completedAt != null && new Date(completedAt).getTime() >= firstSeenAt.getTime();
+            return {
+              id,
+              firstSeenAt,
+              daysSince: daysBetween(now, firstSeenAt),
+              neglected: !completedAfterRecommendation,
+            };
+          })
+          .filter((item) => item.neglected && item.daysSince >= NEGLECT_THRESHOLD_DAYS);
 
-        if (neglected.length > 0) {
-          const oldestRelevantSnapshot = recentSnapshots.at(-1)!;
-          const daysSince = Math.floor(
-            (now.getTime() - new Date(oldestRelevantSnapshot.snapshotAt as Date).getTime()) /
-              86_400_000,
+        if (neglectedWithAge.length > 0) {
+          const daysSince = Math.max(...neglectedWithAge.map((item) => item.daysSince));
+          const oldestNeglected = neglectedWithAge.reduce((oldest, item) =>
+            item.firstSeenAt < oldest.firstSeenAt ? item : oldest,
           );
           triggered.push({
             triggerType,
             severity: neglectSeverity(daysSince),
             triggerPayload: {
-              interventionIds: neglected,
+              interventionIds: neglectedWithAge.map((item) => item.id),
               daysSinceRecommended: daysSince,
+              firstSeenAt: oldestNeglected.firstSeenAt.toISOString(),
               completionCount: 0,
             },
           });
           evaluated.push({
             triggerType,
             checked: true,
-            reason: `${neglected.length} intervention(s) neglected for ${daysSince} days`,
+            reason: `${neglectedWithAge.length} intervention(s) neglected for ${daysSince} days`,
           });
         } else {
           evaluated.push({
             triggerType,
             checked: true,
-            reason: "No persistent unaddressed recommendations",
+            reason: `No persistent unaddressed recommendations older than ${NEGLECT_THRESHOLD_DAYS} days`,
           });
         }
       } else {
         evaluated.push({
           triggerType,
           checked: true,
-          reason: "Insufficient snapshot history for neglect detection",
+          reason: "Insufficient fresh snapshot history for neglect detection",
         });
       }
     } else {
