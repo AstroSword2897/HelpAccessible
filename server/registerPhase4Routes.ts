@@ -17,6 +17,7 @@ import {
   acknowledgeBodySchema,
   crisisDeliverySummarySchema,
   crisisEventListResponseSchema,
+  crisisHealthResponseSchema,
   crisisTransitionResponseSchema,
   escalateBodySchema,
   resolveBodySchema,
@@ -35,6 +36,8 @@ import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schem
 import { deliverCrisisAlert } from "./crisisAlerts";
 import { getAppUrl } from "./appUrl";
 import {
+  CRISIS_BEHAVIOR_TUNING,
+  evaluateCrisisTriggers,
   runCrisisEvaluationForChild,
   SUPPRESSION_AFTER_RESOLUTION,
 } from "./crisisEngine";
@@ -574,9 +577,180 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const recent = all
       .filter((e) => e.status === "resolved" && new Date(e.firedAt as Date).getTime() >= thirtyDaysAgo)
       .slice(0, 10)
-      .map(serializeCrisisEvent);
+      .map((e) => serializeCrisisEvent(e));
 
     res.json(crisisEventListResponseSchema.parse({ schemaVersion: VERSION_CRISIS, childId, open, recent }));
+  });
+
+  app.get("/api/crisis/health", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const childId = req.query.childId ? Number(req.query.childId) : null;
+    if (childId == null || !Number.isFinite(childId)) {
+      return apiErr(res, 400, "VALIDATION_ERROR", "childId query required.");
+    }
+
+    const child = await storage.getChildProfile(childId);
+    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
+
+    if (sessionRole(req) === "caregiver") {
+      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+    } else {
+      if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    }
+
+    const checkedAt = new Date();
+    const [events, snapshots, suppressions] = await Promise.all([
+      storage.listCrisisEventsForChild(childId),
+      storage.listCrisisSignalSnapshots(childId, 8),
+      storage.getCrisisSuppressionRules(childId),
+    ]);
+    const openEvents = events.filter((e) => e.status !== "resolved");
+    const byStatus = openEvents.reduce<Record<string, number>>((acc, event) => {
+      acc[event.status] = (acc[event.status] ?? 0) + 1;
+      return acc;
+    }, {});
+
+    const summaries = await Promise.all(
+      openEvents.map((event) =>
+        buildDeliverySummary(storage, event.id, req.sessionUser.id, req.sessionUser.email),
+      ),
+    );
+    const deliveries = summaries.reduce(
+      (acc, summary) => {
+        if (summary.inApp === "pending") acc.pending += 1;
+        if (summary.email === "pending") acc.pending += 1;
+        if (summary.email === "failed") acc.failed += 1;
+        if (summary.email === "failed_permanent") acc.failedPermanent += 1;
+        return acc;
+      },
+      { pending: 0, failed: 0, failedPermanent: 0 },
+    );
+
+    const activeSuppressions = suppressions
+      .filter((rule) => new Date(rule.suppressedUntil as Date) > checkedAt)
+      .map((rule) => ({
+        triggerType: rule.triggerType as CrisisTriggerType,
+        suppressedUntil: new Date(rule.suppressedUntil as Date).toISOString(),
+      }));
+    const latestSnapshot = snapshots[0];
+    const latestAgeHours = latestSnapshot
+      ? Math.round((checkedAt.getTime() - new Date(latestSnapshot.capturedAt as Date).getTime()) / 36_000) / 100
+      : null;
+
+    let evaluation:
+      | Awaited<ReturnType<typeof evaluateCrisisTriggers>>
+      | null = null;
+    let evaluationError: string | null = null;
+    try {
+      evaluation = await evaluateCrisisTriggers({ childId, now: checkedAt }, storage);
+    } catch (e) {
+      evaluationError = e instanceof Error ? e.message : String(e);
+    }
+
+    const checks: z.infer<typeof crisisHealthResponseSchema>["checks"] = [];
+    const criticalOpen = openEvents.filter((e) => e.severity === "critical").length;
+    checks.push({
+      name: "open_events",
+      status: criticalOpen > 0 || byStatus.escalated ? "critical" : openEvents.length > 0 ? "warning" : "ok",
+      message:
+        openEvents.length === 0
+          ? "No open crisis events."
+          : `${openEvents.length} open crisis event(s), ${criticalOpen} critical.`,
+      details: { byStatus },
+    });
+    checks.push({
+      name: "delivery",
+      status:
+        deliveries.failedPermanent > 0
+          ? "critical"
+          : deliveries.failed > 0 || deliveries.pending > 0
+            ? "warning"
+            : "ok",
+      message:
+        deliveries.failedPermanent > 0
+          ? "One or more crisis alert deliveries failed permanently."
+          : deliveries.failed > 0
+            ? "One or more crisis alert deliveries are waiting for retry."
+            : deliveries.pending > 0
+              ? "One or more crisis alert deliveries are still pending."
+              : "Crisis alert deliveries for this viewer are clear.",
+      details: deliveries,
+    });
+    checks.push({
+      name: "signal_snapshots",
+      status:
+        snapshots.length < CRISIS_BEHAVIOR_TUNING.minPersistentSnapshots
+          ? "warning"
+          : latestAgeHours != null && latestAgeHours > CRISIS_BEHAVIOR_TUNING.maxSnapshotAgeDays * 24
+            ? "warning"
+            : "ok",
+      message:
+        snapshots.length < CRISIS_BEHAVIOR_TUNING.minPersistentSnapshots
+          ? "Crisis detection needs more analysis history before persistent-pattern checks are fully reliable."
+          : "Crisis signal history is available.",
+      details: {
+        count: snapshots.length,
+        latestAgeHours,
+        minPersistentSnapshots: CRISIS_BEHAVIOR_TUNING.minPersistentSnapshots,
+      },
+    });
+    checks.push({
+      name: "suppression",
+      status: activeSuppressions.length > 0 ? "warning" : "ok",
+      message:
+        activeSuppressions.length > 0
+          ? `${activeSuppressions.length} trigger type(s) are temporarily suppressed after resolution.`
+          : "No active crisis suppression rules.",
+    });
+    checks.push({
+      name: "engine_evaluation",
+      status: evaluationError
+        ? "critical"
+        : (evaluation?.triggered.length ?? 0) > 0
+          ? "critical"
+          : "ok",
+      message: evaluationError
+        ? "Crisis trigger evaluation failed."
+        : (evaluation?.triggered.length ?? 0) > 0
+          ? "Crisis trigger evaluation would fire new event(s)."
+          : "Crisis trigger evaluation completed without new events.",
+      details: evaluationError
+        ? { error: evaluationError }
+        : { triggered: evaluation?.triggered ?? [], suppressed: evaluation?.suppressed ?? [] },
+    });
+
+    const overall = checks.some((c) => c.status === "critical")
+      ? "action_required"
+      : checks.some((c) => c.status === "warning")
+        ? "needs_attention"
+        : "ok";
+
+    res.json(
+      crisisHealthResponseSchema.parse({
+        schemaVersion: VERSION_CRISIS,
+        childId,
+        checkedAt: checkedAt.toISOString(),
+        status: overall,
+        checks,
+        openEvents: {
+          total: openEvents.length,
+          critical: criticalOpen,
+          byStatus,
+        },
+        deliveries,
+        signalSnapshots: {
+          count: snapshots.length,
+          latestCapturedAt: latestSnapshot ? new Date(latestSnapshot.capturedAt as Date).toISOString() : null,
+          latestAgeHours,
+        },
+        activeSuppressions,
+        evaluation: {
+          triggeredCount: evaluation?.triggered.length ?? 0,
+          suppressedCount: evaluation?.suppressed.length ?? 0,
+          evaluated: evaluation?.evaluated ?? [],
+        },
+      }),
+    );
   });
 
   const transition =

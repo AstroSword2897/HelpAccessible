@@ -57,7 +57,7 @@ describe("useCrisisEvents", () => {
     });
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     const query = qc.getQueryCache().find({ queryKey: ["crisisEvents", 1] });
-    expect(query?.options.refetchInterval).toBe(60_000);
+    expect((query?.options as Record<string, unknown>)?.refetchInterval).toBe(60_000);
   });
 });
 

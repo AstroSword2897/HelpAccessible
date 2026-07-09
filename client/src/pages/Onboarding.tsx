@@ -205,11 +205,33 @@ export default function Onboarding() {
               </button>
             </div>
 
+            {showMoreDestinations && (
+              <div className="mt-2 flex flex-col gap-2">
+                {NEXT_OPTIONS.filter((o) => o.value !== "/child").map((option) => (
+                  <button
+                    key={option.value}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => {
+                      setNextAction(option.value);
+                      void finishSetup(option.value);
+                    }}
+                    className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition-colors ${
+                      nextAction === option.value
+                        ? "border-primary bg-primary/5 text-foreground"
+                        : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground"
+                    }`}
+                  >
+                    {option.title}
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  onClick={async () => {
                     setSaving(true);
                     try {
-                      // Even when skipping, we need at least one child profile so the main app isn't blank.
                       await ensureChildProfile();
-                      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+                      try { window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1"); } catch { /* restricted browser */ }
                       await refetch();
                       toast({
                         title: "Setup saved",

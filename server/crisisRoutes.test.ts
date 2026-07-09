@@ -35,7 +35,7 @@ async function withCrisisApp(
   registerPhase4Routes(app, storage);
 
   const server = await new Promise<Server>((resolve) => {
-    const s = app.listen(0, () => resolve(s));
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   const { port } = server.address() as { port: number };
 
@@ -278,6 +278,92 @@ describe("GET /api/crisis/events", () => {
       expect(openIds).toEqual([open.id, ack.id, esc.id].sort());
       const recentIds = (res.json.recent as Array<{ id: number }>).map((e) => e.id);
       expect(recentIds).toContain(resolved.id);
+    });
+  });
+});
+
+describe("GET /api/crisis/health", () => {
+  it("returns ok status when no open events or delivery failures exist", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    for (let i = 0; i < 2; i++) {
+      await storage.insertCrisisSignalSnapshot({
+        childId: child.id,
+        source: "sweep",
+        windowDays: 28,
+        patternIds: [],
+        actionPatternIds: [],
+        recommendationIds: [],
+        abcEventCount: 0,
+        tabletSummary: {},
+      });
+    }
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/crisis/health?childId=${child.id}`,
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.status).toBe("ok");
+      expect((res.json.openEvents as { total: number }).total).toBe(0);
+      expect((res.json.deliveries as { pending: number; failed: number; failedPermanent: number })).toEqual({
+        pending: 0,
+        failed: 0,
+        failedPermanent: 0,
+      });
+      expect(res.json.evaluation).toMatchObject({ triggeredCount: 0 });
+      const checks = res.json.checks as Array<{ name: string; status: string }>;
+      expect(checks.every((c) => c.status === "ok" || c.status === "warning")).toBe(true);
+      expect(checks.find((c) => c.name === "open_events")?.status).toBe("ok");
+      expect(checks.find((c) => c.name === "delivery")?.status).toBe("ok");
+    });
+  });
+
+  it("reports actionable health checks for open critical events and failed delivery", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "critical",
+      triggerPayload: {},
+    });
+    await storage.insertCrisisAlertDelivery({
+      crisisEventId: event.id,
+      recipientId: caregiver.id,
+      channel: "in_app",
+      status: "pending",
+    });
+    await storage.insertCrisisAlertDelivery({
+      crisisEventId: event.id,
+      recipientId: caregiver.id,
+      channel: "email",
+      status: "failed_permanent",
+      attemptCount: 4,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/crisis/health?childId=${child.id}`,
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.status).toBe("action_required");
+      expect((res.json.openEvents as { total: number; critical: number }).total).toBe(1);
+      expect((res.json.openEvents as { total: number; critical: number }).critical).toBe(1);
+      expect((res.json.deliveries as { failedPermanent: number }).failedPermanent).toBe(1);
+      expect(res.json.evaluation).toMatchObject({
+        triggeredCount: 0,
+      });
+      const checkNames = (res.json.checks as Array<{ name: string }>).map((c) => c.name);
+      expect(checkNames).toEqual([
+        "open_events",
+        "delivery",
+        "signal_snapshots",
+        "suppression",
+        "engine_evaluation",
+      ]);
     });
   });
 });

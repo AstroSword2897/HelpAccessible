@@ -37,6 +37,25 @@ function daysAgo(n: number): Date {
   return d;
 }
 
+async function insertOutcomeSnapshotAt(
+  storage: MemoryStorage,
+  childId: number,
+  snapshotAt: Date,
+  recommendationIds: string[],
+) {
+  await storage.insertOutcomeSnapshot(childId, {
+    windowDays: 28,
+    patternIds: [],
+    severityCounts: { low: 0, medium: 0, high: 0 },
+    abcEventCount: 0,
+    recommendationIds,
+    adherence7d: null,
+  });
+  const rows = (storage as any).outcomeSnapshotsList as Array<{ snapshotAt: Date; createdAt: Date }>;
+  rows[rows.length - 1].snapshotAt = snapshotAt;
+  rows[rows.length - 1].createdAt = snapshotAt;
+}
+
 async function seedEscalatingAbcPattern(storage: MemoryStorage, childId: number) {
   const events = [
     abc(childId, { occurredAt: daysAgo(3), severity: "high" }),
@@ -374,6 +393,92 @@ describe("evaluateCrisisTriggers", () => {
     expect(patternIds.length).toBeGreaterThan(0);
     expect(Array.isArray(payload.signalSnapshotIds)).toBe(true);
     expect((payload.signalSnapshotIds as number[]).length).toBe(2);
+  });
+
+  it("ages recommendation neglect from first persistent recommendation and ignores stale completions", async () => {
+    const storage = new MemoryStorage();
+    const now = new Date("2026-07-08T12:00:00.000Z");
+    const caregiver = await storage.createUser({
+      email: "c8@example.com",
+      passwordHash: "x",
+      name: "C",
+      role: "caregiver",
+    } as any);
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+
+    await storage.recordInterventionCompletion(child.id, {
+      interventionId: "visual_schedule",
+      completedAt: new Date("2026-06-20T12:00:00.000Z"),
+      source: "manual",
+    });
+    await insertOutcomeSnapshotAt(
+      storage,
+      child.id,
+      new Date("2026-06-28T12:00:00.000Z"),
+      ["visual_schedule"],
+    );
+    await insertOutcomeSnapshotAt(
+      storage,
+      child.id,
+      new Date("2026-07-06T12:00:00.000Z"),
+      ["visual_schedule"],
+    );
+
+    const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
+    const neglect = result.triggered.find((t) => t.triggerType === "recommendation_neglect");
+    expect(neglect?.severity).toBe("urgent");
+    expect(neglect?.triggerPayload).toMatchObject({
+      interventionIds: ["visual_schedule"],
+      daysSinceRecommended: 10,
+      firstSeenAt: "2026-06-28T12:00:00.000Z",
+    });
+  });
+
+  it("does not treat recommendations completed after first persistent snapshot as neglected", async () => {
+    const storage = new MemoryStorage();
+    const now = new Date("2026-07-08T12:00:00.000Z");
+    const caregiver = await storage.createUser({
+      email: "c9@example.com",
+      passwordHash: "x",
+      name: "C",
+      role: "caregiver",
+    } as any);
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+
+    await insertOutcomeSnapshotAt(
+      storage,
+      child.id,
+      new Date("2026-06-28T12:00:00.000Z"),
+      ["visual_schedule"],
+    );
+    await insertOutcomeSnapshotAt(
+      storage,
+      child.id,
+      new Date("2026-07-06T12:00:00.000Z"),
+      ["visual_schedule"],
+    );
+    await storage.recordInterventionCompletion(child.id, {
+      interventionId: "visual_schedule",
+      completedAt: new Date("2026-07-01T12:00:00.000Z"),
+      source: "manual",
+    });
+
+    const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
+    expect(result.triggered.some((t) => t.triggerType === "recommendation_neglect")).toBe(false);
   });
 });
 
