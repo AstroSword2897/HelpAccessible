@@ -226,6 +226,53 @@ export const crisisEventListResponseSchema = z.object({
   recent: z.array(crisisEventSchema).max(10),
 });
 
+export const crisisHealthResponseSchema = z.object({
+  schemaVersion: z.literal(VERSION_CRISIS),
+  childId: z.number().int().positive(),
+  checkedAt: isoDateTimeStr,
+  status: z.enum(["ok", "needs_attention", "action_required"]),
+  checks: z.array(
+    z.object({
+      name: z.string(),
+      status: z.enum(["ok", "warning", "critical"]),
+      message: z.string(),
+      details: z.record(z.unknown()).optional(),
+    }),
+  ),
+  openEvents: z.object({
+    total: z.number().int().nonnegative(),
+    critical: z.number().int().nonnegative(),
+    byStatus: z.record(z.number().int().nonnegative()),
+  }),
+  deliveries: z.object({
+    pending: z.number().int().nonnegative(),
+    failed: z.number().int().nonnegative(),
+    failedPermanent: z.number().int().nonnegative(),
+  }),
+  signalSnapshots: z.object({
+    count: z.number().int().nonnegative(),
+    latestCapturedAt: isoDateTimeStr.nullable(),
+    latestAgeHours: z.number().nullable(),
+  }),
+  activeSuppressions: z.array(
+    z.object({
+      triggerType: crisisTriggerTypeSchema,
+      suppressedUntil: isoDateTimeStr,
+    }),
+  ),
+  evaluation: z.object({
+    triggeredCount: z.number().int().nonnegative(),
+    suppressedCount: z.number().int().nonnegative(),
+    evaluated: z.array(
+      z.object({
+        triggerType: crisisTriggerTypeSchema,
+        checked: z.boolean(),
+        reason: z.string(),
+      }),
+    ),
+  }),
+});
+
 export const acknowledgeBodySchema = z.object({ note: z.string().trim().max(500).optional() }).strict();
 export const escalateBodySchema = z
   .object({
