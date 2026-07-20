@@ -8,39 +8,34 @@ import {
   Star,
   CheckCircle2,
   Trophy,
-  Volume2,
 } from "lucide-react";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
-import { useChildProfile } from "@/hooks/use-child-profile";
+import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { usePrompts } from "@/hooks/use-prompts";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
 import { useTabletEvents } from "@/hooks/use-tablet-events";
-import { CommunicationIntentIcon } from "@/lib/communicationIcons";
 import { useChildSafetySignal } from "@/hooks/use-child-safety-signal";
-import { BoardImageRenderer } from "@/components/child/BoardImageRenderer";
+import { BoardTileGrid } from "@/components/child/BoardTileGrid";
 import { BoardPicker } from "@/components/child/BoardPicker";
+import { AvatarPicker } from "@/components/child/AvatarPicker";
 import { MessageBar } from "@/components/child/MessageBar";
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import {
-  assessmentFocusSummary,
-  aslUrlForIntent,
   COMMUNICATION_CARD_COPY,
   normalizeCommunicationBoard,
   orderIntentsForAssessment,
-  resolvedIconId,
-  resolvedLabel,
-  resolvedSpeakPhrase,
 } from "@shared/communicationBoard";
 import {
   getAacBoard,
   normalizeActiveBoardId,
   normalizeEnabledBoardIds,
+  DEFAULT_ENABLED_BOARD_IDS,
   type AacHotspot,
 } from "@shared/communicationBoards";
-import { speakCommunicationPhrase } from "@/lib/voiceTts";
+import { speakCommunicationPhrase, speakBrowserText } from "@/lib/voiceTts";
 import type { CommunicationIntentKey, Prompt } from "@shared/schema";
 
 type Mode = "communicate" | "prompts" | "games";
@@ -138,12 +133,13 @@ export default function ChildTablet() {
   const [gameFeedback, setGameFeedback] = useState<GameFeedback | null>(null);
   const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
   const [gameActive, setGameActive] = useState(false);
-  const [activeBoardId, setActiveBoardId] = useState("core");
+  const [activeBoardId, setActiveBoardId] = useState(DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities");
   const [boardPageIndex, setBoardPageIndex] = useState(0);
   const [messageBuffer, setMessageBuffer] = useState("");
   const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
+  const { mutateAsync: updateChildProfile, isPending: isUpdatingProfile } = useUpdateChildProfile();
   const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
@@ -188,36 +184,28 @@ export default function ChildTablet() {
     () => orderIntentsForAssessment(domainScores),
     [domainScores],
   );
-  const voiceTtsMode = board.voice?.ttsMode ?? "off";
+  // A communication device must speak. Honor a configured server voice, but
+  // otherwise default to browser TTS (never silent).
+  const configuredTtsMode = board.voice?.ttsMode ?? "off";
+  const voiceTtsMode = configuredTtsMode === "off" ? "browser" : configuredTtsMode;
   const voiceDefaultTone = board.voice?.defaultTone ?? "neutral";
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
   const visibleModes = uiContract?.visibleModes ?? (profile?.interfaceType === "simple" ? ["communicate", "games"] : ["communicate", "prompts", "games"]);
 
+  // Used by the Play (recognition game) mode only.
   const communicationCards = useMemo(() => {
     return orderedIntents.map((intent) => {
       const copy = COMMUNICATION_CARD_COPY[intent];
-      const iconId = resolvedIconId(intent, board);
       return {
         intent,
-        label: resolvedLabel(intent, board),
+        label: copy.defaultLabel,
         message: copy.message,
-        speakPhrase: resolvedSpeakPhrase(intent, board),
         details: copy.details,
-        color: copy.color,
-        shadowColor: copy.shadowColor,
-        iconClassName: copy.iconClassName,
-        aslSignUrl: aslUrlForIntent(intent),
-        iconId,
       };
     });
-  }, [board, orderedIntents]);
-
-  const communicateHint = useMemo(
-    () => assessmentFocusSummary(domainScores),
-    [domainScores],
-  );
+  }, [orderedIntents]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -237,10 +225,6 @@ export default function ChildTablet() {
     return filtered;
   }, [prompts, effectiveComplexity, domainScores]);
 
-  const visibleCommunicationCards = useMemo(
-    () => communicationCards.slice(0, uiContract?.maxSimultaneousChoices ?? 4),
-    [communicationCards, uiContract?.maxSimultaneousChoices],
-  );
   const activePrompt = lessonPrompts[lessonIndex];
   const roundCount = Math.min(
     gameChallenges.length,
@@ -330,15 +314,15 @@ export default function ChildTablet() {
   }
 
   async function speakPhrase(text: string) {
-    if (!soundPrefOn || !allowedActions.has("playVoice")) return;
+    if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
+    // Server (Coqui) voice when configured; always fall back to browser speech
+    // so a tapped tile is never silent.
     await speakCommunicationPhrase(text, voiceTtsMode, {
       childId: childId ?? undefined,
       emotion: voiceDefaultTone,
       onServerUnavailable: () => {
-        toast({
-          title: "Neural voice",
-          description:
-            "Could not play cloned voice. Set VOICE_TTS_SERVICE_URL on the server and run the Coqui service (see docs/VOICE_COQUI_STACK.md), or use Browser TTS.",
+        void speakBrowserText(text).catch(() => {
+          /* browser speech unsupported — nothing else to try */
         });
       },
     });
@@ -429,27 +413,6 @@ export default function ChildTablet() {
       payload: { modality: "aac" },
     });
     notify("Pain message sent", statement);
-  }
-
-  async function handleCommunicate(type: CommunicationIntent) {
-    const card = communicationCards.find((item) => item.intent === type);
-    if (!card) {
-      return;
-    }
-
-    tabletEvents.enqueue("communication_tap", {
-      intent: type,
-      boardId: "core",
-      tileId: type,
-      text: card.speakPhrase,
-      kind: "phrase",
-    });
-    await createLog("communication", card.details);
-    await emitAdaptiveEvent({
-      eventType: "COMMUNICATION_SUCCEEDED",
-      payload: { modality: "aac" },
-    });
-    notify("Message Sent", card.message);
   }
 
   async function requestModeSwitch(nextMode: Mode) {
@@ -699,9 +662,21 @@ export default function ChildTablet() {
           )}
         </div>
         
-        <div className="w-14 h-14 rounded-full bg-primary/10 flex items-center justify-center border-2 border-primary">
-          <img src={`https://api.dicebear.com/7.x/bottts/svg?seed=${profile?.name || 'Child'}`} alt="Avatar" className="w-10 h-10" />
-        </div>
+        <AvatarPicker
+          avatar={profile?.avatar}
+          name={profile?.name || "Child"}
+          disabled={isBusy || isUpdatingProfile}
+          onSelect={(avatarId) => {
+            if (childId == null) return;
+            void updateChildProfile({ childId, avatar: avatarId }).catch(() => {
+              toast({
+                title: "Couldn’t save avatar",
+                description: "Try again in a moment.",
+                variant: "destructive",
+              });
+            });
+          }}
+        />
       </header>
 
       {/* Main Content Area */}
@@ -714,9 +689,9 @@ export default function ChildTablet() {
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
               transition={{ duration: 0.2 }}
-              className="h-full flex flex-col gap-3"
+              className="h-full flex flex-col gap-5"
             >
-              <div className="flex flex-wrap items-center justify-between gap-3 shrink-0 px-1">
+              <div className="shrink-0 space-y-3 px-0.5">
                 <BoardPicker
                   enabledBoardIds={enabledBoardIds}
                   activeBoardId={activeBoardId}
@@ -726,13 +701,13 @@ export default function ChildTablet() {
                   <div className="flex gap-2">
                     {activeBoard.pages.map((page, index) => (
                       <button
-                        key={page.path}
+                        key={page.label ?? index}
                         type="button"
                         onClick={() => setBoardPageIndex(index)}
-                        className={`px-3 py-1.5 rounded-lg text-sm font-medium border ${
+                        className={`px-3.5 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
                           boardPageIndex === index
-                            ? "bg-primary text-primary-foreground border-primary"
-                            : "bg-white/90 border-slate-200 text-slate-700"
+                            ? "bg-primary text-primary-foreground border-primary/30"
+                            : "bg-white border-border text-muted-foreground hover:text-foreground hover:border-primary/25"
                         }`}
                       >
                         {page.label ?? `Page ${index + 1}`}
@@ -742,71 +717,24 @@ export default function ChildTablet() {
                 )}
               </div>
 
-              {communicateHint && hasAssessment && activeBoardId === "core" && (
-                <p className="text-center text-sm text-muted-foreground px-2 shrink-0 max-w-2xl mx-auto">
-                  {communicateHint}
-                </p>
-              )}
-
               <div className="flex-1 min-h-0 flex flex-col gap-3">
-                {activeBoardId === "core" || !activeBoard || activeBoard.layout === "core-intents" ? (
-                  <div className="grid grid-cols-2 grid-rows-2 gap-6 flex-1 min-h-0">
-                    {visibleCommunicationCards.map((card) => (
-                      <CommunicationButton
-                        key={card.intent}
-                        icon={
-                          <CommunicationIntentIcon
-                            iconId={card.iconId}
-                            className={card.iconClassName}
-                          />
-                        }
-                        label={card.label}
-                        color={card.color}
-                        shadowColor={card.shadowColor}
-                        aslSignUrl={card.aslSignUrl}
-                        disabled={isBusy}
-                        onClick={() => void handleCommunicate(card.intent)}
-                        speakPhrase={card.speakPhrase}
-                        voiceTtsMode={voiceTtsMode}
-                        soundEnabled={soundPrefOn && allowedActions.has("playVoice")}
-                        onSpeak={async () => {
-                          tabletEvents.enqueue("voice_playback_requested", {
-                            intent: card.intent,
-                            ttsMode: voiceTtsMode,
-                            boardId: "core",
-                          });
-                          await emitAdaptiveEvent({
-                            eventType: "VOICE_PLAYBACK_REQUESTED",
-                            payload: { provider: voiceTtsMode === "server" ? "server" : "browser" },
-                          });
-                          await speakPhrase(card.speakPhrase);
-                        }}
-                      />
-                    ))}
+                {!activeBoard ? (
+                  <div className="flex-1 flex items-center justify-center text-muted-foreground">
+                    Choose a board to start talking.
                   </div>
                 ) : activeBoard.layout === "pain-composer" ? (
-                  <div className="flex flex-col gap-3 flex-1 min-h-0">
-                    <div className="flex-1 min-h-[40%]">
-                      <BoardImageRenderer
-                        board={activeBoard}
-                        pageIndex={boardPageIndex}
-                        disabled={isBusy}
-                        onHotspotTap={(hotspot) => void handleBoardHotspot(hotspot)}
-                      />
-                    </div>
-                    <PainScaleComposer
-                      board={activeBoard}
-                      disabled={isBusy}
-                      onCompose={(statement, parts) => void handlePainCompose(statement, parts)}
-                    />
-                  </div>
+                  <PainScaleComposer
+                    board={activeBoard}
+                    disabled={isBusy}
+                    onCompose={(statement, parts) => void handlePainCompose(statement, parts)}
+                  />
                 ) : (
                   <div className="flex-1 min-h-0">
-                    <BoardImageRenderer
+                    <BoardTileGrid
                       board={activeBoard}
                       pageIndex={boardPageIndex}
                       disabled={isBusy}
-                      onHotspotTap={(hotspot) => void handleBoardHotspot(hotspot)}
+                      onTileTap={(tile) => void handleBoardHotspot(tile)}
                     />
                   </div>
                 )}
@@ -831,25 +759,26 @@ export default function ChildTablet() {
                   />
                 )}
               </div>
-            <div className="mt-4 w-full max-w-3xl mx-auto px-2 shrink-0">
-              <p className="text-center text-sm font-semibold text-foreground mb-2">American Sign Language (ASL) – watch real signs</p>
-              <div className="flex flex-wrap justify-center gap-2">
-                {allowedActions.has("openAsl") && ASL_COMMON_SIGNS.map(({ label, signPath }) => (
-                  <a
-                    key={signPath}
-                    href={`${ASL_DICTIONARY_BASE}/${signPath}`}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => tabletEvents.enqueue("asl_opened", { label, signPath })}
-                    className="px-3 py-2 rounded-xl bg-white/90 border border-slate-200 text-slate-700 text-sm font-medium hover:bg-sky-50 hover:border-sky-200 transition-colors"
-                  >
-                    {label} (ASL)
-                  </a>
-                ))}
-              </div>
-              <p className="text-center text-xs text-muted-foreground mt-2">
-                Opens SignASL.org – video dictionary of American Sign Language
-              </p>
+            <div                 className="mt-2 w-full max-w-4xl mx-auto px-1 shrink-0">
+              <details className="rounded-2xl border border-border bg-white/90 px-4 py-2.5 shadow-[var(--shadow-premium)]">
+                <summary className="cursor-pointer text-sm font-semibold text-foreground">
+                  American Sign Language (ASL)
+                </summary>
+                <div className="mt-2 flex flex-wrap justify-center gap-2 pb-1">
+                  {allowedActions.has("openAsl") && ASL_COMMON_SIGNS.slice(0, 12).map(({ label, signPath }) => (
+                    <a
+                      key={signPath}
+                      href={`${ASL_DICTIONARY_BASE}/${signPath}`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={() => tabletEvents.enqueue("asl_opened", { label, signPath })}
+                      className="px-2.5 py-1.5 rounded-xl bg-muted/50 border border-border text-muted-foreground text-xs font-medium hover:bg-sky-50 hover:text-foreground hover:border-primary/25"
+                    >
+                      {label}
+                    </a>
+                  ))}
+                </div>
+              </details>
             </div>
           </motion.div>
           )}
@@ -1105,78 +1034,3 @@ function TabButton({ active, onClick, icon, label, color }: { active: boolean, o
   );
 }
 
-function CommunicationButton({
-  icon,
-  label,
-  color,
-  shadowColor,
-  aslSignUrl,
-  onClick,
-  disabled,
-  speakPhrase,
-  voiceTtsMode,
-  soundEnabled,
-  onSpeak,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  color: string;
-  shadowColor: string;
-  aslSignUrl?: string;
-  onClick: () => void;
-  disabled?: boolean;
-  speakPhrase: string;
-  voiceTtsMode: "off" | "browser" | "server";
-  soundEnabled: boolean;
-  onSpeak: () => void | Promise<void>;
-}) {
-  const showSpeak = voiceTtsMode !== "off" && soundEnabled;
-
-  return (
-    <div className="flex flex-col h-full gap-1">
-      <button
-        onClick={onClick}
-        disabled={disabled}
-        className={`
-          flex-1 w-full min-h-0 rounded-3xl ${color} ${shadowColor}
-          shadow-xl flex flex-col items-center justify-center tablet-button-press
-          border-4 border-white/20 relative overflow-hidden
-          disabled:cursor-not-allowed disabled:opacity-60
-        `}
-        aria-label={label}
-      >
-        <motion.div whileTap={{ scale: 0.9 }} className="flex flex-col items-center">
-          {icon}
-        </motion.div>
-        <span className="text-white font-display font-bold text-3xl md:text-4xl drop-shadow-md tracking-wide">
-          {label}
-        </span>
-      </button>
-      {showSpeak && (
-        <button
-          type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            void Promise.resolve(onSpeak());
-          }}
-          className="text-center text-white/95 text-xs font-semibold py-1.5 rounded-lg bg-black/35 hover:bg-black/45 transition-colors flex items-center justify-center gap-1.5"
-          aria-label={`Speak: ${speakPhrase}`}
-        >
-          <Volume2 className="w-3.5 h-3.5 shrink-0" aria-hidden />
-          Speak
-        </button>
-      )}
-      {aslSignUrl && (
-        <a
-          href={aslSignUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-center text-white/95 text-xs font-semibold py-1.5 rounded-lg bg-black/20 hover:bg-black/30 transition-colors"
-          onClick={(e) => e.stopPropagation()}
-        >
-          Watch ASL sign
-        </a>
-      )}
-    </div>
-  );
-}

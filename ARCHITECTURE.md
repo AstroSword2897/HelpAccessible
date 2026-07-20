@@ -6,8 +6,7 @@ This document describes the intended application architecture and how the app is
 
 | Architecture component | Current implementation |
 |------------------------|------------------------|
-| **AAC Communication Board — Core Talk** | Child Tablet → **Talk** tab → **Core Talk**: large buttons for need, distress, refusal, help; logs to Communication Module. |
-| **AAC Communication Board — Board Packs** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell); image boards with hotspot overlays; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind` and validated server-side via `shared/communicationBoards/`. |
+| **AAC Communication Boards** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell). Each board shows the **PDF/PNG visual** with transparent hotspot overlays; tapping a cell speaks it (TTS) and logs a `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`, validated server-side via `shared/communicationBoards/`. |
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
 | **Task/Activity Interface** | Child Tablet → **Learn** (prompts) and **Play** (games); driven by skill assessment complexity and domain focus. |
 | **Token/Reward Visualization** | Not yet implemented; planned for Reward UI and Reward Module. |
@@ -34,41 +33,41 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Child Experience
 
 #### Component: Child Tablet
-- **Purpose:** Full-screen child-facing AAC interface with Talk (Core Talk + board packs), Learn (lesson prompts), and Play (recognition game) modes; the primary producer of the tablet/session event stream.
-- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment), latest skill assessment, lesson prompts, the AAC board-pack registry, and the adaptive UI contract.
-- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback (browser or server).
-- **Owns:** Mode state machine, active-board state, lesson/game round logic, the `emitAdaptiveEvent`/`createLog` helpers, and the file-local `CommunicationButton`/`TabButton` sub-components.
-- **Does not own:** Board-pack data/hotspots (registry), board rendering (child board components), pattern analysis, adaptive policy evaluation, crisis firing, profile persistence, TTS synthesis backend.
+- **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (lesson prompts), and Play (recognition game) modes; the primary producer of the tablet/session event stream.
+- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment), latest skill assessment, lesson prompts, the AAC board registry, and the adaptive UI contract.
+- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback (server voice when configured, else browser, with browser fallback).
+- **Owns:** Mode state machine, active-board state, lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, and the file-local `TabButton` sub-component.
+- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, crisis firing, profile persistence, TTS synthesis backend.
 - **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components.
 - **Files:** `client/src/pages/child/ChildTablet.tsx`
 
-#### Component: Communication Board Model (Core Talk)
-- **Purpose:** Data model, presets, and pure helpers for the four-intent Core Talk board — icon presets, card copy, label/phrase resolution, assessment-aware intent ordering, and enabled/active board-pack normalization.
+#### Component: Communication Intent Model (Learn/Play)
+- **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and caregiver Configuration (not a child-facing talk board).
 - **Inputs:** `AssessmentDomainScores`, `CommunicationBoardSettings`, raw board config.
 - **Outputs:** `COMMUNICATION_INTENTS`, `INTENT_TITLES`, icon/label/phrase resolvers, `orderIntentsForAssessment`, `aslUrlForIntent`, enabled/active board-id normalizers.
-- **Owns:** Core Talk normalization, icon/label/phrase resolution, grid-ordering heuristic (lower domain score surfaces first), board-pack enable/active normalization.
-- **Does not own:** Board-pack catalog/hotspots (see AAC Board Pack Registry), icon rendering (client `communicationIcons.tsx`), TTS invocation, persistence.
+- **Owns:** Intent copy/icon resolution, grid-ordering heuristic (lower domain score surfaces first), board enable/active normalization.
+- **Does not own:** Board catalog/tiles (see AAC Board Registry), icon rendering (client `communicationIcons.tsx`), TTS invocation, persistence.
 - **Dependencies:** `shared/schema.ts` (types only).
 - **Files:** `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
 
-#### Component: AAC Board Pack Registry
-- **Purpose:** Shared source of truth for image-backed AAC board packs so the client render and the server ingest agree on exactly the same tiles — board catalog, frequency tiers, phrase data, normalized (0..1) hotspot geometry, and the server-side tap validator.
+#### Component: AAC Board Registry
+- **Purpose:** Shared source of truth for the communication board packs so the client render and the server ingest agree on exactly the same tiles — board catalog, frequency tiers, phrase data, per-tile metadata, and the server-side tap validator. Boards ship as PDF/PNG visuals under `client/public/boards/` with normalized hotspot overlays.
 - **Inputs:** Board/tile identifiers, page index, `communication_tap` payloads, enabled-board settings.
 - **Outputs:** `getAacBoard`/`getAacHotspot`, `boardsByFrequencyTier`, `communicationTapPayloadSchema`, `childSafetySignalBodySchema`, `validateTabletEventPayload`.
-- **Owns:** Board membership, frequency-tier grouping (Most of the time / Sometimes / Once in a while), hotspot layout, tile → `kind`/`routeTo` mapping, and ingest validation rules.
+- **Owns:** Board membership, frequency-tier grouping (Most of the time / Sometimes / Once in a while), per-tile label/speak/kind, tile → `kind`/`routeTo` mapping, and ingest validation rules.
 - **Does not own:** Rendering (child board components), crisis firing (crisis engine), event persistence.
 - **Dependencies:** `zod`, `shared/schema.ts` (types only).
 - **Files:** `shared/communicationBoards/{types,catalog,phrases,gridHotspots,registry,validateTabletEvent,index}.ts`, `client/public/boards/*.png`
 - **Legal/attribution:** Board PNGs are derived from third-party (Lingraphica) printable boards and retain their branding — suitable for local/beta use. Public release requires permission or replacement with open symbol sets (ARASAAC, Mulberry, OpenMoji).
 
-#### Component: Child Board Pack UI
-- **Purpose:** Tablet-side rendering of board packs — the frequency-grouped board dropdown, image board with transparent hotspot overlay, spell/compose message bar, and the pain-scale composer.
-- **Inputs:** Active board, enabled boards, hotspot maps, board images, tap handlers.
+#### Component: Child Board UI
+- **Purpose:** Tablet-side rendering of the communication boards — the frequency-grouped board dropdown, the PDF/PNG board with content-box-aligned hotspot overlays, optional native tile fallback, the spell/compose message bar, and the pain-scale composer.
+- **Inputs:** Active board, enabled boards, board tiles/images, tap handlers.
 - **Outputs:** Rendered board surface; tile-tap callbacks (speak phrase + emit enriched `communication_tap`; safety tiles → crisis signal).
-- **Owns:** Board-selection UI, hotspot hit targets, compose-bar state, pain-scale selection state.
-- **Does not own:** Board data/hotspots (registry), event ingest, crisis logic (delegated to `use-child-safety-signal`).
+- **Owns:** Board-selection UI, image hotspot hit targets, compose-bar state, pain-scale selection state.
+- **Does not own:** Board data/tiles (registry), event ingest, crisis logic (delegated to `use-child-safety-signal`).
 - **Dependencies:** `@shared/communicationBoards`, `use-child-safety-signal`, hosted by `ChildTablet`.
-- **Files:** `client/src/components/child/{BoardPicker,BoardImageRenderer,MessageBar,PainScaleComposer}.tsx`
+- **Files:** `client/src/components/child/{BoardPicker,BoardImageRenderer,BoardTileGrid,MessageBar,PainScaleComposer}.tsx`
 
 ---
 
@@ -667,32 +666,32 @@ The answers below are grouped by the same layers as the Component Registry above
 ### L1 · Client Tier
 
 #### Child Tablet — `client/src/pages/child/ChildTablet.tsx`
-1. **Why:** Give the child a full-screen AAC surface (Talk with Core Talk + board packs / Learn / Play) and emit every interaction as an event.
+1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event.
 2. **Called by:** Router at `/child` (behind `ProtectedRoute`).
 3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components.
 4. **Owns:** The child-facing interaction UI, active-board state, and its mode/lesson/game state machine.
-5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; TTS failure falls back browser↔server; a missing adaptive contract renders safe defaults (communication always available).
+5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; server TTS failure falls back to browser speech; a missing adaptive contract renders safe defaults (communication always available).
 
-#### Communication Board Model (Core Talk) — `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
-1. **Why:** Provide one deterministic definition of Core Talk intents, copy, icons, assessment-aware ordering, and enabled/active board-pack normalization.
-2. **Called by:** Child Tablet, Configuration page.
+#### Communication Intent Model (Learn/Play) — `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
+1. **Why:** Provide one deterministic definition of the four communication intents, copy, icons, assessment-aware ordering, and enabled/active board normalization (used by Play + Configuration).
+2. **Called by:** Child Tablet (Play), Configuration page.
 3. **Calls:** `shared/schema.ts` (types); Lucide (icons).
-4. **Owns:** Core Talk normalization + icon/label/phrase resolution + grid ordering + board-pack enable/active normalization.
+4. **Owns:** Intent copy/icon resolution + ordering + board enable/active normalization.
 5. **Fails:** Pure functions; malformed board config is normalized to safe defaults rather than throwing.
 
-#### AAC Board Pack Registry — `shared/communicationBoards/*`, `client/public/boards/*.png`
-1. **Why:** Be the single source of truth for image-backed board packs so the client renders and the server accepts exactly the same tiles.
+#### AAC Board Registry — `shared/communicationBoards/*`, `client/public/boards/*.png`
+1. **Why:** Be the single source of truth for the communication board packs so the client renders and the server accepts exactly the same tiles.
 2. **Called by:** Child Tablet + child board components (render), `server/routes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
 3. **Calls:** `zod`, `shared/schema.ts` (types).
-4. **Owns:** Board catalog, frequency tiers, phrase data, hotspot geometry, tile→kind/route mapping, and `communication_tap` validation.
+4. **Owns:** Board catalog, frequency tiers, phrase data, PDF/PNG page paths, per-tile label/speak/kind, tile→kind/route mapping, and `communication_tap` validation.
 5. **Fails:** An unknown board/tile or a tile whose `text`/`kind` disagrees with the registry is rejected at ingest (400) — mismatched or spoofed taps never persist.
 
-#### Child Board Pack UI — `client/src/components/child/{BoardPicker,BoardImageRenderer,MessageBar,PainScaleComposer}.tsx`
-1. **Why:** Render the board-pack surfaces on the tablet (dropdown, image+hotspots, spell/compose bar, pain-scale composer).
+#### Child Board UI — `client/src/components/child/{BoardPicker,BoardImageRenderer,BoardTileGrid,MessageBar,PainScaleComposer}.tsx`
+1. **Why:** Render the communication boards on the tablet as PDF/PNG visuals with aligned hotspot overlays (plus tile-grid fallback, spell/compose bar, pain-scale composer).
 2. **Called by:** Child Tablet.
 3. **Calls:** `@shared/communicationBoards`, `use-child-safety-signal`.
-4. **Owns:** Board-selection UI, hotspot hit targets, compose/pain-scale state.
-5. **Fails:** Missing board image degrades to a labeled fallback; a safety-signal POST failure is toasted without blocking communication.
+4. **Owns:** Board-selection UI, image hotspot hit targets, compose/pain-scale state.
+5. **Fails:** Missing image falls back to native tiles; a safety-signal POST failure is toasted without blocking communication.
 
 #### Caregiver Dashboard Pages — `client/src/pages/dashboard/*`
 1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview, ABC Log, Configuration, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist).

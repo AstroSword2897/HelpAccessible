@@ -330,12 +330,12 @@ export default function Configuration() {
                   
                   <label className={`
                     border-2 rounded-xl p-4 cursor-pointer transition-all
-                    ${formData.theme === 'calm' ? 'border-primary bg-primary/5' : 'border-border hover:border-primary/50'}
+                    ${formData.theme === 'calm' ? 'border-teal-500 bg-teal-50/60' : 'border-border hover:border-teal-400/50'}
                   `}>
-                    <input type="radio" name="theme" value="calm" className="sr-only" 
-                      checked={formData.theme === 'calm'} onChange={() => setFormData({...formData, theme: 'calm'})} 
+                    <input type="radio" name="theme" value="calm" className="sr-only"
+                      checked={formData.theme === 'calm'} onChange={() => setFormData({...formData, theme: 'calm'})}
                     />
-                    <div className="font-semibold text-teal-600 mb-1">Calm</div>
+                    <div className="font-semibold text-teal-700 mb-1">Calm</div>
                     <div className="text-sm text-muted-foreground">Muted colors, low sensory input.</div>
                   </label>
                 </div>

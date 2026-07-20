@@ -81,5 +81,5 @@ export function normalizeEnabledBoardIds(raw: unknown): string[] {
 
 export function normalizeActiveBoardId(raw: unknown, enabled: string[]): string {
   if (typeof raw === "string" && enabled.includes(raw)) return raw;
-  return enabled.includes("core") ? "core" : enabled[0] ?? "core";
+  return enabled[0] ?? DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities";
 }

@@ -10,31 +10,31 @@ import {
   SIMPLE_PHRASES,
 } from "./phrases";
 
+/**
+ * Boards render as clean symbol + label buttons (icons), not full PDF chrome.
+ * Image paths are kept optionally for reference / future use.
+ */
 const BOARD_IMG = "/boards";
 
-function imageBoard(
+function symbolBoard(
   id: string,
   title: string,
   frequencyTier: AacBoard["frequencyTier"],
   owningModule: AacBoard["owningModule"],
-  boardImage: string,
-  boardPhrases: Parameters<typeof gridHotspots>[1],
-  opts?: { cols?: number; alphabetImage?: string; extraPages?: AacBoard["pages"] },
+  phrases: Parameters<typeof gridHotspots>[1],
+  opts?: { cols?: number; image?: string; alphabetImage?: string },
 ): AacBoard {
-  const pages: AacBoard["pages"] = [{ path: `${BOARD_IMG}/${boardImage}`, label: "Board" }];
-  const hotspots = gridHotspots(0, boardPhrases, {
-    cols: opts?.cols ?? 4,
-    bandTop: 0.14,
-    bandBottom: 0.86,
-  });
+  const pages: AacBoard["pages"] = [
+    { path: opts?.image ? `${BOARD_IMG}/${opts.image}` : undefined, label: "Board" },
+  ];
+  const hotspots = gridHotspots(0, phrases, { cols: opts?.cols ?? 4 });
 
   if (opts?.alphabetImage) {
-    pages.push({ path: `${BOARD_IMG}/${opts.alphabetImage}`, label: "Alphabet" });
+    pages.push({
+      path: `${BOARD_IMG}/${opts.alphabetImage}`,
+      label: "Alphabet",
+    });
     hotspots.push(...alphabetHotspots(1));
-  }
-
-  if (opts?.extraPages) {
-    for (const p of opts.extraPages) pages.push(p);
   }
 
   return {
@@ -42,42 +42,30 @@ function imageBoard(
     title,
     frequencyTier,
     owningModule,
-    layout: "image-hotspots",
+    layout: "tiles",
     pages,
     hotspots,
   };
 }
 
-/** Core 4-intent board — rendered with native buttons, not image overlay. */
-export const CORE_BOARD: AacBoard = {
-  id: "core",
-  title: "Core Talk",
-  frequencyTier: "daily",
-  owningModule: "communication",
-  layout: "core-intents",
-  pages: [],
-  hotspots: [],
-};
-
-export const FEELINGS_BOARD: AacBoard = {
-  id: "feelings",
-  title: "Feelings",
-  frequencyTier: "daily",
-  owningModule: "adaptive",
-  layout: "image-hotspots",
-  pages: [{ path: `${BOARD_IMG}/mental-health-board.png`, label: "Feelings" }],
-  hotspots: gridHotspots(0, FEELINGS_PHRASES, { cols: 5, bandTop: 0.14, bandBottom: 0.86 }),
-};
-
 export const AAC_BOARD_CATALOG: AacBoard[] = [
-  CORE_BOARD,
-  imageBoard("daily-activities", "Daily Activities", "daily", "communication", "daily-activities-board.png", DAILY_ACTIVITIES_PHRASES, {
+  symbolBoard("daily-activities", "Daily Activities", "daily", "communication", DAILY_ACTIVITIES_PHRASES, {
     cols: 4,
+    image: "daily-activities-board.png",
     alphabetImage: "daily-activities-alphabet.png",
   }),
-  FEELINGS_BOARD,
-  imageBoard("conversational", "Conversational Phrases", "sometimes", "communication", "conversational-board.png", CONVERSATIONAL_PHRASES, {
+  {
+    id: "feelings",
+    title: "Feelings",
+    frequencyTier: "daily",
+    owningModule: "adaptive",
+    layout: "tiles",
+    pages: [{ path: `${BOARD_IMG}/mental-health-board.png`, label: "Feelings" }],
+    hotspots: gridHotspots(0, FEELINGS_PHRASES, { cols: 5 }),
+  },
+  symbolBoard("conversational", "Conversational Phrases", "sometimes", "communication", CONVERSATIONAL_PHRASES, {
     cols: 4,
+    image: "conversational-board.png",
     alphabetImage: "conversational-alphabet.png",
   }),
   {
@@ -87,10 +75,11 @@ export const AAC_BOARD_CATALOG: AacBoard[] = [
     owningModule: "health",
     layout: "pain-composer",
     pages: [{ path: `${BOARD_IMG}/pain-scale-board.png`, label: "Pain scale" }],
-    hotspots: gridHotspots(0, PAIN_SCALE_PHRASES, { cols: 5, bandTop: 0.14, bandBottom: 0.86 }),
+    hotspots: gridHotspots(0, PAIN_SCALE_PHRASES, { cols: 5 }),
   },
-  imageBoard("icu", "ICU", "rare", "communication", "icu-board.png", ICU_PHRASES, {
+  symbolBoard("icu", "ICU", "rare", "communication", ICU_PHRASES, {
     cols: 4,
+    image: "icu-board.png",
     alphabetImage: "icu-alphabet.png",
   }),
   {
@@ -98,18 +87,19 @@ export const AAC_BOARD_CATALOG: AacBoard[] = [
     title: "Mental Health",
     frequencyTier: "rare",
     owningModule: "crisis",
-    layout: "image-hotspots",
+    layout: "tiles",
     pages: [
       { path: `${BOARD_IMG}/mental-health-board.png`, label: "Feelings" },
       { path: `${BOARD_IMG}/mental-health-subjects.png`, label: "Who & subjects" },
     ],
     hotspots: [
-      ...gridHotspots(0, FEELINGS_PHRASES, { cols: 5, bandTop: 0.14, bandBottom: 0.86 }),
-      ...gridHotspots(1, MENTAL_HEALTH_SUBJECTS_PHRASES, { cols: 4, bandTop: 0.14, bandBottom: 0.86 }),
+      ...gridHotspots(0, FEELINGS_PHRASES, { cols: 5 }),
+      ...gridHotspots(1, MENTAL_HEALTH_SUBJECTS_PHRASES, { cols: 4 }),
     ],
   },
-  imageBoard("simple", "Simple Communication", "rare", "communication", "simple-board.png", SIMPLE_PHRASES, {
+  symbolBoard("simple", "Simple Communication", "rare", "communication", SIMPLE_PHRASES, {
     cols: 3,
+    image: "simple-board.png",
     alphabetImage: "simple-alphabet.png",
   }),
   {

@@ -4,8 +4,8 @@ import { getAacHotspot, isSafetyHotspot, validateCommunicationTapPayload } from 
 import { validateTabletEventPayload } from "./validateTabletEvent";
 
 describe("communicationBoards catalog", () => {
-  it("includes core and all six Lingraphica-derived packs", () => {
-    expect(AAC_BOARD_IDS).toContain("core");
+  it("includes all communication board packs and no Core Talk board", () => {
+    expect(AAC_BOARD_IDS).not.toContain("core");
     expect(AAC_BOARD_IDS).toContain("daily-activities");
     expect(AAC_BOARD_IDS).toContain("conversational");
     expect(AAC_BOARD_IDS).toContain("icu");
@@ -16,15 +16,23 @@ describe("communicationBoards catalog", () => {
     expect(AAC_BOARD_IDS).toContain("alphabet");
   });
 
-  it("every image board has pages and hotspots", () => {
+  it("every board has pages and hotspots for symbol-button rendering", () => {
     for (const board of AAC_BOARD_CATALOG) {
-      if (board.layout === "core-intents") continue;
       expect(board.pages.length, board.id).toBeGreaterThan(0);
       expect(board.hotspots.length, board.id).toBeGreaterThan(0);
-      for (const page of board.pages) {
-        expect(page.path.startsWith("/boards/"), `${board.id} page path`).toBe(true);
-      }
+      expect(["tiles", "pain-composer", "spell", "image-hotspots"]).toContain(board.layout);
     }
+  });
+
+  it("alphabet letters use a 9-8-9 layout", () => {
+    const alphabet = AAC_BOARD_CATALOG.find((b) => b.id === "alphabet");
+    expect(alphabet).toBeDefined();
+    const letters = alphabet!.hotspots.filter((h) => h.kind === "letter").map((h) => h.label);
+    expect(letters).toEqual("ABCDEFGHIJKLMNOPQRSTUVWXYZ".split(""));
+    // Middle row (J–Q) should be inset vs outer rows (centered startX differs).
+    const a = alphabet!.hotspots.find((h) => h.label === "A")!;
+    const j = alphabet!.hotspots.find((h) => h.label === "J")!;
+    expect(j.x).toBeGreaterThan(a.x);
   });
 
   it("every safety tile routes to crisis", () => {

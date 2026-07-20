@@ -9,43 +9,39 @@
     --font-display: 'Fredoka', sans-serif;
     --font-sans: 'Nunito', sans-serif;
 
-    /* Polka dot theme – yellow, blue, green. Cheerful and accessible. */
+    /* Playful default — warm, high-contrast, vibrant */
     --background: 55 30% 97%;
     --foreground: 220 25% 18%;
-    
-    /* Primary – friendly blue */
+
     --primary: 207 90% 54%;
     --primary-foreground: 0 0% 100%;
-    
-    /* Secondary – green (growth, positive) */
+
     --secondary: 142 71% 45%;
     --secondary-foreground: 0 0% 100%;
-    
-    /* Accent – yellow (warm, cheerful) */
+
     --accent: 45 93% 53%;
     --accent-foreground: 220 25% 18%;
-    
+
     --muted: 55 25% 93%;
-    --muted-foreground: 220 15% 45%;
-    
-    /* Destructive – clear red for refusal/stop */
+    --muted-foreground: 220 15% 40%;
+
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
-    
+
     --border: 55 20% 88%;
     --input: 55 20% 88%;
     --ring: 207 90% 54%;
-    
+
     --card: 0 0% 100%;
     --card-foreground: 220 25% 18%;
     --card-border: 55 20% 90%;
 
-    /* Polka dot colors (for patterns) */
     --polka-yellow: 45 93% 53%;
     --polka-blue: 207 90% 54%;
     --polka-green: 142 71% 45%;
 
     --radius: 1rem;
+    --shadow-premium: 0 12px 40px rgba(30, 41, 59, 0.08);
   }
 
   .bg-hero {
@@ -73,32 +69,43 @@
     --card-border: 217 32% 17%;
   }
 
-  /* Theme: Calm Mode (can be toggled by adding .theme-calm to a wrapper) */
+  /* Calm — muted gray / low sensory (not the default) */
   .theme-calm {
-    --background: 190 22% 96%;
-    --primary: 172 38% 38%;
-    --secondary: 22 35% 45%;
-    --accent: 208 38% 44%;
+    --background: 210 14% 96%;
+    --foreground: 215 16% 28%;
+
+    --primary: 205 28% 48%;
+    --primary-foreground: 0 0% 100%;
+
+    --secondary: 160 18% 42%;
+    --secondary-foreground: 0 0% 100%;
+
+    --accent: 42 28% 58%;
+    --accent-foreground: 215 16% 22%;
+
+    --muted: 210 12% 92%;
+    --muted-foreground: 215 10% 48%;
+
     --destructive: 0 55% 52%;
+    --destructive-foreground: 0 0% 100%;
 
-    /* Muted polka palette for calm mode */
-    --polka-yellow: 42 70% 68%;
-    --polka-blue: 205 55% 62%;
-    --polka-green: 155 45% 52%;
+    --border: 210 12% 88%;
+    --input: 210 12% 88%;
+    --ring: 205 28% 48%;
+
+    --card: 0 0% 100%;
+    --card-foreground: 215 16% 28%;
+    --card-border: 210 12% 90%;
+
+    --polka-yellow: 42 35% 78%;
+    --polka-blue: 205 30% 78%;
+    --polka-green: 160 22% 72%;
+
+    --shadow-premium: 0 10px 32px rgba(30, 41, 59, 0.05);
   }
 
-  /* Theme: Playful (explicit hook; default variables already match) */
+  /* Playful — explicit mirror of :root for ThemeSync */
   .theme-playful {
-    /* no overrides needed; uses :root */
-  }
-
-  /* Child tablet always uses the light, high-contrast palette (even if dark mode is enabled elsewhere). */
-  .child-tablet-surface {
-    color-scheme: light;
-  }
-
-  .child-tablet-surface,
-  .child-tablet-surface * {
     --background: 55 30% 97%;
     --foreground: 220 25% 18%;
     --primary: 207 90% 54%;
@@ -108,7 +115,7 @@
     --accent: 45 93% 53%;
     --accent-foreground: 220 25% 18%;
     --muted: 55 25% 93%;
-    --muted-foreground: 220 15% 45%;
+    --muted-foreground: 220 15% 40%;
     --destructive: 0 84% 60%;
     --destructive-foreground: 0 0% 100%;
     --border: 55 20% 88%;
@@ -117,6 +124,15 @@
     --card: 0 0% 100%;
     --card-foreground: 220 25% 18%;
     --card-border: 55 20% 90%;
+    --polka-yellow: 45 93% 53%;
+    --polka-blue: 207 90% 54%;
+    --polka-green: 142 71% 45%;
+    --shadow-premium: 0 12px 40px rgba(30, 41, 59, 0.08);
+  }
+
+  /* Child tablet: follow active visual theme, stay light (no dark mode). */
+  .child-tablet-surface {
+    color-scheme: light;
   }
 }
 
@@ -137,14 +153,17 @@
 /* Custom Utilities for Tablet UI */
 @layer utilities {
   .glass-card {
-    @apply bg-white/80 backdrop-blur-xl border border-white/60 shadow-xl shadow-black/5;
+    background: hsl(0 0% 100% / 0.9);
+    backdrop-filter: blur(20px);
+    border: 1px solid hsl(var(--border) / 0.85);
+    box-shadow: var(--shadow-premium);
   }
   .dark .glass-card {
     @apply bg-black/40 border-white/10 shadow-black/20;
   }
 
   .tablet-button-press {
-    @apply transition-transform active:scale-95 duration-100;
+    @apply transition-transform active:scale-[0.97] duration-150 ease-out;
   }
 
   .bg-grid-pattern {
@@ -158,13 +177,32 @@
                       linear-gradient(to bottom, rgba(255, 255, 255, 0.04) 1px, transparent 1px);
   }
 
+  /* Playful cards — warm tint + soft color glow */
   .card-polka {
-    background: linear-gradient(145deg, hsl(0 0% 100% / 0.97) 0%, hsl(48 35% 97% / 0.98) 100%);
-    border: 2px solid hsl(48 25% 90%);
+    background: linear-gradient(145deg, hsl(0 0% 100% / 0.97) 0%, hsl(48 40% 98% / 0.98) 100%);
+    border: 1px solid hsl(48 30% 88%);
     box-shadow:
-      0 6px 24px -6px hsl(48 95% 55% / 0.18),
-      0 6px 24px -6px hsl(207 88% 58% / 0.15),
-      0 6px 24px -6px hsl(142 52% 45% / 0.16);
+      0 8px 28px -8px hsl(45 90% 50% / 0.14),
+      0 8px 28px -8px hsl(207 90% 54% / 0.12),
+      0 8px 28px -8px hsl(142 60% 45% / 0.1);
+  }
+
+  .theme-calm .card-polka {
+    background: hsl(0 0% 100% / 0.94);
+    border: 1px solid hsl(var(--border));
+    box-shadow: var(--shadow-premium);
+  }
+
+  .surface-premium {
+    background: hsl(0 0% 100% / 0.92);
+    backdrop-filter: blur(24px);
+    border: 1px solid hsl(0 0% 100% / 0.75);
+    box-shadow: var(--shadow-premium);
+  }
+
+  .theme-calm .surface-premium {
+    background: hsl(0 0% 100% / 0.88);
+    border: 1px solid hsl(var(--border) / 0.9);
   }
 }
 
@@ -180,21 +218,32 @@
   position: absolute;
   inset: -10%;
   z-index: 0;
+  /* Playful: warm color washes */
   background:
-    radial-gradient(circle at top left, hsl(210 75% 92%) 0%, transparent 55%),
-    radial-gradient(circle at bottom right, hsl(48 85% 90%) 0%, transparent 55%),
+    radial-gradient(circle at top left, hsl(210 75% 90%) 0%, transparent 55%),
+    radial-gradient(circle at bottom right, hsl(48 85% 88%) 0%, transparent 55%),
+    radial-gradient(circle at 70% 20%, hsl(142 45% 90% / 0.7) 0%, transparent 45%),
     radial-gradient(circle at center, hsl(var(--background)) 0%, hsl(var(--background)) 100%);
 }
 
 .polka-gradient-strong {
-  filter: saturate(1.25) contrast(1.08);
+  filter: saturate(1.2) contrast(1.06);
 }
 
 .theme-calm .polka-gradient {
+  /* Calm: muted gray paper wash */
   background:
-    radial-gradient(circle at top left, hsl(200 40% 97%) 0%, transparent 55%),
-    radial-gradient(circle at bottom right, hsl(50 35% 95%) 0%, transparent 55%),
-    radial-gradient(circle at center, hsl(var(--background)) 0%, hsl(var(--background)) 100%);
+    linear-gradient(
+      165deg,
+      hsl(210 18% 95%) 0%,
+      hsl(210 14% 96%) 45%,
+      hsl(200 12% 95%) 100%
+    );
+  filter: none;
+}
+
+.theme-calm .polka-gradient-strong {
+  filter: saturate(0.85) contrast(1.02);
 }
 
 .polka-layer {
@@ -219,10 +268,11 @@
 .polka-dot {
   position: absolute;
   border-radius: 9999px;
-  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
   background:
-    radial-gradient(circle at 30% 30%, hsl(var(--polka-yellow)), hsl(var(--polka-yellow) / 0.85));
+    radial-gradient(circle at 30% 30%, hsl(var(--polka-yellow)), hsl(var(--polka-yellow) / 0.75));
   mix-blend-mode: normal;
+  opacity: 0.9;
   animation-name: polka-float;
   animation-timing-function: linear;
   animation-iteration-count: infinite;
@@ -230,17 +280,29 @@
 
 .polka-layer-midground .polka-dot {
   background:
-    radial-gradient(circle at 40% 35%, hsl(var(--polka-blue)), hsl(var(--polka-blue) / 0.85));
+    radial-gradient(circle at 40% 35%, hsl(var(--polka-blue)), hsl(var(--polka-blue) / 0.75));
 }
 
 .polka-layer-foreground .polka-dot {
   background:
-    radial-gradient(circle at 35% 35%, hsl(var(--polka-green)), hsl(var(--polka-green) / 0.85));
+    radial-gradient(circle at 35% 35%, hsl(var(--polka-green)), hsl(var(--polka-green) / 0.75));
 }
 
 .theme-calm .polka-dot {
-  box-shadow:
-    0 6px 18px rgba(15, 23, 42, 0.06);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.04);
+  opacity: 0.35;
+  background:
+    radial-gradient(circle at 30% 30%, hsl(var(--polka-yellow) / 0.45), hsl(var(--polka-yellow) / 0.12));
+}
+
+.theme-calm .polka-layer-midground .polka-dot {
+  background:
+    radial-gradient(circle at 40% 35%, hsl(var(--polka-blue) / 0.4), hsl(var(--polka-blue) / 0.1));
+}
+
+.theme-calm .polka-layer-foreground .polka-dot {
+  background:
+    radial-gradient(circle at 35% 35%, hsl(var(--polka-green) / 0.35), hsl(var(--polka-green) / 0.1));
 }
 
 .polka-content {

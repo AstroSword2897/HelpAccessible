@@ -6,7 +6,7 @@ export type AacFrequencyTier = z.infer<typeof aacFrequencyTierSchema>;
 export const aacOwningModuleSchema = z.enum(["communication", "crisis", "behavior", "health", "adaptive"]);
 export type AacOwningModule = z.infer<typeof aacOwningModuleSchema>;
 
-export const aacBoardLayoutSchema = z.enum(["core-intents", "image-hotspots", "pain-composer", "spell"]);
+export const aacBoardLayoutSchema = z.enum(["image-hotspots", "tiles", "pain-composer", "spell"]);
 export type AacBoardLayout = z.infer<typeof aacBoardLayoutSchema>;
 
 export const aacTileKindSchema = z.enum(["phrase", "letter", "scale-point", "safety"]);
@@ -33,7 +33,7 @@ export const aacHotspotSchema = z.object({
 export type AacHotspot = z.infer<typeof aacHotspotSchema>;
 
 export const aacBoardPageSchema = z.object({
-  path: z.string().min(1),
+  path: z.string().min(1).optional(),
   label: z.string().min(1).max(80).optional(),
 });
 

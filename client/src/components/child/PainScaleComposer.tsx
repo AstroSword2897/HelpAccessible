@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { AacBoard } from "@shared/communicationBoards";
-import { Button } from "@/components/ui/button";
+import { iconForTile } from "@/lib/aacTileIcons";
 
 type PainScaleComposerProps = {
   board: AacBoard;
@@ -26,30 +26,25 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
   }
 
   return (
-    <div className="flex flex-col gap-4 h-full min-h-0">
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 flex-1 min-h-0 overflow-auto">
-        <PainCategoryColumn
-          title="Where"
-          options={byCategory.location}
-          disabled={disabled}
-          onPick={(label) => speakSelection(label)}
-        />
-        <PainCategoryColumn
-          title="What it feels like"
-          options={byCategory.quality}
-          disabled={disabled}
-          onPick={(label) => speakSelection(undefined, label)}
-        />
-        <PainCategoryColumn
-          title="How strong"
-          options={byCategory.severity}
-          disabled={disabled}
-          onPick={(label) => speakSelection(undefined, undefined, label)}
-        />
-      </div>
-      <p className="text-center text-sm text-muted-foreground">
-        Tap a tile on the board image, or use the quick buttons above to describe pain.
-      </p>
+    <div className="flex flex-col gap-4 h-full min-h-0 overflow-y-auto pr-1">
+      <PainCategoryColumn
+        title="Where"
+        options={byCategory.location}
+        disabled={disabled}
+        onPick={(label) => speakSelection(label)}
+      />
+      <PainCategoryColumn
+        title="What it feels like"
+        options={byCategory.quality}
+        disabled={disabled}
+        onPick={(label) => speakSelection(undefined, label)}
+      />
+      <PainCategoryColumn
+        title="How strong"
+        options={byCategory.severity}
+        disabled={disabled}
+        onPick={(label) => speakSelection(undefined, undefined, label)}
+      />
     </div>
   );
 }
@@ -66,21 +61,25 @@ function PainCategoryColumn({
   onPick: (label: string) => void;
 }) {
   return (
-    <div className="rounded-xl border bg-white/90 p-3">
-      <h3 className="text-sm font-semibold mb-2">{title}</h3>
-      <div className="flex flex-wrap gap-2">
-        {options.map((opt) => (
-          <Button
-            key={opt.tileId}
-            type="button"
-            size="sm"
-            variant="secondary"
-            disabled={disabled}
-            onClick={() => onPick(opt.label)}
-          >
-            {opt.label}
-          </Button>
-        ))}
+    <div>
+      <h3 className="text-sm font-semibold text-muted-foreground mb-2 px-1">{title}</h3>
+      <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
+        {options.map((opt) => {
+          const Icon = iconForTile(opt.tileId);
+          return (
+            <button
+              key={opt.tileId}
+              type="button"
+              disabled={disabled}
+              aria-label={opt.label}
+              onClick={() => onPick(opt.label)}
+              className="flex flex-col items-center justify-center gap-1.5 min-h-[4.5rem] p-2 rounded-2xl border border-border bg-white text-foreground tablet-button-press hover:bg-sky-50/80 hover:border-primary/35 disabled:opacity-60"
+            >
+              <Icon className="h-5 w-5 text-primary" strokeWidth={1.8} aria-hidden />
+              <span className="text-xs font-semibold text-center leading-tight">{opt.label}</span>
+            </button>
+          );
+        })}
       </div>
     </div>
   );

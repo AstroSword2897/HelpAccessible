@@ -47,7 +47,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
-  it("user sees Talk grid and tapping a need button POSTs session log with childId 1", async () => {
+  it("user sees Talk tile grid and tapping a tile POSTs session log with childId 1", async () => {
     const t0 = performance.now();
     server.use(
       http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
@@ -79,11 +79,11 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /I WANT/i })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
     });
     // Wait until child profile query settled — otherwise createLog bails (no childId) and no POST runs
     await waitFor(() => {
-      expect(screen.getByAltText("Avatar").getAttribute("src")).toContain("My child");
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
     });
     logFlowEvent({
       phase: "communicate",
@@ -93,14 +93,14 @@ describe("ChildTablet user flows (functional)", () => {
       durationMs: Math.round(performance.now() - t0),
     });
 
-    const needBtn = screen.getByRole("button", { name: /I WANT/i });
-    fireEvent.click(needBtn);
+    const tile = screen.getByRole("button", { name: /help me please/i });
+    fireEvent.click(tile);
 
     await waitFor(() => expect(sessionLogRequests.length).toBeGreaterThan(0));
     const last = sessionLogRequests[sessionLogRequests.length - 1]?.body as Record<string, unknown>;
     expect(last?.eventType).toBe("communication");
     expect(last?.childId).toBe(1);
-    expect(String(last?.details ?? "")).toMatch(/want|something/i);
+    expect(String(last?.details ?? "")).toMatch(/help me please/i);
 
     logFlowEvent({
       phase: "communicate",
@@ -141,7 +141,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(screen.getByAltText("Avatar").getAttribute("src")).toContain("My child");
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
     });
     fireEvent.click(screen.getByRole("button", { name: /learn/i }));
 
@@ -158,7 +158,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
-  it("with assessment, communicate hint references domains", async () => {
+  it("with assessment, Talk still shows the communication tile grid", async () => {
     server.use(
       http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
       http.get("/api/skill-assessment", () =>
@@ -205,14 +205,14 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(screen.getByAltText("Avatar").getAttribute("src")).toContain("My child");
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
     });
     await waitFor(() => {
-      expect(screen.getByText(/assessment suggests/i)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
     });
     logFlowEvent({
       phase: "communicate",
-      action: "assessment hint visible",
+      action: "communication grid visible with assessment",
       outcome: "pass",
     });
   });

@@ -36,7 +36,7 @@ This repository contains the **React client**, **Express API**, **shared types**
 
 ## Why AuXel
 
-- **Child-centered communication** — Core Talk (needs, distress, refusal, help) plus **AAC board packs** (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet) behind a frequency-grouped dropdown; optional ASL links; lesson and play modes whose difficulty tracks profile and assessment.
+- **Child-centered communication** — **AAC board packs** (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet) behind a frequency-grouped dropdown, each shown as a PDF/PNG visual board with tappable cells that speak on tap (TTS); optional ASL links; lesson and play modes whose difficulty tracks profile and assessment.
 - **Caregiver clarity** — One place for profile, spectrum placement, recommended tablet complexity, and **session logs** tied to the child.
 - **No substitute for clinicians** — Screening and “Diagnose” content is educational and preparatory; formal diagnosis and medical decisions stay with professionals (see [Diagnose](client/src/pages/dashboard/Diagnose.tsx) disclaimers).
 
@@ -141,7 +141,7 @@ Every behavior endpoint:
 
 | Event type | When emitted | Example payload keys |
 |------------|--------------|----------------------|
-| `communication_tap` | Core Talk button or board-pack tile tapped | Core: `intent`. Board packs: `boardId`, `tileId`, `text`, `kind` (validated server-side via `shared/communicationBoards/`) |
+| `communication_tap` | Board tile tapped | `boardId`, `tileId`, `text`, `kind` (validated server-side via `shared/communicationBoards/`) |
 | `mode_switch` | Talk / Learn / Play switch | `mode` |
 | `prompt_started` | Learn lesson begins | `promptText` |
 | `prompt_answered` | Child answers prompt | (lesson metadata) |
@@ -469,7 +469,7 @@ shared/behaviorPatterns.ts           # computeBehaviorPatterns (analytics summar
 shared/behaviorPatterns.test.ts      # taxonomy + rules + integration tests
 shared/routes.ts                     # Zod API contracts
 shared/schema.ts                     # tablet_events, behavior_events, care_plan_items Drizzle tables
-shared/communicationBoard.ts         # Core Talk intents, presets, assessment ordering
+shared/communicationBoard.ts         # Communication intents (Learn/Play), presets, assessment ordering
 shared/communicationBoards/          # Board pack registry, phrases, hotspots, ingest validation
 
 server/routes.ts                     # HTTP handlers (+ communication_tap registry validation)
@@ -487,14 +487,15 @@ client/src/hooks/
 
 client/src/components/child/
   BoardPicker.tsx                    # Frequency-grouped board dropdown
-  BoardImageRenderer.tsx             # Image board + hotspot overlay
+  BoardImageRenderer.tsx             # PDF/PNG board + content-aligned hotspots
+  BoardTileGrid.tsx                  # Native phrase-tile fallback
   MessageBar.tsx                     # Spell / compose bar
   PainScaleComposer.tsx              # Pain scale board UI
 
 client/public/boards/                # Board pack PNG assets (Lingraphica-derived)
 
 client/src/pages/
-  child/ChildTablet.tsx              # Event producer (Core Talk + board packs)
+  child/ChildTablet.tsx              # Event producer (communication board packs)
   dashboard/Overview.tsx             # “What to do next”
   dashboard/AbcLog.tsx               # ABC + recommendations
   dashboard/VisitPacket.tsx          # Clinician export
