@@ -528,8 +528,8 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
   // Lazy imports so the storage module's token import resolves
   let MemoryStorage: typeof import("../HelpAccessible/server/storage").MemoryStorage;
   let hashToken: (t: string) => string;
-  let hashPassword: (p: string) => string;
-  let verifyPassword: (p: string, stored: string) => boolean;
+  let hashPassword: (p: string) => Promise<string>;
+  let verifyPassword: (p: string, stored: string) => Promise<boolean>;
 
   beforeEach(async () => {
     const storageModule = await import("./../../HelpAccessible/server/storage");
@@ -623,7 +623,7 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
     const store = new MemoryStorage();
     const user = await store.createUser({
       email: "reset-flow@test.com",
-      passwordHash: hashPassword("before-reset"),
+      passwordHash: await hashPassword("Before-reset1!"),
     });
     const rawToken = "a".repeat(64);
     const expiresAt = new Date(Date.now() + 60_000);
@@ -634,11 +634,11 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
     });
     const row = await store.getPasswordResetByTokenHash(hashToken(rawToken));
     expect(row?.userId).toBe(user.id);
-    await store.updateUser(user.id, { passwordHash: hashPassword("after-reset") });
+    await store.updateUser(user.id, { passwordHash: await hashPassword("After-reset1!") });
     await store.deletePasswordResetToken(row!.id);
     const u = await store.getUserById(user.id);
-    expect(verifyPassword("after-reset", u!.passwordHash)).toBe(true);
-    expect(verifyPassword("before-reset", u!.passwordHash)).toBe(false);
+    expect(await verifyPassword("After-reset1!", u!.passwordHash)).toBe(true);
+    expect(await verifyPassword("Before-reset1!", u!.passwordHash)).toBe(false);
     expect(await store.getPasswordResetByTokenHash(hashToken(rawToken))).toBeUndefined();
   });
 });

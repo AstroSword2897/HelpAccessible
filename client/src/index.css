@@ -319,7 +319,10 @@
   position: relative;
   min-height: 100vh;
   width: 100%;
-  overflow: hidden;
+  /* Use clip (not hidden) on X so Y can stay visible — overflow-x:hidden would
+     compute overflow-y to auto and recreate a scrollport scrollIntoView can trap. */
+  overflow-x: clip;
+  overflow-y: visible;
 }
 
 .polka-gradient {
@@ -359,6 +362,7 @@
   inset: -15%;
   z-index: 1;
   pointer-events: none;
+  overflow: hidden;
 }
 
 .polka-layer-background {

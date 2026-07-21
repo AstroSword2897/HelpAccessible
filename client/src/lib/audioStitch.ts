@@ -31,6 +31,31 @@ function encodeWav(samples: Float32Array, sampleRate: number): ArrayBuffer {
   return buf;
 }
 
+/** Decode any browser-recorded blob (webm/mp4/ogg) to mono 22.05 kHz WAV for the voice service. */
+export async function blobToWav(blob: Blob, sampleRate = SAMPLE_RATE): Promise<Blob> {
+  if (blob.type.includes("wav") || blob.type === "audio/wave") {
+    return blob;
+  }
+
+  const Ctx =
+    window.AudioContext ||
+    (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const ctx = new Ctx();
+  try {
+    const decoded = await ctx.decodeAudioData(await blob.arrayBuffer());
+    const frames = Math.max(1, Math.ceil(decoded.duration * sampleRate));
+    const offline = new OfflineAudioContext(1, frames, sampleRate);
+    const src = offline.createBufferSource();
+    src.buffer = decoded;
+    src.connect(offline.destination);
+    src.start(0);
+    const rendered = await offline.startRendering();
+    return new Blob([encodeWav(rendered.getChannelData(0), sampleRate)], { type: "audio/wav" });
+  } finally {
+    void ctx.close().catch(() => {});
+  }
+}
+
 export async function stitchAudioBlobs(blobs: Blob[]): Promise<Blob> {
   if (blobs.length === 0) throw new Error("No audio clips to stitch");
 

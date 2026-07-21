@@ -18,7 +18,7 @@ describe("runtime session store", () => {
 
     const user = await storage.createUser({
       email: "fallback@example.com",
-      passwordHash: hashPassword("Password123!"),
+      passwordHash: await hashPassword("Password123!ab"),
       name: "Fallback User",
     });
 

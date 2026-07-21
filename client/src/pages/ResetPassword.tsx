@@ -1,6 +1,7 @@
 import { useState, useMemo } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { authApi } from "@shared/routes";
+import { passwordMeetsPolicy, PASSWORD_POLICY_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@shared/passwordPolicy";
 import { useToast } from "@/hooks/use-toast";
 import { AuthShell } from "@/components/AuthShell";
 import { Link2, ShieldCheck, RefreshCw } from "lucide-react";
@@ -22,8 +23,8 @@ export default function ResetPassword() {
       setError("Passwords don’t match.");
       return;
     }
-    if (password.length < 8) {
-      setError("Use at least 8 characters.");
+    if (!passwordMeetsPolicy(password)) {
+      setError(PASSWORD_POLICY_HINT);
       return;
     }
     setPending(true);
@@ -141,11 +142,13 @@ export default function ResetPassword() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
+              maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
-              placeholder="At least 8 characters"
+              placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
+            <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
           </div>
           <div>
             <label htmlFor="confirm" className="mb-1 block text-sm font-medium text-foreground">
@@ -157,7 +160,8 @@ export default function ResetPassword() {
               value={confirm}
               onChange={(e) => setConfirm(e.target.value)}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
+              maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
               className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />

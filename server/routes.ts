@@ -40,7 +40,6 @@ import {
   ingestThirdPartyWebhook,
   syncThirdPartyTestInbox,
 } from "./mail/service";
-import { ensureTemporaryEmergencyAccount } from "./temporaryEmergencyAccount";
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
@@ -122,9 +121,11 @@ function parseCookie(header: string | undefined): Record<string, string> {
 async function ensureMvpData(): Promise<{ id: number }> {
   let user = await storage.getFirstUser();
   if (!user) {
+    // Random one-time seed password (not a known default). Meets password policy.
+    const seedPassword = `Seed-${randomBytes(18).toString("base64url")}!aA1`;
     user = await storage.createUser({
       email: "default@auxel.local",
-      passwordHash: hashPassword("password"),
+      passwordHash: await hashPassword(seedPassword),
       name: "Default Caregiver",
     });
   }
@@ -225,11 +226,6 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   const sessionStore = getRuntimeSessionStore();
   const mailAdapter = createMailgunReceivingAdapter();
-  // Security gate: emergency password reset hook must never run in production.
-  // It remains available for dev/operator recovery while email delivery is being fixed.
-  if (process.env.NODE_ENV !== "production") {
-    await ensureTemporaryEmergencyAccount();
-  }
   app.use(sessionMiddleware);
   /** L3 — abuse prevention: global API throttle (per IP). */
   app.use("/api", apiRateLimit);
@@ -252,7 +248,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (existing) return res.status(409).json({ message: "An account with this email already exists." });
       const user = await storage.createUser({
         email: email.toLowerCase(),
-        passwordHash: hashPassword(password),
+        passwordHash: await hashPassword(password),
         name: name ?? "Caregiver",
         role: "caregiver",
       } as any);
@@ -296,7 +292,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         if (!v2.success) return res.status(400).json({ message: "Please complete the reCAPTCHA checkbox." });
       }
       const user = await storage.getUserByEmail(email);
-      if (!user || !verifyPassword(password, user.passwordHash)) {
+      if (!user || !(await verifyPassword(password, user.passwordHash))) {
         return res.status(401).json({ message: "Invalid email or password." });
       }
       const role = user.role === "therapist" ? "therapist" : "caregiver";
@@ -372,10 +368,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const { currentPassword, newPassword } = authApi.changePassword.input.parse(req.body);
       const user = await storage.getUserById(req.sessionUser.id);
-      if (!user || !verifyPassword(currentPassword, user.passwordHash)) {
+      if (!user || !(await verifyPassword(currentPassword, user.passwordHash))) {
         return res.status(400).json({ message: "Current password is incorrect." });
       }
-      await storage.updateUser(req.sessionUser.id, { passwordHash: hashPassword(newPassword) });
+      await storage.updateUser(req.sessionUser.id, { passwordHash: await hashPassword(newPassword) });
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
@@ -464,7 +460,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         }
         if (!delivery.ok) {
           if (process.env.NODE_ENV === "development") {
-            console.log(`[password reset] email not sent — OTP for ${user.email}: ${otp}`);
+            console.log(`[password reset] email not sent for ${user.email} — check SMTP config`);
           } else {
             console.error(
               `[password reset] OTP email failed or not configured; user ${user.email} did not receive mail (check SMTP / Resend / EMAIL_FROM).`,
@@ -537,7 +533,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           message: "This reset link is invalid or has expired. Request a new one.",
         });
       }
-      await storage.updateUser(row.userId, { passwordHash: hashPassword(newPassword) });
+      await storage.updateUser(row.userId, { passwordHash: await hashPassword(newPassword) });
       await storage.deletePasswordResetToken(row.id);
       await sessionStore.deleteSessionsForUser(row.userId);
       res.json({ ok: true });

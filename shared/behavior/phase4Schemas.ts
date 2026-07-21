@@ -4,6 +4,7 @@ import {
   crisisStatusSchema,
   crisisTriggerTypeSchema,
 } from "../schema";
+import { passwordSchema } from "../passwordPolicy";
 
 const isoDateTimeStr = z.string().datetime({ offset: true });
 const isoDateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
@@ -35,7 +36,7 @@ export const acceptInviteBodySchema = z
     displayName: z.string().trim().min(1).max(100).optional(),
     displayTitle: z.string().trim().max(50).optional(),
     organization: z.string().trim().max(100).optional(),
-    password: z.string().min(8).max(128).optional(),
+    password: passwordSchema.optional(),
   })
   .strict()
   .refine((data) => data.password !== undefined, {

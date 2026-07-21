@@ -308,7 +308,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       }
       therapist = await storage.createUser({
         email: invite.inviteeEmail,
-        passwordHash: hashPassword(parsed.data.password),
+        passwordHash: await hashPassword(parsed.data.password),
         name: parsed.data.displayName ?? "Therapist",
         role: "therapist",
         displayTitle: parsed.data.displayTitle ?? null,

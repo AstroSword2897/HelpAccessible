@@ -1,4 +1,5 @@
 import express, { type Request, Response, NextFunction } from "express";
+import helmet from "helmet";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
@@ -19,6 +20,18 @@ declare global {
 
 const app = express();
 const httpServer = createServer(app);
+
+/** Trust first proxy hop so rate limiting sees the real client IP behind a load balancer. */
+app.set("trust proxy", 1);
+
+app.use(
+  helmet({
+    contentSecurityPolicy: false, // SPA + Vite/dev assets; tighten when serving a fixed CSP allowlist
+    crossOriginEmbedderPolicy: false,
+    frameguard: { action: "deny" },
+    referrerPolicy: { policy: "no-referrer" },
+  }),
+);
 
 declare module "http" {
   interface IncomingMessage {
@@ -58,7 +71,7 @@ app.use((req, res, next) => {
     if (path.startsWith("/api")) {
       let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
       if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(capturedJsonResponse)}`;
+        logLine += ` :: ${JSON.stringify(redactForLog(capturedJsonResponse))}`;
       }
 
       log(logLine);
@@ -67,6 +80,35 @@ app.use((req, res, next) => {
 
   next();
 });
+
+const SENSITIVE_LOG_KEYS = new Set([
+  "password",
+  "newpassword",
+  "currentpassword",
+  "passwordhash",
+  "token",
+  "resettoken",
+  "otp",
+  "authorization",
+  "cookie",
+  "secret",
+]);
+
+function redactForLog(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(redactForLog);
+  if (value && typeof value === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      if (SENSITIVE_LOG_KEYS.has(k.toLowerCase())) {
+        out[k] = "[redacted]";
+      } else {
+        out[k] = redactForLog(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
 
 // Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
 app.get("/health", (_req, res) => {

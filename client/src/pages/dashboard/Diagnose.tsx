@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { ExternalLink, ClipboardCheck, BookOpen, Stethoscope, AlertCircle } from "lucide-react";
+import { ClipboardCheck, Stethoscope, AlertCircle } from "lucide-react";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 
@@ -13,24 +13,6 @@ const DEFAULT_ITEMS = [
   { id: "meds", label: "Listed current medications and therapies" },
   { id: "questions", label: "Wrote down questions for your next appointment" },
 ] as const;
-
-const EXTERNAL_RESOURCES: Array<{ title: string; href: string; note: string }> = [
-  {
-    title: "CDC — Autism spectrum disorder",
-    href: "https://www.cdc.gov/autism/",
-    note: "U.S. public health overview and screening guidance.",
-  },
-  {
-    title: "WHO — Autism",
-    href: "https://www.who.int/news-room/fact-sheets/detail/autism-spectrum-disorders",
-    note: "Global fact sheet; not a substitute for local clinical care.",
-  },
-  {
-    title: "NIMH — Autism spectrum disorder",
-    href: "https://www.nimh.nih.gov/health/topics/autism-spectrum-disorders-asd",
-    note: "Research-focused introduction and finding help.",
-  },
-];
 
 export default function Diagnose() {
   const { activeChildId } = useActiveChild();
@@ -182,8 +164,8 @@ export default function Diagnose() {
         >
           <AlertCircle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden />
           <p className="text-sm text-amber-900 dark:text-amber-100">
-            <strong>Medical disclaimer:</strong> Nothing here diagnoses autism or any condition. Screening tools and
-            external links are for education only. Always follow your physician, psychologist, or regional guidance.
+            <strong>Medical disclaimer:</strong> Nothing here diagnoses autism or any condition. Screening tools are for
+            education only. Always follow your physician, psychologist, or regional guidance.
           </p>
         </div>
 
@@ -214,29 +196,6 @@ export default function Diagnose() {
           <p className="text-xs text-muted-foreground mt-4">
             Progress: {doneCount}/{DEFAULT_ITEMS.length} items checked.
           </p>
-        </section>
-
-        <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="font-display font-semibold text-lg mb-3 flex items-center gap-2">
-            <BookOpen className="w-5 h-5 text-primary" aria-hidden />
-            Evidence-based references (external)
-          </h2>
-          <ul className="space-y-4">
-            {EXTERNAL_RESOURCES.map((r) => (
-              <li key={r.href} className="border-b border-border/60 last:border-0 pb-4 last:pb-0">
-                <a
-                  href={r.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="font-medium text-primary hover:underline inline-flex items-center gap-1"
-                >
-                  {r.title}
-                  <ExternalLink className="w-3.5 h-3.5" aria-hidden />
-                </a>
-                <p className="text-sm text-muted-foreground mt-1">{r.note}</p>
-              </li>
-            ))}
-          </ul>
         </section>
 
         <section className="rounded-2xl border bg-muted/30 p-6">

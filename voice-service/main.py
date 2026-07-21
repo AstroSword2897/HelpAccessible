@@ -24,10 +24,12 @@ from contextlib import suppress
 from pathlib import Path
 from typing import Any
 
+import numpy as np
+import soundfile as sf
 import torch
+import torchaudio
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from typing import List
 
 app = FastAPI(title="AuXel Voice TTS", version="0.2.1")
 
@@ -67,6 +69,47 @@ def _use_cuda_flag() -> bool:
     return resolve_device() == "cuda"
 
 
+def _load_audio_soundfile(audiopath: str, sampling_rate: int) -> torch.Tensor:
+    """XTTS-compatible loader that avoids torchaudio→torchcodec (needs system FFmpeg)."""
+    data, lsr = sf.read(audiopath, dtype="float32", always_2d=True)
+    audio = torch.from_numpy(np.ascontiguousarray(data.T))
+    if audio.size(0) != 1:
+        audio = torch.mean(audio, dim=0, keepdim=True)
+    if int(lsr) != int(sampling_rate):
+        audio = torchaudio.functional.resample(audio, int(lsr), int(sampling_rate))
+    audio.clip_(-1, 1)
+    return audio
+
+
+def _patch_xtts_audio_loader() -> None:
+    """Newer torchaudio routes load() through TorchCodec; patch Coqui to use soundfile instead."""
+    import TTS.tts.models.xtts as xtts_mod
+
+    xtts_mod.load_audio = _load_audio_soundfile  # type: ignore[assignment]
+
+
+def _ensure_wav_path(src_path: str, suffix: str) -> str:
+    """Return a WAV path Coqui can load via soundfile. Converts when needed if librosa can decode."""
+    if suffix.lower() == ".wav":
+        return src_path
+    try:
+        import librosa
+
+        y, sr = librosa.load(src_path, sr=22050, mono=True)
+    except Exception as e:
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Could not decode {suffix} speaker audio ({e!s}). "
+                "Upload WAV clips (the enrollment wizard converts recordings to WAV)."
+            ),
+        ) from e
+
+    wav_path = src_path + ".wav"
+    sf.write(wav_path, y, 22050)
+    return wav_path
+
+
 def get_tts():
     global _tts, _device_name
     if _tts is None:
@@ -81,6 +124,8 @@ def get_tts():
             torch.load = _load_compat  # type: ignore[assignment]
 
             from TTS.api import TTS
+
+            _patch_xtts_audio_loader()
 
             # Helpful on Apple Silicon when an op lacks an MPS kernel.
             os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
@@ -331,12 +376,18 @@ async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
         spk.write(data)
         spk_path = spk.name
 
+    wav_path = _ensure_wav_path(spk_path, suffix)
+    if wav_path != spk_path:
+        with suppress(OSError):
+            os.unlink(spk_path)
+        spk_path = wav_path
+
     h = hashlib.sha256(data).hexdigest()
     return data, spk_path, h
 
 
 @app.post("/enroll")
-async def enroll_voice(speaker_wav: List[UploadFile] = File(...)):
+async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
     if not speaker_wav:
         raise HTTPException(status_code=400, detail="At least one speaker_wav file required")
     if len(speaker_wav) > 12:
@@ -355,19 +406,25 @@ async def enroll_voice(speaker_wav: List[UploadFile] = File(...)):
     tmp_paths: list[str] = []
 
     try:
-        for clip in speaker_wav:
-            _, path, h = await _read_speaker_file(clip)
-            tmp_paths.append(path)
-            clip_hashes.append(h)
-            gpt, spk = model.get_conditioning_latents(audio_path=path)
-            all_gpt.append(gpt.to(device))
-            all_spk.append(spk.to(device))
+        try:
+            for clip in speaker_wav:
+                _, path, h = await _read_speaker_file(clip)
+                tmp_paths.append(path)
+                clip_hashes.append(h)
+                gpt, spk = model.get_conditioning_latents(audio_path=path)
+                all_gpt.append(gpt.to(device))
+                all_spk.append(spk.to(device))
+        except HTTPException:
+            raise
+        except Exception as e:
+            raise HTTPException(
+                status_code=500,
+                detail=f"Enrollment failed while encoding voice samples: {e!s}",
+            ) from e
     finally:
         for p in tmp_paths:
-            try:
+            with suppress(OSError):
                 os.unlink(p)
-            except OSError:
-                pass
 
     gpt_avg = torch.stack(all_gpt).mean(dim=0)
     spk_avg = torch.stack(all_spk).mean(dim=0)

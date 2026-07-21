@@ -5,6 +5,11 @@ import { getRecaptchaToken } from "@/lib/recaptcha";
 import { RecaptchaV2, getRecaptchaV2Token, resetRecaptchaV2 } from "@/components/RecaptchaV2";
 import { AuthShell } from "@/components/AuthShell";
 import { Sparkles, HeartHandshake, ShieldCheck } from "lucide-react";
+import {
+  PASSWORD_MAX_LENGTH,
+  PASSWORD_MIN_LENGTH,
+  PASSWORD_POLICY_HINT,
+} from "@shared/passwordPolicy";
 
 export default function Signup() {
   const [email, setEmail] = useState("");
@@ -94,13 +99,14 @@ export default function Signup() {
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               required
-              minLength={8}
+              minLength={PASSWORD_MIN_LENGTH}
+              maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
-              placeholder="At least 8 characters"
+              placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
               className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
             />
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              Use a password only you control. Recovery codes expire quickly and we rate-limit reset attempts.
+              {PASSWORD_POLICY_HINT} Recovery codes expire quickly and we rate-limit reset attempts.
             </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
