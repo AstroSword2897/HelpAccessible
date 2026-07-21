@@ -5,14 +5,164 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useVoiceAnalyticsEvents, useVoiceAnalyticsSummary } from "@/hooks/use-voice-analytics";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { Link } from "wouter";
+import { humanizeVoiceUiAction } from "@/lib/voiceTts";
+import type { VoiceUsageEvent } from "@shared/schema";
 
 function pct(success: number, total: number): string {
   if (total <= 0) return "0%";
   return `${Math.round((success / total) * 100)}%`;
 }
 
+function humanizeFailureCode(code: string): string {
+  const map: Record<string, string> = {
+    browser_tts_failed: "Browser speech failed",
+    server_tts_failed: "Server voice failed",
+    stream_decode_failed: "Stream audio decode failed",
+    voice_service_not_configured: "Voice service not configured",
+    enroll_fetch_failed: "Enrollment upstream failed",
+  };
+  return map[code] ?? code.replaceAll("_", " ");
+}
+
+function providerLabel(provider: string): string {
+  if (provider === "browser") return "Device speech";
+  if (provider === "server") return "Cloned voice (server)";
+  return "Unknown";
+}
+
+function latencyScopeLabel(_provider: string): string {
+  return "time to first sound";
+}
+
+type DisplayRow = {
+  id: number;
+  at: Date | string | null;
+  label: string;
+  source: string;
+  status: "succeeded" | "failed" | "pending" | "info";
+  provider: string;
+  latencyMs: number | null;
+  detail: string | null;
+};
+
+function rowFromEvent(
+  ev: VoiceUsageEvent,
+  overrides: Partial<DisplayRow> & Pick<DisplayRow, "status" | "label">,
+  req?: VoiceUsageEvent | null,
+): DisplayRow {
+  return {
+    id: ev.id,
+    at: overrides.at ?? ev.createdAt ?? req?.createdAt ?? null,
+    label: overrides.label,
+    source: overrides.source ?? humanizeVoiceUiAction(req?.uiActionId ?? ev.uiActionId),
+    status: overrides.status,
+    provider: overrides.provider ?? ev.provider ?? req?.provider ?? "unknown",
+    latencyMs: overrides.latencyMs !== undefined ? overrides.latencyMs : (ev.latencyMs ?? null),
+    detail: overrides.detail !== undefined
+      ? overrides.detail
+      : ev.failureCode
+        ? humanizeFailureCode(ev.failureCode)
+        : null,
+  };
+}
+
+/** Collapse tts_requested + result into one speak row (newest-first input/output). */
+export function collapseVoiceEvents(events: VoiceUsageEvent[]): DisplayRow[] {
+  const chrono = [...events].reverse();
+  const rows: DisplayRow[] = [];
+  let pendingRequest: VoiceUsageEvent | null = null;
+
+  const flushPending = () => {
+    if (!pendingRequest) return;
+    rows.push(
+      rowFromEvent(pendingRequest, {
+        label: "Speak",
+        status: "pending",
+        detail: "No result recorded",
+        latencyMs: null,
+      }),
+    );
+    pendingRequest = null;
+  };
+
+  for (const ev of chrono) {
+    if (ev.eventType === "tts_requested") {
+      flushPending();
+      pendingRequest = ev;
+      continue;
+    }
+
+    if (ev.eventType === "tts_succeeded" || ev.eventType === "tts_failed") {
+      const req = pendingRequest;
+      pendingRequest = null;
+      rows.push(
+        rowFromEvent(
+          ev,
+          {
+            label: "Speak",
+            status: ev.eventType === "tts_succeeded" ? "succeeded" : "failed",
+            source: humanizeVoiceUiAction(req?.uiActionId ?? ev.uiActionId),
+            provider: ev.provider || req?.provider || "unknown",
+          },
+          req,
+        ),
+      );
+      continue;
+    }
+
+    flushPending();
+
+    if (ev.eventType === "fallback_used") {
+      rows.push(
+        rowFromEvent(ev, {
+          label: "Fallback",
+          status: "info",
+          detail: ev.failureCode ? humanizeFailureCode(ev.failureCode) : "Used fallback path",
+        }),
+      );
+      continue;
+    }
+
+    if (ev.eventType === "voice_sample_enrolled") {
+      rows.push(rowFromEvent(ev, { label: "Voice enrolled", status: "info", latencyMs: null, detail: null }));
+      continue;
+    }
+
+    if (ev.eventType === "voice_sample_removed") {
+      rows.push(rowFromEvent(ev, { label: "Voice removed", status: "info", latencyMs: null, detail: null }));
+    }
+  }
+
+  flushPending();
+  return rows.reverse();
+}
+
+function StatusBadge({ status }: { status: DisplayRow["status"] }) {
+  const styles =
+    status === "succeeded"
+      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border-emerald-500/20"
+      : status === "failed"
+        ? "bg-destructive/10 text-destructive border-destructive/20"
+        : status === "pending"
+          ? "bg-amber-500/10 text-amber-800 dark:text-amber-200 border-amber-500/20"
+          : "bg-muted text-muted-foreground border-border";
+  const text =
+    status === "succeeded"
+      ? "Succeeded"
+      : status === "failed"
+        ? "Failed"
+        : status === "pending"
+          ? "Pending"
+          : "Info";
+  return (
+    <span className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-semibold ${styles}`}>
+      {text}
+    </span>
+  );
+}
+
 export default function VoiceAnalytics() {
-  const PAGE_SIZE = 25;
+  const PAGE_SIZE = 40;
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const [page, setPage] = useState(0);
   const offset = page * PAGE_SIZE;
@@ -27,13 +177,14 @@ export default function VoiceAnalytics() {
     setPage(0);
   }, [activeChildId]);
 
+  const displayRows = useMemo(() => collapseVoiceEvents(events ?? []), [events]);
+
   const hasPrev = page > 0;
   const hasNext = (events?.length ?? 0) === PAGE_SIZE;
   const rangeLabel = useMemo(() => {
-    const start = offset + 1;
-    const end = offset + (events?.length ?? 0);
-    return end >= start ? `${start}–${end}` : "0";
-  }, [events?.length, offset]);
+    if (displayRows.length === 0) return "0";
+    return `${displayRows.length} speak attempts`;
+  }, [displayRows.length]);
 
   const childVoiceSummary = summary?.childVoiceSummary;
   const systemHealthSummary = summary?.systemHealthSummary;
@@ -115,9 +266,14 @@ export default function VoiceAnalytics() {
           <div className="rounded-2xl border bg-card shadow-sm ring-1 ring-border/50 overflow-hidden">
             <div className="border-b bg-muted/30 px-6 py-4 flex items-center justify-between gap-4">
               <div>
-                <h2 className="font-semibold text-lg">Recent voice events</h2>
+                <h2 className="font-semibold text-lg">Speak activity</h2>
                 <p className="text-sm text-muted-foreground">
-                  {activeChild ? `${activeChild.name}: ` : ""}showing {rangeLabel}
+                  {activeChild ? `${activeChild.name}: ` : ""}
+                  {rangeLabel}
+                  <span className="text-muted-foreground/80">
+                    {" "}
+                    · duration is time-to-first-audio (not full phrase length)
+                  </span>
                 </p>
               </div>
               <div className="flex items-center gap-2">
@@ -163,22 +319,36 @@ export default function VoiceAnalytics() {
                   <thead>
                     <tr className="bg-muted/50 border-b">
                       <th className="px-6 py-4 text-sm font-semibold">Time</th>
-                      <th className="px-6 py-4 text-sm font-semibold">Event</th>
-                      <th className="px-6 py-4 text-sm font-semibold">Provider</th>
-                      <th className="px-6 py-4 text-sm font-semibold">Latency</th>
-                      <th className="px-6 py-4 text-sm font-semibold">Failure code</th>
+                      <th className="px-6 py-4 text-sm font-semibold">Triggered by</th>
+                      <th className="px-6 py-4 text-sm font-semibold">Status</th>
+                      <th className="px-6 py-4 text-sm font-semibold">Voice path</th>
+                      <th className="px-6 py-4 text-sm font-semibold">
+                        Latency
+                        <span className="block text-xs font-normal text-muted-foreground">to first sound</span>
+                      </th>
+                      <th className="px-6 py-4 text-sm font-semibold">Notes</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {events.map((event) => (
-                      <tr key={event.id} className="hover:bg-muted/30 transition-colors">
+                    {displayRows.map((row) => (
+                      <tr key={row.id} className="hover:bg-muted/30 transition-colors">
                         <td className="px-6 py-4 text-sm text-muted-foreground whitespace-nowrap">
-                          {event.createdAt ? format(new Date(event.createdAt), "MMM d, h:mm:ss a") : "Unknown"}
+                          {row.at ? format(new Date(row.at), "MMM d, h:mm:ss a") : "Unknown"}
                         </td>
-                        <td className="px-6 py-4 text-sm font-medium">{event.eventType.replaceAll("_", " ")}</td>
-                        <td className="px-6 py-4 text-sm">{event.provider}</td>
-                        <td className="px-6 py-4 text-sm">{event.latencyMs != null ? `${event.latencyMs} ms` : "—"}</td>
-                        <td className="px-6 py-4 text-sm text-muted-foreground">{event.failureCode ?? "—"}</td>
+                        <td className="px-6 py-4 text-sm font-medium">{row.source}</td>
+                        <td className="px-6 py-4"><StatusBadge status={row.status} /></td>
+                        <td className="px-6 py-4 text-sm">{providerLabel(row.provider)}</td>
+                        <td className="px-6 py-4 text-sm">
+                          {row.latencyMs != null ? (
+                            <div>
+                              <div className="tabular-nums font-medium">{row.latencyMs} ms</div>
+                              <div className="text-xs text-muted-foreground">{latencyScopeLabel(row.provider)}</div>
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                        <td className="px-6 py-4 text-sm text-muted-foreground">{row.detail ?? "—"}</td>
                       </tr>
                     ))}
                   </tbody>

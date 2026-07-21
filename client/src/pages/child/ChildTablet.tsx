@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import {
@@ -22,6 +22,7 @@ import { BoardTileGrid } from "@/components/child/BoardTileGrid";
 import { BoardPicker } from "@/components/child/BoardPicker";
 import { AvatarPicker } from "@/components/child/AvatarPicker";
 import { MessageBar } from "@/components/child/MessageBar";
+import { PronunciationFeedback } from "@/components/child/PronunciationFeedback";
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import {
   COMMUNICATION_CARD_COPY,
@@ -35,7 +36,7 @@ import {
   DEFAULT_ENABLED_BOARD_IDS,
   type AacHotspot,
 } from "@shared/communicationBoards";
-import { speakCommunicationPhrase, speakBrowserText } from "@/lib/voiceTts";
+import { speakCommunicationPhrase, speakBrowserText, warmVoiceService } from "@/lib/voiceTts";
 import type { CommunicationIntentKey, Prompt } from "@shared/schema";
 
 type Mode = "communicate" | "prompts" | "games";
@@ -143,6 +144,11 @@ export default function ChildTablet() {
   const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
+  const serverFallbackNotified = useRef(false);
+  const [pronunciationReview, setPronunciationReview] = useState<{
+    displayText: string;
+    g2pTokens: string[];
+  } | null>(null);
   const childId = profile?.id ?? activeChildId ?? null;
   const tabletEvents = useTabletEvents(childId);
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
@@ -189,6 +195,11 @@ export default function ChildTablet() {
   const configuredTtsMode = board.voice?.ttsMode ?? "off";
   const voiceTtsMode = configuredTtsMode === "off" ? "browser" : configuredTtsMode;
   const voiceDefaultTone = board.voice?.defaultTone ?? "neutral";
+
+  useEffect(() => {
+    if (voiceTtsMode !== "server") return;
+    void warmVoiceService();
+  }, [voiceTtsMode]);
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
@@ -313,15 +324,32 @@ export default function ChildTablet() {
     });
   }
 
-  async function speakPhrase(text: string) {
+  async function speakPhrase(text: string, uiActionId: string) {
     if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
     // Server (Coqui) voice when configured; always fall back to browser speech
     // so a tapped tile is never silent.
     await speakCommunicationPhrase(text, voiceTtsMode, {
       childId: childId ?? undefined,
+      uiActionId,
       emotion: voiceDefaultTone,
+      onPrepared: (info) => {
+        if (childId != null && (info.g2pTokens.length > 0 || info.displayText.trim().split(/\s+/).some((w) => w.length > 8))) {
+          setPronunciationReview({
+            displayText: info.displayText,
+            g2pTokens: info.g2pTokens,
+          });
+        }
+      },
       onServerUnavailable: () => {
-        void speakBrowserText(text).catch(() => {
+        if (configuredTtsMode === "server" && !serverFallbackNotified.current) {
+          serverFallbackNotified.current = true;
+          toast({
+            title: "Using device voice",
+            description: "Cloned voice service is offline — falling back to browser speech.",
+            duration: 3500,
+          });
+        }
+        void speakBrowserText(text, { childId: childId ?? undefined }).catch(() => {
           /* browser speech unsupported — nothing else to try */
         });
       },
@@ -353,8 +381,8 @@ export default function ChildTablet() {
     await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`);
 
     if (hotspot.kind === "letter") {
+      // Alphabet: build silently — Speak pronounces the full message.
       setMessageBuffer((prev) => `${prev}${hotspot.speak}`);
-      await speakPhrase(hotspot.speak);
       return;
     }
 
@@ -362,7 +390,7 @@ export default function ChildTablet() {
       setMessageBuffer((prev) => (prev ? `${prev} ${hotspot.speak}` : hotspot.speak));
     }
 
-    await speakPhrase(hotspot.speak);
+    await speakPhrase(hotspot.speak, "boardTileTap");
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
@@ -407,7 +435,7 @@ export default function ChildTablet() {
       painComposition: parts,
     });
     await createLog("communication", statement);
-    await speakPhrase(statement);
+    await speakPhrase(statement, "painScaleCompose");
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
@@ -625,10 +653,10 @@ export default function ChildTablet() {
   }
 
   return (
-    <div className="child-tablet-surface h-screen w-screen overflow-hidden flex flex-col bg-background text-foreground">
+    <div className="child-tablet-surface h-screen w-screen overflow-hidden flex flex-col text-foreground">
       {/* Top Navigation Bar */}
-      <header className="h-20 bg-card border-b shadow-sm flex items-center justify-between px-6 z-20">
-        <Link href="/" className="w-14 h-14 rounded-full bg-muted flex items-center justify-center text-muted-foreground hover:bg-secondary/20 hover:text-secondary-foreground transition-colors tablet-button-press">
+      <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
+        <Link href="/" className="w-14 h-14 rounded-full bg-sky-50 flex items-center justify-center text-sky-600 hover:bg-sky-100 transition-colors tablet-button-press">
           <ArrowLeft className="w-8 h-8" />
         </Link>
         
@@ -706,8 +734,8 @@ export default function ChildTablet() {
                         onClick={() => setBoardPageIndex(index)}
                         className={`px-3.5 py-1.5 rounded-xl text-sm font-semibold border transition-colors ${
                           boardPageIndex === index
-                            ? "bg-primary text-primary-foreground border-primary/30"
-                            : "bg-white border-border text-muted-foreground hover:text-foreground hover:border-primary/25"
+                            ? "bg-slate-800 text-white border-slate-800 shadow-sm"
+                            : "bg-white border-slate-200 text-slate-700 hover:border-slate-300"
                         }`}
                       >
                         {page.label ?? `Page ${index + 1}`}
@@ -746,7 +774,7 @@ export default function ChildTablet() {
                     onClear={() => setMessageBuffer("")}
                     onSpeak={() => {
                       if (!messageBuffer.trim()) return;
-                      void speakPhrase(messageBuffer.trim());
+                      void speakPhrase(messageBuffer.trim(), "messageBarSpeak");
                       tabletEvents.enqueue("communication_tap", {
                         boardId: activeBoard?.id ?? "alphabet",
                         tileId: "spelled-message",
@@ -757,6 +785,22 @@ export default function ChildTablet() {
                       notify("Message spoken", messageBuffer.trim());
                     }}
                   />
+                )}
+                {pronunciationReview && childId != null && (
+                  <div className="mt-2">
+                    <PronunciationFeedback
+                      childId={childId}
+                      displayText={pronunciationReview.displayText}
+                      g2pTokens={pronunciationReview.g2pTokens}
+                      onDismiss={() => setPronunciationReview(null)}
+                      onSaved={() =>
+                        toast({
+                          title: "Pronunciation saved",
+                          description: "AuXel will use your correction next time.",
+                        })
+                      }
+                    />
+                  </div>
                 )}
               </div>
             <div                 className="mt-2 w-full max-w-4xl mx-auto px-1 shrink-0">

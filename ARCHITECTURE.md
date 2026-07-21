@@ -6,17 +6,19 @@ This document describes the intended application architecture and how the app is
 
 | Architecture component | Current implementation |
 |------------------------|------------------------|
-| **AAC Communication Boards** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell). Each board shows the **PDF/PNG visual** with transparent hotspot overlays; tapping a cell speaks it (TTS) and logs a `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`, validated server-side via `shared/communicationBoards/`. |
+| **AAC Communication Boards** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell). Boards render as **native tile grids** (`BoardTileGrid`: white cards + colored icon orbs; alphabet as silent letter keys + Message Bar Speak). Taps speak via TTS (board tiles) and log `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`, validated server-side via `shared/communicationBoards/`. |
+| **Voice cloning (XTTS)** | Caregiver Configuration → consent → multi-clip enrollment wizard → Coqui XTTS latents on the voice microservice; tablet Speak uses **server** TTS when enrolled (`enrollmentId`), else **browser** Web Speech, with browser fallback if the service is down. |
+| **Pronunciation** | Layered prepare pipeline (normalize → Postgres exceptions → G2P → TTS). Server prepares on speak/stream; tablet may show Yes/Fix feedback; Configuration hosts overrides CRUD. |
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
-| **Task/Activity Interface** | Child Tablet → **Learn** (prompts) and **Play** (games); driven by skill assessment complexity and domain focus. |
+| **Task/Activity Interface** | Child Tablet → **Learn** (prompts) and **Play** (game); driven by skill assessment complexity and domain focus. |
 | **Token/Reward Visualization** | Not yet implemented; planned for Reward UI and Reward Module. |
 | **Manual Routine Builder** | Not yet implemented; planned for Routine UI and Task Module. |
-| **Communication Module** | Session logs + `tablet_events` for communication events; API and storage for child profile, prompts, and per-child board-pack settings (`enabledBoardIds`, `activeBoardId`). |
+| **Communication Module** | Session logs + `tablet_events` for communication events; API and storage for child profile, prompts, and per-child board-pack settings (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). |
 | **Behavior Tracking Module** | Session logs (prompt responses, game rounds); skill assessment and profile drive Learn/Play. |
 | **Reward System Module** | Planned; no DB tables yet. |
-| **Analytics Module** | Basic: session logs aggregated for dashboard; charts and logs views. |
-| **Data Layer** | PostgreSQL (or in-memory fallback); tables include `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `crisis_events`, `prompts`, `skill_assessments`. |
-| **Dashboard – Charts & Logs** | Overview (charts), Logs (activity), Configuration (profile + assessment). |
+| **Analytics Module** | Session logs for Overview charts/logs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency. |
+| **Data Layer** | PostgreSQL (or in-memory fallback); tables include `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `crisis_events`, `prompts`, `skill_assessments`, `pronunciation_overrides`, `voice_usage_events`, `voice_system_events`. Voice reference clips live in object store; XTTS enrollment latents on the voice-service disk cache. |
+| **Dashboard – Charts & Logs** | Overview (charts), Logs (activity), Configuration (profile + board packs + voice + pronunciation), Voice Analytics. |
 
 > **Note:** The diagram above is the original, simplified product sketch. The **as-built** system is layered L0–L8 and documented in [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd). The **Component Registry** below is the authoritative, module-by-module breakdown.
 
@@ -34,40 +36,58 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 
 #### Component: Child Tablet
 - **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (lesson prompts), and Play (recognition game) modes; the primary producer of the tablet/session event stream.
-- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment), latest skill assessment, lesson prompts, the AAC board registry, and the adaptive UI contract.
-- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback (server voice when configured, else browser, with browser fallback).
-- **Owns:** Mode state machine, active-board state, lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, and the file-local `TabButton` sub-component.
-- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, crisis firing, profile persistence, TTS synthesis backend.
-- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components.
+- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, and the adaptive UI contract.
+- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
+- **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, and the file-local `TabButton` sub-component.
+- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage.
+- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
 - **Files:** `client/src/pages/child/ChildTablet.tsx`
 
 #### Component: Communication Intent Model (Learn/Play)
-- **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and caregiver Configuration (not a child-facing talk board).
+- **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and shared board settings types (not the Talk tile packs).
 - **Inputs:** `AssessmentDomainScores`, `CommunicationBoardSettings`, raw board config.
-- **Outputs:** `COMMUNICATION_INTENTS`, `INTENT_TITLES`, icon/label/phrase resolvers, `orderIntentsForAssessment`, `aslUrlForIntent`, enabled/active board-id normalizers.
-- **Owns:** Intent copy/icon resolution, grid-ordering heuristic (lower domain score surfaces first), board enable/active normalization.
-- **Does not own:** Board catalog/tiles (see AAC Board Registry), icon rendering (client `communicationIcons.tsx`), TTS invocation, persistence.
+- **Outputs:** `COMMUNICATION_INTENTS`, `INTENT_TITLES`, icon/label/phrase resolvers, `orderIntentsForAssessment`, `aslUrlForIntent`, enabled/active board-id normalizers, voice settings normalization (`ttsMode`, `enrollmentId`, `defaultTone`).
+- **Owns:** Intent copy/icon resolution, grid-ordering heuristic (lower domain score surfaces first), board enable/active normalization, voice-settings sanitize on profile save.
+- **Does not own:** Board catalog/tiles (see AAC Board Registry), icon rendering (client `communicationIcons.tsx` / `aacTileIcons`), TTS invocation, persistence.
 - **Dependencies:** `shared/schema.ts` (types only).
-- **Files:** `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
+- **Files:** `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`, `client/src/lib/aacTileIcons.tsx`
 
 #### Component: AAC Board Registry
-- **Purpose:** Shared source of truth for the communication board packs so the client render and the server ingest agree on exactly the same tiles — board catalog, frequency tiers, phrase data, per-tile metadata, and the server-side tap validator. Boards ship as PDF/PNG visuals under `client/public/boards/` with normalized hotspot overlays.
+- **Purpose:** Shared source of truth for the communication board packs so the client render and the server ingest agree on exactly the same tiles — board catalog, frequency tiers, phrase data, per-tile metadata (`label`/`speak`/`kind`/`routeTo`), layouts (`tiles` / `spell` / `pain-composer`), and the server-side tap validator.
 - **Inputs:** Board/tile identifiers, page index, `communication_tap` payloads, enabled-board settings.
 - **Outputs:** `getAacBoard`/`getAacHotspot`, `boardsByFrequencyTier`, `communicationTapPayloadSchema`, `childSafetySignalBodySchema`, `validateTabletEventPayload`.
 - **Owns:** Board membership, frequency-tier grouping (Most of the time / Sometimes / Once in a while), per-tile label/speak/kind, tile → `kind`/`routeTo` mapping, and ingest validation rules.
 - **Does not own:** Rendering (child board components), crisis firing (crisis engine), event persistence.
 - **Dependencies:** `zod`, `shared/schema.ts` (types only).
-- **Files:** `shared/communicationBoards/{types,catalog,phrases,gridHotspots,registry,validateTabletEvent,index}.ts`, `client/public/boards/*.png`
-- **Legal/attribution:** Board PNGs are derived from third-party (Lingraphica) printable boards and retain their branding — suitable for local/beta use. Public release requires permission or replacement with open symbol sets (ARASAAC, Mulberry, OpenMoji).
+- **Files:** `shared/communicationBoards/{types,catalog,phrases,gridHotspots,registry,validateTabletEvent,index}.ts`
+- **Note:** Legacy printable PNG board assets under `client/public/boards/` were removed; Talk uses native `BoardTileGrid` rendering from registry phrase/tile data.
 
 #### Component: Child Board UI
-- **Purpose:** Tablet-side rendering of the communication boards — the frequency-grouped board dropdown, the PDF/PNG board with content-box-aligned hotspot overlays, optional native tile fallback, the spell/compose message bar, and the pain-scale composer.
-- **Inputs:** Active board, enabled boards, board tiles/images, tap handlers.
-- **Outputs:** Rendered board surface; tile-tap callbacks (speak phrase + emit enriched `communication_tap`; safety tiles → crisis signal).
-- **Owns:** Board-selection UI, image hotspot hit targets, compose-bar state, pain-scale selection state.
-- **Does not own:** Board data/tiles (registry), event ingest, crisis logic (delegated to `use-child-safety-signal`).
-- **Dependencies:** `@shared/communicationBoards`, `use-child-safety-signal`, hosted by `ChildTablet`.
-- **Files:** `client/src/components/child/{BoardPicker,BoardImageRenderer,BoardTileGrid,MessageBar,PainScaleComposer}.tsx`
+- **Purpose:** Tablet-side rendering of the communication boards — the frequency-grouped board dropdown, native tile grids (phrase + alphabet keys with 3D orbs), the spell/compose message bar, and the pain-scale composer.
+- **Inputs:** Active board, enabled boards, board tiles from the registry, tap handlers.
+- **Outputs:** Rendered board surface; tile-tap callbacks (speak phrase + emit enriched `communication_tap`; alphabet letters buffer silently until Message Bar Speak; safety tiles → crisis signal).
+- **Owns:** Board-selection UI, tile-grid layout/CSS classes (`.aac-icon-orb`, `.aac-letter-key`), compose-bar state, pain-scale selection state.
+- **Does not own:** Board data/tiles (registry), event ingest, crisis logic (delegated to `use-child-safety-signal`), TTS orchestration.
+- **Dependencies:** `@shared/communicationBoards`, `aacTileIcons`, hosted by `ChildTablet`.
+- **Files:** `client/src/components/child/{BoardPicker,BoardTileGrid,MessageBar,PainScaleComposer,PronunciationFeedback}.tsx` (legacy `BoardImageRenderer.tsx` retained unused after PNG removal)
+
+#### Component: Voice Enrollment Wizard
+- **Purpose:** Guided multi-clip caregiver enrollment — record calibration phrases, gate clip quality (duration/RMS), preview playback, upload base64 clips, then pick default speaking tone.
+- **Inputs:** `childId`, caregiver consent timestamp, optional existing enrollment metadata, initial tone.
+- **Outputs:** `POST /api/communication/voice-enroll` payload (`clips`, optional `defaultTone`); `onEnrolled` / `onClose` callbacks to Configuration.
+- **Owns:** Phrase list UI, `MediaRecorder` lifecycle (max ~15s), object-URL hygiene, aria-live status, RMS/silence rejection via `enrollmentClipQuality`.
+- **Does not own:** Latent averaging / XTTS model load (voice-service), profile persistence (Configuration + enroll route), consent checkbox.
+- **Dependencies:** `blobToBase64` (`audioStitch`), `assessEnrollmentClip`, `@shared/routes` (`voiceEnroll`), toast.
+- **Files:** `client/src/components/voice/VoiceEnrollmentWizard.tsx`, `client/src/lib/enrollmentClipQuality.ts`, `client/src/lib/audioStitch.ts`
+
+#### Component: Pronunciation UI
+- **Purpose:** Caregiver surfaces for layered pronunciation — post-speak Yes/Fix on the tablet, and Configuration CRUD for child/global spoken overrides.
+- **Inputs:** Display text + G2P tokens (tablet); child context + override list (dashboard).
+- **Outputs:** Override create/update/delete mutations; dismissible feedback chip.
+- **Owns:** Feedback prompt UX; overrides panel form state.
+- **Does not own:** Prepare pipeline math, G2P engine, TTS.
+- **Dependencies:** pronunciation override APIs in `@shared/routes`, hosted by Child Tablet / Configuration.
+- **Files:** `client/src/components/child/PronunciationFeedback.tsx`, `client/src/components/voice/PronunciationOverridesPanel.tsx`
 
 ---
 
@@ -84,12 +104,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 
 #### Component: Overview Page
 - **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, and behavior recommendations with "Add to care plan"/"Done"/"Do this" actions.
-- **Inputs:** Active child session logs, assessment, behavior recommendations, learner journey, outcomes, adaptive state.
+- **Inputs:** Active child session logs (default list page), assessment, behavior recommendations, learner journey, outcomes, adaptive state.
 - **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner.
 - **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
-- **Does not own:** Recommendation ranking, crisis detection, chart source data.
+- **Does not own:** Recommendation ranking, crisis detection, durable analytics aggregates.
 - **Dependencies:** `use-session-logs`, `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
 - **Files:** `client/src/pages/dashboard/Overview.tsx`
+- **Known limit:** The 7-day Communication Frequency chart currently buckets the latest session-log page (default `limit: 50`, newest-first). A busy day can fill that page and make earlier days look empty even though older rows remain in Postgres — not a delete path.
 
 #### Component: ABC Log Page
 - **Purpose:** Antecedent–Behavior–Consequence quick-log form; shows recent entries, detected patterns, and recommended interventions.
@@ -101,12 +122,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/AbcLog.tsx`
 
 #### Component: Configuration Page
-- **Purpose:** Child-profile editor — theme, complexity, interface type, sensory prefs, per-intent AAC board customization, voice consent/enrollment, and inline assessment editing with adaptive-engine preview.
-- **Inputs:** Active child profile, latest assessment, adaptive state.
-- **Outputs:** Profile updates, voice sample upload/delete, assessment submission.
-- **Owns:** Form state, `MediaRecorder` refs, voice recording handlers.
-- **Does not own:** Adaptive computation, TTS backend, assessment scoring.
-- **Dependencies:** `use-child-profile`, `use-adaptive-state`, `use-voice-sample-upload/delete`, `use-skill-assessment`, `@shared/communicationBoard`.
+- **Purpose:** Child-profile editor — theme, complexity, interface type, sensory prefs, communication **board-pack** enablement, voice consent/enrollment (wizard), TTS mode/tone, pronunciation overrides, and inline assessment editing with adaptive-engine preview.
+- **Inputs:** Active child profile, latest assessment, adaptive state, voice-service health.
+- **Outputs:** Profile updates, multi-clip voice enroll / sample delete, assessment submission, pronunciation override CRUD, voice-service warmup kick.
+- **Owns:** Form state, enroll-wizard open/close, consent checkbox flow.
+- **Does not own:** Adaptive computation, TTS synthesis, XTTS latent storage, MediaRecorder internals (wizard owns recording).
+- **Dependencies:** `use-child-profile`, `use-adaptive-state`, `use-voice-sample-delete`, `use-skill-assessment`, `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `@shared/communicationBoard`, `@shared/communicationBoards`.
 - **Files:** `client/src/pages/dashboard/Configuration.tsx`
 
 #### Component: Adaptive Explainability Page
@@ -146,12 +167,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/VisitPacket.tsx`
 
 #### Component: Voice Analytics Page
-- **Purpose:** Privacy-safe TTS telemetry dashboard — enrollment status, request/success/fallback counts, latency p50/p95, provider split, event table. No raw audio/text exposed.
+- **Purpose:** Privacy-safe TTS telemetry dashboard — enrollment status, request/success/fallback counts, latency p50/p95, provider split, and a collapsed Speak activity table. No raw audio/text exposed.
 - **Inputs:** Active `childId`, page offset.
-- **Outputs:** KPI cards, event table, system-health panel.
-- **Owns:** Page/pagination state (PAGE_SIZE 25).
+- **Outputs:** KPI cards, Speak activity rows (request+result paired), system-health panel.
+- **Owns:** Page/pagination state; client-side `collapseVoiceEvents` pairing; humanized `uiActionId` / failure-code labels; latency shown as **time-to-first-audio**.
 - **Does not own:** Telemetry collection, TTS synthesis.
-- **Dependencies:** `use-voice-analytics`, `use-active-child`.
+- **Dependencies:** `use-voice-analytics`, `use-active-child`, `humanizeVoiceUiAction` (`voiceTts.ts`).
 - **Files:** `client/src/pages/dashboard/VoiceAnalytics.tsx`
 
 #### Component: Account Page
@@ -271,13 +292,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/components/AppLogo.tsx`, `AuthShell.tsx`, `PolkaBackground.tsx`, `RecaptchaV2.tsx`, `client/src/components/ui/*`
 
 #### Component: Client Lib (fetch, query, utils, TTS)
-- **Purpose:** Cross-cutting client utilities — typed fetch with 401 policy, singleton QueryClient, class-name helper, reCAPTCHA v3 loader, and the tablet TTS orchestrator.
-- **Inputs:** Requests, class values, TTS text + mode.
-- **Outputs:** `apiFetch`/`ApiError`, `queryClient`/`apiRequest`/`getQueryFn`, `cn`, `getRecaptchaToken`, `speakCommunicationPhrase`.
-- **Owns:** 401 redirect/throw policy, query defaults (`staleTime: Infinity`), server/browser TTS routing + fallback + telemetry.
-- **Does not own:** TTS synthesis (proxied to voice service), API contracts (`@shared/routes`).
-- **Dependencies:** `@shared/routes`, TanStack Query, Web Speech API, `grecaptcha`.
-- **Files:** `client/src/lib/apiFetch.ts`, `queryClient.ts`, `utils.ts`, `recaptcha.ts`, `voiceTts.ts`
+- **Purpose:** Cross-cutting client utilities — typed fetch with 401 policy, singleton QueryClient, class-name helper, reCAPTCHA v3 loader, and the tablet TTS orchestrator (browser Web Speech vs server XTTS stream/buffer).
+- **Inputs:** Requests, class values, TTS text + mode + optional `uiActionId` / emotion.
+- **Outputs:** `apiFetch`/`ApiError`, `queryClient`/`apiRequest`/`getQueryFn`, `cn`, `getRecaptchaToken`, `speakCommunicationPhrase`, `warmVoiceService`, `fetchSpeakableText`, `humanizeVoiceUiAction`.
+- **Owns:** 401 redirect/throw policy, query defaults (`staleTime: Infinity`), server/browser TTS routing + non-blocking telemetry, **time-to-first-audio** latency measurement, local-first prepare for browser speak, voice-service warmup helper.
+- **Does not own:** TTS synthesis (proxied to voice service), pronunciation exception storage, API contracts (`@shared/routes`).
+- **Dependencies:** `@shared/routes`, `@shared/pronunciation/prepareSpeakableText` (local fallback), TanStack Query, Web Speech API, `grecaptcha`.
+- **Files:** `client/src/lib/apiFetch.ts`, `queryClient.ts`, `utils.ts`, `recaptcha.ts`, `voiceTts.ts`, `prepareSpeakableText.ts`, `enrollmentClipQuality.ts`, `audioStitch.ts`
 
 #### Component: Client Data-Access Hooks
 - **Purpose:** TanStack Query hooks that bind React UI to the typed API — reads, mutations, query-key invalidation, polling, and offline queueing.
@@ -296,18 +317,18 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** Registers all core HTTP handlers — auth, children, session logs, tablet/behavior events, patterns, recommendations, care plan, prompts, assessment, voice, adaptive, email/webhooks — with auth + ownership checks.
 - **Inputs:** HTTP requests (validated via `@shared/routes` Zod contracts).
 - **Outputs:** JSON responses; side effects into storage, adaptive engine, and crisis evaluation on ingest.
-- **Owns:** Request routing, `requireAuth`/`resolveRequestedChildId`/`assertOwnsChild` wiring, `communication_tap` payload validation against the board-pack registry on tablet-event ingest, `/health`, `/api` JSON-404 fallback, dev-only inbox nav gating.
-- **Does not own:** Business computation (delegated to services), contract definitions, board-pack data (registry).
-- **Dependencies:** `@shared/routes`, `@shared/communicationBoards` (ingest validation), `storage`, `auth`, `security/*`, `adaptiveEngine`, `behaviorPhase3`, `crisisEngine`, `registerPhase4Routes`, mail modules.
+- **Owns:** Request routing, `requireAuth`/`resolveRequestedChildId`/`assertOwnsChild` wiring, `communication_tap` payload validation against the board-pack registry on tablet-event ingest, voice enroll/speak/warmup/prepare-speakable/overrides routes, `/health`, `/api` JSON-404 fallback, dev-only inbox nav gating.
+- **Does not own:** Business computation (delegated to services), contract definitions, board-pack data (registry), XTTS model.
+- **Dependencies:** `@shared/routes`, `@shared/communicationBoards` (ingest validation), `storage`, `auth`, `security/*`, `adaptiveEngine`, `behaviorPhase3`, `crisisEngine`, `registerPhase4Routes`, `voiceTtsProxy`, `voiceSamples`, `voiceTelemetry`, `pronunciation/*`, mail modules.
 - **Files:** `server/routes.ts`, `server/registerPhase4Routes.ts` (Phase 4: therapist + crisis routes, incl. `POST /api/crisis/child-signal`)
 
 #### Component: Server Bootstrap
 - **Purpose:** Constructs the Express app + HTTP server, wires JSON body capture + request logging, registers routes/static/Vite, and starts crons (6-hour crisis sweep, failed-email retry).
-- **Inputs:** Env config, `NODE_ENV`, `PORT`.
+- **Inputs:** Env config, `NODE_ENV`, `PORT`, optional `JSON_BODY_LIMIT`.
 - **Outputs:** Running HTTP server; startup diagnostics; scheduled crons.
-- **Owns:** Middleware order, cron scheduling guard (`__auxelCronsStarted`).
+- **Owns:** Middleware order, raised JSON/urlencoded body limit sized for multi-clip voice enrollment (base64), cron scheduling guard (`__auxelCronsStarted`).
 - **Does not own:** Route handlers, storage.
-- **Dependencies:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts`, `startupDiagnostics`.
+- **Dependencies:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts`, `startupDiagnostics`, `@shared/routes` (`VOICE_CLIPS_MAX_TOTAL_BYTES`).
 - **Files:** `server/index.ts`, `server/log.ts`, `server/startupDiagnostics.ts`
 
 #### Component: Static / Vite Serving
@@ -405,13 +426,22 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/therapistAuth.ts`
 
 #### Component: Voice TTS Proxy & Telemetry
-- **Purpose:** Proxies TTS synthesis (buffered + streaming) to the external Coqui XTTS service, manages enrolled voice samples, and records privacy-safe voice telemetry.
-- **Inputs:** TTS request bodies, voice sample buffers, telemetry events.
-- **Outputs:** `proxyVoiceSynthesis(Stream)`, `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`, telemetry recorders + serializers.
-- **Owns:** Proxy request framing, sample storage, telemetry consent gating (`canCollectChildVoiceTelemetry`).
-- **Does not own:** Actual synthesis (voice-service), UI.
+- **Purpose:** Proxies multi-clip enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice, stores one reference clip per child, warms the model, and records privacy-safe voice telemetry.
+- **Inputs:** Enroll clip buffers, TTS request bodies, voice sample buffers, telemetry events, warmup requests.
+- **Outputs:** `proxyVoiceEnroll`, `proxyVoiceSynthesis(Stream)`, `warmVoiceService`, `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`, telemetry recorders + serializers, health probe.
+- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`).
+- **Does not own:** Actual synthesis / latent math (voice-service), UI.
 - **Dependencies:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 - **Files:** `server/voiceTtsProxy.ts`, `server/voiceSamples.ts`, `server/voiceTelemetry.ts`
+
+#### Component: Pronunciation Prepare Service
+- **Purpose:** Authoritative speakable-text preparation for TTS — load child/global overrides from Postgres, apply the shared layered pipeline (normalize → exceptions → G2P → passthrough), and expose CRUD for caregiver overrides.
+- **Inputs:** Raw display text, `childId`; override create/update/delete payloads.
+- **Outputs:** `{ speakable, g2pTokens, passthroughTokens, overrideCount }`; override rows for Configuration.
+- **Owns:** DB-backed exception maps, G2P adapter wiring, prepare-for-child orchestration used by `/api/voice/prepare-speakable` and speak/stream routes.
+- **Does not own:** TTS synthesis, tablet Yes/Fix UI, seed catalog authorship (`shared/pronunciation/seedExceptions`).
+- **Dependencies:** `storage` / Drizzle `pronunciation_overrides`, `shared/pronunciation/*`, optional G2P backend.
+- **Files:** `server/pronunciation/{prepareForChild,store,g2p}.ts`, `shared/pronunciation/{prepareSpeakableText,seedExceptions,types}.ts`, `migrations/030_pronunciation_overrides.sql`
 
 #### Component: Auth & Session Services
 - **Purpose:** Password hashing + reCAPTCHA verification, and the runtime session store (Redis-backed when `REDIS_URL` set, else DB/hashed-token).
@@ -601,8 +631,8 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 #### Component: Database Schema (Drizzle + Zod)
 - **Purpose:** Defines all ~34 PostgreSQL tables, their constraints/indexes, insert schemas, enums, and inferred types.
 - **Inputs:** None (declarations).
-- **Outputs:** Drizzle tables (users, sessions, child_profiles, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, …); insert schemas; enum schemas; domain types.
-- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type and the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`).
+- **Outputs:** Drizzle tables (users, sessions, child_profiles, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, …); insert schemas; enum schemas; domain types.
+- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), and privacy-safe voice telemetry event types.
 - **Does not own:** Business logic, routing.
 - **Dependencies:** `drizzle-orm`, `drizzle-zod`, `zod`, `adaptive/snapshots`.
 - **Files:** `shared/schema.ts`, `drizzle.config.ts`, `migrations/*.sql`
@@ -630,13 +660,14 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 ### L7 · External Services & Tooling
 
 #### Component: Voice Service (Coqui XTTS microservice)
-- **Purpose:** External Python microservice performing neural TTS synthesis (buffered + streaming), consumed via `VOICE_TTS_SERVICE_URL`.
-- **Inputs:** TTS text + prosody params (via the server proxy).
-- **Outputs:** WAV / streamed audio frames.
-- **Owns:** Speech synthesis.
-- **Does not own:** App data, auth, telemetry storage.
-- **Dependencies:** Coqui XTTS v2, Python runtime.
-- **Files:** `voice-service/main.py`, `voice-service/requirements.txt`, `voice-service/README.md`
+- **Purpose:** External Python/FastAPI microservice performing neural voice cloning and TTS — multi-clip enroll (average speaker latents → `.pt`), buffered `/synthesize`, streamed `/synthesize/stream` (AUX1 frames), `/health`, and `/warmup`.
+- **Inputs:** Multipart speaker clips (enroll); text + `enrollment_id` or `speaker_wav` + optional prosody/emotion (synthesize); env `VOICE_DEVICE` (`auto`|`cuda`|`mps`|`cpu`), `COQUI_TOS_AGREED`, `XTTS_MODEL`, embed cache dirs.
+- **Outputs:** `{ enrollment_id }` JSON; WAV / AUX1-framed WAV chunks; health/warmup JSON (`device`, `model_loaded`, MPS/CUDA flags).
+- **Owns:** XTTS model load (lazy + warmup), latent extraction/averaging, embed disk cache under `cache/embeddings/`, PyTorch device selection (CUDA → MPS → CPU), trusted `torch.load` compat for Coqui checkpoints.
+- **Does not own:** App auth, child profile, telemetry storage, pronunciation exceptions (Node prepares text before proxy).
+- **Dependencies:** Coqui TTS XTTS v2, PyTorch, `transformers==4.40.2` (Coqui import compat), FastAPI/Uvicorn; start via `scripts/start-voice-service.sh`.
+- **Files:** `voice-service/main.py`, `voice-service/requirements.txt`, `voice-service/README.md`, `scripts/start-voice-service.sh`
+- **Ops note:** Node must set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080`. First model load can take tens of seconds; Configuration/tablet call `/api/voice/warmup` so Speak is not a cold start.
 
 #### Component: Build, Scripts & Test Harness
 - **Purpose:** Production bundler, operator scripts, and the Vitest test pyramid (unit → property → functional → stress → k6 load).
@@ -668,8 +699,8 @@ The answers below are grouped by the same layers as the Component Registry above
 #### Child Tablet — `client/src/pages/child/ChildTablet.tsx`
 1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event.
 2. **Called by:** Router at `/child` (behind `ProtectedRoute`).
-3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components.
-4. **Owns:** The child-facing interaction UI, active-board state, and its mode/lesson/game state machine.
+3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-child-safety-signal`, `voiceTts.ts` (incl. warmup), `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
+4. **Owns:** The child-facing interaction UI, active-board/message-buffer state, and its mode/lesson/game state machine.
 5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; server TTS failure falls back to browser speech; a missing adaptive contract renders safe defaults (communication always available).
 
 #### Communication Intent Model (Learn/Play) — `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
@@ -679,19 +710,33 @@ The answers below are grouped by the same layers as the Component Registry above
 4. **Owns:** Intent copy/icon resolution + ordering + board enable/active normalization.
 5. **Fails:** Pure functions; malformed board config is normalized to safe defaults rather than throwing.
 
-#### AAC Board Registry — `shared/communicationBoards/*`, `client/public/boards/*.png`
+#### AAC Board Registry — `shared/communicationBoards/*`
 1. **Why:** Be the single source of truth for the communication board packs so the client renders and the server accepts exactly the same tiles.
 2. **Called by:** Child Tablet + child board components (render), `server/routes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
 3. **Calls:** `zod`, `shared/schema.ts` (types).
-4. **Owns:** Board catalog, frequency tiers, phrase data, PDF/PNG page paths, per-tile label/speak/kind, tile→kind/route mapping, and `communication_tap` validation.
+4. **Owns:** Board catalog, frequency tiers, phrase/tile data, per-tile label/speak/kind, tile→kind/route mapping, and `communication_tap` validation.
 5. **Fails:** An unknown board/tile or a tile whose `text`/`kind` disagrees with the registry is rejected at ingest (400) — mismatched or spoofed taps never persist.
 
-#### Child Board UI — `client/src/components/child/{BoardPicker,BoardImageRenderer,BoardTileGrid,MessageBar,PainScaleComposer}.tsx`
-1. **Why:** Render the communication boards on the tablet as PDF/PNG visuals with aligned hotspot overlays (plus tile-grid fallback, spell/compose bar, pain-scale composer).
+#### Child Board UI — `client/src/components/child/{BoardPicker,BoardTileGrid,MessageBar,PainScaleComposer,PronunciationFeedback}.tsx`
+1. **Why:** Render the communication boards on the tablet as native tile grids (plus spell/compose bar, pain-scale composer, post-speak pronunciation feedback).
 2. **Called by:** Child Tablet.
-3. **Calls:** `@shared/communicationBoards`, `use-child-safety-signal`.
-4. **Owns:** Board-selection UI, image hotspot hit targets, compose/pain-scale state.
-5. **Fails:** Missing image falls back to native tiles; a safety-signal POST failure is toasted without blocking communication.
+3. **Calls:** `@shared/communicationBoards`, `aacTileIcons`, pronunciation override APIs (feedback).
+4. **Owns:** Board-selection UI, tile-grid presentation, compose/pain-scale state, feedback chip UX.
+5. **Fails:** A safety-signal POST failure is toasted without blocking communication; pronunciation feedback is optional and dismissible.
+
+#### Voice Enrollment Wizard — `client/src/components/voice/VoiceEnrollmentWizard.tsx`
+1. **Why:** Collect enough clean reference speech for XTTS enrollment without blocking Configuration’s form model.
+2. **Called by:** Configuration page (modal).
+3. **Calls:** `getUserMedia`/`MediaRecorder`, `assessEnrollmentClip`, `POST /api/communication/voice-enroll`, optional tone preview via speak API.
+4. **Owns:** Recording UX, quality gate, clip object URLs, tone-step UI.
+5. **Fails:** Mic/device errors toast and leave prior clips intact; HTTP 413/upstream errors surface as enroll failure without clearing local takes until the caregiver closes.
+
+#### Pronunciation UI — `PronunciationFeedback.tsx`, `PronunciationOverridesPanel.tsx`
+1. **Why:** Let caregivers confirm or correct how words are spoken without editing raw TTS pipelines.
+2. **Called by:** Child Tablet (feedback), Configuration (panel).
+3. **Calls:** Pronunciation-override list/create/delete APIs.
+4. **Owns:** Feedback prompt + overrides form presentation.
+5. **Fails:** API errors toast; speak still proceeds even if Fix is skipped.
 
 #### Caregiver Dashboard Pages — `client/src/pages/dashboard/*`
 1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview, ABC Log, Configuration, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist).
@@ -714,12 +759,12 @@ The answers below are grouped by the same layers as the Component Registry above
 4. **Owns:** Route table, redirect/role logic, theme classes, design-system primitives.
 5. **Fails:** Unauthenticated → redirect to `/login`; onboarding-incomplete → `/welcome`; unknown route → `NotFound`.
 
-#### Client Lib — `client/src/lib/{apiFetch,queryClient,utils,recaptcha,voiceTts}.ts`
-1. **Why:** Cross-cutting client plumbing: typed fetch, query defaults, class merging, reCAPTCHA v3, tablet TTS routing.
-2. **Called by:** All hooks and pages.
-3. **Calls:** `@shared/routes`, TanStack Query, Web Speech API, `grecaptcha`, voice-speak endpoints.
-4. **Owns:** 401 redirect/throw policy, query defaults, server↔browser TTS routing + telemetry.
-5. **Fails:** 401 → redirect or typed `ApiError`; server TTS failure → browser fallback with `fallback_used` telemetry; missing recaptcha key → token is `undefined` (request still allowed).
+#### Client Lib — `client/src/lib/{apiFetch,queryClient,utils,recaptcha,voiceTts,prepareSpeakableText,enrollmentClipQuality,audioStitch}.ts`
+1. **Why:** Cross-cutting client plumbing: typed fetch, query defaults, class merging, reCAPTCHA v3, tablet TTS routing, enrollment clip helpers.
+2. **Called by:** All hooks and pages; Child Tablet / Configuration for voice.
+3. **Calls:** `@shared/routes`, shared pronunciation helpers, TanStack Query, Web Speech API, `grecaptcha`, voice-speak/enroll/warmup endpoints.
+4. **Owns:** 401 redirect/throw policy, query defaults, server↔browser TTS routing, fire-and-forget telemetry, TTFA latency, clip quality checks.
+5. **Fails:** 401 → redirect or typed `ApiError`; server TTS failure → browser fallback with `fallback_used` telemetry; missing recaptcha key → token is `undefined` (request still allowed); enroll quality reject asks for re-record.
 
 #### Client Data-Access Hooks — `client/src/hooks/use-*.ts`
 1. **Why:** Bind React UI to the typed API with caching, invalidation, polling, and offline queueing.
@@ -821,11 +866,18 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** Token mismatch → invite rejected; no state change.
 
 #### Voice TTS Proxy / Samples / Telemetry — `server/{voiceTtsProxy,voiceSamples,voiceTelemetry}.ts`
-1. **Why:** Bridge the app to the external Coqui XTTS service, manage enrolled samples, and record privacy-safe telemetry.
-2. **Called by:** `routes.ts` (`/api/voice/*`, sample upload/delete, analytics ingest).
+1. **Why:** Bridge the app to the Coqui XTTS service (enroll + speak + warmup), manage one reference sample per child, and record privacy-safe telemetry.
+2. **Called by:** `routes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
 3. **Calls:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
-4. **Owns:** Proxy request framing, sample storage, telemetry consent gate.
-5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text.
+4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy.
+5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit for base64 clips).
+
+#### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`
+1. **Why:** Make spoken output consistent (medical/AAC terms) via exceptions + G2P without hard-coding a giant client dictionary.
+2. **Called by:** `routes.ts` (`prepare-speakable`, speak, speak/stream, overrides CRUD).
+3. **Calls:** `pronunciation_overrides` table, shared prepare pipeline, G2P adapter.
+4. **Owns:** Child/global override maps and prepare-for-child orchestration.
+5. **Fails:** G2P/backend errors fall through to passthrough/normalized text; speak still proceeds with best-effort speakable string.
 
 #### Auth & Session Services — `server/auth.ts`, `server/sessionStore.ts`, `server/security/password.ts`
 1. **Why:** Hash/verify passwords, verify reCAPTCHA, and store runtime sessions (Redis or DB/hashed-token).
@@ -991,11 +1043,11 @@ The answers below are grouped by the same layers as the Component Registry above
 ### L7 · External Services & Tooling
 
 #### Voice Service — `voice-service/main.py`
-1. **Why:** Perform neural TTS synthesis (Coqui XTTS) out-of-process.
-2. **Called by:** `server/voiceTtsProxy.ts` via `VOICE_TTS_SERVICE_URL`.
-3. **Calls:** Coqui XTTS v2, Python runtime.
-4. **Owns:** Speech synthesis.
-5. **Fails:** Unreachable/slow → proxy errors and the client falls back to browser Web Speech.
+1. **Why:** Perform neural voice cloning + TTS (Coqui XTTS) out-of-process on CUDA/MPS/CPU.
+2. **Called by:** `server/voiceTtsProxy.ts` via `VOICE_TTS_SERVICE_URL` (`/enroll`, `/synthesize`, `/synthesize/stream`, `/health`, `/warmup`).
+3. **Calls:** Coqui TTS XTTS v2, PyTorch, FastAPI.
+4. **Owns:** Model load, speaker-latent enroll cache, synthesis + sentence streaming.
+5. **Fails:** Unreachable/slow → proxy errors and the client falls back to browser Web Speech; cold start mitigated by `/warmup`; TOS/checkpoint/load issues return 503 with detail.
 
 #### Build, Scripts & Tests — `script/build.ts`, `scripts/behavior-outcome-dashboard.ts`, `test/*`, `vite*.config.ts`, `vitest*.config.ts`
 1. **Why:** Bundle for production, provide operator scripts, and run the test pyramid.
@@ -1022,9 +1074,10 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - **Layout**: Large touch targets, clear labels, and consistent placement so the same actions stay in the same place.
 
 - **Communication**
-  - **Core Talk** is the default way to express needs (want, no/stop, feel bad, help).
-  - **Board packs** add phrase grids, feelings, pain scale, and clinical boards behind a frequency-grouped dropdown, so caregivers expose only what the child needs.
-  - **Alphabet/spell** mode lets the child compose a message letter-by-letter before speaking.
+  - **Talk board packs** are the default way to express needs — phrase tiles with clear labels and monochrome icons in colored orbs (high contrast, large targets).
+  - **Board packs** add feelings, pain scale, ICU, mental health, and other grids behind a frequency-grouped dropdown, so caregivers expose only what the child needs.
+  - **Alphabet/spell** mode lets the child compose a message letter-by-letter (silent taps) before Message Bar **Speak**.
+  - **Cloned voice (optional):** when enrolled, Speak can use the child’s caregiver-consented voice clone; otherwise device speech — never silent when sound is enabled.
   - **Safety tiles** on the Mental Health board give the child a calm acknowledgement and fire an immediate caregiver alert — with no alarming UI on the tablet.
   - Learn/Play are optional and can be hidden (`interfaceType: 'simple'`) for a communication-only experience.
   - Copy and visuals avoid figurative language and keep language literal and predictable.

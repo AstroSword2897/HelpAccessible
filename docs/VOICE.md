@@ -1,64 +1,149 @@
 # Voice enrollment & TTS on the communication board
 
-This document maps **research-grade voice cloning** (codec + transformer + GPU inference) to **what AuXel implements today** and how to extend it.
+This document describes **usable voice cloning** in AuXel: caregiver enrollment, Server TTS on the tablet, and fallbacks when the ML service is down.
 
-## What the product does today
+## Layered pronunciation (exceptions + G2P)
 
-| Capability | Status |
-|------------|--------|
-| Per-intent **spoken phrase** overrides (for the tablet **Speak** button) | ✅ Saved in `communicationBoard.voice.speakPhraseByIntent` |
-| **TTS mode**: off / **browser** (Web Speech API) / **server** (placeholder) | ✅ |
-| **Caregiver consent** timestamp | ✅ `caregiverConsentAt` |
-| **Reference audio upload** (`POST /api/communication/voice-sample`) | ✅ Stored on disk (with Postgres) or in memory (dev) |
-| **Playback URL** for enrollment audio | ✅ `GET /api/communication/voice-sample` (session + ownership) |
-| **Neural voice cloning** (server TTS) | ✅ When **`VOICE_TTS_SERVICE_URL`** is set, `POST /api/voice/speak` proxies to a **Coqui XTTS** (or compatible) service — see **[VOICE_COQUI_STACK.md](./VOICE_COQUI_STACK.md)** and **[voice-service/README.md](../voice-service/README.md)** |
-
-Browser mode does **not** use the uploaded sample; it uses the device’s built-in voices. **Server** mode sends the enrolled sample + text to your **voice microservice** and plays returned audio.
-
-## Target architecture (industry pattern)
-
-The walkthrough you may have seen looks like this:
+Do **not** grow a giant hard-coded dictionary. Pipeline:
 
 ```text
-text → normalize / phonemes → text tokens
-user recording → codec encoder → voice / prompt tokens
-text tokens + voice tokens → transformer → audio tokens → codec decoder → waveform
+Text → normalize → DB exceptions (seed + caregiver) → G2P fallback → XTTS / browser
 ```
 
-Training that stack from scratch requires large datasets, GPUs, and months of work. Production teams usually:
+| Layer | What |
+|-------|------|
+| Seed exceptions | Small medical/AAC list in Postgres (`source=seed`) |
+| Caregiver fixes | Only failures — tablet **Yes / Fix** or Configuration panel |
+| G2P | `espeak-ng` IPA when installed, else English orthography heuristics for long words |
 
-1. Use a **pretrained** codec (e.g. EnCodec) and **pretrained** or **fine-tuned** speech model.
-2. Run inference in a **separate service** (Python + PyTorch / ONNX + GPU).
-3. Expose **`POST /generate`** (or gRPC) from that service.
-4. Keep the **web app** thin: send `text` + `voice_id`, stream audio back.
+APIs: `POST /api/voice/prepare-speakable`, `GET/POST/DELETE /api/voice/pronunciation-overrides`. Migration: `migrations/030_pronunciation_overrides.sql`.
 
-## How neural TTS is wired (implemented)
+## Product flow (checklist)
 
-1. Reference audio stays on the profile (`communicationBoard.voice` + `voiceSamples` storage).
-2. **`VOICE_TTS_SERVICE_URL`** points at the Python service (default contract: **`POST /synthesize`**).
-3. **`server/voiceTtsProxy.ts`** forwards `text` + `speaker_wav` (from stored sample).
-4. **`client/src/lib/voiceTts.ts`** calls **`POST /api/voice/speak`** and plays the returned audio when TTS mode is **server**.
-5. **Security**: session auth, caregiver consent gate, rate limits — see [SECURITY.md](./SECURITY.md).
+1. Start the voice service: `./scripts/start-voice-service.sh` (Python 3.11 + Coqui XTTS).
+2. Set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080` in `.env` and restart the Node app.
+3. Configuration → enable **caregiver consent**.
+4. Run the **voice enrollment wizard** (multi-clip). Enrollment auto-sets **ttsMode = server** and persists `enrollmentId`.
+5. Open the child tablet → tap a board tile or **Speak**. Audio uses the cloned voice when the service is up.
+6. Stop the voice service → tablet toasts once and falls back to **browser** Web Speech.
+7. **Remove enrollment** → clears `enrollmentId`, sets mode to browser; cloning stops for the app.
 
-**Coqui XTTS v2** quick path: [VOICE_COQUI_STACK.md](./VOICE_COQUI_STACK.md).
+## System diagram
+
+```text
+Caregiver
+    │
+    ▼
+Voice Enrollment
+    │
+    ▼
+Store sample + enrollmentId (embeddings on GPU host)
+    │
+──────────────────────────────────────
+Child selects phrase
+    │
+    ▼
+React (Tablet UI)
+    │
+    ▼
+Express API
+    │
+    ├── Authenticate session
+    ├── Verify caregiver consent
+    ├── Assert owns child
+    ├── Validate text / prosody
+    ├── Load enrollmentId or speaker_wav
+    ├── Log telemetry
+    ▼
+Python XTTS service
+    │
+    ▼
+WAV or AUX1 sentence stream
+    │
+    ▼
+Browser playback
+```
+
+## Why the Node proxy exists
+
+The browser never talks to Python. Express centralizes authentication, ownership, consent, request validation, sample loading, telemetry, and hides `VOICE_TTS_SERVICE_URL`. The Python process is dedicated to ML inference.
+
+## Security gates (every speak / enroll / sample route)
+
+| Check | Behavior |
+|-------|----------|
+| Session auth | `requireAuth` — 401 if missing |
+| Child ownership | `assertOwnsChild` — cannot use another account’s enrollment |
+| Caregiver consent | `caregiverConsentAt` required — 403 + `consent_blocked` telemetry |
+| Input validation | Zod (text ≤ 500, clip size limits) |
+| Rate limiting | Shared API rate limiter (`server/security/rateLimit.ts`) |
+
+## TTS modes
+
+| Mode | Tablet behavior |
+|------|-----------------|
+| `server` | Stream → buffered speak → browser fallback if service fails |
+| `browser` | Web Speech API only |
+| `off` | Treated as browser on the tablet (AAC must still speak) |
+
+Enrollment sets `server` automatically. Hard words are rewritten by `prepareSpeakableText` before both browser and server synthesis (display text unchanged).
+
+## Streaming vs full WAV
+
+| Path | Use |
+|------|-----|
+| `POST /api/voice/speak/stream` | AUX1 framed sentence WAVs — playback can start before the full phrase finishes |
+| `POST /api/voice/speak` | Single `audio/wav` — used if stream is unavailable |
+
+## Embedding cache
+
+Multi-clip **`POST /enroll`** averages speaker latents once and stores them under `enrollment_id`. Later synthesis sends `enrollment_id` instead of re-encoding WAV every request. Clearing enrollment in the app removes the id from the profile; GPU-host cache files may remain until manually cleared.
+
+## Failure matrix
+
+| Condition | Result |
+|-----------|--------|
+| `VOICE_TTS_SERVICE_URL` unset | 503 from proxy; tablet falls back to browser |
+| Python down / timeout | 502; tablet toast + browser fallback |
+| No sample and no enrollmentId | 400 |
+| Enrollment id missing on GPU host | 404 — re-enroll |
+| Stream decode failure | Client falls back to buffered `/speak`, then browser |
+
+## Data lifecycle
+
+| Topic | Behavior |
+|-------|----------|
+| Storage | Object store key `voice-samples/{childId}.{ext}` (local `uploads/object-store/` if no bucket) |
+| Delete | Configuration “Remove enrollment” deletes sample + clears `enrollmentId` |
+| Consent | Required before upload/enroll/speak; revoking consent blocks new synthesis |
+| Encryption at rest | Depends on object-store / disk configuration (not app-layer encrypted today) |
+
+## Performance (illustrative)
+
+| Hardware | Typical latency |
+|----------|-----------------|
+| GPU (consumer RTX / cloud GPU) | ~1–3 s for a short phrase |
+| CPU only | ~10–40 s — smoke tests only |
+
+Exact times depend on text length and cold-start model load.
 
 ## Files to know
 
 | Area | Location |
 |------|----------|
-| Schema types | `shared/schema.ts` — `CommunicationBoardVoiceSettings`, `VoiceCloneTtsMode` |
-| Normalization | `shared/communicationBoard.ts` — `normalizeCommunicationBoard`, `resolvedSpeakPhrase` |
-| Sample storage | `server/voiceSamples.ts` |
-| HTTP routes | `server/routes.ts` — `api.communicationVoice.*`, `api.voiceSpeak`, `api.voiceSpeakStream` |
-| TTS proxy | `server/voiceTtsProxy.ts` |
-| Tablet UI | `client/src/pages/child/ChildTablet.tsx` — Speak button |
-| Browser TTS | `client/src/lib/voiceTts.ts` |
+| Schema | `shared/schema.ts` |
+| Normalization (keeps enrollmentId) | `shared/communicationBoard.ts` |
+| Samples | `server/voiceSamples.ts` |
+| Proxy + health probe | `server/voiceTtsProxy.ts` |
+| Routes | `server/routes.ts` |
+| Client TTS | `client/src/lib/voiceTts.ts`, `prepareSpeakableText.ts` |
+| Tablet | `client/src/pages/child/ChildTablet.tsx` |
 | Caregiver UI | `client/src/pages/dashboard/Configuration.tsx` |
+| Python service | `voice-service/main.py` |
+| Start script | `scripts/start-voice-service.sh` |
 
-## Load testing
+## Related
 
-HTTP-level stress for TTS or session APIs is documented in [test/load/README.md](../test/load/README.md) (k6).
-
----
-
-*Last aligned with in-app voice settings: communication board voice block + optional neural service.*
+- [VOICE_COQUI_STACK.md](./VOICE_COQUI_STACK.md) — Coqui stack details
+- [VOICE_ELITE.md](./VOICE_ELITE.md) — streaming, prosody, worker queue notes
+- [voice-service/README.md](../voice-service/README.md) — install

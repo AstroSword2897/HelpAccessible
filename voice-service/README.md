@@ -64,8 +64,21 @@ First run may **download multi‑GB models** — ensure disk and network.
 |----------|---------|---------|
 | `XTTS_MODEL` | `tts_models/multilingual/multi-dataset/xtts_v2` | Coqui model id |
 | `TTS_LANGUAGE` | `en` | XTTS language code for generation |
+| `VOICE_DEVICE` | `auto` | `auto` (CUDA → MPS → CPU), or force `cuda` / `mps` / `cpu` |
 | `VOICE_EMBED_CACHE` | `1` | Set `0` to disable on-disk speaker latent cache |
 | `VOICE_EMBED_CACHE_DIR` | `cache/embeddings` | Cache directory (under `voice-service/`) |
+| `PYTORCH_ENABLE_MPS_FALLBACK` | `1` (via start script) | On Apple Silicon, fall back to CPU for unsupported ops |
+
+### Apple Silicon (M3 Pro)
+
+CUDA is not available. With `VOICE_DEVICE=auto`, the service uses **Metal (MPS)**:
+
+```bash
+./scripts/start-voice-service.sh
+curl -s http://127.0.0.1:8080/health
+# {"ok":true,"device":"mps","mps":true,"cuda":false,...}
+```
+
 
 ## Contract
 

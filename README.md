@@ -36,8 +36,8 @@ This repository contains the **React client**, **Express API**, **shared types**
 
 ## Why AuXel
 
-- **Child-centered communication** — **AAC board packs** (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet) behind a frequency-grouped dropdown, each shown as a PDF/PNG visual board with tappable cells that speak on tap (TTS); optional ASL links; lesson and play modes whose difficulty tracks profile and assessment.
-- **Caregiver clarity** — One place for profile, spectrum placement, recommended tablet complexity, and **session logs** tied to the child.
+- **Child-centered communication** — **AAC board packs** (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet) behind a frequency-grouped dropdown, rendered as **native tile grids** (large labels + icon orbs; alphabet buffers silently until Speak); optional **cloned voice** (Coqui XTTS) or browser TTS; lesson and play modes whose difficulty tracks profile and assessment.
+- **Caregiver clarity** — One place for profile, board packs, voice enrollment, pronunciation overrides, spectrum placement, and **session / voice** telemetry tied to the child.
 - **No substitute for clinicians** — Screening and “Diagnose” content is educational and preparatory; formal diagnosis and medical decisions stay with professionals (see [Diagnose](client/src/pages/dashboard/Diagnose.tsx) disclaimers).
 
 ---
@@ -487,12 +487,16 @@ client/src/hooks/
 
 client/src/components/child/
   BoardPicker.tsx                    # Frequency-grouped board dropdown
-  BoardImageRenderer.tsx             # PDF/PNG board + content-aligned hotspots
-  BoardTileGrid.tsx                  # Native phrase-tile fallback
-  MessageBar.tsx                     # Spell / compose bar
+  BoardTileGrid.tsx                  # Native phrase tiles + alphabet keys
+  MessageBar.tsx                     # Spell / compose bar (Speak / Clear)
   PainScaleComposer.tsx              # Pain scale board UI
+  PronunciationFeedback.tsx          # Post-speak Yes/Fix on tablet
 
-client/public/boards/                # Board pack PNG assets (Lingraphica-derived)
+client/src/components/voice/
+  VoiceEnrollmentWizard.tsx          # Multi-clip enroll + tone picker
+  PronunciationOverridesPanel.tsx    # Configuration overrides CRUD
+
+# Board PNGs under client/public/boards/ were removed — Talk uses BoardTileGrid from the registry.
 
 client/src/pages/
   child/ChildTablet.tsx              # Event producer (communication board packs)
@@ -547,7 +551,7 @@ migrations/019_crisis_suppress.sql
 | **Dashboard** | `/dashboard` (Overview + **what to do next**), `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
 | **Behavior loop** | `/dashboard/abc-log`, `/dashboard/visit-packet`; APIs under `/api/behavior-events`, `/api/behavior/recommendations` |
 | **Adaptive / voice** | `/dashboard/adaptive`, `/dashboard/voice-analytics` |
-| **Child tablet** | `/child` — Talk (Core + board packs) / Learn / Play; structured **tablet event** ingestion; Mental Health safety tiles → crisis alert |
+| **Child tablet** | `/child` — Talk (board packs as native tiles) / Learn / Play; structured **tablet event** ingestion; Mental Health safety tiles → crisis alert; optional server/cloned TTS |
 | **Skill assessment** | `/assessment` — multi-step questionnaire + optional AI summary |
 | **Dev only** | `/dashboard/test-inbox` (when `import.meta.env.DEV`) |
 
@@ -559,13 +563,13 @@ Protected routes use **`ProtectedRoute`** and redirect to `/login` when unauthen
 
 ```
 Browser (React + Vite)
-    → HTTP / WebSocket (dev: Vite HMR)
+    → HTTP (dev: Vite HMR via Express)
     → Express (API + static in production)
-        → Storage abstraction
-            → PostgreSQL (recommended) OR in-memory (dev / no DATABASE_URL)
+        → Storage (Postgres / Memory) + object store (voice samples)
+        → optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS (enroll / speak / stream)
 ```
 
-A diagram and narrative flow live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+Module-by-module contracts live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 
 ---
 
@@ -575,7 +579,8 @@ A diagram and narrative flow live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 | ----- | -------- |
 | **UI** | React 18, Wouter, TanStack Query, Tailwind CSS, Radix UI, Framer Motion (tablet), Recharts (dashboard) |
 | **API** | Express, Zod validation, typed routes in `shared/routes.ts` |
-| **Data** | Drizzle ORM, Postgres; optional in-memory storage for tests / quick start |
+| **Data** | Drizzle ORM, Postgres; optional in-memory storage for tests / quick start; object store for voice samples |
+| **Voice** | Optional Coqui XTTS v2 FastAPI microservice (`voice-service/`); browser Web Speech fallback |
 | **Auth** | HTTP-only cookie `auxel_session`; runtime sessions use Redis when `REDIS_URL` is set, otherwise DB-backed hashed session tokens |
 | **Passwords** | scrypt-based hashing in `server/auth.ts` |
 | **Tests** | Vitest, MSW (client), scenario tests in `shared/` |
@@ -587,6 +592,7 @@ A diagram and narrative flow live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 - **Node.js** 20+ recommended  
 - **npm** (bundled with Node)  
 - **PostgreSQL** for durable data (Neon, Supabase, or local). Without it, the app still runs with **in-memory** storage (data lost on restart).
+- **Optional voice cloning:** Python 3.11 + venv (created by `scripts/start-voice-service.sh`); Apple Silicon uses Metal (MPS).
 
 ---
 
@@ -598,13 +604,25 @@ cd HelpAccessible
 
 cp .env.example .env
 # Set DATABASE_URL in .env (from Neon/Supabase or local Postgres)
+# Optional voice cloning: set VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
 
 npm install
-npm run db:push    # apply schema
-npm run dev        # default PORT=3000 in package script; override with PORT=5001 npm run dev
+npm run db:push    # apply schema (incl. pronunciation_overrides)
+npm run dev        # default PORT=3000; override with PORT=5001 npm run dev
 ```
 
 Open the URL printed in the terminal (typically **`http://localhost:3000`**).
+
+### Optional: Coqui voice service (cloned TTS)
+
+```bash
+./scripts/start-voice-service.sh   # http://127.0.0.1:8080 — MPS on Apple Silicon
+# Ensure .env has VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
+curl -s http://127.0.0.1:8080/health
+# Configuration / tablet will POST /api/voice/warmup so the first Speak isn’t a cold start
+```
+
+See [docs/VOICE.md](./docs/VOICE.md) and [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md).
 
 ---
 
@@ -630,8 +648,11 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`REDIS_URL`** | No | Enables Redis-backed runtime sessions and multi-instance-safe cookie auth. |
 | **`OBJECT_STORE_BUCKET`** | No | Enables S3/R2-style object storage for raw inbound mail, normalized payload copies, and attachments. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
-| **`PORT`** | No | HTTP port for the dev server (see `package.json` `dev` script default). |
-| **`VOICE_TTS_SERVICE_URL`** | No | Base URL of the **Python Coqui XTTS** (or compatible) service — enables **`POST /api/voice/speak`**. See [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md). |
+| **`PORT`** | No | HTTP port for the Node app (see `package.json` `dev` script default). |
+| **`VOICE_TTS_SERVICE_URL`** | No | Base URL of the **Python Coqui XTTS** service — enroll, speak, stream, warmup. See [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md). |
+| **`JSON_BODY_LIMIT`** | No | Express JSON body size (defaults large enough for multi-clip voice enrollment base64). |
+| **`VOICE_DEVICE`** | Voice svc | `auto` \| `cuda` \| `mps` \| `cpu` (set by `scripts/start-voice-service.sh`, default `auto`). |
+| **`COQUI_TOS_AGREED`** | Voice svc | Set to `1` for non-interactive Coqui model download (start script sets this). |
 
 If reCAPTCHA vars are **unset**, signup/login still work (development-friendly). For production abuse protection, configure v3 and/or v2.
 
@@ -742,8 +763,8 @@ npm run test:watch
 | **README.md** (this file) | Project hub |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
-| **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment, TTS modes, `VOICE_TTS_SERVICE_URL` proxy |
-| **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (~85–90% commercial-like OSS path) |
+| **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
+| **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (MPS/CUDA), enroll latents, ops |
 | **[docs/VOICE_ELITE.md](./docs/VOICE_ELITE.md)** | Streaming TTS, prosody, latent cache, scaling notes |
 | **[docs/INTEGRATION.md](./docs/INTEGRATION.md)** | Integration contract & smoke checklist |
 | **[docs/SECURITY.md](./docs/SECURITY.md)** | Security levels & verification |
@@ -762,15 +783,18 @@ HelpAccessible/
 ├── client/                 # React app (Vite root)
 │   ├── public/             # favicon.svg, static assets
 │   └── src/
-│       ├── components/     # AppLogo, PolkaBackground, layouts, UI
+│       ├── components/     # AppLogo, PolkaBackground, child boards, voice wizard, UI
 │       ├── hooks/
-│       ├── lib/
+│       ├── lib/            # voiceTts, enrollmentClipQuality, aacTileIcons, …
 │       └── pages/
-├── server/                 # Express, routes, storage, security
+├── server/                 # Express, routes, storage, security, pronunciation/, voice*
 ├── shared/                 # Drizzle schema, routes, config, tests
 │   ├── behavior/           # Pattern taxonomy, detection, intervention rules, recommendations
-│   └── communicationBoards/  # AAC board pack registry, phrases, hotspots, validation
-├── migrations/             # Optional raw SQL (010–012: care plan, tablet, behavior events)
+│   ├── communicationBoards/  # AAC board pack registry, phrases, validation
+│   └── pronunciation/      # Layered prepareSpeakableText + seed exceptions
+├── voice-service/          # FastAPI + Coqui XTTS (enroll / synthesize / stream / warmup)
+├── scripts/                # start-voice-service.sh, operator scripts
+├── migrations/             # SQL (incl. 030_pronunciation_overrides)
 ├── test/                   # Vitest setup (MSW, etc.)
 ├── docs/                   # Deep-dive documentation
 ├── drizzle.config.ts
@@ -784,6 +808,7 @@ HelpAccessible/
 
 ```bash
 npm run dev        # Dev server + Vite (see package.json for PORT)
+./scripts/start-voice-service.sh  # Optional Coqui XTTS on :8080
 npm run check      # TypeScript
 npm test           # Full Vitest suite
 npm run verify:routes  # /health + /api routing regression
@@ -804,6 +829,8 @@ npm start          # Rebuilds via prestart, then runs dist/index.cjs
 | **Port in use** | `PORT=5001 npm run dev` (or any free port). |
 | **localhost refused to connect** | No server running — start `npm run dev` or `npm start` and keep the terminal open. |
 | **DB errors** | `DATABASE_URL` correct; database reachable; `npm run db:push` run once. |
+| **Voice enroll “request entity too large”** | Restart Node after pull — Express JSON limit must cover base64 clips (`server/index.ts`). |
+| **Cloned voice slow / silent first Speak** | Start `./scripts/start-voice-service.sh`, set `VOICE_TTS_SERVICE_URL`, open Configuration (warmup) or wait for tablet warmup; `curl :8080/health` should show `model_loaded: true`. |
 | **Redirect to `/login`** | Session expired or cookie blocked; sign in again. |
 | **401 spam in logs when logged out** | Expected for `/api/auth/me` — client treats as signed-out; see INTEGRATION. |
 | **Password reset email missing** | Set **`EMAIL_FROM`** plus **Mailgun** (`MAILGUN_API_KEY`, `MAILGUN_DOMAIN`) or an SMTP / Resend fallback. In **development**, if mail isn’t configured, the **OTP is printed in the server console**. |
@@ -836,4 +863,4 @@ MIT (see **package.json** / repository policy).
 
 ---
 
-*Last expanded: AAC board packs (registry + tablet UI + child safety signal), crisis module hardening, `/health` routing contract, and behavioral closed-loop roadmap.*
+*Last expanded: native AAC tile boards, Coqui XTTS enrollment/warmup/MPS, pronunciation overrides, Voice Analytics TTFA, ARCHITECTURE.md refresh, and behavioral closed-loop roadmap.*

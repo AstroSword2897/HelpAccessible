@@ -39,6 +39,34 @@ describe("normalizeCommunicationBoard", () => {
     const n = normalizeCommunicationBoard({ icons: {}, labels: {} });
     expect(n.labels).toBeUndefined();
   });
+
+  it("preserves voice enrollment fields and clears enrollmentId with null", () => {
+    const n = normalizeCommunicationBoard({
+      voice: {
+        caregiverConsentAt: "2026-01-01T00:00:00.000Z",
+        enrollmentStatus: "uploaded",
+        enrollmentId: "abc123",
+        enrollmentClipCount: 8,
+        ttsMode: "server",
+        defaultTone: "calm",
+      },
+    });
+    expect(n.voice?.enrollmentId).toBe("abc123");
+    expect(n.voice?.enrollmentClipCount).toBe(8);
+    expect(n.voice?.ttsMode).toBe("server");
+    expect(n.voice?.defaultTone).toBe("calm");
+
+    const cleared = normalizeCommunicationBoard({
+      voice: {
+        ...n.voice,
+        enrollmentStatus: "none",
+        enrollmentId: null,
+        ttsMode: "browser",
+      },
+    });
+    expect(cleared.voice?.enrollmentId).toBeNull();
+    expect(cleared.voice?.ttsMode).toBe("browser");
+  });
 });
 
 describe("resolvedIconId / resolvedLabel", () => {

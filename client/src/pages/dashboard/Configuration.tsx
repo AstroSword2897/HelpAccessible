@@ -7,29 +7,21 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle } from "lucide-react";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
+import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
 import type { VoiceTone } from "@shared/schema";
-import {
-  COMMUNICATION_CARD_COPY,
-  COMMUNICATION_ICON_PRESET_IDS,
-  COMMUNICATION_INTENTS,
-  COMMUNICATION_INTENT_TITLES,
-  normalizeCommunicationBoard,
-  resolvedIconId,
-} from "@shared/communicationBoard";
+import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import {
   AAC_BOARD_CATALOG,
   FREQUENCY_TIER_LABELS,
   normalizeEnabledBoardIds,
   type AacFrequencyTier,
 } from "@shared/communicationBoards";
-import { CommunicationIntentIconPreview } from "@/lib/communicationIcons";
 import { api } from "@shared/routes";
 import type {
   AssessmentDomainScores,
   CommunicationBoardSettings,
-  CommunicationIntentKey,
   VoiceCloneTtsMode,
 } from "@shared/schema";
 
@@ -67,6 +59,14 @@ export default function Configuration() {
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
   const [showEnrollWizard, setShowEnrollWizard] = useState(false);
+  const [voiceHealth, setVoiceHealth] = useState<{
+    configured: boolean;
+    reachable: boolean;
+    cuda?: boolean;
+    mps?: boolean;
+    device?: string;
+    message?: string;
+  } | null>(null);
 
   const [formData, setFormData] = useState({
     name: "",
@@ -138,12 +138,83 @@ export default function Configuration() {
     }
   }, [latestAssessment]);
 
-  const previewBoard = normalizeCommunicationBoard(formData.communicationBoard);
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const res = await fetch(api.voiceHealth.path, { credentials: "include" });
+        if (!res.ok) return;
+        const body = (await res.json()) as {
+          configured: boolean;
+          reachable: boolean;
+          cuda?: boolean;
+          mps?: boolean;
+          device?: string;
+          message?: string;
+        };
+        if (!cancelled) setVoiceHealth(body);
+        if (body.reachable) {
+          void fetch(api.voiceWarmup.path, { method: api.voiceWarmup.method, credentials: "include" });
+        }
+      } catch {
+        if (!cancelled) {
+          setVoiceHealth({
+            configured: false,
+            reachable: false,
+            message: "Could not check voice service.",
+          });
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeChildId, profile?.communicationBoard?.voice?.enrollmentStatus]);
+
+  const enrolled =
+    (formData.communicationBoard.voice?.enrollmentStatus ??
+      profile?.communicationBoard?.voice?.enrollmentStatus) === "uploaded";
+  const effectiveTtsMode =
+    formData.communicationBoard.voice?.ttsMode ??
+    profile?.communicationBoard?.voice?.ttsMode ??
+    "off";
+  const voiceStatusLabel = !enrolled
+    ? "Not enrolled"
+    : voiceHealth?.configured && !voiceHealth.reachable
+      ? "Service unreachable"
+      : effectiveTtsMode === "server"
+        ? "Enrolled (Server)"
+        : "Enrolled but Browser";
+  const voiceStatusTone =
+    voiceStatusLabel === "Enrolled (Server)"
+      ? "border-green-200 bg-green-50/70 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
+      : voiceStatusLabel === "Service unreachable"
+        ? "border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
+        : voiceStatusLabel === "Enrolled but Browser"
+          ? "border-sky-200 bg-sky-50/70 text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200"
+          : "border-border bg-muted/40 text-muted-foreground";
 
   async function removeVoiceSample() {
     try {
       await deleteVoiceSampleMutation();
-      toast({ title: "Voice sample removed", description: "Stored reference audio was deleted." });
+      setFormData((prev) => ({
+        ...prev,
+        communicationBoard: {
+          ...prev.communicationBoard,
+          voice: {
+            ...prev.communicationBoard.voice,
+            enrollmentStatus: "none",
+            enrollmentId: null,
+            enrollmentClipCount: undefined,
+            referenceAudioUrl: null,
+            ttsMode: "browser",
+          },
+        },
+      }));
+      toast({
+        title: "Voice sample removed",
+        description: "Cloned voice disabled. Tablet will use browser speech.",
+      });
     } catch (err) {
       toast({
         title: "Delete failed",
@@ -220,7 +291,6 @@ export default function Configuration() {
 
   function handleWizardClose(chosenTone: VoiceTone) {
     setShowEnrollWizard(false);
-    // Persist the chosen tone into local form state so it's saved on next Save press.
     setFormData((prev) => ({
       ...prev,
       communicationBoard: {
@@ -230,21 +300,58 @@ export default function Configuration() {
     }));
   }
 
-  function handleWizardEnrolled(enrollmentId: string, clipCount: number) {
-    // Update local form state with the new enrollment info.
+  function handleWizardEnrolled(enrollmentId: string, clipCount: number, defaultTone?: VoiceTone) {
+    const nextVoice = {
+      ...formData.communicationBoard.voice,
+      enrollmentStatus: "uploaded" as const,
+      enrollmentId,
+      enrollmentClipCount: clipCount,
+      ttsMode: "server" as VoiceCloneTtsMode,
+      ...(defaultTone ? { defaultTone } : {}),
+      caregiverConsentAt:
+        formData.communicationBoard.voice?.caregiverConsentAt ??
+        profile?.communicationBoard?.voice?.caregiverConsentAt ??
+        new Date().toISOString(),
+    };
     setFormData((prev) => ({
       ...prev,
+      voiceConsentChecked: true,
       communicationBoard: {
         ...prev.communicationBoard,
-        voice: {
-          ...prev.communicationBoard.voice,
-          enrollmentStatus: "uploaded" as const,
-          enrollmentId,
-          enrollmentClipCount: clipCount,
-        },
+        voice: nextVoice,
       },
     }));
-    toast({ title: "Voice enrolled", description: `${clipCount} phrases processed into your custom voice model.` });
+    if (profile?.id != null) {
+      const board = normalizeCommunicationBoard({
+        ...profile.communicationBoard,
+        ...formData.communicationBoard,
+        voice: nextVoice,
+      });
+      updateProfile(
+        { childId: profile.id, communicationBoard: board },
+        {
+          onSuccess: () => {
+            toast({
+              title: "Voice enrolled — Server voice is on",
+              description:
+                "The tablet will use your cloned voice when the voice service is reachable. Otherwise it falls back to the device voice.",
+            });
+          },
+          onError: (err) => {
+            toast({
+              title: "Enrolled, but settings did not save",
+              description: err.message,
+              variant: "destructive",
+            });
+          },
+        },
+      );
+    } else {
+      toast({
+        title: "Voice enrolled — Server voice is on",
+        description: `${clipCount} phrases processed. Save Configuration if prompted.`,
+      });
+    }
   }
 
   if (isLoading) return <DashboardLayout><div className="animate-spin w-8 h-8 border-2 border-primary rounded-full mx-auto mt-20"></div></DashboardLayout>;
@@ -438,13 +545,9 @@ export default function Configuration() {
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <MessageSquare className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Child tablet — communication buttons</h2>
+              <h2 className="font-semibold text-lg">Child tablet — communication boards</h2>
             </div>
             <div className="p-6 space-y-6">
-              <p className="text-sm text-muted-foreground">
-                Choose icons and optional short labels for each core message on the Talk screen. Order of buttons on the tablet can follow the skill assessment (lower domain scores surface first). Default text is shown if you leave a label blank.
-              </p>
-
               <div className="rounded-xl border border-border bg-background p-4 space-y-4">
                 <div>
                   <h3 className="font-medium text-foreground">Communication board packs</h3>
@@ -504,120 +607,37 @@ export default function Configuration() {
                 ))}
               </div>
 
-              <div className="space-y-5">
-                {COMMUNICATION_INTENTS.map((intent) => (
-                  <div
-                    key={intent}
-                    className="rounded-xl border border-border bg-background p-4 space-y-3"
-                  >
-                    <div className="font-medium text-foreground">
-                      {COMMUNICATION_INTENT_TITLES[intent]}
-                      <span className="text-muted-foreground font-normal text-sm ml-2">
-                        (default: {COMMUNICATION_CARD_COPY[intent].defaultLabel})
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                      <div>
-                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">Icon</label>
-                        <select
-                          value={formData.communicationBoard.icons[intent] ?? ""}
-                          onChange={(e) => {
-                            const v = e.target.value;
-                            setFormData((prev) => {
-                              const nextIcons = { ...prev.communicationBoard.icons };
-                              if (v) nextIcons[intent] = v;
-                              else delete nextIcons[intent];
-                              return {
-                                ...prev,
-                                communicationBoard: { ...prev.communicationBoard, icons: nextIcons },
-                              };
-                            });
-                          }}
-                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
-                        >
-                          <option value="">App default</option>
-                          {COMMUNICATION_ICON_PRESET_IDS.map((id) => (
-                            <option key={id} value={id}>
-                              {id.replace(/-/g, " ")}
-                            </option>
-                          ))}
-                        </select>
-                        <div className="mt-2 flex items-center gap-2 text-xs text-muted-foreground">
-                          <span>Preview:</span>
-                          <CommunicationIntentIconPreview iconId={resolvedIconId(intent, previewBoard)} />
-                        </div>
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                          Button label <span className="font-normal">(optional, max 40 characters)</span>
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={40}
-                          placeholder={COMMUNICATION_CARD_COPY[intent].defaultLabel}
-                          value={formData.communicationBoard.labels?.[intent] ?? ""}
-                          onChange={(e) => {
-                            const t = e.target.value;
-                            setFormData((prev) => {
-                              const nextLabels = { ...(prev.communicationBoard.labels ?? {}) };
-                              if (t.trim()) nextLabels[intent] = t;
-                              else delete nextLabels[intent];
-                              const communicationBoard: CommunicationBoardSettings = {
-                                ...prev.communicationBoard,
-                                icons: { ...prev.communicationBoard.icons },
-                                labels: Object.keys(nextLabels).length > 0 ? nextLabels : undefined,
-                              };
-                              return { ...prev, communicationBoard };
-                            });
-                          }}
-                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
-                        />
-                      </div>
-                      <div>
-                        <label className="block text-xs font-medium text-muted-foreground mb-1.5">
-                          Spoken phrase <span className="font-normal">(Speak button, optional)</span>
-                        </label>
-                        <input
-                          type="text"
-                          maxLength={200}
-                          placeholder={COMMUNICATION_CARD_COPY[intent].message}
-                          value={formData.communicationBoard.voice?.speakPhraseByIntent?.[intent] ?? ""}
-                          onChange={(e) => {
-                            const t = e.target.value;
-                            setFormData((prev) => {
-                              const vPrev = prev.communicationBoard.voice ?? {};
-                              const nextPhrases = { ...(vPrev.speakPhraseByIntent ?? {}) };
-                              if (t.trim()) nextPhrases[intent] = t;
-                              else delete nextPhrases[intent];
-                              const voice = {
-                                ...vPrev,
-                                ...(Object.keys(nextPhrases).length > 0 ? { speakPhraseByIntent: nextPhrases } : { speakPhraseByIntent: undefined }),
-                              };
-                              return {
-                                ...prev,
-                                communicationBoard: {
-                                  ...prev.communicationBoard,
-                                  voice,
-                                },
-                              };
-                            });
-                          }}
-                          className="w-full rounded-xl border bg-background px-3 py-2.5 text-sm focus:ring-2 focus:ring-primary/20"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))}
-              </div>
-
-              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4 mt-6">
+              <div className="rounded-xl border border-border bg-muted/20 p-4 space-y-4">
                 <div className="flex items-center gap-2 font-medium text-foreground">
                   <Volume2 className="w-5 h-5 text-primary" />
                   Voice enrollment & TTS
                 </div>
                 <p className="text-sm text-muted-foreground">
-                  Record calibration phrases to build a custom voice model. Use <strong>Browser</strong> for Web Speech on the tablet, or <strong>Server</strong> when <code className="text-xs">VOICE_TTS_SERVICE_URL</code> points at the Coqui XTTS microservice.
+                  Record calibration phrases to build a custom voice model. Enrollment turns on <strong>Server</strong> TTS automatically. Use <strong>Browser only</strong> for Web Speech without the clone service.
                 </p>
+                <div
+                  className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${voiceStatusTone}`}
+                  role="status"
+                >
+                  {voiceStatusLabel === "Service unreachable" ? (
+                    <AlertCircle className="w-3.5 h-3.5" />
+                  ) : enrolled ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : null}
+                  {voiceStatusLabel}
+                  {voiceHealth?.reachable && voiceHealth.device === "mps" ? (
+                    <span className="font-normal opacity-80">(Apple GPU / Metal)</span>
+                  ) : null}
+                  {voiceHealth?.reachable && voiceHealth.device === "cuda" ? (
+                    <span className="font-normal opacity-80">(NVIDIA CUDA)</span>
+                  ) : null}
+                  {voiceHealth?.reachable && voiceHealth.device === "cpu" ? (
+                    <span className="font-normal opacity-80">(CPU — slower)</span>
+                  ) : null}
+                </div>
+                {voiceHealth?.message && !voiceHealth.reachable ? (
+                  <p className="text-xs text-amber-800 dark:text-amber-200">{voiceHealth.message}</p>
+                ) : null}
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -666,8 +686,8 @@ export default function Configuration() {
                     }}
                     className="w-full max-w-md rounded-xl border bg-background px-3 py-2.5 text-sm"
                   >
-                    <option value="off">Off — hide Speak</option>
-                    <option value="browser">Browser — Web Speech (works offline in many browsers)</option>
+                    <option value="off">Browser only — device Web Speech (always available)</option>
+                    <option value="browser">Browser — Web Speech API</option>
                     <option value="server">Server — neural clone (requires voice service)</option>
                   </select>
                 </div>
@@ -760,6 +780,10 @@ export default function Configuration() {
                     <p className="text-xs text-muted-foreground">8 guided phrases · 2–3 minutes</p>
                   </div>
                 )}
+
+                {profile?.id != null ? (
+                  <PronunciationOverridesPanel childId={profile.id} />
+                ) : null}
               </div>
             </div>
           </div>

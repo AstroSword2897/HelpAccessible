@@ -230,3 +230,97 @@ export async function proxyVoiceSynthesisStream(
   });
   return { stream, contentType };
 }
+
+export async function probeVoiceServiceHealth(): Promise<{
+  configured: boolean;
+  reachable: boolean;
+  cuda?: boolean;
+  mps?: boolean;
+  device?: string;
+  version?: string;
+  message?: string;
+}> {
+  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  if (!base) {
+    return {
+      configured: false,
+      reachable: false,
+      message: "VOICE_TTS_SERVICE_URL is not set.",
+    };
+  }
+  try {
+    const upstream = await fetch(`${base.replace(/\/$/, "")}/health`, {
+      method: "GET",
+      signal: AbortSignal.timeout(4000),
+    });
+    if (!upstream.ok) {
+      return {
+        configured: true,
+        reachable: false,
+        message: `Voice service returned ${upstream.status}.`,
+      };
+    }
+    const body = (await upstream.json().catch(() => ({}))) as {
+      ok?: boolean;
+      cuda?: boolean;
+      mps?: boolean;
+      device?: string;
+      version?: string;
+    };
+    return {
+      configured: true,
+      reachable: body.ok !== false,
+      ...(typeof body.cuda === "boolean" ? { cuda: body.cuda } : {}),
+      ...(typeof body.mps === "boolean" ? { mps: body.mps } : {}),
+      ...(typeof body.device === "string" ? { device: body.device } : {}),
+      ...(typeof body.version === "string" ? { version: body.version } : {}),
+    };
+  } catch (e) {
+    return {
+      configured: true,
+      reachable: false,
+      message: e instanceof Error ? e.message : "Voice service unreachable.",
+    };
+  }
+}
+
+/** Force-load XTTS so the first caregiver Speak isn’t a cold start. */
+export async function warmVoiceService(): Promise<{
+  ok: boolean;
+  modelLoaded?: boolean;
+  device?: string;
+  message?: string;
+}> {
+  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  if (!base) {
+    return { ok: false, message: "VOICE_TTS_SERVICE_URL is not set." };
+  }
+  try {
+    const upstream = await fetch(`${base.replace(/\/$/, "")}/warmup`, {
+      method: "POST",
+      signal: AbortSignal.timeout(180_000),
+    });
+    if (!upstream.ok) {
+      const errText = await upstream.text().catch(() => "");
+      return {
+        ok: false,
+        message: errText.slice(0, 200) || `Voice service returned ${upstream.status}.`,
+      };
+    }
+    const body = (await upstream.json().catch(() => ({}))) as {
+      ok?: boolean;
+      model_loaded?: boolean;
+      device?: string;
+    };
+    return {
+      ok: body.ok !== false,
+      modelLoaded: body.model_loaded === true,
+      ...(typeof body.device === "string" ? { device: body.device } : {}),
+    };
+  } catch (e) {
+    return {
+      ok: false,
+      message: e instanceof Error ? e.message : "Voice service warmup failed.",
+    };
+  }
+}

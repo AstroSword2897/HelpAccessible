@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import type { AacBoard } from "@shared/communicationBoards";
-import { iconForTile } from "@/lib/aacTileIcons";
+import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
+import type { CSSProperties } from "react";
 
 type PainScaleComposerProps = {
   board: AacBoard;
@@ -31,18 +32,21 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
         title="Where"
         options={byCategory.location}
         disabled={disabled}
+        toneOffset={0}
         onPick={(label) => speakSelection(label)}
       />
       <PainCategoryColumn
         title="What it feels like"
         options={byCategory.quality}
         disabled={disabled}
+        toneOffset={2}
         onPick={(label) => speakSelection(undefined, label)}
       />
       <PainCategoryColumn
         title="How strong"
         options={byCategory.severity}
         disabled={disabled}
+        toneOffset={4}
         onPick={(label) => speakSelection(undefined, undefined, label)}
       />
     </div>
@@ -53,19 +57,27 @@ function PainCategoryColumn({
   title,
   options,
   disabled,
+  toneOffset,
   onPick,
 }: {
   title: string;
   options: AacBoard["hotspots"];
   disabled?: boolean;
+  toneOffset: number;
   onPick: (label: string) => void;
 }) {
   return (
     <div>
       <h3 className="text-sm font-semibold text-muted-foreground mb-2 px-1">{title}</h3>
       <div className="grid grid-cols-3 sm:grid-cols-4 lg:grid-cols-6 gap-2">
-        {options.map((opt) => {
+        {options.map((opt, index) => {
           const Icon = iconForTile(opt.tileId);
+          const tone = iconOrbTone(toneOffset + index, 6);
+          const style: CSSProperties = {
+            ["--orb-a" as string]: tone.a,
+            ["--orb-b" as string]: tone.b,
+            ["--orb-glow" as string]: tone.glow,
+          };
           return (
             <button
               key={opt.tileId}
@@ -73,9 +85,14 @@ function PainCategoryColumn({
               disabled={disabled}
               aria-label={opt.label}
               onClick={() => onPick(opt.label)}
-              className="flex flex-col items-center justify-center gap-1.5 min-h-[4.5rem] p-2 rounded-2xl border border-border bg-white text-foreground tablet-button-press hover:bg-sky-50/80 hover:border-primary/35 disabled:opacity-60"
+              className="flex flex-col items-center justify-center gap-1.5 min-h-[4.5rem] p-2 rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-sm tablet-button-press hover:border-slate-300 disabled:opacity-60"
             >
-              <Icon className="h-5 w-5 text-primary" strokeWidth={1.8} aria-hidden />
+              <span className="aac-icon-orb h-10 w-10 rounded-xl" style={style}>
+                <span className="aac-icon-orb__face" aria-hidden />
+                <span className="aac-icon-orb__content">
+                  <Icon className="h-5 w-5 text-slate-800" strokeWidth={1.9} aria-hidden />
+                </span>
+              </span>
               <span className="text-xs font-semibold text-center leading-tight">{opt.label}</span>
             </button>
           );

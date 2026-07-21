@@ -10,6 +10,7 @@ Contract with Node (server/voiceTtsProxy.ts):
 Env:
   VOICE_EMBED_CACHE     — default 1; set 0 to disable speaker latent disk cache
   VOICE_EMBED_CACHE_DIR — default cache/embeddings
+  VOICE_DEVICE          — auto | cuda | mps | cpu (default auto)
   XTTS_MODEL, TTS_LANGUAGE — unchanged from v0.1
 """
 
@@ -28,38 +29,79 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from typing import List
 
-app = FastAPI(title="AuXel Voice TTS", version="0.2.0")
+app = FastAPI(title="AuXel Voice TTS", version="0.2.1")
 
 STREAM_MAGIC = b"AUX1"
 MAX_STREAM_SENTENCES = 24
 
 _tts = None
+_device_name: str = "cpu"
 
 
-def _use_gpu() -> bool:
+def _mps_available() -> bool:
     try:
-        return torch.cuda.is_available()
+        return bool(getattr(torch.backends, "mps", None) and torch.backends.mps.is_available())
     except Exception:
         return False
 
 
+def resolve_device() -> str:
+    """Prefer CUDA, then Apple Metal (MPS) on M-series Macs, else CPU."""
+    forced = os.environ.get("VOICE_DEVICE", "auto").strip().lower()
+    if forced in ("cuda", "mps", "cpu"):
+        if forced == "cuda" and not torch.cuda.is_available():
+            raise RuntimeError("VOICE_DEVICE=cuda but CUDA is not available")
+        if forced == "mps" and not _mps_available():
+            raise RuntimeError("VOICE_DEVICE=mps but Apple Metal (MPS) is not available")
+        return forced
+
+    if torch.cuda.is_available():
+        return "cuda"
+    if _mps_available():
+        return "mps"
+    return "cpu"
+
+
+def _use_cuda_flag() -> bool:
+    """Coqui's legacy `gpu=` flag only means NVIDIA CUDA."""
+    return resolve_device() == "cuda"
+
+
 def get_tts():
-    global _tts
+    global _tts, _device_name
     if _tts is None:
         try:
+            # PyTorch 2.6+ defaults torch.load(weights_only=True), which breaks Coqui XTTS checkpoints.
+            _orig_load = torch.load
+
+            def _load_compat(*args, **kwargs):
+                kwargs.setdefault("weights_only", False)
+                return _orig_load(*args, **kwargs)
+
+            torch.load = _load_compat  # type: ignore[assignment]
+
             from TTS.api import TTS
+
+            # Helpful on Apple Silicon when an op lacks an MPS kernel.
+            os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
             model = os.environ.get(
                 "XTTS_MODEL",
                 "tts_models/multilingual/multi-dataset/xtts_v2",
             )
-            _tts = TTS(model_name=model, progress_bar=False, gpu=_use_gpu())
+            device = resolve_device()
+            _device_name = device
+            # Load on CPU first; Coqui `gpu=True` only moves to CUDA.
+            _tts = TTS(model_name=model, progress_bar=False, gpu=False)
+            if device != "cpu":
+                _tts.to(device)
         except Exception as e:
             raise HTTPException(
                 status_code=503,
                 detail=(
                     f"TTS engine not available: {e!s}. "
-                    "Install GPU drivers and pip install TTS torch torchaudio."
+                    "Install torch/torchaudio for your platform and pip install TTS. "
+                    "On Apple Silicon use the default VOICE_DEVICE=auto (MPS)."
                 ),
             ) from e
     return _tts
@@ -93,6 +135,11 @@ def _emotion_temperature(emotion: str | None) -> float | None:
         "happy": 0.82,
         "serious": 0.55,
         "neutral": 0.75,
+        "calm": 0.62,
+        "excited": 0.9,
+        "whisper": 0.5,
+        "warm": 0.7,
+        "playful": 0.85,
     }.get(emotion.lower().strip())
 
 
@@ -121,8 +168,6 @@ def build_inference_kwargs(
     temp = temperature if temperature is not None else _emotion_temperature(emotion)
     if temp is not None:
         kw["temperature"] = float(temp)
-    if spd is not None:
-        kw["speed"] = float(spd)
     return kw
 
 
@@ -242,12 +287,35 @@ def _synthesize_xtts(
 
 @app.get("/health")
 def health():
+    # Report capability without forcing a full model load (first /synthesize loads XTTS).
+    try:
+        device = resolve_device()
+    except Exception:
+        device = "cpu"
     return {
         "ok": True,
         "service": "auxel-voice",
-        "cuda": _use_gpu(),
-        "version": "0.2.0",
+        "version": "0.2.1",
+        "device": device,
+        "cuda": device == "cuda",
+        "mps": device == "mps",
+        "model_loaded": _tts is not None,
+        "active_device": _device_name if _tts is not None else None,
     }
+
+
+@app.post("/warmup")
+def warmup():
+    """Load XTTS into memory (cold start can take tens of seconds on first call)."""
+    try:
+        tts = get_tts()
+        return {
+            "ok": True,
+            "model_loaded": tts is not None,
+            "device": _device_name,
+        }
+    except Exception as e:
+        raise HTTPException(status_code=503, detail=f"Warmup failed: {e}") from e
 
 
 async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
@@ -338,24 +406,31 @@ async def synthesize(
     )
 
     tts = get_tts()
-    if is_xtts(tts):
-        model = tts.synthesizer.tts_model
-        device = next(model.parameters()).device
-        gpt_lat, spk_emb = None, None
+    spk_path: str | None = None
 
-        if enrollment_id:
-            gpt_lat, spk_emb = _load_enrollment(enrollment_id, device)
+    try:
+        if is_xtts(tts):
+            model = tts.synthesizer.tts_model
+            device = next(model.parameters()).device
+            gpt_lat, spk_emb = None, None
+            spk_hash: str | None = None
+
+            if enrollment_id:
+                gpt_lat, spk_emb = _load_enrollment(enrollment_id, device)
+                if gpt_lat is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail="Enrollment not found — re-enroll the voice.",
+                    )
+
             if gpt_lat is None:
-                raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
+                if speaker_wav is None:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Provide enrollment_id or speaker_wav.",
+                    )
+                _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
 
-        spk_path: str | None = None
-        spk_hash: str | None = None
-        if gpt_lat is None:
-            if speaker_wav is None:
-                raise HTTPException(status_code=400, detail="Provide enrollment_id or speaker_wav.")
-            _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
-
-        try:
             wav_bytes = _synthesize_xtts(
                 tts,
                 text,
@@ -367,25 +442,29 @@ async def synthesize(
                 gpt_lat=gpt_lat,
                 spk_emb=spk_emb,
             )
-        else:
-            out_fd, out_path = tempfile.mkstemp(suffix=".wav")
-            os.close(out_fd)
-            try:
-                # Non-XTTS models may not accept XTTS inference kwargs.
-                tts.tts_to_file(
-                    text=text,
-                    speaker_wav=spk_path,
-                    language=lang,
-                    file_path=out_path,
-                )
-                with open(out_path, "rb") as f:
-                    wav_bytes = f.read()
-            finally:
-                _unlink_quiet(out_path)
+            return Response(content=wav_bytes, media_type="audio/wav")
 
+        # Non-XTTS models
+        if speaker_wav is None:
+            raise HTTPException(status_code=400, detail="speaker_wav required for non-XTTS models")
+        _, spk_path, _ = await _read_speaker_file(speaker_wav)
+        out_fd, out_path = tempfile.mkstemp(suffix=".wav")
+        os.close(out_fd)
+        try:
+            tts.tts_to_file(
+                text=text,
+                speaker_wav=spk_path,
+                language=lang,
+                file_path=out_path,
+            )
+            with open(out_path, "rb") as f:
+                wav_bytes = f.read()
+        finally:
+            _unlink_quiet(out_path)
         return Response(content=wav_bytes, media_type="audio/wav")
     finally:
-        _unlink_quiet(spk_path)
+        if spk_path:
+            _unlink_quiet(spk_path)
 
 
 @app.post("/synthesize/stream")
@@ -413,6 +492,8 @@ async def synthesize_stream(
     )
 
     tts = get_tts()
+    spk_path: str | None = None
+
     if not is_xtts(tts):
         if speaker_wav is None:
             raise HTTPException(status_code=400, detail="speaker_wav required for non-XTTS models")
@@ -431,35 +512,28 @@ async def synthesize_stream(
 
             return StreamingResponse(single_wav(), media_type="application/octet-stream")
         finally:
-            try:
-                tts.tts_to_file(
-                    text=text,
-                    speaker_wav=spk_path,
-                    language=lang,
-                    file_path=out_path,
-                )
-                with open(out_path, "rb") as f:
-                    body = f.read()
+            _unlink_quiet(out_path)
+            _unlink_quiet(spk_path)
 
-                def single_wav():
-                    yield STREAM_MAGIC
-                    yield struct.pack(">I", len(body))
-                    yield body
-
-                return StreamingResponse(single_wav(), media_type="application/octet-stream")
-            finally:
-                _unlink_quiet(out_path)
+    model = tts.synthesizer.tts_model
+    device = next(model.parameters()).device
+    gpt_lat, spk_emb = None, None
+    spk_hash: str | None = None
 
     if enrollment_id:
         gpt_lat, spk_emb = _load_enrollment(enrollment_id, device)
         if gpt_lat is None:
-            raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
+            raise HTTPException(
+                status_code=404,
+                detail="Enrollment not found — re-enroll the voice.",
+            )
 
-    spk_path = None
-    spk_hash = None
     if gpt_lat is None:
         if speaker_wav is None:
-            raise HTTPException(status_code=400, detail="Provide enrollment_id or speaker_wav.")
+            raise HTTPException(
+                status_code=400,
+                detail="Provide enrollment_id or speaker_wav.",
+            )
         _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
 
     try:
@@ -476,6 +550,7 @@ async def synthesize_stream(
         )
         return StreamingResponse(chunk_gen(), media_type="application/octet-stream")
     finally:
-        _unlink_quiet(spk_path)
+        if spk_path:
+            _unlink_quiet(spk_path)
 
 

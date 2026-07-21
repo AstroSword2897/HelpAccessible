@@ -25,7 +25,13 @@ import {
   serializeVoiceSystemSummary,
   serializeVoiceUsageSummary,
 } from "./voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream } from "./voiceTtsProxy";
+import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "./voiceTtsProxy";
+import { prepareSpeakableForChild } from "./pronunciation/prepareForChild";
+import {
+  deletePronunciationOverride,
+  listPronunciationOverrides,
+  upsertPronunciationOverride,
+} from "./pronunciation/store";
 import { applyAdaptiveEvent, getAdaptiveReadModel } from "./adaptiveEngine";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { createMailgunReceivingAdapter } from "./mail/providers/mailgunAdapter";
@@ -700,7 +706,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           voice: {
             ...board.voice,
             enrollmentStatus: "none",
+            enrollmentId: null,
+            enrollmentClipCount: undefined,
             referenceAudioUrl: null,
+            ttsMode: "browser",
           },
         }),
       });
@@ -766,6 +775,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         enrollmentId: result.enrollmentId,
         enrollmentClipCount: result.clipCount,
         referenceAudioUrl: api.communicationVoice.get.path,
+        ttsMode: "server" as const,
+        ...(input.defaultTone ? { defaultTone: input.defaultTone } : {}),
       };
       const profile = await storage.updateChildProfile(childId, {
         communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
@@ -935,6 +946,113 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
 
   /** Neural TTS: proxies to Coqui/XTTS (or compatible) when VOICE_TTS_SERVICE_URL is set */
+  app.get(api.voiceHealth.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const health = await probeVoiceServiceHealth();
+      res.json(health);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.voiceWarmup.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const result = await warmVoiceService();
+      res.status(result.ok ? 200 : 503).json(result);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.voicePrepareSpeakable.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const input = api.voicePrepareSpeakable.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const result = await prepareSpeakableForChild(input.text, childId);
+      res.json(result);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input" });
+      }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.pronunciationOverrides.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.pronunciationOverrides.list.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const rows = await listPronunciationOverrides(childId);
+      res.json(rows);
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.pronunciationOverrides.upsert.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const input = api.pronunciationOverrides.upsert.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const row = await upsertPronunciationOverride({
+        childId,
+        term: input.term,
+        spoken: input.spoken,
+        category: input.category,
+        verified: true,
+        source: "caregiver",
+      });
+      res.json(row);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input" });
+      }
+      const status = err && typeof err === "object" && "status" in err ? Number((err as { status: number }).status) : 500;
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        message: err instanceof Error ? err.message : "Internal Server Error",
+      });
+    }
+  });
+
+  app.delete(api.pronunciationOverrides.remove.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const id = Number(req.params.id);
+      if (!Number.isFinite(id) || id < 1) {
+        return res.status(400).json({ message: "Invalid id" });
+      }
+      const parsed = api.pronunciationOverrides.remove.query.safeParse(req.query);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed.data.childId);
+      const existing = await storage.getChildProfile(childId);
+      if (!existing) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const ok = await deletePronunciationOverride(id, childId);
+      if (!ok) return res.status(404).json({ message: "Override not found" });
+      res.json({ ok: true as const });
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
   app.post(api.voiceSpeak.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
@@ -954,7 +1072,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const enrollmentId = board.voice?.enrollmentId ?? null;
-      const result = await proxyVoiceSynthesis({ childId, enrollmentId, ...input });
+      const prepared = await prepareSpeakableForChild(input.text, childId);
+      const result = await proxyVoiceSynthesis({
+        childId,
+        enrollmentId,
+        ...input,
+        text: prepared.speakable || input.text,
+      });
       if ("error" in result) {
         return res.status(result.status).json({ message: result.error });
       }
@@ -989,7 +1113,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const enrollmentIdStream = board.voice?.enrollmentId ?? null;
-      const result = await proxyVoiceSynthesisStream({ childId, enrollmentId: enrollmentIdStream, ...input });
+      const preparedStream = await prepareSpeakableForChild(input.text, childId);
+      const result = await proxyVoiceSynthesisStream({
+        childId,
+        enrollmentId: enrollmentIdStream,
+        ...input,
+        text: preparedStream.speakable || input.text,
+      });
       if ("error" in result) {
         return res.status(result.status).json({ message: result.error });
       }
