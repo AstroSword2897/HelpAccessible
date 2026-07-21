@@ -1,23 +1,7 @@
-import { scryptSync, randomBytes, timingSafeEqual } from "crypto";
-
-const SALT_LEN = 16;
-const KEY_LEN = 64;
-
-export function hashPassword(password: string): string {
-  const salt = randomBytes(SALT_LEN);
-  const hash = scryptSync(password, salt, KEY_LEN);
-  return `${salt.toString("hex")}.${hash.toString("hex")}`;
-}
-
-export function verifyPassword(password: string, stored: string): boolean {
-  const parts = stored.split(".");
-  if (parts.length !== 2) return false;
-  const [saltHex, hashHex] = parts;
-  const salt = Buffer.from(saltHex, "hex");
-  const hash = scryptSync(password, salt, KEY_LEN);
-  const storedHash = Buffer.from(hashHex, "hex");
-  return hash.length === storedHash.length && timingSafeEqual(hash, storedHash);
-}
+/**
+ * Auth helpers: password hashing (argon2id with scrypt verify fallback) + reCAPTCHA.
+ */
+export { hashPassword, verifyPassword } from "./security/password";
 
 const RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 

@@ -32,7 +32,7 @@ describe("Hacking attempts: auth API Zod validation", () => {
     it(`signup rejects malformed email: ${email.slice(0, 28)}`, () => {
       const r = authApi.signup.input.safeParse({
         email,
-        password: "password12",
+        password: "Password12!ab",
         name: "n",
       });
       expect(r.success).toBe(false);
@@ -43,7 +43,7 @@ describe("Hacking attempts: auth API Zod validation", () => {
     for (const email of SQLI_LOOKING_EMAILS) {
       const r = authApi.signup.input.safeParse({
         email,
-        password: "password12",
+        password: "Password12!ab",
         name: "n",
       });
       expect(r.success).toBe(true);
@@ -53,7 +53,7 @@ describe("Hacking attempts: auth API Zod validation", () => {
   it("signup accepts XSS-like name string; React escapes text by default on render", () => {
     const r = authApi.signup.input.safeParse({
       email: "valid@example.com",
-      password: "password12",
+      password: "Password12!ab",
       name: XSS_STRINGS[0],
     });
     expect(r.success).toBe(true);
@@ -164,18 +164,19 @@ describe("Hacking attempts: requireAuth", () => {
 });
 
 describe("Hacking attempts: password verification (credential stuffing simulation)", () => {
-  const hash = hashPassword("correct horse battery staple");
-
-  it("rejects wrong password", () => {
-    expect(verifyPassword("wrong", hash)).toBe(false);
+  it("rejects wrong password", async () => {
+    const hash = await hashPassword("correct horse battery staple");
+    expect(await verifyPassword("wrong", hash)).toBe(false);
   });
 
-  it("rejects empty password", () => {
-    expect(verifyPassword("", hash)).toBe(false);
+  it("rejects empty password", async () => {
+    const hash = await hashPassword("correct horse battery staple");
+    expect(await verifyPassword("", hash)).toBe(false);
   });
 
-  it("rejects similar but wrong password", () => {
-    expect(verifyPassword("correct horse battery staple ", hash)).toBe(false);
+  it("rejects similar but wrong password", async () => {
+    const hash = await hashPassword("correct horse battery staple");
+    expect(await verifyPassword("correct horse battery staple ", hash)).toBe(false);
   });
 });
 
