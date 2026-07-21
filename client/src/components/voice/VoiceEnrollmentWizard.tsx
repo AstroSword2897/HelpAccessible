@@ -1,7 +1,7 @@
 import { useState, useRef, useCallback, useEffect } from "react";
 import { Mic, MicOff, RotateCcw, Play, CheckCircle2, ChevronRight, Loader2, Volume2 } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { blobToBase64 } from "@/lib/audioStitch";
+import { blobToBase64, blobToWav } from "@/lib/audioStitch";
 import { assessEnrollmentClip } from "@/lib/enrollmentClipQuality";
 import { api } from "@shared/routes";
 import type { VoiceTone } from "@shared/schema";
@@ -307,17 +307,13 @@ export function VoiceEnrollmentWizard({
     if (!allDone) return;
     setSubmitting(true);
     try {
+      // Convert browser recordings (usually webm) to WAV — voice-service loads via soundfile,
+      // not torchcodec/FFmpeg, so non-WAV uploads fail enrollment.
       const clipPayloads = await Promise.all(
         clips.map(async (c) => {
-          const b64 = await blobToBase64(c.blob!);
-          const mime = c.blob!.type.includes("webm")
-            ? ("audio/webm" as const)
-            : c.blob!.type.includes("wav")
-              ? ("audio/wav" as const)
-              : c.blob!.type.includes("ogg")
-                ? ("audio/ogg" as const)
-                : ("audio/mp4" as const);
-          return { audioBase64: b64, mimeType: mime };
+          const wav = await blobToWav(c.blob!);
+          const b64 = await blobToBase64(wav);
+          return { audioBase64: b64, mimeType: "audio/wav" as const };
         }),
       );
 
