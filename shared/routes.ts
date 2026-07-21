@@ -83,6 +83,9 @@ export const voiceEnrollBodySchema = z.object({
       mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
     }),
   ).min(1).max(12),
+  defaultTone: z
+    .enum(['neutral', 'happy', 'calm', 'serious', 'excited', 'whisper', 'warm', 'playful'])
+    .optional(),
 });
 
 export const voiceTelemetryProviderSchema = z.enum(['browser', 'server', 'unknown']);
@@ -575,6 +578,78 @@ export const api = {
     method: 'POST' as const,
     path: '/api/voice/speak/stream' as const,
     input: voiceSpeakBodySchema,
+  },
+  /** Lightweight probe: is VOICE_TTS_SERVICE_URL set and /health reachable? */
+  voiceHealth: {
+    method: 'GET' as const,
+    path: '/api/voice/health' as const,
+    responses: {
+      200: z.object({
+        configured: z.boolean(),
+        reachable: z.boolean(),
+        cuda: z.boolean().optional(),
+        mps: z.boolean().optional(),
+        device: z.string().optional(),
+        version: z.string().optional(),
+        message: z.string().optional(),
+      }),
+    },
+  },
+  /** Load XTTS into memory so the first Speak isn’t a cold-start stall. */
+  voiceWarmup: {
+    method: 'POST' as const,
+    path: '/api/voice/warmup' as const,
+    responses: {
+      200: z.object({
+        ok: z.boolean(),
+        modelLoaded: z.boolean().optional(),
+        device: z.string().optional(),
+        message: z.string().optional(),
+      }),
+    },
+  },
+  /** Layered pronunciation: exceptions → G2P → passthrough */
+  voicePrepareSpeakable: {
+    method: 'POST' as const,
+    path: '/api/voice/prepare-speakable' as const,
+    input: z.object({
+      childId: z.number().int().positive().optional(),
+      text: z.string().min(1).max(500),
+    }),
+    responses: {
+      200: z.object({
+        speakable: z.string(),
+        g2pTokens: z.array(z.string()),
+        passthroughTokens: z.array(z.string()),
+        overrideCount: z.number().int().nonnegative(),
+      }),
+    },
+  },
+  pronunciationOverrides: {
+    list: {
+      method: 'GET' as const,
+      path: '/api/voice/pronunciation-overrides' as const,
+      query: z.object({
+        childId: z.coerce.number().int().positive().optional(),
+      }).optional(),
+    },
+    upsert: {
+      method: 'POST' as const,
+      path: '/api/voice/pronunciation-overrides' as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        term: z.string().min(1).max(80),
+        spoken: z.string().min(1).max(200),
+        category: z.enum(['medical', 'aac', 'medication', 'name', 'location', 'general']).optional(),
+      }),
+    },
+    remove: {
+      method: 'DELETE' as const,
+      path: '/api/voice/pronunciation-overrides/:id' as const,
+      query: z.object({
+        childId: z.coerce.number().int().positive(),
+      }),
+    },
   },
   assessmentAnalyze: {
     method: 'POST' as const,

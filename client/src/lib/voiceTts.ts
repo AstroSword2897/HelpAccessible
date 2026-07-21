@@ -2,12 +2,38 @@
  * Tablet-side speech output.
  * - `browser`: Web Speech API
  * - `server`: POST /api/voice/speak/stream (falls back to /api/voice/speak) → Coqui XTTS proxy
+ *
+ * Latency telemetry is time-to-first-audio (TTFA), not full utterance duration.
  */
 import { api } from "@shared/routes";
 import type { VoiceCloneTtsMode } from "@shared/schema";
 import type { VoiceAnalyticsEventInput, VoiceSpeakInput } from "@shared/routes";
+import { prepareSpeakableText } from "@/lib/prepareSpeakableText";
 
 const VOICE_UI_ACTION_ID = "aacSpeakButton";
+
+/** Stable ids recorded on voice telemetry — keep in sync with tablet call sites. */
+export const VOICE_UI_ACTION_LABELS: Record<string, string> = {
+  aacSpeakButton: "Generic speak",
+  boardTileTap: "Board tile tap",
+  messageBarSpeak: "Message bar Speak",
+  painScaleCompose: "Pain scale compose",
+  voiceEnrollmentSave: "Voice enrollment save",
+  voiceEnrollmentRemove: "Voice enrollment remove",
+  voiceEnrollmentWizard: "Voice enrollment wizard",
+};
+
+export function humanizeVoiceUiAction(uiActionId: string | null | undefined): string {
+  if (!uiActionId) return "Unknown source";
+  return (
+    VOICE_UI_ACTION_LABELS[uiActionId] ??
+    uiActionId
+      .replace(/([A-Z])/g, " $1")
+      .replace(/^./, (c) => c.toUpperCase())
+      .trim()
+  );
+}
+
 type VoiceTelemetryContext = {
   childId?: number;
   uiActionId?: string;
@@ -24,17 +50,14 @@ function buildVoiceEvent(
   };
 }
 
-async function trackVoiceEvent(event: VoiceAnalyticsEventInput): Promise<void> {
-  try {
-    await fetch(api.voiceAnalytics.event.path, {
-      method: api.voiceAnalytics.event.method,
-      credentials: "include",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(event),
-    });
-  } catch {
-    // Telemetry must never interrupt the child workflow.
-  }
+/** Never block speech on telemetry. */
+function trackVoiceEvent(event: VoiceAnalyticsEventInput): void {
+  void fetch(api.voiceAnalytics.event.path, {
+    method: api.voiceAnalytics.event.method,
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(event),
+  }).catch(() => {});
 }
 
 function errorToFailureCode(err: unknown, fallback = "unknown_error"): string {
@@ -48,18 +71,82 @@ function errorToFailureCode(err: unknown, fallback = "unknown_error"): string {
   return fallback;
 }
 
-export function speakBrowserText(text: string): Promise<void> {
+/** Server layered prep (exceptions + G2P); falls back to local acronyms-only. */
+export async function fetchSpeakableText(
+  text: string,
+  childId?: number,
+): Promise<{ speakable: string; g2pTokens: string[] }> {
+  try {
+    const res = await fetch(api.voicePrepareSpeakable.path, {
+      method: api.voicePrepareSpeakable.method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        text,
+        ...(childId != null ? { childId } : {}),
+      }),
+    });
+    if (res.ok) {
+      const body = (await res.json()) as { speakable?: string; g2pTokens?: string[] };
+      if (body.speakable?.trim()) {
+        return { speakable: body.speakable, g2pTokens: body.g2pTokens ?? [] };
+      }
+    }
+  } catch {
+    /* offline / unauthorized — local thin fallback */
+  }
+  return { speakable: prepareSpeakableText(text), g2pTokens: [] };
+}
+
+/**
+ * Warm the Coqui model so the first Speak isn’t a multi-second cold load.
+ * Safe to call repeatedly; voice service no-ops if already loaded.
+ */
+export async function warmVoiceService(): Promise<void> {
+  try {
+    await fetch(api.voiceWarmup.path, {
+      method: api.voiceWarmup.method,
+      credentials: "include",
+    });
+  } catch {
+    /* offline — ignore */
+  }
+}
+
+export async function speakBrowserText(
+  text: string,
+  opts?: {
+    prepared?: boolean;
+    childId?: number;
+    /** Called when audio actually starts (for TTFA). */
+    onStart?: () => void;
+  },
+): Promise<void> {
   if (typeof window === "undefined" || !window.speechSynthesis) {
     return Promise.reject(new Error("Browser speech unsupported"));
   }
+  const speakable = opts?.prepared
+    ? text.trim()
+    : (await fetchSpeakableText(text, opts?.childId)).speakable;
+  if (!speakable) return;
+
   window.speechSynthesis.cancel();
   return new Promise<void>((resolve, reject) => {
-    const u = new SpeechSynthesisUtterance(text);
-    u.rate = 0.92;
+    const u = new SpeechSynthesisUtterance(speakable);
+    u.rate = speakable.length > 48 ? 0.84 : 0.9;
     u.pitch = 1;
+    let started = false;
+    const markStart = () => {
+      if (started) return;
+      started = true;
+      opts?.onStart?.();
+    };
+    u.onstart = () => markStart();
     u.onend = () => resolve();
     u.onerror = () => reject(new Error("Browser speech failed"));
     window.speechSynthesis.speak(u);
+    // Some engines skip onstart for very short phrases.
+    window.setTimeout(markStart, 80);
   });
 }
 
@@ -104,8 +191,11 @@ async function readExact(
   return out;
 }
 
-/** Decode AUX1-framed stream: magic + repeated [u32_be len][wav bytes]. */
-async function playAuxelTtsStream(body: ReadableStream<Uint8Array> | null): Promise<void> {
+/** Decode AUX1-framed stream; invokes onFirstAudio when the first chunk is scheduled. */
+async function playAuxelTtsStream(
+  body: ReadableStream<Uint8Array> | null,
+  onFirstAudio?: () => void,
+): Promise<void> {
   if (!body) throw new Error("No response body");
   const reader = body.getReader();
   const state: StreamLeftover = { leftover: null };
@@ -124,6 +214,8 @@ async function playAuxelTtsStream(body: ReadableStream<Uint8Array> | null): Prom
   const audioCtx = new AudioContext();
   await audioCtx.resume().catch(() => {});
   let playhead = audioCtx.currentTime;
+  let first = true;
+  const sources: AudioBufferSourceNode[] = [];
 
   while (true) {
     let lenBuf: Uint8Array;
@@ -151,11 +243,23 @@ async function playAuxelTtsStream(body: ReadableStream<Uint8Array> | null): Prom
     src.connect(audioCtx.destination);
     const start = Math.max(playhead, audioCtx.currentTime);
     src.start(start);
+    if (first) {
+      first = false;
+      onFirstAudio?.();
+    }
     playhead = start + buf.duration;
+    sources.push(src);
   }
+
+  // Wait until scheduled audio finishes so callers don't overlap utterances.
+  const waitMs = Math.max(0, (playhead - audioCtx.currentTime) * 1000);
+  await new Promise<void>((resolve) => {
+    window.setTimeout(resolve, waitMs + 40);
+  });
+  void audioCtx.close().catch(() => {});
 }
 
-async function playBufferedWav(res: Response): Promise<void> {
+async function playBufferedWav(res: Response, onFirstAudio?: () => void): Promise<void> {
   const ct = res.headers.get("content-type") ?? "";
   if (!res.ok) {
     if (ct.includes("application/json")) {
@@ -169,6 +273,7 @@ async function playBufferedWav(res: Response): Promise<void> {
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
   await new Promise<void>((resolve, reject) => {
+    audio.onplaying = () => onFirstAudio?.();
     audio.onended = () => {
       URL.revokeObjectURL(url);
       resolve();
@@ -186,16 +291,40 @@ export async function speakServerTts(
   options?: Partial<Omit<VoiceSpeakInput, "text">>,
   telemetry?: VoiceTelemetryContext,
 ): Promise<void> {
+  const trimmed = text.trim();
+  if (!trimmed) return;
+
   const payload = {
-    text,
+    text: trimmed,
     childId: telemetry?.childId,
     ...options,
   } satisfies VoiceSpeakInput;
   const startedAt = Date.now();
-  await trackVoiceEvent(buildVoiceEvent({
-    eventType: "tts_requested",
-    provider: "server",
-  }, telemetry));
+  let reportedTtfa = false;
+  const markFirstAudio = () => {
+    if (reportedTtfa) return;
+    reportedTtfa = true;
+    trackVoiceEvent(
+      buildVoiceEvent(
+        {
+          eventType: "tts_succeeded",
+          provider: "server",
+          latencyMs: Date.now() - startedAt,
+        },
+        telemetry,
+      ),
+    );
+  };
+
+  trackVoiceEvent(
+    buildVoiceEvent(
+      {
+        eventType: "tts_requested",
+        provider: "server",
+      },
+      telemetry,
+    ),
+  );
   try {
     const streamRes = await fetch(api.voiceSpeakStream.path, {
       method: api.voiceSpeakStream.method,
@@ -216,19 +345,20 @@ export async function speakServerTts(
     const streamMarker = streamRes.headers.get("x-auxel-tts-stream");
     if (streamRes.ok && streamMarker) {
       try {
-        await playAuxelTtsStream(streamRes.body);
-        await trackVoiceEvent(buildVoiceEvent({
-          eventType: "tts_succeeded",
-          provider: "server",
-          latencyMs: Date.now() - startedAt,
-        }, telemetry));
+        await playAuxelTtsStream(streamRes.body, markFirstAudio);
+        if (!reportedTtfa) markFirstAudio();
         return;
       } catch (err) {
-        await trackVoiceEvent(buildVoiceEvent({
-          eventType: "fallback_used",
-          provider: "server",
-          failureCode: errorToFailureCode(err, "stream_decode_failed"),
-        }, telemetry));
+        trackVoiceEvent(
+          buildVoiceEvent(
+            {
+              eventType: "fallback_used",
+              provider: "server",
+              failureCode: errorToFailureCode(err, "stream_decode_failed"),
+            },
+            telemetry,
+          ),
+        );
         streamRes.body?.cancel().catch(() => {});
         // Fall through to buffered synthesis
       }
@@ -240,19 +370,20 @@ export async function speakServerTts(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload),
     });
-    await playBufferedWav(bufRes);
-    await trackVoiceEvent(buildVoiceEvent({
-      eventType: "tts_succeeded",
-      provider: "server",
-      latencyMs: Date.now() - startedAt,
-    }, telemetry));
+    await playBufferedWav(bufRes, markFirstAudio);
+    if (!reportedTtfa) markFirstAudio();
   } catch (err) {
-    await trackVoiceEvent(buildVoiceEvent({
-      eventType: "tts_failed",
-      provider: "server",
-      latencyMs: Date.now() - startedAt,
-      failureCode: errorToFailureCode(err, "server_tts_failed"),
-    }, telemetry));
+    trackVoiceEvent(
+      buildVoiceEvent(
+        {
+          eventType: "tts_failed",
+          provider: "server",
+          latencyMs: Date.now() - startedAt,
+          failureCode: errorToFailureCode(err, "server_tts_failed"),
+        },
+        telemetry,
+      ),
+    );
     throw err;
   }
 }
@@ -265,39 +396,96 @@ export async function speakCommunicationPhrase(
     uiActionId?: string;
     emotion?: string;
     onServerUnavailable?: () => void;
+    /** Called after speech with tokens that used G2P (for caregiver Fix UI). */
+    onPrepared?: (info: { displayText: string; speakable: string; g2pTokens: string[] }) => void;
   },
 ): Promise<void> {
   const m = mode ?? "off";
   if (m === "off") return;
+
+  const telemetry = { childId: options?.childId, uiActionId: options?.uiActionId };
+
   if (m === "browser") {
     const startedAt = Date.now();
-    const telemetry = { childId: options?.childId, uiActionId: options?.uiActionId };
-    await trackVoiceEvent(buildVoiceEvent({
-      eventType: "tts_requested",
-      provider: "browser",
-    }, telemetry));
+    let reportedTtfa = false;
+    trackVoiceEvent(
+      buildVoiceEvent(
+        {
+          eventType: "tts_requested",
+          provider: "browser",
+        },
+        telemetry,
+      ),
+    );
     try {
-      await speakBrowserText(text);
-      await trackVoiceEvent(buildVoiceEvent({
-        eventType: "tts_succeeded",
-        provider: "browser",
-        latencyMs: Date.now() - startedAt,
-      }, telemetry));
+      // Local prep is sync — start speech immediately. Server prep runs in background for Fix UI.
+      const localSpeakable = prepareSpeakableText(text);
+      void fetchSpeakableText(text, options?.childId).then((prepared) => {
+        options?.onPrepared?.({
+          displayText: text,
+          speakable: prepared.speakable,
+          g2pTokens: prepared.g2pTokens,
+        });
+      });
+      await speakBrowserText(localSpeakable, {
+        prepared: true,
+        onStart: () => {
+          if (reportedTtfa) return;
+          reportedTtfa = true;
+          trackVoiceEvent(
+            buildVoiceEvent(
+              {
+                eventType: "tts_succeeded",
+                provider: "browser",
+                latencyMs: Date.now() - startedAt,
+              },
+              telemetry,
+            ),
+          );
+        },
+      });
+      if (!reportedTtfa) {
+        trackVoiceEvent(
+          buildVoiceEvent(
+            {
+              eventType: "tts_succeeded",
+              provider: "browser",
+              latencyMs: Date.now() - startedAt,
+            },
+            telemetry,
+          ),
+        );
+      }
     } catch (err) {
-      await trackVoiceEvent(buildVoiceEvent({
-        eventType: "tts_failed",
-        provider: "browser",
-        latencyMs: Date.now() - startedAt,
-        failureCode: errorToFailureCode(err, "browser_tts_failed"),
-      }, telemetry));
+      trackVoiceEvent(
+        buildVoiceEvent(
+          {
+            eventType: "tts_failed",
+            provider: "browser",
+            latencyMs: Date.now() - startedAt,
+            failureCode: errorToFailureCode(err, "browser_tts_failed"),
+          },
+          telemetry,
+        ),
+      );
     }
     return;
   }
+
+  // Server path: Node already runs prepareSpeakableForChild — don't block on a client round-trip.
+  void fetchSpeakableText(text, options?.childId).then((prepared) => {
+    options?.onPrepared?.({
+      displayText: text,
+      speakable: prepared.speakable,
+      g2pTokens: prepared.g2pTokens,
+    });
+  });
+
   try {
     await speakServerTts(
       text,
       options?.emotion ? { emotion: options.emotion as VoiceSpeakInput["emotion"] } : undefined,
-      { childId: options?.childId, uiActionId: options?.uiActionId },
+      telemetry,
     );
   } catch {
     options?.onServerUnavailable?.();

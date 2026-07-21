@@ -1,82 +1,97 @@
 # Practical near–industry voice cloning (Coqui XTTS v2)
 
-This document describes the **open-source stack** that reaches roughly **85–90% of commercial voice quality** without training a model from scratch, and how it connects to AuXel.
+Open-source stack that reaches roughly **85–90% of commercial voice quality** without training a model from scratch, wired into AuXel.
 
 ## Architecture
 
 ```text
 AuXel (Node + React)
-       │  POST /api/voice/speak  (session cookie)
+       │  POST /api/voice/speak[/stream]  (session cookie)
        ▼
-voiceTtsProxy.ts  ──multipart──►  Python FastAPI  (this repo: voice-service/)
+voiceTtsProxy.ts  ──multipart──►  Python FastAPI  (voice-service/)
        │                              │
        │                              ▼
        │                         Coqui TTS / XTTS v2
        │                              │
-       ◄──── audio/wav ◄──────────────┘
+       ◄──── audio/wav or AUX1 ◄──────┘
 ```
 
-You **do not** embed PyTorch inside the Express app. The **voice microservice** runs separately (GPU host).
+The Node proxy exists so the browser never reaches Python: auth, consent, ownership, validation, logging, and sample loading stay in Express. Python only runs inference.
 
-## Stack (what each piece does)
+## Stack
 
 | Component | Role |
 |-----------|------|
-| **Coqui TTS** | Framework loading pretrained models |
-| **XTTS v2** | Multilingual **voice cloning** from a short `speaker_wav` |
-| **Built-in vocoder** | XTTS outputs waveform (HiFi-GAN–class quality is bundled in the model pipeline) |
-| **FastAPI** | HTTP API: `POST /synthesize` |
-| **AuXel Node** | Auth, consent checks, loads stored sample, proxies to `VOICE_TTS_SERVICE_URL` |
+| **Coqui TTS** | Loads pretrained models |
+| **XTTS v2** | Voice cloning from `speaker_wav` or cached enrollment latents |
+| **FastAPI** | `/enroll`, `/synthesize`, `/synthesize/stream`, `/health` |
+| **AuXel Node** | Session, consent, ownership → proxy |
 
-> *HiFi-GAN* as a **standalone** vocoder is common in research stacks; with XTTS you typically use the **packaged inference path** from Coqui (`tts_to_file`), not a separate HiFi-GAN repo unless you customize.
-
-## AuXel wiring (already implemented)
-
-1. Caregiver enables **consent**, uploads a **reference clip** (Configuration).
-2. Tablet **TTS mode** = **Server**; child taps **Speak**.
-3. Browser calls **`POST /api/voice/speak`** with `{ text }`.
-4. **`server/voiceTtsProxy.ts`** loads the child’s sample and **`POST /synthesize`** to the Python service with `text` + `speaker_wav`.
-5. Returned **audio** plays in the browser.
-
-Configure the main server:
+## Quick start
 
 ```bash
-export VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
+# 1. Voice microservice (Python 3.11)
+./scripts/start-voice-service.sh
+
+# 2. Node app .env
+VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
+
+# 3. npm run dev → Configuration → consent → enroll wizard
+#    (auto-enables Server TTS) → tablet Speak
 ```
 
-## Running the Python service
+### Apple Silicon (M3 Pro)
 
-See **[voice-service/README.md](../voice-service/README.md)**.
+CUDA does not run on Mac. With `VOICE_DEVICE=auto` (default), the service uses **PyTorch MPS (Metal)**.
 
 ```bash
-cd voice-service && source .venv/bin/activate
-uvicorn main:app --host 0.0.0.0 --port 8080
+./scripts/start-voice-service.sh
+curl -s http://127.0.0.1:8080/health
+# expect: "device":"mps","mps":true,"cuda":false
 ```
 
-## Recording & quality tips (from common practice)
+Or manually:
+
+```bash
+cd voice-service && source ../.venv-voice/bin/activate  # or your venv
+uvicorn main:app --host 127.0.0.1 --port 8080
+```
+
+## Enrollment optimization
+
+```text
+Enroll once → average latents → store enrollment_id
+Each Speak → send enrollment_id (skip re-encoding WAV)
+```
+
+Without enrollment, synthesis uploads `speaker_wav` from object storage each time (slower).
+
+## Streaming
+
+- **Full WAV** (`/synthesize`): wait for entire phrase, then play.
+- **Stream** (`/synthesize/stream`): AUX1 + length-prefixed sentence WAVs so playback can start earlier. Client tries stream first, then buffered. See [VOICE_ELITE.md](./VOICE_ELITE.md).
+
+## Latency expectations (illustrative)
+
+| Hardware | Short phrase |
+|----------|--------------|
+| GPU | ~1–3 s |
+| CPU | ~10–40 s |
+
+## Recording tips
 
 | Topic | Guidance |
 |-------|----------|
-| **Duration** | ~30–60 s minimum; 5–10 min with varied emotion/speed helps quality |
-| **Cleanup** | Trim silence, normalize loudness (librosa / soundfile) before keeping a “golden” file |
-| **Phoneme coverage** | Prompts with diverse phonemes (e.g. pangrams) improve cloning |
-| **Hardware** | Inference: consumer **RTX** / **A100** class GPUs for usable latency; CPU is for smoke tests |
-
-## Streaming & scale
-
-AuXel adds **`POST /synthesize/stream`** (AUX1-framed sentence WAVs) and **`POST /api/voice/speak/stream`** — see **[VOICE_ELITE.md](./VOICE_ELITE.md)** for prosody fields, embedding cache, and Redis worker guidance.
-
-For **very low** end-to-end latency (&lt;150 ms), you typically need model-native streaming and custom stacks; sentence-level streaming + GPU still moves perceived latency much closer to “instant” than a single blocking WAV.
+| Duration | ~30–60 s total across wizard clips |
+| Environment | Quiet room; trim silence when possible |
+| Hardware | GPU for usable tablet latency |
 
 ## Security
 
-Consent, ownership, and abuse controls are required for voice cloning — see **[SECURITY.md](./SECURITY.md)** and in-app **caregiver consent** fields.
+Speak/enroll paths require session + child ownership + caregiver consent. Details and failure matrix: [VOICE.md](./VOICE.md).
 
-## Related docs
+## Related
 
-- **[VOICE.md](./VOICE.md)** — what AuXel stores in `communicationBoard.voice` and browser vs server modes
-- **[test/load/README.md](../test/load/README.md)** — load-testing HTTP endpoints
-
----
-
-*Aligned with Coqui TTS XTTS v2 as commonly used in 2024–2025 OSS deployments; upgrade model IDs when newer checkpoints ship.*
+- [VOICE.md](./VOICE.md) — product checklist, gates, data lifecycle
+- [voice-service/README.md](../voice-service/README.md)
+- [test/load/README.md](../test/load/README.md)

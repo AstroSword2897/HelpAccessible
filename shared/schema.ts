@@ -228,6 +228,26 @@ export const childProfiles = pgTable(
   }),
 );
 
+/** Layered TTS exceptions — global (child_id null) or per-child caregiver corrections. */
+export const pronunciationOverrides = pgTable(
+  "pronunciation_overrides",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").references(() => childProfiles.id, { onDelete: "cascade" }),
+    term: text("term").notNull(),
+    spoken: text("spoken").notNull(),
+    category: text("category").notNull().default("general"),
+    verified: boolean("verified").notNull().default(false),
+    source: text("source").notNull().default("caregiver"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pronunciationOverridesChildIdIdx: index("pronunciation_overrides_child_id_idx").on(t.childId),
+    pronunciationOverridesCategoryIdx: index("pronunciation_overrides_category_idx").on(t.category),
+  }),
+);
+
 export const sessionLogs = pgTable(
   "session_logs",
   {
@@ -642,6 +662,8 @@ export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type ChildProfile = typeof childProfiles.$inferSelect;
 export type InsertChildProfile = z.infer<typeof insertChildProfileSchema>;
+export type PronunciationOverrideRow = typeof pronunciationOverrides.$inferSelect;
+export type InsertPronunciationOverrideRow = typeof pronunciationOverrides.$inferInsert;
 export type SessionLog = typeof sessionLogs.$inferSelect;
 export type InsertSessionLog = z.infer<typeof insertSessionLogSchema>;
 export type VoiceUsageEvent = typeof voiceUsageEvents.$inferSelect;

@@ -381,20 +381,65 @@ export function iconForTile(tileId: string): LucideIcon {
   return BY_TILE_ID[tileId] ?? MessageCircle;
 }
 
-/** Neutral tile surface — color reserved for safety / selected states only. */
-export const TILE_NEUTRAL_CLASS =
-  "bg-white border-border text-foreground hover:border-primary/35 hover:bg-sky-50/70";
+/**
+ * Accent colors used only as 3D halos around monochrome icons (not on tile fills or strokes).
+ */
+export const ICON_ORB_TONES = [
+  { a: "#e0f2fe", b: "#38bdf8", glow: "rgba(56, 189, 248, 0.45)" },
+  { a: "#d1fae5", b: "#34d399", glow: "rgba(52, 211, 153, 0.45)" },
+  { a: "#fef3c7", b: "#fbbf24", glow: "rgba(251, 191, 36, 0.4)" },
+  { a: "#ede9fe", b: "#a78bfa", glow: "rgba(167, 139, 250, 0.45)" },
+  { a: "#ffe4e6", b: "#fb7185", glow: "rgba(251, 113, 133, 0.4)" },
+  { a: "#ccfbf1", b: "#2dd4bf", glow: "rgba(45, 212, 191, 0.45)" },
+] as const;
+
+export function iconOrbTone(index: number, cols: number) {
+  const col = index % Math.max(cols, 1);
+  return ICON_ORB_TONES[col % ICON_ORB_TONES.length]!;
+}
 
 export const BOARD_PICKER_META: Record<
   string,
-  { icon: LucideIcon; accent: string; hint: string }
+  { icon: LucideIcon; orb: (typeof ICON_ORB_TONES)[number]; hint: string }
 > = {
-  "daily-activities": { icon: Home, accent: "text-primary", hint: "Everyday needs" },
-  feelings: { icon: Smile, accent: "text-primary", hint: "Emotions & body" },
-  conversational: { icon: MessageCircle, accent: "text-primary", hint: "Chat phrases" },
-  "pain-scale": { icon: Activity, accent: "text-primary", hint: "Describe pain" },
-  icu: { icon: Stethoscope, accent: "text-primary", hint: "Hospital needs" },
-  "mental-health": { icon: Heart, accent: "text-primary", hint: "Feelings & safety" },
-  simple: { icon: Hand, accent: "text-primary", hint: "Quick basics" },
-  alphabet: { icon: Ear, accent: "text-primary", hint: "Spell a message" },
+  "daily-activities": {
+    icon: Home,
+    orb: ICON_ORB_TONES[0]!,
+    hint: "Everyday needs",
+  },
+  feelings: {
+    icon: Smile,
+    orb: ICON_ORB_TONES[3]!,
+    hint: "Emotions & body",
+  },
+  conversational: {
+    icon: MessageCircle,
+    orb: ICON_ORB_TONES[1]!,
+    hint: "Chat phrases",
+  },
+  "pain-scale": {
+    icon: Activity,
+    orb: ICON_ORB_TONES[4]!,
+    hint: "Describe pain",
+  },
+  icu: {
+    icon: Stethoscope,
+    orb: ICON_ORB_TONES[5]!,
+    hint: "Hospital needs",
+  },
+  "mental-health": {
+    icon: Heart,
+    orb: ICON_ORB_TONES[3]!,
+    hint: "Feelings & safety",
+  },
+  simple: {
+    icon: Hand,
+    orb: ICON_ORB_TONES[2]!,
+    hint: "Quick basics",
+  },
+  alphabet: {
+    icon: Ear,
+    orb: ICON_ORB_TONES[2]!,
+    hint: "Spell a message",
+  },
 };

@@ -1,5 +1,6 @@
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
-import { iconForTile, TILE_NEUTRAL_CLASS } from "@/lib/aacTileIcons";
+import type { CSSProperties, ReactNode } from "react";
+import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
 
 type BoardTileGridProps = {
   board: AacBoard;
@@ -13,6 +14,35 @@ const ALPHABET_ROWS = [
   "JKLMNOPQ".split(""),
   "RSTUVWXYZ".split(""),
 ] as const;
+
+type OrbTone = { a: string; b: string; glow: string };
+
+function orbStyle(tone: OrbTone): CSSProperties {
+  return {
+    ["--orb-a" as string]: tone.a,
+    ["--orb-b" as string]: tone.b,
+    ["--orb-glow" as string]: tone.glow,
+  };
+}
+
+function IconOrb({
+  tone,
+  size = "md",
+  children,
+}: {
+  tone: OrbTone;
+  size?: "sm" | "md" | "lg";
+  children: ReactNode;
+}) {
+  const sizeClass =
+    size === "lg" ? "h-14 w-14 rounded-[1.1rem]" : size === "sm" ? "h-8 w-8 rounded-xl" : "h-12 w-12 rounded-[1rem]";
+  return (
+    <span className={`aac-icon-orb ${sizeClass}`} style={orbStyle(tone)}>
+      <span className="aac-icon-orb__face" aria-hidden />
+      <span className="aac-icon-orb__content">{children}</span>
+    </span>
+  );
+}
 
 export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTileGridProps) {
   const tiles = board.hotspots.filter((tile) => tile.page === pageIndex);
@@ -37,10 +67,12 @@ export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTi
         className="grid gap-3"
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
-        {tiles.map((tile) => (
+        {tiles.map((tile, index) => (
           <SymbolTile
             key={`${tile.page}-${tile.tileId}`}
             tile={tile}
+            index={index}
+            cols={cols}
             disabled={disabled}
             onTileTap={onTileTap}
           />
@@ -79,7 +111,7 @@ function AlphabetGrid({
                 disabled={disabled}
                 aria-label={letter}
                 onClick={() => onTileTap(tile)}
-                className="h-14 w-14 md:h-16 md:w-16 rounded-2xl border border-border bg-white text-2xl md:text-3xl font-bold text-foreground shadow-[var(--shadow-premium)] tablet-button-press hover:border-primary/40 hover:bg-sky-50/80 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                className="aac-letter-key h-14 w-14 md:h-16 md:w-16 rounded-2xl text-xl md:text-2xl font-bold text-slate-800 tablet-button-press focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
               >
                 {letter}
               </button>
@@ -93,18 +125,22 @@ function AlphabetGrid({
 
 function SymbolTile({
   tile,
+  index,
+  cols,
   disabled,
   onTileTap,
 }: {
   tile: AacHotspot;
+  index: number;
+  cols: number;
   disabled?: boolean;
   onTileTap: (tile: AacHotspot) => void;
 }) {
   const Icon = iconForTile(tile.tileId);
   const safety = tile.kind === "safety";
-  const surface = safety
-    ? "bg-red-50 border-red-300 text-red-800 hover:bg-red-100"
-    : TILE_NEUTRAL_CLASS;
+  const tone = safety
+    ? { a: "#fecaca", b: "#f87171", glow: "rgba(248, 113, 113, 0.5)" }
+    : iconOrbTone(index, cols);
 
   return (
     <button
@@ -112,16 +148,14 @@ function SymbolTile({
       disabled={disabled}
       aria-label={tile.label}
       onClick={() => onTileTap(tile)}
-      className={`flex flex-col items-center justify-center gap-2.5 min-h-[6.5rem] p-3 rounded-2xl border shadow-[var(--shadow-premium)] tablet-button-press transition-colors duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${surface}`}
+      className={`flex flex-col items-center justify-center gap-2.5 min-h-[6.5rem] p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
+        safety ? "border-red-200" : "border-slate-200/90"
+      }`}
     >
-      <span
-        className={`flex h-12 w-12 items-center justify-center rounded-xl border ${
-          safety ? "bg-white border-red-200 text-red-700" : "bg-muted/60 border-border text-primary"
-        }`}
-      >
-        <Icon className="h-6 w-6" strokeWidth={1.8} aria-hidden />
-      </span>
-      <span className="text-sm md:text-[0.95rem] font-semibold leading-snug text-center break-words">
+      <IconOrb tone={tone}>
+        <Icon className="h-6 w-6 text-slate-800" strokeWidth={1.9} aria-hidden />
+      </IconOrb>
+      <span className="text-sm md:text-[0.95rem] font-semibold leading-snug text-center break-words text-slate-800">
         {tile.label}
       </span>
     </button>

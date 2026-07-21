@@ -170,6 +170,28 @@ export function normalizeCommunicationBoard(raw: unknown): CommunicationBoardSet
     if (vi.enrollmentStatus === "none" || vi.enrollmentStatus === "uploaded") {
       vv.enrollmentStatus = vi.enrollmentStatus;
     }
+    if (vi.enrollmentId === null) {
+      vv.enrollmentId = null;
+    } else if (typeof vi.enrollmentId === "string") {
+      const id = vi.enrollmentId.trim().slice(0, 128);
+      if (id.length > 0) vv.enrollmentId = id;
+    }
+    if (typeof vi.enrollmentClipCount === "number" && Number.isFinite(vi.enrollmentClipCount)) {
+      vv.enrollmentClipCount = Math.max(0, Math.min(12, Math.floor(vi.enrollmentClipCount)));
+    }
+    const tone = vi.defaultTone;
+    if (
+      tone === "neutral" ||
+      tone === "happy" ||
+      tone === "calm" ||
+      tone === "serious" ||
+      tone === "excited" ||
+      tone === "whisper" ||
+      tone === "warm" ||
+      tone === "playful"
+    ) {
+      vv.defaultTone = tone;
+    }
     const tm = vi.ttsMode;
     if (tm === "off" || tm === "browser" || tm === "server") {
       vv.ttsMode = tm as VoiceCloneTtsMode;

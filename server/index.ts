@@ -8,6 +8,7 @@ import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
 import { log } from "./log";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
+import { VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 
 export { log };
 
@@ -25,15 +26,21 @@ declare module "http" {
   }
 }
 
+/** Default Express JSON limit is 100kb — too small for multi-clip voice enrollment (base64). */
+const JSON_BODY_LIMIT =
+  process.env.JSON_BODY_LIMIT ??
+  `${Math.ceil((VOICE_CLIPS_MAX_TOTAL_BYTES * 4) / 3 / (1024 * 1024)) + 8}mb`;
+
 app.use(
   express.json({
+    limit: JSON_BODY_LIMIT,
     verify: (req, _res, buf) => {
       req.rawBody = buf;
     },
   }),
 );
 
-app.use(express.urlencoded({ extended: false }));
+app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
 
 app.use((req, res, next) => {
   const start = Date.now();

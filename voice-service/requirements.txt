@@ -1,5 +1,7 @@
 # Coqui TTS + XTTS v2 — GPU recommended. See README.md
 TTS>=0.22.0
+# Coqui still does `from transformers import BeamSearchScorer` (removed in newer 4.x/5.x)
+transformers==4.40.2
 torch>=2.0.0
 torchaudio>=2.0.0
 fastapi>=0.109.0
