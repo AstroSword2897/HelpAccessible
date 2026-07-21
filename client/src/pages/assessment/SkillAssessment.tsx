@@ -1,6 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
 import {
   ClipboardList,
   ArrowRight,
@@ -226,6 +225,20 @@ export default function SkillAssessment() {
   const isLastDomain = domainIndex === BETA_TEST_DOMAINS.length - 1;
   const nextDomain = !isLastDomain ? BETA_TEST_DOMAINS[domainIndex + 1] : null;
 
+  const showsIntro = step === "intro";
+  const showsDomain = step === "domain" && !!domain;
+  const showsGateway = step === "gateway" && !!domain && !!nextDomain;
+  const showsResults = step === "results";
+  const showsRecovery = !showsIntro && !showsDomain && !showsGateway && !showsResults;
+
+  // Keep the page scrollport at the top when the assessment step changes so focus /
+  // scrollIntoView from the free-response field cannot leave content off-screen.
+  useEffect(() => {
+    const root = document.querySelector(".polka-root");
+    if (root instanceof HTMLElement) root.scrollTop = 0;
+    window.scrollTo(0, 0);
+  }, [step, domainIndex]);
+
   const allDomainScores = (): AssessmentDomainScores | null => {
     const scores: Partial<AssessmentDomainScores> = {};
     for (const d of BETA_TEST_DOMAINS) {
@@ -237,54 +250,84 @@ export default function SkillAssessment() {
     return scores as AssessmentDomainScores;
   };
 
-  const handleNextDomain = () => {
-    if (isLastDomain) {
-      const scores = allDomainScores();
-      if (!scores) return;
-      const supportLevel = computeSupportLevel(scores);
-      const recommendedComplexity = computeRecommendedComplexity(supportLevel);
-      setLastResult({ domainScores: scores, supportLevel, recommendedComplexity });
-      setStep("results");
-      const freeResponseData = Object.keys(freeResponses).length
-        ? Object.fromEntries(
-            Object.entries(freeResponses).filter(([, v]) => v != null && String(v).trim() !== "")
-          )
-        : undefined;
-      if (!profile?.id) {
-        toast({
-          title: "No child profile",
-          description: "Sign in and select a child profile before saving the assessment.",
-          variant: "destructive",
-        });
-        return;
-      }
-      submitAssessment({
-        childId: profile.id,
-        domainScores: scores,
-        supportLevel,
-        recommendedComplexity,
-        ...(freeResponseData && { freeResponseData }),
-      }).catch((e) => {
-        toast({
-          title: "Error saving assessment",
-          description: e instanceof Error ? e.message : "Could not save. Set DATABASE_URL and run npm run db:push if using a database.",
-          variant: "destructive",
-        });
-      });
-    } else {
-      setStep("gateway");
-    }
+  const resetAssessment = () => {
+    setStep("intro");
+    setDomainIndex(0);
+    setAnswers({});
+    setFreeResponses({});
+    setSubmitted(false);
+    setLastResult(null);
+    setAiAnalysisResult(null);
   };
 
-  /** Test flow: gateway is the only path between domain runs. Continue advances to next domain. */
+  const finishAssessment = () => {
+    const scores = allDomainScores();
+    if (!scores) return;
+    const supportLevel = computeSupportLevel(scores);
+    const recommendedComplexity = computeRecommendedComplexity(supportLevel);
+    setLastResult({ domainScores: scores, supportLevel, recommendedComplexity });
+    setStep("results");
+    const freeResponseData = Object.keys(freeResponses).length
+      ? Object.fromEntries(
+          Object.entries(freeResponses).filter(([, v]) => v != null && String(v).trim() !== "")
+        )
+      : undefined;
+    if (!profile?.id) {
+      toast({
+        title: "No child profile",
+        description: "Sign in and select a child profile before saving the assessment.",
+        variant: "destructive",
+      });
+      return;
+    }
+    submitAssessment({
+      childId: profile.id,
+      domainScores: scores,
+      supportLevel,
+      recommendedComplexity,
+      ...(freeResponseData && { freeResponseData }),
+    }).catch((e) => {
+      toast({
+        title: "Error saving assessment",
+        description: e instanceof Error ? e.message : "Could not save. Set DATABASE_URL and run npm run db:push if using a database.",
+        variant: "destructive",
+      });
+    });
+  };
+
+  const handleNextDomain = () => {
+    if (isLastDomain) {
+      finishAssessment();
+      return;
+    }
+    // Keep domainIndex on the completed domain so nextDomain stays defined for gateway.
+    setStep("gateway");
+  };
+
+  /** Continue advances to the next domain; recover if gateway has no next domain. */
   const handleGatewayContinue = () => {
+    if (domainIndex + 1 >= BETA_TEST_DOMAINS.length) {
+      finishAssessment();
+      return;
+    }
     setDomainIndex((i) => i + 1);
     setStep("domain");
   };
 
-  /** Test flow: Back from gateway returns to the domain just completed. */
+  /** Back from gateway returns to the domain just completed. */
   const handleGatewayBack = () => {
     setStep("domain");
+  };
+
+  /** Back from a domain returns to the previous domain's questions (or intro). */
+  const handleDomainBack = () => {
+    if (domainIndex > 0) {
+      setDomainIndex(domainIndex - 1);
+      setStep("domain");
+    } else {
+      setStep("intro");
+      setDomainIndex(0);
+    }
   };
 
   const handleRunAIAnalysis = () => {
@@ -361,13 +404,9 @@ export default function SkillAssessment() {
       </header>
 
       <main className="flex-1 max-w-2xl w-full mx-auto px-4 py-8">
-        <AnimatePresence mode="wait">
-          {step === "intro" && (
-            <motion.div
+          {showsIntro && (
+            <div
               key="intro"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -10 }}
               className="space-y-8"
             >
               <div className="text-center">
@@ -414,30 +453,31 @@ export default function SkillAssessment() {
               </div>
               <div className="flex justify-center">
                 <button
-                  onClick={() => { setStep("domain"); setDomainIndex(0); setAnswers({}); setFreeResponses({}); }}
+                  onClick={() => {
+                    setStep("domain");
+                    setDomainIndex(0);
+                    setAnswers({});
+                    setFreeResponses({});
+                    setSubmitted(false);
+                    setLastResult(null);
+                    setAiAnalysisResult(null);
+                  }}
                   className="px-8 py-4 rounded-2xl font-semibold bg-primary text-primary-foreground shadow-md hover:bg-primary/90 transition-all flex items-center gap-2"
                 >
                   Start assessment <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
-            </motion.div>
+            </div>
           )}
 
-          {step === "domain" && domain && (
-            <motion.div
+          {showsDomain && domain && (
+            <div
               key={`domain-${domain.key}`}
-              initial={{ opacity: 0, x: 20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: -20 }}
               className="space-y-8"
             >
               <div className="flex items-center gap-3 text-muted-foreground text-sm">
                 <button
-                  onClick={() =>
-                    domainIndex > 0
-                      ? (setDomainIndex(domainIndex - 1), setStep("gateway"))
-                      : (setStep("intro"), setDomainIndex(0))
-                  }
+                  onClick={handleDomainBack}
                   className="flex items-center gap-1 hover:text-foreground"
                 >
                   <ArrowLeft className="w-4 h-4" /> Back
@@ -446,8 +486,8 @@ export default function SkillAssessment() {
                   Domain {domainIndex + 1} of {BETA_TEST_DOMAINS.length}
                 </span>
               </div>
-              <div className="rounded-2xl border bg-card p-6 shadow-sm max-h-[60vh] overflow-y-auto">
-                <div className="flex items-center gap-3 mb-4 sticky top-0 bg-card/95 backdrop-blur py-2 -mt-2 z-10">
+              <div className="rounded-2xl border bg-card p-6 shadow-sm">
+                <div className="flex items-center gap-3 mb-4">
                   <div className="w-12 h-12 rounded-xl bg-primary/10 flex items-center justify-center text-primary shrink-0">
                     {domain.icon}
                   </div>
@@ -495,23 +535,27 @@ export default function SkillAssessment() {
                       </div>
                     </div>
                   ))}
-                  <div className="pt-4 border-t border-border">
-                    <label className="block font-medium text-foreground mb-2">
-                      Optional: Free response about performance
-                    </label>
-                    <textarea
-                      placeholder="e.g. strengths in X, struggles with Y, recent progress…"
-                      value={freeResponses[`${domain.key}-performance`] ?? ""}
-                      onChange={(e) =>
-                        setFreeResponses((prev) => ({
-                          ...prev,
-                          [`${domain.key}-performance`]: e.target.value,
-                        }))
-                      }
-                      className="w-full min-h-[100px] rounded-xl border-2 border-border bg-background px-4 py-3 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-y"
-                      rows={3}
-                    />
-                  </div>
+                </div>
+                <div className="mt-6 pt-4 border-t border-border">
+                  <label className="block font-medium text-foreground mb-2">
+                    Optional: Free response about performance
+                  </label>
+                  <textarea
+                    placeholder="e.g. strengths in X, struggles with Y, recent progress…"
+                    value={freeResponses[`${domain.key}-performance`] ?? ""}
+                    onChange={(e) =>
+                      setFreeResponses((prev) => ({
+                        ...prev,
+                        [`${domain.key}-performance`]: e.target.value,
+                      }))
+                    }
+                    onFocus={(e) => {
+                      // Avoid ancestor scrollports jumping when focusing notes after answering.
+                      e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest" });
+                    }}
+                    className="w-full min-h-[100px] rounded-xl border-2 border-border bg-background px-4 py-3 text-foreground placeholder:text-muted-foreground focus:border-primary focus:outline-none resize-y"
+                    rows={3}
+                  />
                 </div>
               </div>
               <div className="flex justify-end">
@@ -524,15 +568,12 @@ export default function SkillAssessment() {
                   <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
-            </motion.div>
+            </div>
           )}
 
-          {step === "gateway" && domain && nextDomain && (
-            <motion.div
+          {showsGateway && domain && nextDomain && (
+            <div
               key="gateway"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
               className="space-y-8"
             >
               <div className="text-center">
@@ -568,15 +609,12 @@ export default function SkillAssessment() {
                   </button>
                 </div>
               </div>
-            </motion.div>
+            </div>
           )}
 
-          {step === "results" && (
-            <motion.div
+          {showsResults && (
+            <div
               key="results"
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0 }}
               className="space-y-8"
             >
               <div className="text-center">
@@ -672,9 +710,25 @@ export default function SkillAssessment() {
                   </button>
                 </Link>
               </div>
-            </motion.div>
+            </div>
           )}
-        </AnimatePresence>
+
+          {showsRecovery && (
+            <div key="recovery" className="space-y-6 text-center">
+              <h1 className="text-2xl font-display font-bold text-foreground">
+                Something went wrong
+              </h1>
+              <p className="text-muted-foreground max-w-md mx-auto">
+                This assessment step could not be shown. Restart to continue from the beginning.
+              </p>
+              <button
+                onClick={resetAssessment}
+                className="px-8 py-4 rounded-2xl font-semibold bg-primary text-primary-foreground shadow-md hover:bg-primary/90 transition-all"
+              >
+                Restart assessment
+              </button>
+            </div>
+          )}
       </main>
     </div>
   );
