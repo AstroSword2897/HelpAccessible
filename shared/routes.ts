@@ -22,6 +22,7 @@ import {
   behaviorEvents,
   behaviorEventSeveritySchema,
 } from './schema';
+import { passwordSchema } from './passwordPolicy';
 import {
   adaptiveAuditEntrySchema,
   adaptiveHistoryEntrySchema,
@@ -694,7 +695,7 @@ export const authApi = {
     path: '/api/auth/signup' as const,
     input: z.object({
       email: z.string().email(),
-      password: z.string().min(8),
+      password: passwordSchema,
       name: z.string().optional(),
       recaptchaToken: z.string().optional(),
       recaptchaV2Token: z.string().optional(),
@@ -719,7 +720,7 @@ export const authApi = {
     path: '/api/auth/change-password' as const,
     input: z.object({
       currentPassword: z.string(),
-      newPassword: z.string().min(8),
+      newPassword: passwordSchema,
     }),
   },
   forgotPassword: {
@@ -737,7 +738,7 @@ export const authApi = {
     path: '/api/auth/reset-password' as const,
     input: z.object({
       token: z.string().min(32),
-      newPassword: z.string().min(8),
+      newPassword: passwordSchema,
     }),
   },
   listChildren: { path: '/api/children' as const },

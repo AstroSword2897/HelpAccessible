@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
 import { authApi } from "@shared/routes";
+import { passwordMeetsPolicy, PASSWORD_POLICY_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@shared/passwordPolicy";
 import { useToast } from "@/hooks/use-toast";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { AuthShell } from "@/components/AuthShell";
@@ -254,8 +255,8 @@ export default function ForgotPassword() {
       setError("Passwords don’t match.");
       return;
     }
-    if (password.length < 8) {
-      setError("Use at least 8 characters.");
+    if (!passwordMeetsPolicy(password)) {
+      setError(PASSWORD_POLICY_HINT);
       return;
     }
     if (!resetToken) {
@@ -474,11 +475,13 @@ export default function ForgotPassword() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                minLength={8}
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
-                placeholder="At least 8 characters"
+                placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
                 className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
               />
+              <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
             </div>
             <div>
               <label htmlFor="confirm" className="mb-1 block text-sm font-medium text-foreground">
@@ -490,7 +493,8 @@ export default function ForgotPassword() {
                 value={confirm}
                 onChange={(e) => setConfirm(e.target.value)}
                 required
-                minLength={8}
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
               />

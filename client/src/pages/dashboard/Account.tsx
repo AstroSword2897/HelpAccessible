@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { User, Key, Users, Loader2, LogOut, Mail } from "lucide-react";
 import { useActiveChild } from "@/hooks/use-active-child";
+import { passwordMeetsPolicy, PASSWORD_POLICY_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@shared/passwordPolicy";
 
 export default function Account() {
   const { user, children, refetch, logout } = useAuth();
@@ -50,7 +51,7 @@ export default function Account() {
 
   const handleChangePassword = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!currentPassword || !newPassword || newPassword.length < 8) return;
+    if (!currentPassword || !passwordMeetsPolicy(newPassword)) return;
     setChangingPassword(true);
     try {
       const res = await fetch("/api/auth/change-password", {
@@ -217,15 +218,17 @@ export default function Account() {
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
                 required
-                minLength={8}
+                minLength={PASSWORD_MIN_LENGTH}
+                maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
-                placeholder="At least 8 characters"
+                placeholder={PASSWORD_POLICY_HINT}
                 className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
               />
+              <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
             </div>
             <button
               type="submit"
-              disabled={changingPassword || !currentPassword || newPassword.length < 8}
+              disabled={changingPassword || !currentPassword || !passwordMeetsPolicy(newPassword)}
               className="px-4 py-2 rounded-xl font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
             >
               {changingPassword ? (
