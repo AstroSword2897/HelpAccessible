@@ -38,3 +38,43 @@ describe("MemoryStorage transactional outbox", () => {
     await expect(
       storage.insertOutboxEvent({
         eventId,
+        aggregateType: "behavior_event",
+        aggregateId: "2",
+        eventType: "behavior_event.created.v1",
+        payload: { eventId },
+      }),
+    ).rejects.toThrow(/duplicate outbox event_id/);
+  });
+
+  it("ingestTabletEvents writes outbox only for communication_tap", async () => {
+    const storage = new MemoryStorage();
+    await storage.ingestTabletEvents(3, [
+      {
+        childId: 3,
+        clientEventId: randomUUID(),
+        eventType: "mode_switch",
+        payload: { mode: "aac" },
+        occurredAt: new Date(),
+      },
+      {
+        childId: 3,
+        clientEventId: randomUUID(),
+        eventType: "communication_tap",
+        payload: {
+          boardId: "feelings",
+          tileId: "happy",
+          text: "I feel happy",
+          kind: "phrase",
+        },
+        occurredAt: new Date("2026-07-22T21:00:00.000Z"),
+      },
+    ]);
+
+    const claimed = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0].eventType).toBe("communication_tap.logged.v1");
+    const envelope = claimed[0].payload as {
+      payload?: { speakText?: string; tileKind?: string };
+    };
+    expect(envelope.payload?.speakText).toBe("I feel happy");
+    expect(envelope.payload?.tileKind).toBe("phrase");
