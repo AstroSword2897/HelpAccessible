@@ -78,3 +78,31 @@ describe("auxel event schemas", () => {
         type: "communication_tap.logged.v1",
         eventId: SAMPLE_ID,
         occurredAt: "2026-07-22T20:00:00.000Z",
+        childId: 2,
+        payload: {
+          tabletEventId: 9,
+          clientEventId: "aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee",
+          boardId: "feelings",
+          tileId: "happy",
+          speakText: "I feel happy",
+          tileKind: "phrase",
+        },
+      }).success,
+    ).toBe(true);
+
+    expect(
+      auxelEventSchema.safeParse({
+        type: "crisis.fired.v1",
+        eventId: SAMPLE_ID,
+        occurredAt: "2026-07-22T20:00:00.000Z",
+        childId: 2,
+        payload: {
+          crisisEventId: 3,
+          triggerType: "child_safety_signal",
+          severity: "critical",
+          triggerPayload: { tileId: "help" },
+        },
+      }).success,
+    ).toBe(true);
+  });
+});
