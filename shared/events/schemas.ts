@@ -78,3 +78,11 @@ export type AuxelEvent = z.infer<typeof auxelEventSchema>;
 export type CommunicationTapLoggedV1 = z.infer<typeof communicationTapLoggedV1Schema>;
 export type BehaviorEventCreatedV1 = z.infer<typeof behaviorEventCreatedV1Schema>;
 export type CrisisFiredV1 = z.infer<typeof crisisFiredV1Schema>;
+
+export function parseAuxelEvent(data: unknown): AuxelEvent {
+  return auxelEventSchema.parse(data);
+}
+
+export function safeParseAuxelEvent(data: unknown) {
+  return auxelEventSchema.safeParse(data);
+}
