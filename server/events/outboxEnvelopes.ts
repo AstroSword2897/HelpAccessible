@@ -118,3 +118,4 @@ export function buildCrisisFiredOutbox(row: CrisisEvent): {
       payload: envelope as unknown as Record<string, unknown>,
     },
   };
+}
