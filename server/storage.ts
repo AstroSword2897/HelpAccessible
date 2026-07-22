@@ -1450,13 +1450,9 @@ export class DatabaseStorage implements IStorage {
           await tx.insert(outboxEvents).values(insert);
         }
         return "accepted" as const;
-        childId,
-        clientEventId: e.clientEventId,
-        eventType: e.eventType as TabletEvent["eventType"],
-        payload: e.payload as Record<string, unknown>,
-        occurredAt: e.occurredAt as unknown as Date,
       });
-      accepted += 1;
+      if (result === "deduped") deduped += 1;
+      else accepted += 1;
     }
 
     return { accepted, deduped };
@@ -1491,20 +1487,24 @@ export class DatabaseStorage implements IStorage {
         ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
         : [],
     );
-    const [row] = await database
-      .insert(behaviorEvents)
-      .values({
-        childId: event.childId,
-        antecedent: event.antecedent,
-        behavior: event.behavior,
-        consequence: event.consequence,
-        severity: (event.severity as BehaviorEvent["severity"]) ?? "medium",
-        contextTags,
-        notes: event.notes ?? null,
-        occurredAt: event.occurredAt as unknown as Date,
-      })
-      .returning();
-    return row;
+    return await database.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(behaviorEvents)
+        .values({
+          childId: event.childId,
+          antecedent: event.antecedent,
+          behavior: event.behavior,
+          consequence: event.consequence,
+          severity: (event.severity as BehaviorEvent["severity"]) ?? "medium",
+          contextTags,
+          notes: event.notes ?? null,
+          occurredAt: event.occurredAt as unknown as Date,
+        })
+        .returning();
+      const { insert } = buildBehaviorCreatedOutbox(row);
+      await tx.insert(outboxEvents).values(insert);
+      return row;
+    });
   }
 
   async listBehaviorEvents(
