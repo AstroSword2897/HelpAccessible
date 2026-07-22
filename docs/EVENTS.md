@@ -118,3 +118,21 @@ On `SIGTERM` / `SIGINT`, the server awaits the in-flight outbox batch (up to `OU
 
 ## Import rule (server-only)
 
+| Import | Safe in client? |
+|--------|-----------------|
+| `shared/events` / `schemas` / `keys` | Yes |
+| `shared/events/publish` / `consume` | **No** — ioredis / Node only |
+
+## Configuration
+
+```bash
+REDIS_URL=redis://localhost:6379
+REDIS_PREFIX=auxel
+OUTBOX_RELAY_INTERVAL_MS=2000
+OUTBOX_RELAY_BATCH_SIZE=50
+OUTBOX_MAX_ATTEMPTS=100
+OUTBOX_RELAY_SHUTDOWN_MS=10000
+OUTBOX_CLAIM_LEASE_MS=30000
+```
+
+See `.env.example`.
