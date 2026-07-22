@@ -38,3 +38,7 @@ export function resetOutboxRelayRedisForTests(): void {
       relayRedis.disconnect();
     } catch {
       /* ignore */
+    }
+  }
+  relayRedis = undefined;
+}
