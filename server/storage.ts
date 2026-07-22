@@ -3173,6 +3173,46 @@ export class MemoryStorage implements IStorage {
       throw new Error(`duplicate outbox event_id: ${insert.eventId}`);
     }
     const row: OutboxEvent = {
+      id: this.nextOutboxEventId++,
+      eventId: insert.eventId,
+      aggregateType: insert.aggregateType,
+      aggregateId: insert.aggregateId,
+      eventType: insert.eventType,
+      payload: insert.payload,
+      createdAt: new Date(),
+      publishedAt: insert.publishedAt ?? null,
+      claimedAt: insert.claimedAt ?? null,
+      attemptCount: insert.attemptCount ?? 0,
+      lastError: insert.lastError ?? null,
+    };
+    return row;
+  }
+
+  async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
+    const created = this.toOutboxRow(row);
+    this.outboxEventsList.push(created);
+    return created;
+  }
+
+  async claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]> {
+    const leaseMs = outboxClaimLeaseMs();
+    const now = Date.now();
+    const candidates = this.outboxEventsList
+      .filter((r) => {
+        if (r.publishedAt != null) return false;
+        if (r.attemptCount >= opts.maxAttempts) return false;
+        if (this.outboxLockedIds.has(r.id)) return false;
+        if (r.claimedAt != null && now - new Date(r.claimedAt).getTime() < leaseMs) return false;
+        return true;
+      })
+      .sort((a, b) => a.id - b.id)
+      .slice(0, opts.limit);
+    const claimedAt = new Date();
+    for (const r of candidates) {
+      this.outboxLockedIds.add(r.id);
 }
 
 export function createStorage(): IStorage {
