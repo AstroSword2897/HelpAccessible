@@ -1,0 +1,40 @@
+import { randomUUID } from "crypto";
+import type {
+  BehaviorEvent,
+  CrisisEvent,
+  InsertOutboxEvent,
+  TabletEvent,
+} from "@shared/schema";
+import type { AuxelEvent } from "@shared/events/schemas";
+
+function occurredAtIso(value: Date | string): string {
+  const d = value instanceof Date ? value : new Date(value);
+  return d.toISOString();
+}
+
+export function buildBehaviorCreatedOutbox(row: BehaviorEvent): {
+  envelope: AuxelEvent;
+  insert: InsertOutboxEvent;
+} {
+  const eventId = randomUUID();
+  const envelope: AuxelEvent = {
+    type: "behavior_event.created.v1",
+    eventId,
+    occurredAt: occurredAtIso(row.occurredAt as Date),
+    childId: row.childId,
+    payload: {
+      behaviorEventId: row.id,
+      severity: row.severity,
+      antecedent: row.antecedent,
+      observedBehavior: row.behavior,
+      consequence: row.consequence,
+    },
+  };
+  return {
+    envelope,
+    insert: {
+      eventId,
+      aggregateType: "behavior_event",
+      aggregateId: String(row.id),
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
