@@ -1733,6 +1733,46 @@ export class DatabaseStorage implements IStorage {
   ): Promise<{ published: number; failed: number }> {
     const database = requireDatabase();
     return await database.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(outboxEvents)
+        .where(outboxClaimEligibleWhere(opts.maxAttempts))
+        .orderBy(asc(outboxEvents.id))
+        .limit(opts.limit)
+        .for("update", { skipLocked: true });
+
+      let published = 0;
+      let failed = 0;
+      const now = new Date();
+
+      for (const row of rows) {
+        let result: "published" | "failed";
+        try {
+          result = await handler(row);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          await tx
+            .update(outboxEvents)
+            .set({
+              attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+              lastError: message.slice(0, 2000),
+              claimedAt: null,
+            })
+            .where(eq(outboxEvents.id, row.id));
+          failed += 1;
+          continue;
+        }
+
+        if (result === "published") {
+          await tx
+            .update(outboxEvents)
+            .set({ publishedAt: now, lastError: null, claimedAt: null })
+            .where(eq(outboxEvents.id, row.id));
+          published += 1;
+        } else {
+          await tx
+            .update(outboxEvents)
+            .set({
   }
 }
 
