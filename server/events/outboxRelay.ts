@@ -78,3 +78,29 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
       });
     }, intervalMs);
   };
+
+  // Kick off first tick soon without blocking startup.
+  inFlight = tick().finally(() => {
+    inFlight = null;
+    schedule();
+  });
+
+  return {
+    stop: async () => {
+      stopping = true;
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (inFlight) {
+        await Promise.race([
+          inFlight,
+          new Promise<void>((resolve) => setTimeout(resolve, shutdownMs)),
+        ]);
+      }
+      if (opts?.redis === undefined) {
+        await quitOutboxRelayRedis();
+      }
+    },
+  };
+}
