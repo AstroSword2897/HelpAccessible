@@ -38,3 +38,43 @@ export function buildBehaviorCreatedOutbox(row: BehaviorEvent): {
       aggregateId: String(row.id),
       eventType: envelope.type,
       payload: envelope as unknown as Record<string, unknown>,
+    },
+  };
+}
+
+export function buildCommunicationTapOutbox(row: TabletEvent): {
+  envelope: AuxelEvent;
+  insert: InsertOutboxEvent;
+} {
+  const eventId = randomUUID();
+  const p = (row.payload ?? {}) as Record<string, unknown>;
+  const boardId = typeof p.boardId === "string" ? p.boardId : "";
+  const tileId = typeof p.tileId === "string" ? p.tileId : "";
+  const speakText =
+    typeof p.speakText === "string"
+      ? p.speakText
+      : typeof p.text === "string"
+        ? p.text
+        : undefined;
+  const tileKind =
+    typeof p.tileKind === "string"
+      ? p.tileKind
+      : typeof p.kind === "string"
+        ? p.kind
+        : undefined;
+  const page = typeof p.page === "number" ? p.page : undefined;
+
+  const envelope: AuxelEvent = {
+    type: "communication_tap.logged.v1",
+    eventId,
+    occurredAt: occurredAtIso(row.occurredAt as Date),
+    childId: row.childId,
+    payload: {
+      tabletEventId: row.id,
+      clientEventId: row.clientEventId,
+      boardId: boardId || "unknown",
+      tileId: tileId || "unknown",
+      ...(speakText !== undefined ? { speakText } : {}),
+      ...(tileKind !== undefined ? { tileKind } : {}),
+      ...(page !== undefined ? { page } : {}),
+    },
