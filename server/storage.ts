@@ -3000,13 +3000,35 @@ export class MemoryStorage implements IStorage {
       outbox: [...this.outboxEventsList],
       nextCrisis: this.nextCrisisEventId,
       nextOutbox: this.nextOutboxEventId,
-      escalatedBy: null,
-      resolvedAt: null,
-      resolvedBy: null,
-      resolutionNote: null,
     };
-    this.crisisEventsList.push(row);
-    return row;
+    try {
+      const row: CrisisEvent = {
+        id: this.nextCrisisEventId++,
+        childId: event.childId,
+        triggerType: event.triggerType,
+        severity: event.severity,
+        status: "open",
+        triggerPayload: event.triggerPayload,
+        firedAt: new Date(),
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        escalatedAt: null,
+        escalatedBy: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        resolutionNote: null,
+      };
+      this.crisisEventsList.push(row);
+      const { insert } = buildCrisisFiredOutbox(row);
+      this.outboxEventsList.push(this.toOutboxRow(insert));
+      return row;
+    } catch (err) {
+      this.crisisEventsList = snapshot.crisis;
+      this.outboxEventsList = snapshot.outbox;
+      this.nextCrisisEventId = snapshot.nextCrisis;
+      this.nextOutboxEventId = snapshot.nextOutbox;
+      throw err;
+    }
   }
 
   async getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType) {
@@ -3145,6 +3167,12 @@ export class MemoryStorage implements IStorage {
     const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
     return this.skillSessionLogsList.filter((s) => s.childId === childId).slice(0, limit);
   }
+
+  private toOutboxRow(insert: InsertOutboxEvent): OutboxEvent {
+    if (this.outboxEventsList.some((r) => r.eventId === insert.eventId)) {
+      throw new Error(`duplicate outbox event_id: ${insert.eventId}`);
+    }
+    const row: OutboxEvent = {
 }
 
 export function createStorage(): IStorage {
