@@ -78,3 +78,43 @@ Relay semantics are **at-least-once**: Redis `XADD` can succeed and the process 
 
 **Consumers MUST treat `envelope.eventId` as the idempotency key** and dedupe before side effects. Outbox cannot insert two rows with the same `event_id` (`UNIQUE`).
 
+### Versioning
+
+- Additive versions use a new `type` string (`*.v2`); never mutate a v1 JSON shape in place.
+- Unknown `type`: `log.warn` and continue — do not throw out of the consumer loop.
+- A consumer may handle v1 and v2 in the same process during migration.
+
+### `$` consumer groups ≠ history
+
+`ensureConsumerGroup` creates groups at stream tip (`$` + `MKSTREAM`). New groups **do not** see events already in Redis. Streams are a **forward bus**, not an event store. Historical rebuild = DB / outbox backfill (future), not `XREAD` from `0`.
+
+### Invalid stream JSON
+
+`readGroup` logs a warning and **XACKs** poison entries so the pending entry list does not grow unbounded.
+
+## Attempt / skip / DLQ roadmap
+
+| This release | Later |
+|--------------|--------|
+| `attempt_count`, `last_error` on `outbox_events` | Dedicated dead-letter table or `dead_lettered_at` |
+| Claim skips rows with `attempt_count >= OUTBOX_MAX_ATTEMPTS` (default **100**) | Admin replay / purge UI |
+| Documented here | Metrics/alerts on skipped count |
+
+## Claim semantics (`claimUnpublishedOutboxEvents`)
+
+Postgres `SELECT … FOR UPDATE` only lasts for the transaction. Standing alone, that would release locks before the caller published.
+
+**Fix:** `claimUnpublishedOutboxEvents` sets durable `claimed_at` inside the claim transaction. Later claims (and `processUnpublishedOutboxBatch`) skip rows whose `claimed_at` is still within `OUTBOX_CLAIM_LEASE_MS` (default 30s). `markOutboxPublished` / `recordOutboxPublishFailure` clear `claimed_at`.
+
+The outbox **relay** should keep using `processUnpublishedOutboxBatch` (holds `FOR UPDATE` across publish in one transaction). Use `claimUnpublishedOutboxEvents` only when the caller will mark/fail in a separate step.
+
+## Dual-path until Phase 6
+
+Routes still call `applyAdaptiveEvent` / `runCrisisEvaluationForChildWithDelivery` after domain writes. Stream consumers for crisis/adaptive work are **not** in this release.
+
+## Relay shutdown
+
+On `SIGTERM` / `SIGINT`, the server awaits the in-flight outbox batch (up to `OUTBOX_RELAY_SHUTDOWN_MS`, default 10s) then quits the relay Redis connection.
+
+## Import rule (server-only)
+
