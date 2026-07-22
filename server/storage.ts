@@ -97,14 +97,21 @@ import {
   type UpdateChildProfileRequest,
   type AssessmentDomainScores,
   type CommunicationBoardSettings,
+  type OutboxEvent,
+  type InsertOutboxEvent,
+  outboxEvents,
 } from "@shared/schema";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
-import { lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import { hashToken } from "./security/token";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import * as phase4Db from "./phase4StorageCore";
+import {
+  buildBehaviorCreatedOutbox,
+  buildCommunicationTapOutbox,
+  buildCrisisFiredOutbox,
+} from "./events/outboxEnvelopes";
 
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
@@ -356,6 +363,24 @@ export interface IStorage {
     suppressedUntil: Date;
     createdByEvent?: number;
   }): Promise<void>;
+
+  insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent>;
+  /**
+   * Soft-claims unpublished rows for the caller.
+   * DatabaseStorage persists `claimed_at` (lease) so the claim survives transaction commit;
+   * MemoryStorage uses an in-process lock set with the same lease filter.
+   * Prefer `processUnpublishedOutboxBatch` for relay-style claim→publish→mark in one txn.
+   */
+  claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]>;
+  markOutboxPublished(ids: number[], publishedAt: Date): Promise<void>;
+  recordOutboxPublishFailure(id: number, error: string): Promise<void>;
+  processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }>;
 }
 
 function requireDatabase() {
@@ -364,6 +389,17 @@ function requireDatabase() {
   }
 
   return db;
+}
+
+/** Soft-claim lease window for claimUnpublishedOutboxEvents (default 30s). */
+export function outboxClaimLeaseMs(): number {
+  const raw = process.env.OUTBOX_CLAIM_LEASE_MS?.trim();
+  if (!raw) return 30_000;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 30_000;
+}
+
+function outboxClaimEligibleWhere(maxAttempts: number) {
 }
 
 function percentile(values: number[], pct: number): number | null {
