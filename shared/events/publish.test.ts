@@ -38,3 +38,7 @@ describe("publishEvent", () => {
     const redis = { xadd } as unknown as import("ioredis").default;
     await expect(
       publishEvent(redis, { ...SAMPLE, eventId: "not-a-uuid" } as AuxelEvent),
+    ).rejects.toThrow();
+    expect(xadd).not.toHaveBeenCalled();
+  });
+});
