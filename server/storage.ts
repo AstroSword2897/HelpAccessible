@@ -1773,6 +1773,17 @@ export class DatabaseStorage implements IStorage {
           await tx
             .update(outboxEvents)
             .set({
+              attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+              lastError: "handler returned failed",
+              claimedAt: null,
+            })
+            .where(eq(outboxEvents.id, row.id));
+          failed += 1;
+        }
+      }
+
+      return { published, failed };
+    });
   }
 }
 
@@ -1862,6 +1873,9 @@ export class MemoryStorage implements IStorage {
   private nextTabletEventId = 1;
   private behaviorEvents: BehaviorEvent[] = [];
   private nextBehaviorEventId = 1;
+  private outboxEventsList: OutboxEvent[] = [];
+  private nextOutboxEventId = 1;
+  private outboxLockedIds = new Set<number>();
   /** tokenHash -> { id, userId, expiresAt } */
   private passwordResets = new Map<
     string,
@@ -2762,15 +2776,25 @@ export class MemoryStorage implements IStorage {
         deduped += 1;
         continue;
       }
-      const row: TabletEvent = {
-        id: this.nextTabletEventId++,
-        childId,
-        clientEventId: e.clientEventId,
-        eventType: e.eventType as any,
-        payload: e.payload as any,
-        occurredAt: e.occurredAt as any,
-        receivedAt: new Date(),
+      const snapshot = {
+        tablet: [...this.tabletEvents],
+        outbox: [...this.outboxEventsList],
+        nextTablet: this.nextTabletEventId,
+        nextOutbox: this.nextOutboxEventId,
       };
+      try {
+        const row: TabletEvent = {
+          id: this.nextTabletEventId++,
+          childId,
+          clientEventId: e.clientEventId,
+          eventType: e.eventType as any,
+          payload: e.payload as any,
+          occurredAt: e.occurredAt as any,
+          receivedAt: new Date(),
+        };
+        this.tabletEvents.unshift(row);
+        if (row.eventType === "communication_tap") {
+          const { insert } = buildCommunicationTapOutbox(row);
       this.tabletEvents.unshift(row);
       accepted += 1;
     }
