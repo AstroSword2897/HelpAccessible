@@ -38,3 +38,43 @@ describe("auxel event schemas", () => {
     if (event.type === "behavior_event.created.v1") {
       expect(event.payload.observedBehavior).toBe("Crying");
     }
+  });
+
+  it("rejects behavior payload that uses bare behavior instead of observedBehavior", () => {
+    const result = safeParseAuxelEvent({
+      type: "behavior_event.created.v1",
+      eventId: SAMPLE_ID,
+      occurredAt: "2026-07-22T20:00:00.000Z",
+      childId: 35,
+      payload: {
+        behaviorEventId: 12,
+        severity: "medium",
+        antecedent: "a",
+        behavior: "Crying",
+        consequence: "c",
+      },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("rejects missing eventId", () => {
+    const result = safeParseAuxelEvent({
+      type: "crisis.fired.v1",
+      occurredAt: "2026-07-22T20:00:00.000Z",
+      childId: 1,
+      payload: {
+        crisisEventId: 1,
+        triggerType: "caregiver_sos",
+        severity: "urgent",
+        triggerPayload: {},
+      },
+    });
+    expect(result.success).toBe(false);
+  });
+
+  it("accepts communication_tap.logged.v1 and crisis.fired.v1", () => {
+    expect(
+      auxelEventSchema.safeParse({
+        type: "communication_tap.logged.v1",
+        eventId: SAMPLE_ID,
+        occurredAt: "2026-07-22T20:00:00.000Z",
