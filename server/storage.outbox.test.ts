@@ -78,3 +78,43 @@ describe("MemoryStorage transactional outbox", () => {
     };
     expect(envelope.payload?.speakText).toBe("I feel happy");
     expect(envelope.payload?.tileKind).toBe("phrase");
+    await storage.markOutboxPublished([claimed[0].id], new Date());
+  });
+
+  it("insertCrisisEvent writes crisis.fired.v1 outbox", async () => {
+    const storage = new MemoryStorage();
+    const crisis = await storage.insertCrisisEvent({
+      childId: 9,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: { note: "help" },
+    });
+    const claimed = await storage.claimUnpublishedOutboxEvents({ limit: 5, maxAttempts: 100 });
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0].eventType).toBe("crisis.fired.v1");
+    expect(claimed[0].aggregateId).toBe(String(crisis.id));
+    await storage.markOutboxPublished([claimed[0].id], new Date());
+  });
+
+  it("rolls back outbox when throw happens after domain write", async () => {
+    const storage = new MemoryStorage();
+    const proto = Object.getPrototypeOf(storage) as {
+      toOutboxRow: (insert: unknown) => unknown;
+    };
+    const original = proto.toOutboxRow;
+    proto.toOutboxRow = () => {
+      throw new Error("simulated outbox failure");
+    };
+    try {
+      await expect(
+        storage.createBehaviorEvent({
+          childId: 1,
+          antecedent: "a",
+          behavior: "b",
+          consequence: "c",
+          severity: "low",
+          contextTags: [],
+          occurredAt: new Date(),
+        }),
+      ).rejects.toThrow(/simulated outbox failure/);
+      expect(await storage.listBehaviorEvents(1)).toHaveLength(0);
