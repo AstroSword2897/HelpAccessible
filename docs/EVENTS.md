@@ -38,3 +38,43 @@ Every entry on `{REDIS_PREFIX}:events` (default `auxel:events`) has **exactly on
 
 ```text
 XADD auxel:events * json "{...full envelope JSON...}"
+```
+
+Do not add parallel top-level fields (`type`, `timestamp`, …) on this stream key. A breaking entry shape requires a new stream key (e.g. `auxel:events:v2`) or a coordinated major version.
+
+## Envelope + payloads
+
+Shared Zod schemas live in `shared/events/schemas.ts` (also re-exported from `shared/events/index.ts`).
+
+| `type` | Payload notes |
+|--------|----------------|
+| `communication_tap.logged.v1` | `speakText` (spoken phrase), `tileKind` (registry kind) — not bare `text` / `kind` |
+| `behavior_event.created.v1` | `observedBehavior` maps from DB column `behavior_events.behavior` |
+| `crisis.fired.v1` | `triggerType`, `severity`, `triggerPayload` |
+
+Example:
+
+```json
+{
+  "type": "behavior_event.created.v1",
+  "eventId": "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d",
+  "occurredAt": "2026-07-22T20:00:00.000Z",
+  "childId": 35,
+  "payload": {
+    "behaviorEventId": 12,
+    "severity": "medium",
+    "antecedent": "Transition to car",
+    "observedBehavior": "Crying",
+    "consequence": "Caregiver offered break"
+  }
+}
+```
+
+## Consumer contracts (required)
+
+### Idempotency (at-least-once)
+
+Relay semantics are **at-least-once**: Redis `XADD` can succeed and the process can crash before `published_at` is committed. On restart the same outbox row is republished → **duplicate stream entries**.
+
+**Consumers MUST treat `envelope.eventId` as the idempotency key** and dedupe before side effects. Outbox cannot insert two rows with the same `event_id` (`UNIQUE`).
+
