@@ -3213,6 +3213,46 @@ export class MemoryStorage implements IStorage {
     const claimedAt = new Date();
     for (const r of candidates) {
       this.outboxLockedIds.add(r.id);
+      r.claimedAt = claimedAt;
+    }
+    return candidates.map((r) => ({ ...r }));
+  }
+
+  async markOutboxPublished(ids: number[], publishedAt: Date): Promise<void> {
+    for (const id of ids) {
+      const row = this.outboxEventsList.find((r) => r.id === id);
+      if (row) {
+        row.publishedAt = publishedAt;
+        row.claimedAt = null;
+      }
+      this.outboxLockedIds.delete(id);
+    }
+  }
+
+  async recordOutboxPublishFailure(id: number, error: string): Promise<void> {
+    const row = this.outboxEventsList.find((r) => r.id === id);
+    if (row) {
+      row.attemptCount += 1;
+      row.lastError = error.slice(0, 2000);
+      row.claimedAt = null;
+    }
+    this.outboxLockedIds.delete(id);
+  }
+
+  async processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }> {
+    const rows = await this.claimUnpublishedOutboxEvents(opts);
+    let published = 0;
+    let failed = 0;
+    const now = new Date();
+
+    for (const row of rows) {
+      try {
+        const result = await handler(row);
+        if (result === "published") {
+          await this.markOutboxPublished([row.id], now);
 }
 
 export function createStorage(): IStorage {
