@@ -400,6 +400,12 @@ export function outboxClaimLeaseMs(): number {
 }
 
 function outboxClaimEligibleWhere(maxAttempts: number) {
+  const leaseCutoff = new Date(Date.now() - outboxClaimLeaseMs());
+  return and(
+    isNull(outboxEvents.publishedAt),
+    lt(outboxEvents.attemptCount, maxAttempts),
+    or(isNull(outboxEvents.claimedAt), lt(outboxEvents.claimedAt, leaseCutoff)),
+  );
 }
 
 function percentile(values: number[], pct: number): number | null {
@@ -1420,16 +1426,30 @@ export class DatabaseStorage implements IStorage {
     let deduped = 0;
 
     for (const e of events) {
-      const [existing] = await database
-        .select({ id: tabletEvents.id })
-        .from(tabletEvents)
-        .where(eq(tabletEvents.clientEventId, e.clientEventId))
-        .limit(1);
-      if (existing) {
-        deduped += 1;
-        continue;
-      }
-      await database.insert(tabletEvents).values({
+      const result = await database.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: tabletEvents.id })
+          .from(tabletEvents)
+          .where(eq(tabletEvents.clientEventId, e.clientEventId))
+          .limit(1);
+        if (existing) {
+          return "deduped" as const;
+        }
+        const [row] = await tx
+          .insert(tabletEvents)
+          .values({
+            childId,
+            clientEventId: e.clientEventId,
+            eventType: e.eventType as TabletEvent["eventType"],
+            payload: e.payload as Record<string, unknown>,
+            occurredAt: e.occurredAt as unknown as Date,
+          })
+          .returning();
+        if (row.eventType === "communication_tap") {
+          const { insert } = buildCommunicationTapOutbox(row);
+          await tx.insert(outboxEvents).values(insert);
+        }
+        return "accepted" as const;
         childId,
         clientEventId: e.clientEventId,
         eventType: e.eventType as TabletEvent["eventType"],
