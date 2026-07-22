@@ -118,3 +118,24 @@ describe("MemoryStorage transactional outbox", () => {
         }),
       ).rejects.toThrow(/simulated outbox failure/);
       expect(await storage.listBehaviorEvents(1)).toHaveLength(0);
+      expect(await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 })).toHaveLength(0);
+    } finally {
+      proto.toOutboxRow = original;
+    }
+  });
+
+  it("skips rows at max attempts when claiming", async () => {
+    const storage = new MemoryStorage();
+    const row = await storage.insertOutboxEvent({
+      eventId: randomUUID(),
+      aggregateType: "x",
+      aggregateId: "1",
+      eventType: "behavior_event.created.v1",
+      payload: {},
+      attemptCount: 100,
+    });
+    expect(row.attemptCount).toBe(100);
+    const claimed = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(claimed).toHaveLength(0);
+  });
+});
