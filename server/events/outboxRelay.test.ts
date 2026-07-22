@@ -38,3 +38,43 @@ describe("startOutboxRelay", () => {
       redis,
       intervalMs: 60_000,
       batchSize: 10,
+      maxAttempts: 100,
+    });
+
+    await vi.waitFor(() => expect(xadd).toHaveBeenCalled());
+    await vi.waitFor(async () => {
+      const again = await storage.processUnpublishedOutboxBatch(
+        { limit: 10, maxAttempts: 100 },
+        async () => "published",
+      );
+      expect(again.published + again.failed).toBe(0);
+    });
+
+    expect(xadd.mock.calls[0]?.[0]).toBe("auxel:events");
+    expect(xadd.mock.calls[0]?.[2]).toBe("json");
+    await relay.stop();
+  });
+
+  it("increments attempt_count and last_error when Redis throws", async () => {
+    const storage = new MemoryStorage();
+    const envelope = sampleEnvelope();
+    await storage.insertOutboxEvent({
+      eventId: envelope.eventId,
+      aggregateType: "behavior_event",
+      aggregateId: "1",
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+    });
+
+    const xadd = vi.fn().mockRejectedValue(new Error("redis down"));
+    const redis = { xadd } as unknown as import("ioredis").default;
+    const relay = startOutboxRelay(storage, {
+      redis,
+      intervalMs: 60_000,
+      maxAttempts: 100,
+      batchSize: 10,
+    });
+
+    await vi.waitFor(() => expect(xadd).toHaveBeenCalled());
+    await relay.stop();
+
