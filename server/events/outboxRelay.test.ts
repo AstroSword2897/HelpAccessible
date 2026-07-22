@@ -118,3 +118,37 @@ describe("startOutboxRelay", () => {
       eventId: envelope.eventId,
       aggregateType: "behavior_event",
       aggregateId: "1",
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+    });
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+
+    const xadd = vi.fn().mockImplementation(async () => {
+      await gate;
+      return "1-0";
+    });
+    const redis = { xadd } as unknown as import("ioredis").default;
+    const relay = startOutboxRelay(storage, {
+      redis,
+      intervalMs: 60_000,
+      maxAttempts: 100,
+      batchSize: 10,
+      shutdownMs: 5000,
+    });
+
+    await vi.waitFor(() => expect(xadd).toHaveBeenCalled());
+    const stopPromise = relay.stop();
+    release();
+    await stopPromise;
+  });
+
+  it("no-ops without redis", async () => {
+    const storage = new MemoryStorage();
+    const relay = startOutboxRelay(storage, { redis: null });
+    await expect(relay.stop()).resolves.toBeUndefined();
+  });
+});
