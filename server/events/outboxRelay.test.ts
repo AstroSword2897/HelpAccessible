@@ -78,3 +78,43 @@ describe("startOutboxRelay", () => {
     await vi.waitFor(() => expect(xadd).toHaveBeenCalled());
     await relay.stop();
 
+    const claimed = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(claimed).toHaveLength(1);
+    expect(claimed[0].attemptCount).toBeGreaterThanOrEqual(1);
+    expect(claimed[0].lastError).toMatch(/redis down/);
+    await storage.markOutboxPublished([claimed[0].id], new Date());
+  });
+
+  it("does not claim rows at max attempts", async () => {
+    const storage = new MemoryStorage();
+    const envelope = sampleEnvelope();
+    await storage.insertOutboxEvent({
+      eventId: envelope.eventId,
+      aggregateType: "behavior_event",
+      aggregateId: "1",
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+      attemptCount: 100,
+    });
+
+    const xadd = vi.fn();
+    const redis = { xadd } as unknown as import("ioredis").default;
+    const relay = startOutboxRelay(storage, {
+      redis,
+      intervalMs: 60_000,
+      maxAttempts: 100,
+      batchSize: 10,
+    });
+
+    await new Promise((r) => setTimeout(r, 40));
+    expect(xadd).not.toHaveBeenCalled();
+    await relay.stop();
+  });
+
+  it("stop awaits in-flight batch", async () => {
+    const storage = new MemoryStorage();
+    const envelope = sampleEnvelope();
+    await storage.insertOutboxEvent({
+      eventId: envelope.eventId,
+      aggregateType: "behavior_event",
+      aggregateId: "1",
