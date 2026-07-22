@@ -13,24 +13,25 @@ This repository contains the **React client**, **Express API**, **shared types**
 1. [Why AuXel](#why-auxel)
 2. [Behavioral closed loop (status & roadmap)](#behavioral-closed-loop-status--roadmap)
 3. [What ships in this repo](#what-ships-in-this-repo)
-4. [Architecture at a glance](#architecture-at-a-glance)
-5. [Tech stack](#tech-stack)
-6. [Prerequisites](#prerequisites)
-7. [Quickstart](#quickstart-hosted-postgresql)
-8. [Environment variables (complete reference)](#environment-variables-complete-reference)
-9. [Database & storage](#database--storage)
-10. [Authentication & sessions](#authentication--sessions)
-11. [API behavior & limits](#api-behavior--limits)
-12. [Security](#security)
-13. [Theming & Polka background](#theming--polka-background)
-14. [Branding & logo](#branding--logo)
-15. [Testing](#testing)
-16. [Manual QA & beta](#manual-qa--beta)
-17. [Documentation index](#documentation-index)
-18. [Project structure](#project-structure)
-19. [Common commands](#common-commands)
-20. [Troubleshooting](#troubleshooting)
-21. [Production build & run](#production-build--run)
+4. [Functional components](#functional-components)
+5. [Architecture at a glance](#architecture-at-a-glance)
+6. [Tech stack](#tech-stack)
+7. [Prerequisites](#prerequisites)
+8. [Quickstart](#quickstart-hosted-postgresql)
+9. [Environment variables (complete reference)](#environment-variables-complete-reference)
+10. [Database & storage](#database--storage)
+11. [Authentication & sessions](#authentication--sessions)
+12. [API behavior & limits](#api-behavior--limits)
+13. [Security](#security)
+14. [Theming & Polka background](#theming--polka-background)
+15. [Branding & logo](#branding--logo)
+16. [Testing](#testing)
+17. [Manual QA & beta](#manual-qa--beta)
+18. [Documentation index](#documentation-index)
+19. [Project structure](#project-structure)
+20. [Common commands](#common-commands)
+21. [Troubleshooting](#troubleshooting)
+22. [Production build & run](#production-build--run)
 
 ---
 
@@ -116,10 +117,10 @@ Every behavior endpoint:
 - If not complete (and not on `/welcome`): redirect to `/welcome`.
 - If authenticated but **zero child profiles**: redirect to `/welcome`.
 
-**Prod trust gates** (`server/routes.ts`):
+**Prod trust gates:**
 
-- `ensureTemporaryEmergencyAccount()` runs only when `NODE_ENV !== "production"`.
 - Dashboard “Test Inbox” nav renders only when `import.meta.env.DEV`.
+- Temporary emergency account seeding was removed; do not reintroduce hardcoded credentials.
 
 ---
 
@@ -345,7 +346,7 @@ Contracts defined in `shared/routes.ts`; handlers in `server/routes.ts`; storage
 | **Overview** | `/dashboard` | **“What to do next”** — top 3 recommendations from `useBehaviorRecommendations`, each with “Do this” link to `href`. Also legacy weekly plan from assessment + `session_logs` (separate from rule engine). |
 | **ABC log** | `/dashboard/abc-log` | Create ABC entries; show recommended next steps + stable `patternId` list from patterns API. |
 | **Visit packet** | `/dashboard/visit-packet` | Print/PDF export: assessment snapshot, session logs, ABC pattern summary for clinician handoff. |
-| **Diagnose** | `/dashboard/diagnose` | Prep checklist per child (`localStorage auxel_diagnose_checklist_v1:{childId}`); links to ABC log + visit packet. **Not** wired to recommendations. |
+| **Diagnose** | `/dashboard/diagnose` | Prep checklist per child (`localStorage auxel_diagnose_checklist_v1:{childId}`); assessment snapshot + links to ABC log / visit packet. **Not** wired to recommendations. |
 | **Child tablet** | `/child` | Primary **event producer** for tablet stream. |
 | **Configuration** | `/dashboard/config` | Target for complexity/sensory interventions (`REDUCE_TABLET_COMPLEXITY`, etc.). |
 | **Adaptive explainability** | `/dashboard/adaptive` | Shows adaptive state/audit — parallel track, not recommendation trace. |
@@ -543,19 +544,108 @@ migrations/019_crisis_suppress.sql
 
 ## What ships in this repo
 
-| Surface | Purpose |
-| --------|--------|
-| **Home (`/`)** | Entry, feature overview, auth links, **AppLogo** branding |
-| **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` |
-| **Onboarding** | `/welcome` — enforced until complete |
-| **Dashboard** | `/dashboard` (Overview + **what to do next**), `/dashboard/config`, `/dashboard/analytics`, `/dashboard/diagnose`, `/dashboard/account` |
-| **Behavior loop** | `/dashboard/abc-log`, `/dashboard/visit-packet`; APIs under `/api/behavior-events`, `/api/behavior/recommendations` |
-| **Adaptive / voice** | `/dashboard/adaptive`, `/dashboard/voice-analytics` |
-| **Child tablet** | `/child` — Talk (board packs as native tiles) / Learn / Play; structured **tablet event** ingestion; Mental Health safety tiles → crisis alert; optional server/cloned TTS |
-| **Skill assessment** | `/assessment` — multi-step questionnaire + optional AI summary |
-| **Dev only** | `/dashboard/test-inbox` (when `import.meta.env.DEV`) |
+| Surface | Route(s) | Purpose |
+| --------|----------|---------|
+| **Home** | `/` | Marketing/entry, branding, auth CTAs |
+| **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` | Caregiver account create/sign-in and password recovery |
+| **Onboarding** | `/welcome` | First-run child profile + consent; blocked until complete |
+| **Child tablet** | `/child` | AAC Talk / Learn / Play; events + optional cloned TTS |
+| **Skill assessment** | `/assessment` | Six-domain ABA questionnaire → support tier + complexity |
+| **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
+| **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child clinical summary |
+| **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
 
-Protected routes use **`ProtectedRoute`** and redirect to `/login` when unauthenticated (and to `/welcome` when onboarding incomplete).
+Protected routes use **`ProtectedRoute`**: unauthenticated → `/login`; caregiver onboarding incomplete or no child → `/welcome`; therapists are routed to `/dashboard/therapist`.
+
+For a deeper module-by-module contract (inputs/outputs/owns), see **[ARCHITECTURE.md — Component Registry](./ARCHITECTURE.md#component-registry)**.
+
+---
+
+## Functional components
+
+AuXel is organized around **three user roles** (caregiver, child, therapist) plus shared backend services. This section describes what each functional area does in product terms—not every file.
+
+### How people use the product
+
+```
+Caregiver signup → /welcome (name child, consent)
+    → /assessment (optional but recommended)
+    → /dashboard/config (board packs, theme, voice enroll)
+    → Launch Tablet (/child) for daily AAC use
+    → /dashboard (recommendations, SOS) + /dashboard/abc-log
+    → optional invite → therapist reads /dashboard/therapist
+```
+
+### Child experience
+
+| Component | What it does | Key files |
+|-----------|--------------|-----------|
+| **Child Tablet** | Full-screen AAC surface with **Talk** (board packs as native tiles), **Learn** (prompted lessons), and **Play** (recognition game). Emits `tablet_events` / session logs; Mental Health **safety tiles** send a child safety signal to crisis APIs. Speak uses enrolled **cloned voice** when available, else browser TTS. | `client/src/pages/child/ChildTablet.tsx` |
+| **AAC board packs** | Frequency-grouped packs (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet). Tile taps speak and log `communication_tap` with `boardId`/`tileId`/`kind` validated server-side. Alphabet buffers silently until Message Bar Speak. | `shared/communicationBoards/`, `client/src/components/child/BoardPicker.tsx`, `BoardTileGrid.tsx`, `MessageBar.tsx`, `PainScaleComposer.tsx` |
+| **Pronunciation feedback** | After Speak, caregiver/child can confirm or fix how a phrase should sound; fixes feed pronunciation overrides. | `PronunciationFeedback.tsx`, `shared/pronunciation/` |
+
+### Caregiver dashboard
+
+| Component | Route | What it does |
+|-----------|-------|--------------|
+| **Overview** | `/dashboard` | Landing KPIs, charts, learner-journey next steps, ranked **behavior recommendations** (Add to care plan / Done), and **crisis banner** + caregiver SOS. |
+| **Configuration** | `/dashboard/config` | Edit child profile: theme (playful/calm), complexity, sensory prefs, **enabled board packs**, voice consent + **enrollment wizard**, TTS mode/tone, pronunciation overrides, assessment hooks. |
+| **Logs** | `/dashboard/analytics` | Paginated session-log table (communication, lesson, game) for the active child. |
+| **ABC Log** | `/dashboard/abc-log` | Quick Antecedent–Behavior–Consequence entries with severity/tags; surfaces detected patterns and recommended interventions. |
+| **Visit Packet** | `/dashboard/visit-packet` | Printable clinician handoff: profile, assessment (+ optional AI summary), recent logs, ABC pattern summary. |
+| **Diagnose** | `/dashboard/diagnose` | **Not a diagnostic tool.** Visit-prep hub: assessment snapshot + per-child checklist (localStorage) and clear clinical disclaimers. |
+| **Adaptive Explainability** | `/dashboard/adaptive` | Read-only view of adaptive engine state: cognitive load, UI contract, policy trace, recent adaptive events. |
+| **Voice Analytics** | `/dashboard/voice-analytics` | Privacy-safe TTS telemetry (success/fallback, latency to first audio, provider split). No raw speech text/audio. |
+| **Account** | `/dashboard/account` | Display name, password change (shared password policy), add child profiles, **invite therapist by email**, sign out. |
+| **Crisis Banner** | (Overview) | Color-coded open crisis events with Acknowledge / Escalate / Resolve; polls crisis APIs. |
+
+Dashboard chrome (sidebar, Launch Tablet, mobile nav) lives in `client/src/components/layout/DashboardLayout.tsx`.
+
+### Skill assessment
+
+| Piece | Detail |
+|-------|--------|
+| **Page** | `/assessment` — multi-step caregiver questionnaire across **6 ABA-aligned domains** |
+| **Outputs** | Support tier, recommended complexity, persisted `skill_assessments`; optional LLM narrative when `OPENAI_API_KEY` is set (else deterministic summary) |
+| **Downstream** | Informs Learn/Play difficulty, Configuration complexity, Diagnose prep, Visit Packet |
+| **Files** | `client/src/pages/assessment/SkillAssessment.tsx`, hooks in `use-skill-assessment` |
+
+### Auth, onboarding & account security
+
+| Component | What it does |
+|-----------|--------------|
+| **Login / Signup** | Cookie session (`auxel_session`); optional reCAPTCHA v3 + v2; password policy from `shared/passwordPolicy.ts` (12+, max 128, ≥3 of 4 character classes) |
+| **Password recovery** | OTP/email flow (`/forgot-password`) and link-based reset (`/reset-password`); reset invalidates all sessions |
+| **Onboarding** | `/welcome` creates/names the first child and sets `auxel_onboarding_complete_v1` |
+| **Hashing** | **Argon2id** via `server/security/password.ts` (legacy scrypt still verifies during migration) |
+
+### Therapist & crisis (Phase 4)
+
+| Component | What it does |
+|-----------|--------------|
+| **Therapist invite** | Caregiver invites from Account; invitee accepts at `/dashboard/therapist/accept` and lands on a **read-only** therapist dashboard |
+| **Therapist dashboard** | Linked children: adherence, patterns, care plan summary, clinical-packet JSON export |
+| **Crisis engine** | Pattern thresholds, recommendation neglect, caregiver SOS, **child safety signals** from Mental Health tiles → email/in-app alerts (`server/crisisEngine.ts`, `server/registerPhase4Routes.ts`) |
+
+### Voice cloning pipeline
+
+| Layer | Role |
+|-------|------|
+| **Enrollment wizard** | Multi-clip capture in Configuration; clips converted to **WAV** client-side before upload |
+| **API proxy** | Express routes enroll/speak/stream/warmup to the voice microservice |
+| **Voice service** | FastAPI + Coqui XTTS (`voice-service/`); soundfile-based loaders avoid system FFmpeg/torchcodec |
+| **Fallback** | Browser Web Speech if service down or child not enrolled |
+| **Docs** | [docs/VOICE.md](./docs/VOICE.md), [docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md) |
+
+### Backend & shared platforms (not separate UIs)
+
+| Area | Responsibility |
+|------|----------------|
+| **Express API** | Auth, children, tablet/behavior events, recommendations, care plan, crisis, voice proxy, pronunciation |
+| **Storage** | Postgres via Drizzle, or in-memory for local/tests; object store for voice samples / mail MIME |
+| **Behavior engine** | Pattern detection → intervention map → recommendations → care-plan apply / completion / outcomes (`shared/behavior/`) |
+| **Adaptive engine** | Parallel sensory/UI adaptation track (`server/adaptiveEngine.ts`) — complementary to behavior recommendations |
+| **Health probes** | `GET /health` on Node; optional voice `/health`; repo script `./healthcheck.sh` for LB/container checks |
 
 ---
 
@@ -569,7 +659,7 @@ Browser (React + Vite)
         → optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS (enroll / speak / stream)
 ```
 
-Module-by-module contracts live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+Module-by-module contracts (inputs, outputs, ownership boundaries) live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 
 ---
 
@@ -582,7 +672,7 @@ Module-by-module contracts live in **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
 | **Data** | Drizzle ORM, Postgres; optional in-memory storage for tests / quick start; object store for voice samples |
 | **Voice** | Optional Coqui XTTS v2 FastAPI microservice (`voice-service/`); browser Web Speech fallback |
 | **Auth** | HTTP-only cookie `auxel_session`; runtime sessions use Redis when `REDIS_URL` is set, otherwise DB-backed hashed session tokens |
-| **Passwords** | scrypt-based hashing in `server/auth.ts` |
+| **Passwords** | Argon2id hashing (`server/security/password.ts`); shared policy in `shared/passwordPolicy.ts` |
 | **Tests** | Vitest, MSW (client), scenario tests in `shared/` |
 
 ---
@@ -672,9 +762,11 @@ Optional SQL files under **`migrations/`** for operators who prefer raw migratio
 ## Authentication & sessions
 
 - **Signup / login** create a session; **logout** clears it server-side and clears the cookie.
-- **Forgot password** issues a **one-hour** reset token (hashed in DB); successful reset **invalidates all sessions** for that user.
-- **Account** page: display name, password change, **multiple children** (profiles).
+- **Password policy:** at least **12** characters (max **128**), and at least **3 of 4** classes (lower, upper, digit, special) — see `shared/passwordPolicy.ts`.
+- **Forgot password** issues a short-lived OTP / reset token (hashed in DB); successful reset **invalidates all sessions** for that user.
+- **Account** page: display name, password change, **multiple children** (profiles), therapist invites.
 - **Redis option:** set `REDIS_URL` to move runtime session state out of the relational store while keeping the same browser cookie contract.
+- **HTTP hardening:** `trust proxy`, Helmet headers, and sensitive-field redaction in API response logs (`server/index.ts`).
 
 Cookies: **httpOnly**, **SameSite=lax**, **Secure** when `NODE_ENV=production`.
 
@@ -760,7 +852,7 @@ npm run test:watch
 
 | File | Contents |
 | ---- | -------- |
-| **README.md** (this file) | Project hub |
+| **README.md** (this file) | Project hub, **functional components** guide, setup, env, security ops |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
 | **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
@@ -794,6 +886,7 @@ HelpAccessible/
 │   └── pronunciation/      # Layered prepareSpeakableText + seed exceptions
 ├── voice-service/          # FastAPI + Coqui XTTS (enroll / synthesize / stream / warmup)
 ├── scripts/                # start-voice-service.sh, operator scripts
+├── healthcheck.sh          # Probe Node (+ optional voice) /health for LB/containers
 ├── migrations/             # SQL (incl. 030_pronunciation_overrides)
 ├── test/                   # Vitest setup (MSW, etc.)
 ├── docs/                   # Deep-dive documentation
@@ -809,6 +902,7 @@ HelpAccessible/
 ```bash
 npm run dev        # Dev server + Vite (see package.json for PORT)
 ./scripts/start-voice-service.sh  # Optional Coqui XTTS on :8080
+./healthcheck.sh   # Probe Node /health (and voice when configured)
 npm run check      # TypeScript
 npm test           # Full Vitest suite
 npm run verify:routes  # /health + /api routing regression
