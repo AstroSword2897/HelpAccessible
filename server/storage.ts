@@ -1607,7 +1607,22 @@ export class DatabaseStorage implements IStorage {
     return phase4Db.dbInsertCrisisSignalSnapshot(requireDatabase(), snapshot);
   }
   async insertCrisisEvent(event: InsertCrisisEvent) {
-    return phase4Db.dbInsertCrisisEvent(requireDatabase(), event);
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(crisisEvents)
+        .values({
+          childId: event.childId,
+          triggerType: event.triggerType,
+          severity: event.severity,
+          status: "open",
+          triggerPayload: event.triggerPayload,
+        })
+        .returning();
+      const { insert } = buildCrisisFiredOutbox(row);
+      await tx.insert(outboxEvents).values(insert);
+      return row;
+    });
   }
   async getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType) {
     return phase4Db.dbGetOpenCrisisEvent(requireDatabase(), childId, triggerType);
@@ -1655,6 +1670,29 @@ export class DatabaseStorage implements IStorage {
   }
   async upsertCrisisSuppressionRule(row: Parameters<IStorage["upsertCrisisSuppressionRule"]>[0]) {
     return phase4Db.dbUpsertCrisisSuppressionRule(requireDatabase(), row);
+  }
+
+  async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
+    const database = requireDatabase();
+    const [created] = await database.insert(outboxEvents).values(row).returning();
+    return created;
+  }
+
+  async claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      const selected = await tx
+        .select()
+        .from(outboxEvents)
+        .where(outboxClaimEligibleWhere(opts.maxAttempts))
+        .orderBy(asc(outboxEvents.id))
+        .limit(opts.limit)
+        .for("update", { skipLocked: true });
+
+      const now = new Date();
   }
 }
 
