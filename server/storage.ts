@@ -1693,6 +1693,46 @@ export class DatabaseStorage implements IStorage {
         .for("update", { skipLocked: true });
 
       const now = new Date();
+      const claimed: OutboxEvent[] = [];
+      for (const row of selected) {
+        const [updated] = await tx
+          .update(outboxEvents)
+          .set({ claimedAt: now })
+          .where(eq(outboxEvents.id, row.id))
+          .returning();
+        claimed.push(updated ?? { ...row, claimedAt: now });
+      }
+      return claimed;
+    });
+  }
+
+  async markOutboxPublished(ids: number[], publishedAt: Date): Promise<void> {
+    if (ids.length === 0) return;
+    const database = requireDatabase();
+    await database
+      .update(outboxEvents)
+      .set({ publishedAt, claimedAt: null })
+      .where(sql`${outboxEvents.id} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
+  }
+
+  async recordOutboxPublishFailure(id: number, error: string): Promise<void> {
+    const database = requireDatabase();
+    await database
+      .update(outboxEvents)
+      .set({
+        attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+        lastError: error.slice(0, 2000),
+        claimedAt: null,
+      })
+      .where(eq(outboxEvents.id, id));
+  }
+
+  async processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
   }
 }
 
