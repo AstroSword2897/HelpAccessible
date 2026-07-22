@@ -38,3 +38,38 @@ describe("readGroup / ack", () => {
     ]);
     const xack = vi.fn().mockResolvedValue(0);
     const redis = { xreadgroup, xack } as unknown as import("ioredis").default;
+
+    const messages = await readGroup(redis, { group: "g1", consumer: "c1", blockMs: 1 });
+    expect(xreadgroup.mock.calls[0]).toEqual([
+      "GROUP",
+      "g1",
+      "c1",
+      "COUNT",
+      10,
+      "BLOCK",
+      1,
+      "STREAMS",
+      "auxel:events",
+      ">",
+    ]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0].event.type).toBe("crisis.fired.v1");
+  });
+
+  it("acks poison entries with invalid json", async () => {
+    const xreadgroup = vi.fn().mockResolvedValue([
+      ["auxel:events", [["2-0", ["json", "{not-json"]]]],
+    ]);
+    const xack = vi.fn().mockResolvedValue(1);
+    const redis = { xreadgroup, xack } as unknown as import("ioredis").default;
+    const messages = await readGroup(redis, { group: "g1", consumer: "c1", blockMs: 1 });
+    expect(messages).toHaveLength(0);
+    expect(xack).toHaveBeenCalledWith("auxel:events", "g1", "2-0");
+  });
+
+  it("ack forwards ids", async () => {
+    const xack = vi.fn().mockResolvedValue(2);
+    const redis = { xack } as unknown as import("ioredis").default;
+    await expect(ack(redis, { group: "g1", streamIds: ["1-0", "2-0"] })).resolves.toBe(2);
+  });
+});
