@@ -118,3 +118,9 @@ export async function readGroup(
 
 export async function ack(
   redis: Redis,
+  opts: { group: string; streamIds: string[]; prefix?: string },
+): Promise<number> {
+  if (opts.streamIds.length === 0) return 0;
+  const key = eventsStreamKey(opts.prefix);
+  return redis.xack(key, opts.group, ...opts.streamIds);
+}
