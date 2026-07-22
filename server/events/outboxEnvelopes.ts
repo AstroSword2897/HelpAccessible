@@ -78,3 +78,43 @@ export function buildCommunicationTapOutbox(row: TabletEvent): {
       ...(tileKind !== undefined ? { tileKind } : {}),
       ...(page !== undefined ? { page } : {}),
     },
+  };
+  return {
+    envelope,
+    insert: {
+      eventId,
+      aggregateType: "tablet_event",
+      aggregateId: String(row.id),
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+    },
+  };
+}
+
+export function buildCrisisFiredOutbox(row: CrisisEvent): {
+  envelope: AuxelEvent;
+  insert: InsertOutboxEvent;
+} {
+  const eventId = randomUUID();
+  const envelope: AuxelEvent = {
+    type: "crisis.fired.v1",
+    eventId,
+    occurredAt: occurredAtIso(row.firedAt as Date),
+    childId: row.childId,
+    payload: {
+      crisisEventId: row.id,
+      triggerType: row.triggerType,
+      severity: row.severity,
+      triggerPayload: (row.triggerPayload ?? {}) as Record<string, unknown>,
+    },
+  };
+  return {
+    envelope,
+    insert: {
+      eventId,
+      aggregateType: "crisis_event",
+      aggregateId: String(row.id),
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+    },
+  };
