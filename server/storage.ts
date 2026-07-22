@@ -2795,8 +2795,16 @@ export class MemoryStorage implements IStorage {
         this.tabletEvents.unshift(row);
         if (row.eventType === "communication_tap") {
           const { insert } = buildCommunicationTapOutbox(row);
-      this.tabletEvents.unshift(row);
-      accepted += 1;
+          this.outboxEventsList.push(this.toOutboxRow(insert));
+        }
+        accepted += 1;
+      } catch (err) {
+        this.tabletEvents = snapshot.tablet;
+        this.outboxEventsList = snapshot.outbox;
+        this.nextTabletEventId = snapshot.nextTablet;
+        this.nextOutboxEventId = snapshot.nextOutbox;
+        throw err;
+      }
     }
     return { accepted, deduped };
   }
@@ -2813,23 +2821,19 @@ export class MemoryStorage implements IStorage {
   }
 
   async createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent> {
-    const row: BehaviorEvent = {
-      id: this.nextBehaviorEventId++,
-      childId: event.childId,
-      antecedent: event.antecedent,
-      behavior: event.behavior,
-      consequence: event.consequence,
-      severity: (event.severity as any) ?? "medium",
-      contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
-      notes: (event.notes as any) ?? null,
-      durationMs: (event as any).durationMs ?? null,
-      endedAt: (event as any).endedAt ?? null,
-      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
-      personFamiliarity: (event as any).personFamiliarity ?? "known",
-      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
-      occurredAt: event.occurredAt as any,
-      createdAt: new Date(),
+    const snapshot = {
+      behavior: [...this.behaviorEvents],
+      outbox: [...this.outboxEventsList],
+      nextBehavior: this.nextBehaviorEventId,
+      nextOutbox: this.nextOutboxEventId,
     };
+    try {
+      const row: BehaviorEvent = {
+        id: this.nextBehaviorEventId++,
+        childId: event.childId,
+        antecedent: event.antecedent,
+        behavior: event.behavior,
+        consequence: event.consequence,
     this.behaviorEvents.unshift(row);
     return row;
   }
