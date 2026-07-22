@@ -223,11 +223,31 @@ export const api = {
           childId: z.coerce.number().int().positive().optional(),
           limit: z.coerce.number().int().min(1).max(200).default(50),
           offset: z.coerce.number().int().min(0).default(0),
+          /** Inclusive lower bound on createdAt (ISO date/datetime). */
+          since: z.coerce.date().optional(),
+          eventType: z.string().min(1).max(64).optional(),
         })
         .partial()
         .optional(),
       responses: {
         200: z.array(z.custom<typeof sessionLogs.$inferSelect>()),
+      },
+    },
+    dailyCounts: {
+      method: 'GET' as const,
+      path: '/api/session-logs/daily-counts' as const,
+      query: z.object({
+        childId: z.coerce.number().int().positive().optional(),
+        days: z.coerce.number().int().min(1).max(90).default(7),
+        eventType: z.string().min(1).max(64).optional(),
+      }),
+      responses: {
+        200: z.array(
+          z.object({
+            day: z.string(), // YYYY-MM-DD (UTC calendar day)
+            count: z.number().int().nonnegative(),
+          }),
+        ),
       },
     },
     create: {

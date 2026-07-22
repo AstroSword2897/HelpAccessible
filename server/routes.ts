@@ -1152,8 +1152,29 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
     const limit = parsed?.success ? parsed.data?.limit : undefined;
     const offset = parsed?.success ? parsed.data?.offset : undefined;
-    const logs = await storage.getSessionLogs(childId, { limit, offset });
+    const since = parsed?.success ? parsed.data?.since : undefined;
+    const eventType = parsed?.success ? parsed.data?.eventType : undefined;
+    const logs = await storage.getSessionLogs(childId, { limit, offset, since, eventType });
     res.json(logs);
+  });
+
+  app.get(api.sessionLogs.dailyCounts.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.sessionLogs.dailyCounts.query.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const childId = await resolveRequestedChildId(req, parsed.data.childId);
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+    const days = parsed.data.days;
+    const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+    const counts = await storage.countSessionLogsByDay(childId, {
+      since,
+      eventType: parsed.data.eventType,
+    });
+    res.json(counts);
   });
 
   app.post(api.sessionLogs.create.path, async (req, res) => {

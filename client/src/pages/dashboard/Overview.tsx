@@ -1,5 +1,5 @@
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { useSessionLogs } from "@/hooks/use-session-logs";
+import { useSessionLogs, useSessionLogDailyCounts } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
@@ -34,7 +34,18 @@ import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 
 export default function Overview() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
-  const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId });
+  const sevenDaysAgo = subDays(new Date(), 6);
+  sevenDaysAgo.setHours(0, 0, 0, 0);
+  const { data: logs, isLoading: logsLoading } = useSessionLogs({
+    childId: activeChildId,
+    limit: 200,
+    since: sevenDaysAgo,
+  });
+  const { data: dailyCommCounts } = useSessionLogDailyCounts({
+    childId: activeChildId,
+    days: 7,
+    eventType: "communication",
+  });
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
@@ -60,16 +71,28 @@ export default function Overview() {
   // Data processing for charts
   const communicationLogs = logs?.filter(l => l.eventType === 'communication') || [];
   const promptLogs = logs?.filter(l => l.eventType === 'prompt_started' || l.eventType === 'prompt_response') || [];
-  
-  // Last 7 days chart data
+
+  // Prefer SQL daily aggregates when available; otherwise bucket the expanded log page
+  // (default list limit 50 was truncating busy recent days off the 7-day chart).
+  const countByDay = new Map((dailyCommCounts || []).map((r) => [r.day, r.count]));
+  const useDailyAgg = (dailyCommCounts?.length ?? 0) > 0;
+
   const last7Days = Array.from({ length: 7 }, (_, i) => {
     const d = subDays(new Date(), 6 - i);
-    return format(d, 'MMM dd');
+    return {
+      name: format(d, "MMM dd"),
+      dayKey: format(d, "yyyy-MM-dd"),
+    };
   });
 
-  const chartData = last7Days.map(dayStr => {
-    const count = communicationLogs.filter(l => format(new Date(l.createdAt || Date.now()), 'MMM dd') === dayStr).length;
-    return { name: dayStr, value: count };
+  const chartData = last7Days.map(({ name, dayKey }) => {
+    if (useDailyAgg) {
+      return { name, value: countByDay.get(dayKey) ?? 0 };
+    }
+    const value = communicationLogs.filter(
+      (l) => format(new Date(l.createdAt || Date.now()), "MMM dd") === name,
+    ).length;
+    return { name, value };
   });
 
   // Intent distribution
