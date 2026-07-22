@@ -195,7 +195,14 @@ export interface IStorage {
 
   createSessionLog(log: InsertSessionLog): Promise<SessionLog>;
   getSessionLogs(childId: number, limit?: number, offset?: number): Promise<SessionLog[]>;
-  getSessionLogs(childId: number, options?: { limit?: number; offset?: number }): Promise<SessionLog[]>;
+  getSessionLogs(
+    childId: number,
+    options?: { limit?: number; offset?: number; since?: Date; eventType?: string },
+  ): Promise<SessionLog[]>;
+  countSessionLogsByDay(
+    childId: number,
+    options: { since: Date; eventType?: string },
+  ): Promise<Array<{ day: string; count: number }>>;
 
   createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent>;
   listVoiceUsageEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<VoiceUsageEvent[]>;
@@ -992,7 +999,7 @@ export class DatabaseStorage implements IStorage {
 
   async getSessionLogs(
     childId: number,
-    limitOrOptions?: number | { limit?: number; offset?: number },
+    limitOrOptions?: number | { limit?: number; offset?: number; since?: Date; eventType?: string },
     offsetArg?: number,
   ): Promise<SessionLog[]> {
     const database = requireDatabase();
@@ -1002,13 +1009,43 @@ export class DatabaseStorage implements IStorage {
         : limitOrOptions;
     const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
     const offset = Math.max(0, options?.offset ?? 0);
+    const since = options?.since;
+    const eventType = options?.eventType?.trim() || null;
+
+    const predicates = [eq(sessionLogs.childId, childId)];
+    if (since) predicates.push(gte(sessionLogs.createdAt, since));
+    if (eventType) predicates.push(eq(sessionLogs.eventType, eventType));
+
     return await database
       .select()
       .from(sessionLogs)
-      .where(eq(sessionLogs.childId, childId))
+      .where(and(...predicates))
       .orderBy(desc(sessionLogs.createdAt), desc(sessionLogs.id))
       .limit(limit)
       .offset(offset);
+  }
+
+  async countSessionLogsByDay(
+    childId: number,
+    options: { since: Date; eventType?: string },
+  ): Promise<Array<{ day: string; count: number }>> {
+    const database = requireDatabase();
+    const eventType = options.eventType?.trim() || null;
+    const predicates = [eq(sessionLogs.childId, childId), gte(sessionLogs.createdAt, options.since)];
+    if (eventType) predicates.push(eq(sessionLogs.eventType, eventType));
+
+    // Use ::date for timestamp-without-time-zone columns (session_logs.created_at).
+    const rows = await database
+      .select({
+        day: sql<string>`to_char((${sessionLogs.createdAt})::date, 'YYYY-MM-DD')`,
+        count: sql<number>`count(*)::int`,
+      })
+      .from(sessionLogs)
+      .where(and(...predicates))
+      .groupBy(sql`(${sessionLogs.createdAt})::date`)
+      .orderBy(sql`(${sessionLogs.createdAt})::date`);
+
+    return rows.map((r) => ({ day: String(r.day), count: Number(r.count) || 0 }));
   }
 
   async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
@@ -2183,7 +2220,7 @@ export class MemoryStorage implements IStorage {
 
   async getSessionLogs(
     childId: number,
-    limitOrOptions?: number | { limit?: number; offset?: number },
+    limitOrOptions?: number | { limit?: number; offset?: number; since?: Date; eventType?: string },
     offsetArg?: number,
   ): Promise<SessionLog[]> {
     const options =
@@ -2192,8 +2229,39 @@ export class MemoryStorage implements IStorage {
         : limitOrOptions;
     const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
     const offset = Math.max(0, options?.offset ?? 0);
-    const list = this.sessionLogs.filter((log) => log.childId === childId);
+    const sinceMs = options?.since ? options.since.getTime() : null;
+    const eventType = options?.eventType?.trim() || null;
+    const list = this.sessionLogs.filter((log) => {
+      if (log.childId !== childId) return false;
+      if (eventType && log.eventType !== eventType) return false;
+      if (sinceMs != null) {
+        const t = new Date(log.createdAt as Date).getTime();
+        if (!Number.isFinite(t) || t < sinceMs) return false;
+      }
+      return true;
+    });
     return list.slice(offset, offset + limit);
+  }
+
+  async countSessionLogsByDay(
+    childId: number,
+    options: { since: Date; eventType?: string },
+  ): Promise<Array<{ day: string; count: number }>> {
+    const sinceMs = options.since.getTime();
+    const eventType = options.eventType?.trim() || null;
+    const byDay = new Map<string, number>();
+    for (const log of this.sessionLogs) {
+      if (log.childId !== childId) continue;
+      if (eventType && log.eventType !== eventType) continue;
+      const t = new Date(log.createdAt as Date).getTime();
+      if (!Number.isFinite(t) || t < sinceMs) continue;
+      const d = new Date(t);
+      const day = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}-${String(d.getUTCDate()).padStart(2, "0")}`;
+      byDay.set(day, (byDay.get(day) || 0) + 1);
+    }
+    return Array.from(byDay.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([day, count]) => ({ day, count }));
   }
 
   async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
