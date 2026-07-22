@@ -2834,8 +2834,28 @@ export class MemoryStorage implements IStorage {
         antecedent: event.antecedent,
         behavior: event.behavior,
         consequence: event.consequence,
-    this.behaviorEvents.unshift(row);
-    return row;
+        severity: (event.severity as any) ?? "medium",
+        contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
+        notes: (event.notes as any) ?? null,
+        durationMs: (event as any).durationMs ?? null,
+        endedAt: (event as any).endedAt ?? null,
+        settingFamiliarity: (event as any).settingFamiliarity ?? "known",
+        personFamiliarity: (event as any).personFamiliarity ?? "known",
+        analysisPeriod: (event as any).analysisPeriod ?? "intervention",
+        occurredAt: event.occurredAt as any,
+        createdAt: new Date(),
+      };
+      this.behaviorEvents.unshift(row);
+      const { insert } = buildBehaviorCreatedOutbox(row);
+      this.outboxEventsList.push(this.toOutboxRow(insert));
+      return row;
+    } catch (err) {
+      this.behaviorEvents = snapshot.behavior;
+      this.outboxEventsList = snapshot.outbox;
+      this.nextBehaviorEventId = snapshot.nextBehavior;
+      this.nextOutboxEventId = snapshot.nextOutbox;
+      throw err;
+    }
   }
 
   async listBehaviorEvents(
@@ -2975,17 +2995,11 @@ export class MemoryStorage implements IStorage {
   }
 
   async insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent> {
-    const row: CrisisEvent = {
-      id: this.nextCrisisEventId++,
-      childId: event.childId,
-      triggerType: event.triggerType,
-      severity: event.severity,
-      status: "open",
-      triggerPayload: event.triggerPayload,
-      firedAt: new Date(),
-      acknowledgedAt: null,
-      acknowledgedBy: null,
-      escalatedAt: null,
+    const snapshot = {
+      crisis: [...this.crisisEventsList],
+      outbox: [...this.outboxEventsList],
+      nextCrisis: this.nextCrisisEventId,
+      nextOutbox: this.nextOutboxEventId,
       escalatedBy: null,
       resolvedAt: null,
       resolvedBy: null,
