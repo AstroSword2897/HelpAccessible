@@ -7,6 +7,7 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { storage } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
+import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log } from "./log";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
 import { VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
@@ -16,6 +17,8 @@ export { log };
 declare global {
   // eslint-disable-next-line no-var
   var __auxelCronsStarted: boolean | undefined;
+  // eslint-disable-next-line no-var
+  var __auxelShutdownHandlersRegistered: boolean | undefined;
 }
 
 const app = express();
@@ -200,6 +203,20 @@ app.get("/health", (_req, res) => {
       setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
       }, 5 * 60 * 1000);
+
+      const relay: OutboxRelayHandle = startOutboxRelay(storage);
+      if (!globalThis.__auxelShutdownHandlersRegistered) {
+        globalThis.__auxelShutdownHandlersRegistered = true;
+        const shutdown = async () => {
+          await relay.stop();
+        };
+        process.once("SIGTERM", () => {
+          void shutdown().finally(() => process.exit(0));
+        });
+        process.once("SIGINT", () => {
+          void shutdown().finally(() => process.exit(0));
+        });
+      }
     }
   }
 
