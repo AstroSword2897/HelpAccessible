@@ -854,6 +854,7 @@ npm run test:watch
 | ---- | -------- |
 | **README.md** (this file) | Project hub, **functional components** guide, setup, env, security ops |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
+| **[docs/EVENTS.md](./docs/EVENTS.md)** | Redis Streams domain events, transactional outbox, consumer contracts |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
 | **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
 | **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (MPS/CUDA), enroll latents, ops |
