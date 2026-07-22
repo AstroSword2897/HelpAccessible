@@ -38,3 +38,43 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
     console.log("outbox relay disabled (no REDIS_URL)");
     return { stop: async () => undefined };
   }
+
+  let stopping = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let inFlight: Promise<void> | null = null;
+  let running = false;
+
+  const tick = async () => {
+    if (stopping || running) return;
+    running = true;
+    try {
+      await storage.processUnpublishedOutboxBatch(
+        { limit: batchSize, maxAttempts },
+        async (row) => {
+          const envelope = auxelEventSchema.parse(row.payload);
+          if (row.eventId !== envelope.eventId) {
+            throw new Error(
+              `outbox eventId mismatch: row=${row.eventId} envelope=${envelope.eventId}`,
+            );
+          }
+          await publishEvent(redis, envelope);
+          return "published";
+        },
+      );
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      console.warn("[outbox-relay] batch error", message);
+    } finally {
+      running = false;
+    }
+  };
+
+  const schedule = () => {
+    if (stopping) return;
+    timer = setTimeout(() => {
+      inFlight = tick().finally(() => {
+        inFlight = null;
+        schedule();
+      });
+    }, intervalMs);
+  };
