@@ -78,3 +78,43 @@ export async function readGroup(
 
   for (const [, entries] of raw) {
     for (const [streamId, fields] of entries) {
+      const fieldMap: Record<string, string> = {};
+      for (let i = 0; i < fields.length; i += 2) {
+        fieldMap[fields[i]] = fields[i + 1];
+      }
+      const json = fieldMap.json;
+      if (!json) {
+        console.warn("[events] stream entry missing json field", { streamId });
+        poisonIds.push(streamId);
+        continue;
+      }
+      let parsedJson: unknown;
+      try {
+        parsedJson = JSON.parse(json);
+      } catch {
+        console.warn("[events] invalid json in stream entry", { streamId });
+        poisonIds.push(streamId);
+        continue;
+      }
+      const parsed = safeParseAuxelEvent(parsedJson);
+      if (!parsed.success) {
+        console.warn("[events] envelope schema failed; acking poison", {
+          streamId,
+          issues: parsed.error.issues.slice(0, 3),
+        });
+        poisonIds.push(streamId);
+        continue;
+      }
+      out.push({ streamId, event: parsed.data });
+    }
+  }
+
+  if (poisonIds.length > 0) {
+    await ack(redis, { group: opts.group, streamIds: poisonIds, prefix: opts.prefix });
+  }
+
+  return out;
+}
+
+export async function ack(
+  redis: Redis,
