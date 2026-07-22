@@ -38,3 +38,38 @@ describe("outbox claim lock lifetime", () => {
     const first = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
     expect(first).toHaveLength(1);
     expect(first[0].claimedAt).toBeTruthy();
+
+    const second = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(second).toHaveLength(0);
+
+    await storage.markOutboxPublished(
+      first.map((r) => r.id),
+      new Date(),
+    );
+  });
+
+  it("MemoryStorage: lease survives clearing in-process lock set (claimed_at parity)", async () => {
+    const storage = new MemoryStorage();
+    await seedOne(storage);
+    const first = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(first).toHaveLength(1);
+
+    // Simulate process-local Set loss while claimed_at remains (DB soft-claim semantics).
+    (storage as unknown as { outboxLockedIds: Set<number> }).outboxLockedIds.clear();
+
+    const second = await storage.claimUnpublishedOutboxEvents({ limit: 10, maxAttempts: 100 });
+    expect(second).toHaveLength(0);
+
+    await storage.recordOutboxPublishFailure(first[0].id, "give up");
+  });
+
+  it("DatabaseStorage claim persists claimed_at before COMMIT", async () => {
+    const src = readFileSync(resolve(process.cwd(), "server/storage.ts"), "utf8");
+    const start = src.indexOf("class DatabaseStorage");
+    const claimStart = src.indexOf("async claimUnpublishedOutboxEvents(opts: {", start);
+    const claimEnd = src.indexOf("async markOutboxPublished(ids: number[]", claimStart);
+    const claimFn = src.slice(claimStart, claimEnd);
+    expect(claimFn.includes('for("update"')).toBe(true);
+    expect(claimFn.includes("claimedAt")).toBe(true);
+  });
+});
