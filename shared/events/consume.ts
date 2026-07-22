@@ -38,3 +38,43 @@ export type ReadGroupOpts = {
   blockMs?: number;
   prefix?: string;
 };
+
+export type ReadGroupMessage = {
+  streamId: string;
+  event: AuxelEvent;
+};
+
+type StreamRaw = [string, [string, string[]][]];
+
+/**
+ * XREADGROUP … STREAMS key >
+ * Invalid JSON / schema failures: warn + XACK (avoid unbounded PEL growth).
+ */
+export async function readGroup(
+  redis: Redis,
+  opts: ReadGroupOpts,
+): Promise<ReadGroupMessage[]> {
+  const key = eventsStreamKey(opts.prefix);
+  const count = opts.count ?? 10;
+  const blockMs = opts.blockMs ?? 2000;
+
+  const raw = (await redis.xreadgroup(
+    "GROUP",
+    opts.group,
+    opts.consumer,
+    "COUNT",
+    count,
+    "BLOCK",
+    blockMs,
+    "STREAMS",
+    key,
+    ">",
+  )) as StreamRaw[] | null;
+
+  if (!raw || raw.length === 0) return [];
+
+  const out: ReadGroupMessage[] = [];
+  const poisonIds: string[] = [];
+
+  for (const [, entries] of raw) {
+    for (const [streamId, fields] of entries) {
