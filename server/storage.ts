@@ -3253,6 +3253,20 @@ export class MemoryStorage implements IStorage {
         const result = await handler(row);
         if (result === "published") {
           await this.markOutboxPublished([row.id], now);
+          published += 1;
+        } else {
+          await this.recordOutboxPublishFailure(row.id, "handler returned failed");
+          failed += 1;
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await this.recordOutboxPublishFailure(row.id, message);
+        failed += 1;
+      }
+    }
+
+    return { published, failed };
+  }
 }
 
 export function createStorage(): IStorage {
