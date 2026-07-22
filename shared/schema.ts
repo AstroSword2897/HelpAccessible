@@ -10,6 +10,7 @@ import {
   index,
   uniqueIndex,
   check,
+  uuid,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -1028,6 +1029,45 @@ export const insertBehaviorEventSchema = createInsertSchema(behaviorEvents).omit
 
 export type BehaviorEvent = typeof behaviorEvents.$inferSelect;
 export type InsertBehaviorEvent = z.infer<typeof insertBehaviorEventSchema>;
+
+/** Transactional outbox for Redis Streams relay (domain write + outbox commit together). */
+export const outboxEvents = pgTable(
+  "outbox_events",
+  {
+    id: serial("id").primaryKey(),
+    eventId: uuid("event_id").notNull(),
+    aggregateType: text("aggregate_type").notNull(),
+    aggregateId: text("aggregate_id").notNull(),
+    eventType: text("event_type").notNull(),
+    /** Full AuxelEvent envelope JSON. */
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    publishedAt: timestamp("published_at", { withTimezone: true, mode: "date" }),
+    /** Soft-claim lease timestamp; cleared on publish/fail. Stale after OUTBOX_CLAIM_LEASE_MS. */
+    claimedAt: timestamp("claimed_at", { withTimezone: true, mode: "date" }),
+    attemptCount: integer("attempt_count").notNull().default(0),
+    lastError: text("last_error"),
+  },
+  (t) => ({
+    outboxEventsEventIdUnique: uniqueIndex("outbox_events_event_id_unique").on(t.eventId),
+    outboxEventsUnpublishedIdx: index("idx_outbox_events_unpublished").on(t.id),
+    outboxEventsAggregateIdx: index("idx_outbox_events_aggregate").on(t.aggregateType, t.aggregateId),
+    outboxEventsClaimedAtIdx: index("idx_outbox_events_claimed_at").on(t.claimedAt),
+  }),
+);
+
+export type OutboxEvent = typeof outboxEvents.$inferSelect;
+export type InsertOutboxEvent = {
+  eventId: string;
+  aggregateType: string;
+  aggregateId: string;
+  eventType: string;
+  payload: Record<string, unknown>;
+  publishedAt?: Date | null;
+  claimedAt?: Date | null;
+  attemptCount?: number;
+  lastError?: string | null;
+};
 
 export const skillDomainSchema = z.enum([
   "communication",

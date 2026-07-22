@@ -97,14 +97,21 @@ import {
   type UpdateChildProfileRequest,
   type AssessmentDomainScores,
   type CommunicationBoardSettings,
+  type OutboxEvent,
+  type InsertOutboxEvent,
+  outboxEvents,
 } from "@shared/schema";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, desc, eq, gte, isNull, sql } from "drizzle-orm";
-import { lt } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import { hashToken } from "./security/token";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import * as phase4Db from "./phase4StorageCore";
+import {
+  buildBehaviorCreatedOutbox,
+  buildCommunicationTapOutbox,
+  buildCrisisFiredOutbox,
+} from "./events/outboxEnvelopes";
 
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
@@ -356,6 +363,24 @@ export interface IStorage {
     suppressedUntil: Date;
     createdByEvent?: number;
   }): Promise<void>;
+
+  insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent>;
+  /**
+   * Soft-claims unpublished rows for the caller.
+   * DatabaseStorage persists `claimed_at` (lease) so the claim survives transaction commit;
+   * MemoryStorage uses an in-process lock set with the same lease filter.
+   * Prefer `processUnpublishedOutboxBatch` for relay-style claim→publish→mark in one txn.
+   */
+  claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]>;
+  markOutboxPublished(ids: number[], publishedAt: Date): Promise<void>;
+  recordOutboxPublishFailure(id: number, error: string): Promise<void>;
+  processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }>;
 }
 
 function requireDatabase() {
@@ -364,6 +389,23 @@ function requireDatabase() {
   }
 
   return db;
+}
+
+/** Soft-claim lease window for claimUnpublishedOutboxEvents (default 30s). */
+export function outboxClaimLeaseMs(): number {
+  const raw = process.env.OUTBOX_CLAIM_LEASE_MS?.trim();
+  if (!raw) return 30_000;
+  const n = Number.parseInt(raw, 10);
+  return Number.isFinite(n) && n > 0 ? n : 30_000;
+}
+
+function outboxClaimEligibleWhere(maxAttempts: number) {
+  const leaseCutoff = new Date(Date.now() - outboxClaimLeaseMs());
+  return and(
+    isNull(outboxEvents.publishedAt),
+    lt(outboxEvents.attemptCount, maxAttempts),
+    or(isNull(outboxEvents.claimedAt), lt(outboxEvents.claimedAt, leaseCutoff)),
+  );
 }
 
 function percentile(values: number[], pct: number): number | null {
@@ -1384,23 +1426,33 @@ export class DatabaseStorage implements IStorage {
     let deduped = 0;
 
     for (const e of events) {
-      const [existing] = await database
-        .select({ id: tabletEvents.id })
-        .from(tabletEvents)
-        .where(eq(tabletEvents.clientEventId, e.clientEventId))
-        .limit(1);
-      if (existing) {
-        deduped += 1;
-        continue;
-      }
-      await database.insert(tabletEvents).values({
-        childId,
-        clientEventId: e.clientEventId,
-        eventType: e.eventType as TabletEvent["eventType"],
-        payload: e.payload as Record<string, unknown>,
-        occurredAt: e.occurredAt as unknown as Date,
+      const result = await database.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: tabletEvents.id })
+          .from(tabletEvents)
+          .where(eq(tabletEvents.clientEventId, e.clientEventId))
+          .limit(1);
+        if (existing) {
+          return "deduped" as const;
+        }
+        const [row] = await tx
+          .insert(tabletEvents)
+          .values({
+            childId,
+            clientEventId: e.clientEventId,
+            eventType: e.eventType as TabletEvent["eventType"],
+            payload: e.payload as Record<string, unknown>,
+            occurredAt: e.occurredAt as unknown as Date,
+          })
+          .returning();
+        if (row.eventType === "communication_tap") {
+          const { insert } = buildCommunicationTapOutbox(row);
+          await tx.insert(outboxEvents).values(insert);
+        }
+        return "accepted" as const;
       });
-      accepted += 1;
+      if (result === "deduped") deduped += 1;
+      else accepted += 1;
     }
 
     return { accepted, deduped };
@@ -1435,20 +1487,24 @@ export class DatabaseStorage implements IStorage {
         ? Array.from(event.contextTags as ArrayLike<unknown>, (t) => String(t))
         : [],
     );
-    const [row] = await database
-      .insert(behaviorEvents)
-      .values({
-        childId: event.childId,
-        antecedent: event.antecedent,
-        behavior: event.behavior,
-        consequence: event.consequence,
-        severity: (event.severity as BehaviorEvent["severity"]) ?? "medium",
-        contextTags,
-        notes: event.notes ?? null,
-        occurredAt: event.occurredAt as unknown as Date,
-      })
-      .returning();
-    return row;
+    return await database.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(behaviorEvents)
+        .values({
+          childId: event.childId,
+          antecedent: event.antecedent,
+          behavior: event.behavior,
+          consequence: event.consequence,
+          severity: (event.severity as BehaviorEvent["severity"]) ?? "medium",
+          contextTags,
+          notes: event.notes ?? null,
+          occurredAt: event.occurredAt as unknown as Date,
+        })
+        .returning();
+      const { insert } = buildBehaviorCreatedOutbox(row);
+      await tx.insert(outboxEvents).values(insert);
+      return row;
+    });
   }
 
   async listBehaviorEvents(
@@ -1551,7 +1607,22 @@ export class DatabaseStorage implements IStorage {
     return phase4Db.dbInsertCrisisSignalSnapshot(requireDatabase(), snapshot);
   }
   async insertCrisisEvent(event: InsertCrisisEvent) {
-    return phase4Db.dbInsertCrisisEvent(requireDatabase(), event);
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      const [row] = await tx
+        .insert(crisisEvents)
+        .values({
+          childId: event.childId,
+          triggerType: event.triggerType,
+          severity: event.severity,
+          status: "open",
+          triggerPayload: event.triggerPayload,
+        })
+        .returning();
+      const { insert } = buildCrisisFiredOutbox(row);
+      await tx.insert(outboxEvents).values(insert);
+      return row;
+    });
   }
   async getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType) {
     return phase4Db.dbGetOpenCrisisEvent(requireDatabase(), childId, triggerType);
@@ -1599,6 +1670,120 @@ export class DatabaseStorage implements IStorage {
   }
   async upsertCrisisSuppressionRule(row: Parameters<IStorage["upsertCrisisSuppressionRule"]>[0]) {
     return phase4Db.dbUpsertCrisisSuppressionRule(requireDatabase(), row);
+  }
+
+  async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
+    const database = requireDatabase();
+    const [created] = await database.insert(outboxEvents).values(row).returning();
+    return created;
+  }
+
+  async claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      const selected = await tx
+        .select()
+        .from(outboxEvents)
+        .where(outboxClaimEligibleWhere(opts.maxAttempts))
+        .orderBy(asc(outboxEvents.id))
+        .limit(opts.limit)
+        .for("update", { skipLocked: true });
+
+      const now = new Date();
+      const claimed: OutboxEvent[] = [];
+      for (const row of selected) {
+        const [updated] = await tx
+          .update(outboxEvents)
+          .set({ claimedAt: now })
+          .where(eq(outboxEvents.id, row.id))
+          .returning();
+        claimed.push(updated ?? { ...row, claimedAt: now });
+      }
+      return claimed;
+    });
+  }
+
+  async markOutboxPublished(ids: number[], publishedAt: Date): Promise<void> {
+    if (ids.length === 0) return;
+    const database = requireDatabase();
+    await database
+      .update(outboxEvents)
+      .set({ publishedAt, claimedAt: null })
+      .where(sql`${outboxEvents.id} IN (${sql.join(ids.map((id) => sql`${id}`), sql`, `)})`);
+  }
+
+  async recordOutboxPublishFailure(id: number, error: string): Promise<void> {
+    const database = requireDatabase();
+    await database
+      .update(outboxEvents)
+      .set({
+        attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+        lastError: error.slice(0, 2000),
+        claimedAt: null,
+      })
+      .where(eq(outboxEvents.id, id));
+  }
+
+  async processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }> {
+    const database = requireDatabase();
+    return await database.transaction(async (tx) => {
+      const rows = await tx
+        .select()
+        .from(outboxEvents)
+        .where(outboxClaimEligibleWhere(opts.maxAttempts))
+        .orderBy(asc(outboxEvents.id))
+        .limit(opts.limit)
+        .for("update", { skipLocked: true });
+
+      let published = 0;
+      let failed = 0;
+      const now = new Date();
+
+      for (const row of rows) {
+        let result: "published" | "failed";
+        try {
+          result = await handler(row);
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          await tx
+            .update(outboxEvents)
+            .set({
+              attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+              lastError: message.slice(0, 2000),
+              claimedAt: null,
+            })
+            .where(eq(outboxEvents.id, row.id));
+          failed += 1;
+          continue;
+        }
+
+        if (result === "published") {
+          await tx
+            .update(outboxEvents)
+            .set({ publishedAt: now, lastError: null, claimedAt: null })
+            .where(eq(outboxEvents.id, row.id));
+          published += 1;
+        } else {
+          await tx
+            .update(outboxEvents)
+            .set({
+              attemptCount: sql`${outboxEvents.attemptCount} + 1`,
+              lastError: "handler returned failed",
+              claimedAt: null,
+            })
+            .where(eq(outboxEvents.id, row.id));
+          failed += 1;
+        }
+      }
+
+      return { published, failed };
+    });
   }
 }
 
@@ -1688,6 +1873,9 @@ export class MemoryStorage implements IStorage {
   private nextTabletEventId = 1;
   private behaviorEvents: BehaviorEvent[] = [];
   private nextBehaviorEventId = 1;
+  private outboxEventsList: OutboxEvent[] = [];
+  private nextOutboxEventId = 1;
+  private outboxLockedIds = new Set<number>();
   /** tokenHash -> { id, userId, expiresAt } */
   private passwordResets = new Map<
     string,
@@ -2588,17 +2776,35 @@ export class MemoryStorage implements IStorage {
         deduped += 1;
         continue;
       }
-      const row: TabletEvent = {
-        id: this.nextTabletEventId++,
-        childId,
-        clientEventId: e.clientEventId,
-        eventType: e.eventType as any,
-        payload: e.payload as any,
-        occurredAt: e.occurredAt as any,
-        receivedAt: new Date(),
+      const snapshot = {
+        tablet: [...this.tabletEvents],
+        outbox: [...this.outboxEventsList],
+        nextTablet: this.nextTabletEventId,
+        nextOutbox: this.nextOutboxEventId,
       };
-      this.tabletEvents.unshift(row);
-      accepted += 1;
+      try {
+        const row: TabletEvent = {
+          id: this.nextTabletEventId++,
+          childId,
+          clientEventId: e.clientEventId,
+          eventType: e.eventType as any,
+          payload: e.payload as any,
+          occurredAt: e.occurredAt as any,
+          receivedAt: new Date(),
+        };
+        this.tabletEvents.unshift(row);
+        if (row.eventType === "communication_tap") {
+          const { insert } = buildCommunicationTapOutbox(row);
+          this.outboxEventsList.push(this.toOutboxRow(insert));
+        }
+        accepted += 1;
+      } catch (err) {
+        this.tabletEvents = snapshot.tablet;
+        this.outboxEventsList = snapshot.outbox;
+        this.nextTabletEventId = snapshot.nextTablet;
+        this.nextOutboxEventId = snapshot.nextOutbox;
+        throw err;
+      }
     }
     return { accepted, deduped };
   }
@@ -2615,25 +2821,41 @@ export class MemoryStorage implements IStorage {
   }
 
   async createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent> {
-    const row: BehaviorEvent = {
-      id: this.nextBehaviorEventId++,
-      childId: event.childId,
-      antecedent: event.antecedent,
-      behavior: event.behavior,
-      consequence: event.consequence,
-      severity: (event.severity as any) ?? "medium",
-      contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
-      notes: (event.notes as any) ?? null,
-      durationMs: (event as any).durationMs ?? null,
-      endedAt: (event as any).endedAt ?? null,
-      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
-      personFamiliarity: (event as any).personFamiliarity ?? "known",
-      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
-      occurredAt: event.occurredAt as any,
-      createdAt: new Date(),
+    const snapshot = {
+      behavior: [...this.behaviorEvents],
+      outbox: [...this.outboxEventsList],
+      nextBehavior: this.nextBehaviorEventId,
+      nextOutbox: this.nextOutboxEventId,
     };
-    this.behaviorEvents.unshift(row);
-    return row;
+    try {
+      const row: BehaviorEvent = {
+        id: this.nextBehaviorEventId++,
+        childId: event.childId,
+        antecedent: event.antecedent,
+        behavior: event.behavior,
+        consequence: event.consequence,
+        severity: (event.severity as any) ?? "medium",
+        contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
+        notes: (event.notes as any) ?? null,
+        durationMs: (event as any).durationMs ?? null,
+        endedAt: (event as any).endedAt ?? null,
+        settingFamiliarity: (event as any).settingFamiliarity ?? "known",
+        personFamiliarity: (event as any).personFamiliarity ?? "known",
+        analysisPeriod: (event as any).analysisPeriod ?? "intervention",
+        occurredAt: event.occurredAt as any,
+        createdAt: new Date(),
+      };
+      this.behaviorEvents.unshift(row);
+      const { insert } = buildBehaviorCreatedOutbox(row);
+      this.outboxEventsList.push(this.toOutboxRow(insert));
+      return row;
+    } catch (err) {
+      this.behaviorEvents = snapshot.behavior;
+      this.outboxEventsList = snapshot.outbox;
+      this.nextBehaviorEventId = snapshot.nextBehavior;
+      this.nextOutboxEventId = snapshot.nextOutbox;
+      throw err;
+    }
   }
 
   async listBehaviorEvents(
@@ -2773,24 +2995,40 @@ export class MemoryStorage implements IStorage {
   }
 
   async insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent> {
-    const row: CrisisEvent = {
-      id: this.nextCrisisEventId++,
-      childId: event.childId,
-      triggerType: event.triggerType,
-      severity: event.severity,
-      status: "open",
-      triggerPayload: event.triggerPayload,
-      firedAt: new Date(),
-      acknowledgedAt: null,
-      acknowledgedBy: null,
-      escalatedAt: null,
-      escalatedBy: null,
-      resolvedAt: null,
-      resolvedBy: null,
-      resolutionNote: null,
+    const snapshot = {
+      crisis: [...this.crisisEventsList],
+      outbox: [...this.outboxEventsList],
+      nextCrisis: this.nextCrisisEventId,
+      nextOutbox: this.nextOutboxEventId,
     };
-    this.crisisEventsList.push(row);
-    return row;
+    try {
+      const row: CrisisEvent = {
+        id: this.nextCrisisEventId++,
+        childId: event.childId,
+        triggerType: event.triggerType,
+        severity: event.severity,
+        status: "open",
+        triggerPayload: event.triggerPayload,
+        firedAt: new Date(),
+        acknowledgedAt: null,
+        acknowledgedBy: null,
+        escalatedAt: null,
+        escalatedBy: null,
+        resolvedAt: null,
+        resolvedBy: null,
+        resolutionNote: null,
+      };
+      this.crisisEventsList.push(row);
+      const { insert } = buildCrisisFiredOutbox(row);
+      this.outboxEventsList.push(this.toOutboxRow(insert));
+      return row;
+    } catch (err) {
+      this.crisisEventsList = snapshot.crisis;
+      this.outboxEventsList = snapshot.outbox;
+      this.nextCrisisEventId = snapshot.nextCrisis;
+      this.nextOutboxEventId = snapshot.nextOutbox;
+      throw err;
+    }
   }
 
   async getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType) {
@@ -2928,6 +3166,106 @@ export class MemoryStorage implements IStorage {
   async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
     const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
     return this.skillSessionLogsList.filter((s) => s.childId === childId).slice(0, limit);
+  }
+
+  private toOutboxRow(insert: InsertOutboxEvent): OutboxEvent {
+    if (this.outboxEventsList.some((r) => r.eventId === insert.eventId)) {
+      throw new Error(`duplicate outbox event_id: ${insert.eventId}`);
+    }
+    const row: OutboxEvent = {
+      id: this.nextOutboxEventId++,
+      eventId: insert.eventId,
+      aggregateType: insert.aggregateType,
+      aggregateId: insert.aggregateId,
+      eventType: insert.eventType,
+      payload: insert.payload,
+      createdAt: new Date(),
+      publishedAt: insert.publishedAt ?? null,
+      claimedAt: insert.claimedAt ?? null,
+      attemptCount: insert.attemptCount ?? 0,
+      lastError: insert.lastError ?? null,
+    };
+    return row;
+  }
+
+  async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
+    const created = this.toOutboxRow(row);
+    this.outboxEventsList.push(created);
+    return created;
+  }
+
+  async claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]> {
+    const leaseMs = outboxClaimLeaseMs();
+    const now = Date.now();
+    const candidates = this.outboxEventsList
+      .filter((r) => {
+        if (r.publishedAt != null) return false;
+        if (r.attemptCount >= opts.maxAttempts) return false;
+        if (this.outboxLockedIds.has(r.id)) return false;
+        if (r.claimedAt != null && now - new Date(r.claimedAt).getTime() < leaseMs) return false;
+        return true;
+      })
+      .sort((a, b) => a.id - b.id)
+      .slice(0, opts.limit);
+    const claimedAt = new Date();
+    for (const r of candidates) {
+      this.outboxLockedIds.add(r.id);
+      r.claimedAt = claimedAt;
+    }
+    return candidates.map((r) => ({ ...r }));
+  }
+
+  async markOutboxPublished(ids: number[], publishedAt: Date): Promise<void> {
+    for (const id of ids) {
+      const row = this.outboxEventsList.find((r) => r.id === id);
+      if (row) {
+        row.publishedAt = publishedAt;
+        row.claimedAt = null;
+      }
+      this.outboxLockedIds.delete(id);
+    }
+  }
+
+  async recordOutboxPublishFailure(id: number, error: string): Promise<void> {
+    const row = this.outboxEventsList.find((r) => r.id === id);
+    if (row) {
+      row.attemptCount += 1;
+      row.lastError = error.slice(0, 2000);
+      row.claimedAt = null;
+    }
+    this.outboxLockedIds.delete(id);
+  }
+
+  async processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }> {
+    const rows = await this.claimUnpublishedOutboxEvents(opts);
+    let published = 0;
+    let failed = 0;
+    const now = new Date();
+
+    for (const row of rows) {
+      try {
+        const result = await handler(row);
+        if (result === "published") {
+          await this.markOutboxPublished([row.id], now);
+          published += 1;
+        } else {
+          await this.recordOutboxPublishFailure(row.id, "handler returned failed");
+          failed += 1;
+        }
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        await this.recordOutboxPublishFailure(row.id, message);
+        failed += 1;
+      }
+    }
+
+    return { published, failed };
   }
 }
 
