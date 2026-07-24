@@ -190,12 +190,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/VoiceAnalytics.tsx`
 
 #### Component: Account Page
-- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email, sign out.
+- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email (with expiry), list/revoke invites, sign out.
 - **Inputs:** `user`, `children`, active `childId`.
-- **Outputs:** Profile/password/children mutations, therapist invite creation.
+- **Outputs:** Profile/password/children mutations; therapist invite create (`expiresInDays` 1–30, default 3); invite revoke.
 - **Owns:** Section form state.
-- **Does not own:** Auth session logic, therapist link lifecycle.
-- **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist endpoints.
+- **Does not own:** Auth session logic; invite token hashing; link enforcement on therapist routes (server).
+- **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist invite endpoints.
 - **Files:** `client/src/pages/dashboard/Account.tsx`
 
 #### Component: Test Inbox Page (dev-only)
@@ -217,7 +217,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/TherapistDashboard.tsx`
 
 #### Component: Therapist Accept Page
-- **Purpose:** Invite-acceptance flow — validates a 48-char token and creates a therapist account.
+- **Purpose:** Invite-acceptance flow — validates a 48-char hex token (24 random bytes), rejects expired invites, and creates/links a therapist account.
 - **Inputs:** `?token=` query param, account fields.
 - **Outputs:** Therapist account creation, redirect to therapist dashboard.
 - **Owns:** Form state, token guard.
@@ -430,13 +430,14 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Higher-level crisis logic, route composition.
 - **Dependencies:** `db`, `shared/schema`.
 - **Files:** `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
+- **Access rules:** `assertTherapistAccessToChild` requires an **active** link. Caregiver revoke: `DELETE /api/therapist/invites/:inviteId` (invite + matching link). Invites use `expiresAt` (`expiresInDays` 1–30, default 3); accept marks late tokens `expired`. **Gap:** no durable audit log of therapist reads.
 
 #### Component: Therapist Auth
 - **Purpose:** Generates and verifies hashed therapist invite tokens.
 - **Inputs:** Raw/stored token.
 - **Outputs:** `generateInviteToken`, `verifyInviteToken`.
-- **Owns:** Invite token hashing.
-- **Does not own:** Invite persistence, link lifecycle.
+- **Owns:** Invite token hashing (`randomBytes(24)` → 48-char hex).
+- **Does not own:** Invite persistence, expiry/revoke lifecycle (routes + storage).
 - **Dependencies:** `crypto`.
 - **Files:** `server/therapistAuth.ts`
 
@@ -1336,7 +1337,7 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
 |---------|----------------|
 | **Session** | Passport local; cookie `auxel_session` (httpOnly, SameSite=lax, Secure in production) |
 | **Caregiver** | Default role; owns children via `child_profiles.userId` |
-| **Therapist** | Created via invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` |
+| **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. No therapist **read** audit log yet. |
 | **IDOR** | `assertOwnsChild` on every caregiver child-scoped route before reads/writes |
 | **Onboarding gate** | `ProtectedRoute` → `/welcome` until `auxel_onboarding_complete_v1` + ≥1 child |
 | **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
