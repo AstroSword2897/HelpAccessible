@@ -118,13 +118,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 
 #### Component: Overview Page
 - **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, and behavior recommendations with "Add to care plan"/"Done"/"Do this" actions.
-- **Inputs:** Active child session logs (default list page), assessment, behavior recommendations, learner journey, outcomes, adaptive state.
+- **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state.
 - **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner.
 - **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
 - **Does not own:** Recommendation ranking, crisis detection, durable analytics aggregates.
-- **Dependencies:** `use-session-logs`, `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
+- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
 - **Files:** `client/src/pages/dashboard/Overview.tsx`
-- **Known limit:** The 7-day Communication Frequency chart currently buckets the latest session-log page (default `limit: 50`, newest-first). A busy day can fill that page and make earlier days look empty even though older rows remain in Postgres — not a delete path.
+- **Chart behavior:** The 7-day Communication Frequency chart prefers SQL daily aggregates (`useSessionLogDailyCounts`). If aggregates are unavailable it falls back to bucketing the expanded 7-day log page (`limit: 200`, `since` = start of window) — not the default 50-row newest-only list. (Historical bug fixed in `a4c2d04`.)
 
 #### Component: ABC Log Page
 - **Purpose:** Antecedent–Behavior–Consequence quick-log form; shows recent entries, detected patterns, and recommended interventions.
