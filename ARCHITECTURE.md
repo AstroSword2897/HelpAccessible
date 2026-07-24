@@ -752,7 +752,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### AAC Board Registry — `shared/communicationBoards/*`
 1. **Why:** Be the single source of truth for the communication board packs so the client renders and the server accepts exactly the same tiles.
-2. **Called by:** Child Tablet + child board components (render), `server/routes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
+2. **Called by:** Child Tablet + child board components (render), `registerSessionTabletRoutes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
 3. **Calls:** `zod`, `shared/schema.ts` (types).
 4. **Owns:** Board catalog, frequency tiers, phrase/tile data, per-tile label/speak/kind, tile→kind/route mapping, and `communication_tap` validation.
 5. **Fails:** An unknown board/tile or a tile whose `text`/`kind` disagrees with the registry is rejected at ingest (400) — mismatched or spoofed taps never persist.
@@ -844,7 +844,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Behavior Phase-3 Service — `server/behaviorPhase3.ts`
 1. **Why:** Assemble the recommendations read path (events → engine context → recommendations) for the API.
-2. **Called by:** `routes.ts` (recommendations/outcomes), `registerPhase4Routes.ts` (therapist summary).
+2. **Called by:** `registerBehaviorRoutes.ts` (recommendations/outcomes), `registerPhase4Routes.ts` (therapist summary).
 3. **Calls:** `storage`, `shared/behavior/recommendations`, `behaviorPipelineCache`.
 4. **Owns:** Server orchestration of recommendations + engine-context (adherence/cooldown) assembly.
 5. **Fails:** On compute error the endpoint returns an error; empty event history yields empty patterns/recommendations, not a crash.
@@ -858,14 +858,14 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Behavior Audit Service — `server/behaviorAuditService.ts`
 1. **Why:** Apply ranked recommendations to the care plan non-destructively, with idempotency + audit (Phase-3 write path).
-2. **Called by:** `routes.ts` (`POST /api/care-plan/apply-recommendations`).
+2. **Called by:** `registerBehaviorRoutes.ts` (`POST /api/care-plan/apply-recommendations`).
 3. **Calls:** `storage`, `shared/behavior/carePlanPatch`.
 4. **Owns:** Idempotency-key tracking + audit-event emission for care-plan patches.
 5. **Fails:** Duplicate idempotency key → no-op returning the prior result; patch error (`Result.err`) → 4xx, care plan unchanged.
 
 #### Learner Journey Engine — `server/journeyEngine.ts`
 1. **Why:** Load skill targets/sessions/profile and delegate to the shared journey builder for `/api/behavior/journey`.
-2. **Called by:** `routes.ts` (`assessLearnerJourney`).
+2. **Called by:** `registerBehaviorRoutes.ts` (`assessLearnerJourney`).
 3. **Calls:** `storage`, `shared/behavior/journey`.
 4. **Owns:** Row→domain-type mapping only.
 5. **Fails:** Missing learner profile → journey computed without Phase-4b inferences (never throws).
@@ -893,7 +893,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Phase 4 Middleware & Storage Core — `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
 1. **Why:** Enforce role-based access (caregiver/therapist) and provide the therapist/crisis SQL layer.
-2. **Called by:** `routes.ts` + `registerPhase4Routes.ts` (middleware); `crisisEngine`, `crisisAlerts`, `storage` (data functions).
+2. **Called by:** Domain registrars under `server/routes/*` + `registerPhase4Routes.ts` (middleware); `crisisEngine`, `crisisAlerts`, `storage` (data functions).
 3. **Calls:** `db`, `shared/schema`.
 4. **Owns:** Therapist authorization checks + Phase-4 persistence functions.
 5. **Fails:** Wrong role → 403; a therapist not linked to a child → access denied before any data read.
@@ -914,7 +914,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`
 1. **Why:** Make spoken output consistent (medical/AAC terms) via exceptions + G2P without hard-coding a giant client dictionary.
-2. **Called by:** `routes.ts` (`prepare-speakable`, speak, speak/stream, overrides CRUD).
+2. **Called by:** `registerVoiceRoutes.ts` (`prepare-speakable`, speak, speak/stream, overrides CRUD).
 3. **Calls:** `pronunciation_overrides` table, shared prepare pipeline, G2P adapter.
 4. **Owns:** Child/global override maps and prepare-for-child orchestration.
 5. **Fails:** G2P/backend errors fall through to passthrough/normalized text; speak still proceeds with best-effort speakable string.
@@ -928,14 +928,14 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Security Middleware — `server/security/{authMiddleware,rateLimit,otpSendRateLimit,token}.ts`
 1. **Why:** Guard auth/ownership, throttle abuse, and hash tokens/OTPs.
-2. **Called by:** `routes.ts`, `registerPhase4Routes.ts`.
+2. **Called by:** Domain registrars under `server/routes/*`, `registerPhase4Routes.ts`.
 3. **Calls:** Express, `crypto`.
 4. **Owns:** Rate windows (300/min API, 10/15min auth, 3/10min OTP), IDOR assertion, token hashing.
 5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access.
 
 #### Email & Mail Ingestion — `server/passwordResetEmail.ts`, `server/mailgun.ts`, `server/mail/*`, `server/appUrl.ts`
 1. **Why:** Send transactional email with provider fallback and ingest inbound Mailgun mail.
-2. **Called by:** `routes.ts` (reset/webhooks/inbox), `crisisEmail`, `registerPhase4Routes.ts` (invites).
+2. **Called by:** `registerMailRoutes.ts` (reset/webhooks/inbox), `crisisEmail`, `registerPhase4Routes.ts` (invites).
 3. **Calls:** Mailgun/SMTP/Resend, `objectStore`, `db`, `appUrl`.
 4. **Owns:** Provider selection (Mailgun→SMTP→Resend→none), webhook signature verification, inbound normalization.
 5. **Fails:** No provider configured → in dev the OTP is printed to console; webhook signature mismatch → rejected; provider error → typed failure reason.
@@ -963,7 +963,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Deprecated / Not-yet-wired — `server/temporaryEmergencyAccount.ts`, `server/cache/promptCache.ts`, `server/queue/logBatcher.ts`
 1. **Why:** A dev-only seed account (marked `TODO(REMOVE)`) and two implemented-but-unwired optimizations (prompt cache, session-log batcher).
-2. **Called by:** `temporaryEmergencyAccount` — `routes.ts` (non-prod only); cache/queue — **nothing yet**.
+2. **Called by:** `temporaryEmergencyAccount` — `registerAuthRoutes.ts` (non-prod only); cache/queue — **nothing yet**.
 3. **Calls:** `storage`, `auth`, `shared/schema`.
 4. **Owns:** Nothing durable / not on the live path.
 5. **Fails:** Emergency account is guarded by `NODE_ENV !== "production"`; the unwired helpers cannot fail because they are not invoked.
