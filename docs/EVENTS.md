@@ -112,6 +112,8 @@ The outbox **relay** should keep using `processUnpublishedOutboxBatch` (holds `F
 
 Routes still call `applyAdaptiveEvent` / `runCrisisEvaluationForChildWithDelivery` after domain writes. Stream consumers for crisis/adaptive work are **not** in this release.
 
+**Cutover checklist (when Phase 6 lands):** consumers must dedupe on `envelope.eventId`; new consumer groups start at `$` (no historical replay from Redis); disable or gate the in-process adaptive/crisis path so side effects are not applied twice; confirm outbox→Streams lag SLOs before cutting over.
+
 ## Relay shutdown
 
 On `SIGTERM` / `SIGINT`, the server awaits the in-flight outbox batch (up to `OUTBOX_RELAY_SHUTDOWN_MS`, default 10s) then quits the relay Redis connection.
