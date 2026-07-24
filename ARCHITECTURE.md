@@ -29,7 +29,7 @@ This document describes the intended application architecture and how the app is
 | **Behavior Tracking Module** | ABC log (`behavior_events`) + tablet events → deterministic pattern detection (10 IDs) → ranked interventions → care-plan apply + intervention completion + outcomes; Overview/AbcLog surface recommendations; skill assessment drives Learn/Play complexity. |
 | **Reward System Module** | Planned; no DB tables yet. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability. |
-| **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Voice reference clips in object store; XTTS latents on voice-service disk cache. |
+| **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** (multi-clip average → `enrollmentId`) on voice-service disk cache. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **Adaptive UI contract** | Event-sourced snapshots + audits; `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. |
@@ -441,13 +441,14 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/therapistAuth.ts`
 
 #### Component: Voice TTS Proxy & Telemetry
-- **Purpose:** Proxies multi-clip enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice, stores one reference clip per child, warms the model, and records privacy-safe voice telemetry.
-- **Inputs:** Enroll clip buffers, TTS request bodies, voice sample buffers, telemetry events, warmup requests.
-- **Outputs:** `proxyVoiceEnroll`, `proxyVoiceSynthesis(Stream)`, `warmVoiceService`, `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`, telemetry recorders + serializers, health probe.
-- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`).
+- **Purpose:** Proxies **multi-clip** enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice; persists at most **one object-store reference sample per child** (fallback `speaker_wav`); warms the model; records privacy-safe voice telemetry.
+- **Inputs:** Enroll clip buffers (wizard multi-clip), TTS request bodies, voice sample buffers, telemetry events, warmup requests.
+- **Outputs:** `proxyVoiceEnroll` → averaged `enrollmentId` on the voice-service; `proxyVoiceSynthesis(Stream)`; `warmVoiceService`; `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`; telemetry recorders + serializers; health probe.
+- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`, `enrollmentClipCount`).
 - **Does not own:** Actual synthesis / latent math (voice-service), UI.
 - **Dependencies:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 - **Files:** `server/voiceTtsProxy.ts`, `server/voiceSamples.ts`, `server/voiceTelemetry.ts`
+- **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (`enrollmentId`) — see [`docs/VOICE.md`](docs/VOICE.md).
 
 #### Component: Pronunciation Prepare Service
 - **Purpose:** Authoritative speakable-text preparation for TTS — load child/global overrides from Postgres, apply the shared layered pipeline (normalize → exceptions → G2P → passthrough), and expose CRUD for caregiver overrides.
@@ -904,10 +905,10 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** Token mismatch → invite rejected; no state change.
 
 #### Voice TTS Proxy / Samples / Telemetry — `server/{voiceTtsProxy,voiceSamples,voiceTelemetry}.ts`
-1. **Why:** Bridge the app to the Coqui XTTS service (enroll + speak + warmup), manage one reference sample per child, and record privacy-safe telemetry.
-2. **Called by:** `routes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
+1. **Why:** Bridge the app to the Coqui XTTS service (multi-clip enroll + speak + warmup), manage one object-store reference sample per child, and record privacy-safe telemetry.
+2. **Called by:** `registerVoiceRoutes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
 3. **Calls:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
-4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy.
+4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy; profile `enrollmentId` after averaged multi-clip enroll.
 5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit for base64 clips).
 
 #### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`
