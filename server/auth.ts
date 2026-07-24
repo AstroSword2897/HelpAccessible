@@ -1,7 +1,13 @@
 /**
  * Auth helpers: password hashing (argon2id with scrypt verify fallback) + reCAPTCHA.
  */
-export { hashPassword, verifyPassword } from "./security/password";
+export {
+  hashPassword,
+  hashPasswordScryptLegacy,
+  isLegacyScryptPasswordHash,
+  needsPasswordRehash,
+  verifyPassword,
+} from "./security/password";
 
 const RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 

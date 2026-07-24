@@ -59,32 +59,20 @@ This section is the **source of truth** for AuXel’s behavioral viability work:
 | **Pattern extraction** | Shipped | 10 stable `patternId` values, deterministic thresholds in `patternDetection.ts` |
 | **Intervention rules** | Shipped | `PATTERN_INTERVENTION_MAP` + `evaluateInterventionRecommendations()` |
 | **Recommendation API** | Shipped | `GET /api/behavior/recommendations` with trace + suppressions |
-| **Caregiver “do next” UI** | Partial | Overview + ABC log surface top recommendations; **no completion tracking** |
-| **Care plan mutation from rules** | **Not shipped** | `POST /api/care-plan/items` is manual **full replace** only |
-| **Feedback loop** | **Not shipped** | `lastCompletedAtByIntervention` exists in types but **nothing persists it** |
-| **Closed loop proof** | **Not shipped** | No audit trail linking pattern → plan patch → caregiver action → recompute |
+| **Caregiver “do next” UI** | Shipped | Overview “Add to care plan” / “Done” via `useApplyCarePlanRecommendations` + `useCompleteIntervention`; ABC log surfaces recommendations |
+| **Care plan mutation from rules** | Shipped | `POST /api/care-plan/apply-recommendations` → `behaviorAuditService` + `carePlanPatch` (manual `POST /api/care-plan/items` replace remains for edits) |
+| **Feedback loop** | Shipped | `recordInterventionCompletion` / `getLastCompletionsByChild` → `lastCompletedAtByIntervention` in `behaviorPhase3.ts` |
+| **Closed loop proof** | Shipped | Apply-recommendations audit + completion → recompute/cooldown; Phase 4 crisis recommendation-neglect |
 
-**Pivot statement:** AuXel can **describe** behavior well today. It cannot yet **reliably change** caregiver behavior because recommendations do not mutate durable plan state and caregiver completion does not flow back into the rule engine.
+**Pivot statement:** The Phase 3 closed loop (events → patterns → ranked interventions → care-plan patch → caregiver completion → adherence/cooldown) and Phase 4 therapist/crisis layer are **shipped**. Remaining work is Phase 5 hardening, visit-packet action coverage, and proving caregiver adoption in beta — not re-building the loop (see §11–12).
 
 **Decision rule for every PR:** *Does this change what the caregiver does next?* Yes → prioritize. No → defer.
 
 ---
 
-### 2. Target vs current architecture
+### 2. Shipped closed-loop architecture
 
-**Current (partial):**
-
-```
-ChildTablet / AbcLog
-    → POST /api/tablet/events | POST /api/behavior-events
-    → storage (Postgres or MemoryStorage)
-    → computePatternMetrics → detectBehaviorPatterns
-    → evaluateInterventionRecommendations
-    → GET /api/behavior/recommendations
-    → Overview / AbcLog UI (read-only actions)
-```
-
-**Target (closed loop):**
+**Current (through Phase 4):**
 
 ```
 Events
@@ -401,7 +389,7 @@ curl -s -b "auxel_session=YOUR_SESSION" \
   "http://localhost:3000/api/behavior-events/patterns?childId=1" | jq .detectedPatterns
 ```
 
-**Beta success criteria** (partial): see `docs/BETA_TESTING.md` for onboarding, overview plan, diagnose checklist, `aiSummary` — behavior recommendations not yet in beta checklist (add when Phase 3 ships).
+**Beta success criteria** (partial): see `docs/BETA_TESTING.md` for onboarding, overview plan, diagnose checklist, `aiSummary`. Phase 3 care-plan apply/complete is shipped — add recommendation closed-loop steps to the beta checklist when ready.
 
 ---
 
@@ -735,7 +723,7 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`MAILGUN_TEST_INBOX_RECIPIENT`** | No | Global inbound mailbox used by `/api/email/test-inbox`. |
 | **`SMTP_HOST`** / **`SMTP_URL`** | No | **SMTP** fallback (Node **nodemailer**) if Mailgun is not configured. Use `SMTP_URL` *or* `SMTP_HOST` (+ optional `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`). |
 | **`RESEND_API_KEY`** | No | **Resend** fallback if neither Mailgun nor SMTP is configured. |
-| **`REDIS_URL`** | No | Enables Redis-backed runtime sessions and multi-instance-safe cookie auth. |
+| **`REDIS_URL`** | No | Optional external Redis. When set: Redis-backed sessions **and** the outbox relay that publishes to Redis Streams (`auxel:events`). When unset: DB sessions; outbox rows can still accumulate in Postgres but **no live event bus**. Local: `docker compose up -d redis` — see [docs/REDIS.md](./docs/REDIS.md). |
 | **`OBJECT_STORE_BUCKET`** | No | Enables S3/R2-style object storage for raw inbound mail, normalized payload copies, and attachments. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
 | **`PORT`** | No | HTTP port for the Node app (see `package.json` `dev` script default). |
@@ -855,6 +843,7 @@ npm run test:watch
 | **README.md** (this file) | Project hub, **functional components** guide, setup, env, security ops |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
 | **[docs/EVENTS.md](./docs/EVENTS.md)** | Redis Streams domain events, transactional outbox, consumer contracts |
+| **[docs/REDIS.md](./docs/REDIS.md)** | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
 | **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
 | **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (MPS/CUDA), enroll latents, ops |

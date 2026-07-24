@@ -1,0 +1,621 @@
+import type {
+  InsertChildProfile,
+  InsertSessionLog,
+  InsertAdaptiveAuditEventRow,
+  InsertAdaptiveStateSnapshotRow,
+  InsertVoiceSystemEvent,
+  InsertVoiceUsageEvent,
+  InsertEmailDelivery,
+  InsertEmailDeliveryEvent,
+  InsertEmailInboxMessage,
+  InsertMailAttachment,
+  InsertMailMessage,
+  InsertMailProviderConnection,
+  InsertMailSyncCursor,
+  InsertMailbox,
+  InsertPrompt,
+  InsertSkillAssessment,
+  InsertUser,
+  InsertSession,
+  ChildProfile,
+  SessionLog,
+  VoiceSystemEvent,
+  VoiceUsageEvent,
+  EmailDelivery,
+  EmailDeliveryEvent,
+  EmailInboxMessage,
+  MailAttachment,
+  MailMessage,
+  MailProviderConnection,
+  MailSyncCursor,
+  Mailbox,
+  Prompt,
+  SkillAssessment,
+  CarePlanItem,
+  InsertCarePlanItem,
+  InterventionCompletion,
+  InsertOutcomeSnapshot,
+  OutcomeSnapshot,
+  TabletEvent,
+  InsertTabletEvent,
+  BehaviorEvent,
+  InsertBehaviorEvent,
+  InsertCrisisEvent,
+  InsertCrisisSignalSnapshot,
+  CrisisEvent,
+  CrisisSignalSnapshot,
+  CrisisTriggerType,
+  CrisisSuppressionRule,
+  TherapistInvite,
+  TherapistChildLink,
+  User,
+  Session,
+  UpdateChildProfileRequest,
+  OutboxEvent,
+  InsertOutboxEvent,
+  LearnerProfileRow,
+  InsertLearnerProfile,
+  SkillTargetRow,
+  SkillSessionLogRow,
+  InsertInterventionCompletion,
+} from "@shared/schema";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
+import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
+import { hashToken } from "../../security/token";
+import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
+import {
+  buildBehaviorCreatedOutbox,
+  buildCommunicationTapOutbox,
+  buildCrisisFiredOutbox,
+} from "../../events/outboxEnvelopes";
+import type { IStorage } from "../types";
+import { outboxClaimLeaseMs, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents } from "../helpers";
+import type { MemoryStorage } from "../MemoryStorage";
+
+// Domain: behavior (MemoryStorage)
+export async function listCarePlanItems(store: MemoryStorage, childId: number): Promise<CarePlanItem[]> {
+  return store.carePlanItems
+    .filter((i) => i.childId === childId)
+    .sort((a, b) => new Date(a.reviewDate as any).getTime() - new Date(b.reviewDate as any).getTime());
+}
+
+export async function replaceCarePlanItems(store: MemoryStorage, childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
+  store.carePlanItems = store.carePlanItems.filter((i) => i.childId !== childId);
+
+  const now = new Date();
+  const inserted: CarePlanItem[] = items.map((item) => ({
+    id: store.nextCarePlanItemId++,
+    childId,
+    goalText: item.goalText,
+    reviewDate: item.reviewDate as any,
+    notes: item.notes ?? null,
+    status: item.status ?? "active",
+    interventionId: null,
+    sourcePatternId: null,
+    sourceRuleId: null,
+    appliedAt: null,
+    source: "manual",
+    createdAt: now,
+    updatedAt: now,
+  }));
+
+  store.carePlanItems.push(...inserted);
+  return inserted;
+}
+
+export async function appendCarePlanItems(store: MemoryStorage, childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]> {
+  if (items.length === 0) return [];
+  const now = new Date();
+  const inserted: CarePlanItem[] = items.map((item) => ({
+    id: store.nextCarePlanItemId++,
+    childId,
+    goalText: item.goalText,
+    reviewDate: item.reviewDate as any,
+    notes: null,
+    status: item.status,
+    interventionId: item.interventionId,
+    sourcePatternId: item.sourcePatternId,
+    sourceRuleId: item.sourceRuleId,
+    appliedAt: now,
+    source: item.source,
+    createdAt: now,
+    updatedAt: now,
+  }));
+  store.carePlanItems.push(...inserted);
+  return inserted;
+}
+
+export async function applyCarePlanWithOutcomeSnapshot(store: MemoryStorage, 
+  childId: number,
+  items: CarePlanPatchItem[],
+  snapshot: InsertOutcomeSnapshot,
+): Promise<CarePlanItem[]> {
+  const inserted = await store.appendCarePlanItems(childId, items);
+  try {
+    await store.insertOutcomeSnapshot(childId, snapshot);
+    return inserted;
+  } catch (err) {
+    const insertedIds = new Set(inserted.map((i) => i.id));
+    store.carePlanItems = store.carePlanItems.filter((i) => !insertedIds.has(i.id));
+    throw err;
+  }
+}
+
+export async function recordInterventionCompletion(store: MemoryStorage, 
+  childId: number,
+  completion: Omit<InsertInterventionCompletion, "childId">,
+): Promise<InterventionCompletion> {
+  const completedAt = completion.completedAt ?? new Date();
+  const dup = store.interventionCompletionsList.find(
+    (r) =>
+      r.childId === childId &&
+      r.interventionId === completion.interventionId &&
+      new Date(r.completedAt as any).getTime() === completedAt.getTime(),
+  );
+  if (dup) return dup;
+
+  const row: InterventionCompletion = {
+    id: store.nextInterventionCompletionId++,
+    childId,
+    interventionId: completion.interventionId,
+    completedAt,
+    source: completion.source ?? "manual",
+    carePlanItemId: completion.carePlanItemId ?? null,
+    notes: completion.notes ?? null,
+    createdAt: new Date(),
+  };
+  store.interventionCompletionsList.push(row);
+  return row;
+}
+
+export async function getLastCompletionsByChild(store: MemoryStorage, childId: number): Promise<Record<string, Date>> {
+  const result: Record<string, Date> = {};
+  for (const r of store.interventionCompletionsList) {
+    if (r.childId !== childId) continue;
+    const d = new Date(r.completedAt as any);
+    const prev = result[r.interventionId];
+    if (!prev || d > prev) result[r.interventionId] = d;
+  }
+  return result;
+}
+
+export async function getCompletionsSince(store: MemoryStorage, childId: number, since: Date): Promise<InterventionCompletion[]> {
+  return store.interventionCompletionsList.filter(
+    (r) => r.childId === childId && new Date(r.completedAt as any) >= since,
+  );
+}
+
+export async function insertOutcomeSnapshot(store: MemoryStorage, childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
+  store.outcomeSnapshotsList.push({
+    id: store.nextOutcomeSnapshotId++,
+    childId,
+    snapshotAt: new Date(),
+    windowDays: snapshot.windowDays,
+    patternIds: snapshot.patternIds,
+    severityCounts: snapshot.severityCounts,
+    abcEventCount: snapshot.abcEventCount,
+    recommendationIds: snapshot.recommendationIds,
+    adherence7d: snapshot.adherence7d ?? null,
+    createdAt: new Date(),
+  });
+}
+
+export async function listOutcomeSnapshots(store: MemoryStorage, childId: number, limit = 50): Promise<OutcomeSnapshot[]> {
+  return store.outcomeSnapshotsList
+    .filter((s) => s.childId === childId)
+    .sort((a, b) => b.snapshotAt.getTime() - a.snapshotAt.getTime())
+    .slice(0, limit)
+    .map((s) => ({
+      id: s.id,
+      childId: s.childId,
+      snapshotAt: s.snapshotAt,
+      windowDays: s.windowDays,
+      patternIds: s.patternIds,
+      severityCounts: s.severityCounts,
+      abcEventCount: s.abcEventCount,
+      recommendationIds: s.recommendationIds,
+      adherence7d: s.adherence7d,
+      createdAt: s.createdAt,
+    }));
+}
+
+export async function ingestTabletEvents(store: MemoryStorage, childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }> {
+  let accepted = 0;
+  let deduped = 0;
+  for (const e of events) {
+    if (store.tabletEvents.some((row) => row.clientEventId === e.clientEventId)) {
+      deduped += 1;
+      continue;
+    }
+    const snapshot = {
+      tablet: [...store.tabletEvents],
+      outbox: [...store.outboxEventsList],
+      nextTablet: store.nextTabletEventId,
+      nextOutbox: store.nextOutboxEventId,
+    };
+    try {
+      const row: TabletEvent = {
+        id: store.nextTabletEventId++,
+        childId,
+        clientEventId: e.clientEventId,
+        eventType: e.eventType as any,
+        payload: e.payload as any,
+        occurredAt: e.occurredAt as any,
+        receivedAt: new Date(),
+      };
+      store.tabletEvents.unshift(row);
+      if (row.eventType === "communication_tap") {
+        const { insert } = buildCommunicationTapOutbox(row);
+        store.outboxEventsList.push(store.toOutboxRow(insert));
+      }
+      accepted += 1;
+    } catch (err) {
+      store.tabletEvents = snapshot.tablet;
+      store.outboxEventsList = snapshot.outbox;
+      store.nextTabletEventId = snapshot.nextTablet;
+      store.nextOutboxEventId = snapshot.nextOutbox;
+      throw err;
+    }
+  }
+  return { accepted, deduped };
+}
+
+export async function listTabletEvents(store: MemoryStorage, 
+  childId: number,
+  options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+): Promise<TabletEvent[]> {
+  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+  const offset = Math.max(0, options?.offset ?? 0);
+  const eventType = options?.eventType ?? null;
+  const list = store.tabletEvents.filter((row) => row.childId === childId && (!eventType || row.eventType === eventType));
+  return list.slice(offset, offset + limit);
+}
+
+export async function createBehaviorEvent(store: MemoryStorage, event: InsertBehaviorEvent): Promise<BehaviorEvent> {
+  const snapshot = {
+    behavior: [...store.behaviorEvents],
+    outbox: [...store.outboxEventsList],
+    nextBehavior: store.nextBehaviorEventId,
+    nextOutbox: store.nextOutboxEventId,
+  };
+  try {
+    const row: BehaviorEvent = {
+      id: store.nextBehaviorEventId++,
+      childId: event.childId,
+      antecedent: event.antecedent,
+      behavior: event.behavior,
+      consequence: event.consequence,
+      severity: (event.severity as any) ?? "medium",
+      contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
+      notes: (event.notes as any) ?? null,
+      durationMs: (event as any).durationMs ?? null,
+      endedAt: (event as any).endedAt ?? null,
+      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
+      personFamiliarity: (event as any).personFamiliarity ?? "known",
+      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
+      occurredAt: event.occurredAt as any,
+      createdAt: new Date(),
+    };
+    store.behaviorEvents.unshift(row);
+    const { insert } = buildBehaviorCreatedOutbox(row);
+    store.outboxEventsList.push(store.toOutboxRow(insert));
+    return row;
+  } catch (err) {
+    store.behaviorEvents = snapshot.behavior;
+    store.outboxEventsList = snapshot.outbox;
+    store.nextBehaviorEventId = snapshot.nextBehavior;
+    store.nextOutboxEventId = snapshot.nextOutbox;
+    throw err;
+  }
+}
+
+export async function listBehaviorEvents(store: MemoryStorage, 
+  childId: number,
+  options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+): Promise<BehaviorEvent[]> {
+  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+  const offset = Math.max(0, options?.offset ?? 0);
+  const severity = options?.severity ?? null;
+  const list = store.behaviorEvents.filter(
+    (row) => row.childId === childId && (!severity || row.severity === severity),
+  );
+  return list.slice(offset, offset + limit);
+}
+
+export async function getLearnerProfile(store: MemoryStorage, childId: number): Promise<LearnerProfileRow | undefined> {
+  return store.learnerProfilesMap.get(childId);
+}
+
+export async function upsertLearnerProfile(store: MemoryStorage, 
+  childId: number,
+  profile: Omit<InsertLearnerProfile, "childId">,
+): Promise<LearnerProfileRow> {
+  const row: LearnerProfileRow = {
+    childId,
+    reinforcerCategories: profile.reinforcerCategories ?? [],
+    regulationStrategies: profile.regulationStrategies ?? [],
+    knownDifficultyContexts: profile.knownDifficultyContexts ?? [],
+    availableSettings: profile.availableSettings ?? [],
+    highAversionTriggers: profile.highAversionTriggers ?? [],
+    updatedAt: new Date(),
+  };
+  store.learnerProfilesMap.set(childId, row);
+  return row;
+}
+
+export async function listSkillTargets(store: MemoryStorage, childId: number): Promise<SkillTargetRow[]> {
+  return store.skillTargetsList.filter((t) => t.childId === childId && !t.archivedAt);
+}
+
+export async function listSkillSessionLogs(store: MemoryStorage, childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+  const limit = Math.max(1, Math.min(200, options?.limit ?? 200));
+  return store.skillSessionLogsList.filter((s) => s.childId === childId).slice(0, limit);
+}
+
+export async function createTherapistInvite(store: MemoryStorage, row: Parameters<IStorage["createTherapistInvite"]>[0]): Promise<TherapistInvite> {
+  const invite: TherapistInvite = {
+    id: store.nextTherapistInviteId++,
+    token: row.token,
+    tokenHash: row.tokenHash,
+    caregiverId: row.caregiverId,
+    childId: row.childId,
+    inviteeEmail: row.inviteeEmail.toLowerCase(),
+    therapistId: null,
+    status: "pending",
+    createdAt: new Date(),
+    expiresAt: row.expiresAt,
+    acceptedAt: null,
+    revokedAt: null,
+    revokedBy: null,
+  };
+  store.therapistInvitesList.push(invite);
+  return invite;
+}
+
+export async function getTherapistInviteByTokenHash(store: MemoryStorage, tokenHash: string) {
+  return store.therapistInvitesList.find((i) => i.tokenHash === tokenHash);
+}
+
+export async function getTherapistInviteById(store: MemoryStorage, id: number) {
+  return store.therapistInvitesList.find((i) => i.id === id);
+}
+
+export async function listTherapistInvites(store: MemoryStorage, caregiverId: number, childId?: number) {
+  return store.therapistInvitesList
+    .filter((i) => i.caregiverId === caregiverId && (childId == null || i.childId === childId))
+    .sort((a, b) => new Date(b.createdAt as Date).getTime() - new Date(a.createdAt as Date).getTime());
+}
+
+export async function updateTherapistInvite(store: MemoryStorage, id: number, updates: Partial<TherapistInvite>) {
+  const idx = store.therapistInvitesList.findIndex((i) => i.id === id);
+  if (idx < 0) return undefined;
+  store.therapistInvitesList[idx] = { ...store.therapistInvitesList[idx], ...updates };
+  return store.therapistInvitesList[idx];
+}
+
+export async function createTherapistChildLink(store: MemoryStorage, row: Parameters<IStorage["createTherapistChildLink"]>[0]) {
+  const link: TherapistChildLink = {
+    id: store.nextTherapistChildLinkId++,
+    therapistId: row.therapistId,
+    childId: row.childId,
+    caregiverId: row.caregiverId,
+    inviteId: row.inviteId,
+    status: "active",
+    grantedAt: new Date(),
+    revokedAt: null,
+    revokedBy: null,
+    expiresAt: row.expiresAt ?? null,
+  };
+  store.therapistChildLinksList.push(link);
+  return link;
+}
+
+export async function getTherapistChildLink(store: MemoryStorage, therapistId: number, childId: number) {
+  return store.therapistChildLinksList.find((l) => l.therapistId === therapistId && l.childId === childId);
+}
+
+export async function revokeTherapistLink(store: MemoryStorage, linkId: number, revokedBy: number) {
+  const link = store.therapistChildLinksList.find((l) => l.id === linkId);
+  if (link) {
+    link.status = "revoked";
+    link.revokedAt = new Date();
+    link.revokedBy = revokedBy;
+  }
+}
+
+export async function listTherapistChildLinksForTherapist(store: MemoryStorage, therapistId: number) {
+  return store.therapistChildLinksList.filter((l) => l.therapistId === therapistId);
+}
+
+export async function getLinkedTherapistsForChild(store: MemoryStorage, childId: number) {
+  const links = store.therapistChildLinksList.filter(
+    (l) => l.childId === childId && l.status === "active",
+  );
+  return links
+    .map((l) => store.users.get(l.therapistId))
+    .filter((u): u is User => u != null);
+}
+
+export async function getActiveChildIdsForCrisisSweep(store: MemoryStorage, days: number) {
+  const since = Date.now() - days * 86_400_000;
+  const ids = new Set<number>();
+  for (const s of store.outcomeSnapshotsList) {
+    if (new Date(s.snapshotAt).getTime() >= since) ids.add(s.childId);
+  }
+  for (const e of store.behaviorEvents) {
+    if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+  }
+  for (const e of store.tabletEvents) {
+    if (new Date(e.occurredAt as Date).getTime() >= since) ids.add(e.childId);
+  }
+  return Array.from(ids);
+}
+
+export async function listCrisisSignalSnapshots(store: MemoryStorage, childId: number, limit: number): Promise<CrisisSignalSnapshot[]> {
+  return store.crisisSignalSnapshotsList
+    .filter((s) => s.childId === childId)
+    .sort((a, b) => new Date(b.capturedAt as Date).getTime() - new Date(a.capturedAt as Date).getTime())
+    .slice(0, limit);
+}
+
+export async function insertCrisisSignalSnapshot(store: MemoryStorage, snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot> {
+  const row: CrisisSignalSnapshot = {
+    id: store.nextCrisisSignalSnapshotId++,
+    childId: snapshot.childId,
+    capturedAt: new Date(),
+    source: snapshot.source,
+    windowDays: snapshot.windowDays,
+    patternIds: snapshot.patternIds,
+    actionPatternIds: snapshot.actionPatternIds,
+    recommendationIds: snapshot.recommendationIds,
+    abcEventCount: snapshot.abcEventCount,
+    tabletSummary: snapshot.tabletSummary,
+  };
+  store.crisisSignalSnapshotsList.push(row);
+  return row;
+}
+
+export async function insertCrisisEvent(store: MemoryStorage, event: InsertCrisisEvent): Promise<CrisisEvent> {
+  const snapshot = {
+    crisis: [...store.crisisEventsList],
+    outbox: [...store.outboxEventsList],
+    nextCrisis: store.nextCrisisEventId,
+    nextOutbox: store.nextOutboxEventId,
+  };
+  try {
+    const row: CrisisEvent = {
+      id: store.nextCrisisEventId++,
+      childId: event.childId,
+      triggerType: event.triggerType,
+      severity: event.severity,
+      status: "open",
+      triggerPayload: event.triggerPayload,
+      firedAt: new Date(),
+      acknowledgedAt: null,
+      acknowledgedBy: null,
+      escalatedAt: null,
+      escalatedBy: null,
+      resolvedAt: null,
+      resolvedBy: null,
+      resolutionNote: null,
+    };
+    store.crisisEventsList.push(row);
+    const { insert } = buildCrisisFiredOutbox(row);
+    store.outboxEventsList.push(store.toOutboxRow(insert));
+    return row;
+  } catch (err) {
+    store.crisisEventsList = snapshot.crisis;
+    store.outboxEventsList = snapshot.outbox;
+    store.nextCrisisEventId = snapshot.nextCrisis;
+    store.nextOutboxEventId = snapshot.nextOutbox;
+    throw err;
+  }
+}
+
+export async function getOpenCrisisEvent(store: MemoryStorage, childId: number, triggerType: CrisisTriggerType) {
+  return store.crisisEventsList.find(
+    (e) =>
+      e.childId === childId &&
+      e.triggerType === triggerType &&
+      (e.status === "open" || e.status === "acknowledged" || e.status === "escalated"),
+  );
+}
+
+export async function getCrisisEvent(store: MemoryStorage, id: number) {
+  return store.crisisEventsList.find((e) => e.id === id);
+}
+
+export async function listCrisisEventsForChild(store: MemoryStorage, childId: number) {
+  return store.crisisEventsList
+    .filter((e) => e.childId === childId)
+    .sort((a, b) => new Date(b.firedAt as Date).getTime() - new Date(a.firedAt as Date).getTime());
+}
+
+export async function updateCrisisEventStatus(store: MemoryStorage, id: number, fields: Parameters<IStorage["updateCrisisEventStatus"]>[1]) {
+  const idx = store.crisisEventsList.findIndex((e) => e.id === id);
+  if (idx < 0) throw new Error("Crisis event not found");
+  store.crisisEventsList[idx] = {
+    ...store.crisisEventsList[idx],
+    ...fields,
+    triggerPayload: fields.triggerPayload ?? store.crisisEventsList[idx].triggerPayload,
+  };
+  return store.crisisEventsList[idx];
+}
+
+export async function insertCrisisAlertDelivery(store: MemoryStorage, row: Parameters<IStorage["insertCrisisAlertDelivery"]>[0]) {
+  store.crisisAlertDeliveriesList.push({
+    id: store.nextCrisisAlertDeliveryId++,
+    crisisEventId: row.crisisEventId,
+    recipientId: row.recipientId,
+    channel: row.channel,
+    status: row.status,
+    deliveredAt: row.deliveredAt ?? null,
+    failureReason: row.failureReason ?? null,
+    attemptCount: row.attemptCount ?? 0,
+    lastAttemptAt: row.lastAttemptAt ?? null,
+    createdAt: new Date(),
+  });
+}
+
+export async function updateCrisisAlertDelivery(store: MemoryStorage, 
+  crisisEventId: number,
+  recipientId: number,
+  channel: "in_app" | "email",
+  status: "pending" | "delivered" | "failed" | "failed_permanent",
+  failureReason?: string,
+  attemptCount?: number,
+  lastAttemptAt?: Date | null,
+) {
+  const row = store.crisisAlertDeliveriesList.find(
+    (d) =>
+      d.crisisEventId === crisisEventId &&
+      d.recipientId === recipientId &&
+      d.channel === channel,
+  );
+  if (row) {
+    row.status = status;
+    row.failureReason = failureReason ?? null;
+    row.deliveredAt = status === "delivered" ? new Date() : row.deliveredAt;
+    if (attemptCount != null) row.attemptCount = attemptCount;
+    if (lastAttemptAt !== undefined) row.lastAttemptAt = lastAttemptAt;
+  }
+}
+
+export async function listFailedCrisisEmailDeliveries(store: MemoryStorage) {
+  return store.crisisAlertDeliveriesList.filter(
+    (d) => d.channel === "email" && d.status === "failed",
+  );
+}
+
+export async function listCrisisAlertDeliveriesForRecipient(store: MemoryStorage, crisisEventId: number, recipientId: number) {
+  return store.crisisAlertDeliveriesList
+    .filter((d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId)
+    .map((d) => ({
+      channel: d.channel as "in_app" | "email",
+      status: d.status as "pending" | "delivered" | "failed" | "failed_permanent",
+    }));
+}
+
+export async function getCrisisSuppressionRules(store: MemoryStorage, childId: number) {
+  return store.crisisSuppressionRulesList.filter((r) => r.childId === childId);
+}
+
+export async function upsertCrisisSuppressionRule(store: MemoryStorage, row: Parameters<IStorage["upsertCrisisSuppressionRule"]>[0]) {
+  const existing = store.crisisSuppressionRulesList.find(
+    (r) => r.childId === row.childId && r.triggerType === row.triggerType,
+  );
+  if (existing) {
+    existing.suppressedUntil = row.suppressedUntil;
+    existing.createdByEvent = row.createdByEvent ?? null;
+    return;
+  }
+  store.crisisSuppressionRulesList.push({
+    id: store.nextCrisisSuppressionRuleId++,
+    childId: row.childId,
+    triggerType: row.triggerType,
+    suppressedUntil: row.suppressedUntil,
+    createdByEvent: row.createdByEvent ?? null,
+    createdAt: new Date(),
+  });
+}
+

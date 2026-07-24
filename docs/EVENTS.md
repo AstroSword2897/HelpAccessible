@@ -136,3 +136,5 @@ OUTBOX_CLAIM_LEASE_MS=30000
 ```
 
 See `.env.example`.
+
+**Where to host Redis** (dev Docker → beta Upstash → scale ElastiCache): **[REDIS.md](./REDIS.md)**.

@@ -1,0 +1,191 @@
+import { describe, expect, it } from "vitest";
+import { randomUUID } from "crypto";
+import { DatabaseStorage, MemoryStorage } from "./storage";
+import type { IStorage } from "./storage";
+
+function uniqueLabel(prefix: string): string {
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function seedUserChild(storage: IStorage, prefix: string) {
+  const user = await storage.createUser({
+    email: `${prefix}@example.com`,
+    passwordHash: "hash",
+    name: prefix,
+    role: "caregiver",
+  });
+  const child = await storage.createChildProfile({
+    userId: user.id,
+    name: `${prefix}-child`,
+    avatar: "child.png",
+    theme: "calm",
+    complexityLevel: 1,
+    interfaceType: "hybrid",
+    sensoryPreferences: {
+      sound: true,
+      vibration: true,
+      visualFeedback: true,
+    },
+  });
+  return { user, child };
+}
+
+const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
+
+describeIfDb("storage parity (DB ↔ Memory)", () => {
+  it("keeps auth/children shape aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-auth");
+
+    const [{ user: dbUser, child: dbChild }, { user: memUser, child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const dbByEmail = await db.getUserByEmail(dbUser.email);
+    const memByEmail = await mem.getUserByEmail(memUser.email);
+    expect(dbByEmail?.email).toBe(dbUser.email);
+    expect(memByEmail?.email).toBe(memUser.email);
+    expect(dbByEmail?.role).toBe(memByEmail?.role);
+
+    const dbChildren = await db.getChildProfilesByUserId(dbUser.id);
+    const memChildren = await mem.getChildProfilesByUserId(memUser.id);
+    expect(dbChildren).toHaveLength(1);
+    expect(memChildren).toHaveLength(1);
+    expect(dbChildren[0].name).toBe(dbChild.name);
+    expect(memChildren[0].name).toBe(memChild.name);
+    expect(dbChildren[0].theme).toBe(memChildren[0].theme);
+  });
+
+  it("keeps tablet ingest + dedupe aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-tablet");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const clientEventId = randomUUID();
+    const event = {
+      clientEventId,
+      eventType: "communication_tap" as const,
+      payload: {
+        boardId: "feelings",
+        tileId: "happy",
+        text: "I feel happy",
+        kind: "phrase",
+      },
+      occurredAt: new Date("2026-07-22T21:00:00.000Z"),
+    };
+
+    const dbFirst = await db.ingestTabletEvents(dbChild.id, [{ ...event, childId: dbChild.id }]);
+    const dbSecond = await db.ingestTabletEvents(dbChild.id, [{ ...event, childId: dbChild.id }]);
+    const memFirst = await mem.ingestTabletEvents(memChild.id, [{ ...event, childId: memChild.id }]);
+    const memSecond = await mem.ingestTabletEvents(memChild.id, [{ ...event, childId: memChild.id }]);
+
+    expect(dbFirst).toEqual(memFirst);
+    expect(dbSecond).toEqual(memSecond);
+    expect(dbFirst.accepted).toBe(1);
+    expect(dbSecond.deduped).toBe(1);
+
+    const dbList = await db.listTabletEvents(dbChild.id, { limit: 10 });
+    const memList = await mem.listTabletEvents(memChild.id, { limit: 10 });
+    expect(dbList).toHaveLength(memList.length);
+    expect(dbList[0]?.eventType).toBe(memList[0]?.eventType);
+    expect(dbList[0]?.clientEventId).toBe(memList[0]?.clientEventId);
+  });
+
+  it("keeps behavior event + outbox type aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-abc");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const occurredAt = new Date("2026-07-22T20:00:00.000Z");
+    const base = {
+      antecedent: "Transition",
+      behavior: "Crying",
+      consequence: "Break",
+      severity: "medium" as const,
+      contextTags: ["car"],
+      occurredAt,
+    };
+
+    const dbRow = await db.createBehaviorEvent({ ...base, childId: dbChild.id });
+    const memRow = await mem.createBehaviorEvent({ ...base, childId: memChild.id });
+
+    expect(dbRow.antecedent).toBe(memRow.antecedent);
+    expect(dbRow.behavior).toBe(memRow.behavior);
+    expect(dbRow.severity).toBe(memRow.severity);
+
+    const dbListed = await db.listBehaviorEvents(dbChild.id, { limit: 5 });
+    const memListed = await mem.listBehaviorEvents(memChild.id, { limit: 5 });
+    expect(dbListed).toHaveLength(1);
+    expect(memListed).toHaveLength(1);
+    expect(dbListed[0].behavior).toBe(memListed[0].behavior);
+
+    const dbOutbox = await db.claimUnpublishedOutboxEvents({ limit: 20, maxAttempts: 100 });
+    const memOutbox = await mem.claimUnpublishedOutboxEvents({ limit: 20, maxAttempts: 100 });
+    const dbBeh = dbOutbox.filter((r) => r.eventType === "behavior_event.created.v1");
+    const memBeh = memOutbox.filter((r) => r.eventType === "behavior_event.created.v1");
+    expect(dbBeh.length).toBeGreaterThanOrEqual(1);
+    expect(memBeh.length).toBeGreaterThanOrEqual(1);
+    const dbPayload = dbBeh[0].payload as { payload?: { observedBehavior?: string } };
+    const memPayload = memBeh[0].payload as { payload?: { observedBehavior?: string } };
+    expect(dbPayload.payload?.observedBehavior).toBe("Crying");
+    expect(memPayload.payload?.observedBehavior).toBe("Crying");
+  });
+
+  it("keeps care-plan append + intervention completion aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-care");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const patchItems = [
+      {
+        goalText: "Practice transition visuals before car rides",
+        interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+        sourcePatternId: "A_B_ESCAPE_LOOP",
+        sourceRuleId: "A_B_ESCAPE_LOOP→PRE_TRANSITION_VISUAL_SCHEDULE",
+        reviewDate: new Date("2026-08-01T00:00:00.000Z"),
+        status: "active" as const,
+        source: "rule_engine" as const,
+        goalTextVersion: "1.0.0" as const,
+      },
+    ];
+
+    const dbItems = await db.appendCarePlanItems(dbChild.id, patchItems);
+    const memItems = await mem.appendCarePlanItems(memChild.id, patchItems);
+    expect(dbItems).toHaveLength(1);
+    expect(memItems).toHaveLength(1);
+    expect(dbItems[0].goalText).toBe(memItems[0].goalText);
+
+    const completedAt = new Date("2026-07-22T22:00:00.000Z");
+    await db.recordInterventionCompletion(dbChild.id, {
+      interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+      completedAt,
+      source: "manual",
+    });
+    await mem.recordInterventionCompletion(memChild.id, {
+      interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+      completedAt,
+      source: "manual",
+    });
+
+    const dbLast = await db.getLastCompletionsByChild(dbChild.id);
+    const memLast = await mem.getLastCompletionsByChild(memChild.id);
+    expect(Object.keys(dbLast).sort()).toEqual(Object.keys(memLast).sort());
+    expect(dbLast.PRE_TRANSITION_VISUAL_SCHEDULE.toISOString()).toBe(
+      memLast.PRE_TRANSITION_VISUAL_SCHEDULE.toISOString(),
+    );
+  });
+});

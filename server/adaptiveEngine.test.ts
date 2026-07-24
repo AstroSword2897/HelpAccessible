@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "./storage";
 import { getAdaptiveReadModel, applyAdaptiveEvent } from "./adaptiveEngine";
-import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
+import { ADAPTIVE_EVENT_SCHEMA_VERSION, ADAPTIVE_STATE_SCHEMA_VERSION } from "@shared/adaptive/constants";
 import { ADAPTIVE_POLICY_RULES, compileAdaptivePolicies } from "@shared/adaptive/policies";
 import { replayAdaptiveEventStream } from "@shared/adaptive/replay";
 
@@ -107,5 +107,123 @@ describe("adaptive engine", () => {
     expect(replay.finalSnapshot.sequenceNumber).toBe(latest.snapshot.sequenceNumber);
     expect(replay.finalSnapshot.state).toEqual(latest.snapshot.state);
     expect(replay.uiContract).toEqual(latest.uiContract);
+  });
+
+  it("is idempotent on duplicate eventId (no second sequence bump)", async () => {
+    const { storage, child } = await createChildFixture();
+    const envelope = {
+      eventId: "adaptive-idempotent-evt-01",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui" as const,
+      eventType: "PROMPT_STARTED" as const,
+      payload: { promptKind: "lesson" as const },
+    };
+
+    const first = await applyAdaptiveEvent(storage, envelope);
+    const second = await applyAdaptiveEvent(storage, envelope);
+    expect(second.snapshot.sequenceNumber).toBe(first.snapshot.sequenceNumber);
+    expect(second.audit.event.eventId).toBe(first.audit.event.eventId);
+
+    const audits = await storage.listAdaptiveAuditEvents(child.id, { limit: 20 });
+    expect(audits.filter((a) => a.event.eventId === envelope.eventId)).toHaveLength(1);
+  });
+
+  it("allocates strictly increasing sequences for sequential events", async () => {
+    const { storage, child } = await createChildFixture();
+    const a = await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-seq-a-0001",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "PROMPT_STARTED",
+      payload: { promptKind: "lesson" },
+    });
+    const b = await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-seq-b-0001",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "PROMPT_COMPLETED",
+      payload: { correct: true, responseTimeMs: 1000 },
+    });
+    expect(a.snapshot.sequenceNumber).toBe(1);
+    expect(b.snapshot.sequenceNumber).toBe(2);
+  });
+
+  it("recomputes uiContract when latest audit sequence does not match snapshot", async () => {
+    const { storage, child } = await createChildFixture();
+    const first = await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-mismatch-evt-01",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "PROMPT_STARTED",
+      payload: { promptKind: "lesson" },
+    });
+    await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-mismatch-evt-02",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "SENSORY_OVERLOAD_DETECTED",
+      payload: { channel: "sound", intensity: 0.95 },
+    });
+    // Orphaned snapshot at seq 2: keep only the stale seq-1 audit.
+    (storage as unknown as { adaptiveAuditEvents: typeof first.audit[] }).adaptiveAuditEvents = [
+      first.audit,
+    ];
+
+    const model = await getAdaptiveReadModel(storage, child.id);
+    expect(model.audit).toBeNull();
+    expect(model.snapshot.sequenceNumber).toBe(2);
+    expect(model.uiContract.landscape).toBe("MINIMAL_OVERLOAD");
+    expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
+  });
+
+  it("MemoryStorage rejects duplicate (childId, sequenceNumber) snapshots", async () => {
+    const { storage, child } = await createChildFixture();
+    const first = await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-uniq-snap-01",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "PROMPT_STARTED",
+      payload: { promptKind: "lesson" },
+    });
+    await expect(
+      storage.createAdaptiveStateSnapshot({
+        childId: child.id,
+        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+        sequenceNumber: first.snapshot.sequenceNumber,
+        snapshot: first.snapshot,
+      }),
+    ).rejects.toThrow(/duplicate adaptive snapshot/);
+  });
+
+  it("serializes concurrent applies for the same child into distinct sequences", async () => {
+    const { storage, child } = await createChildFixture();
+    const [a, b] = await Promise.all([
+      applyAdaptiveEvent(storage, {
+        eventId: "adaptive-race-a-0001",
+        childId: child.id,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+        origin: "ui",
+        eventType: "PROMPT_STARTED",
+        payload: { promptKind: "lesson" },
+      }),
+      applyAdaptiveEvent(storage, {
+        eventId: "adaptive-race-b-0001",
+        childId: child.id,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+        origin: "ui",
+        eventType: "SENSORY_OVERLOAD_DETECTED",
+        payload: { channel: "sound", intensity: 0.5 },
+      }),
+    ]);
+    const seqs = [a.snapshot.sequenceNumber, b.snapshot.sequenceNumber].sort((x, y) => x - y);
+    expect(seqs).toEqual([1, 2]);
+    const audits = await storage.listAdaptiveAuditEvents(child.id, { limit: 10 });
+    expect(audits).toHaveLength(2);
   });
 });

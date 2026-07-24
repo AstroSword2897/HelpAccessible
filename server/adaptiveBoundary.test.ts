@@ -11,7 +11,8 @@ const CLIENT_FORBIDDEN_IMPORT_PATTERNS = [
   "server/adaptiveEngine",
 ];
 const TABLET_PATH = join(process.cwd(), "client", "src", "pages", "child", "ChildTablet.tsx");
-const ROUTES_PATH = join(process.cwd(), "server", "routes.ts");
+const ADAPTIVE_ROUTES_PATH = join(process.cwd(), "server", "routes", "registerAdaptiveRoutes.ts");
+const ROUTES_ORCHESTRATOR_PATH = join(process.cwd(), "server", "routes.ts");
 const SERVER_FORBIDDEN_IMPORT_PATTERNS = [
   "@shared/adaptive/reducer",
   "@shared/adaptive/policies",
@@ -63,16 +64,24 @@ describe("adaptive boundary enforcement", () => {
   });
 
   it("prevents server routes from importing adaptive internals directly", () => {
-    const contents = readFileSync(ROUTES_PATH, "utf8");
+    const adaptiveRoutes = readFileSync(ADAPTIVE_ROUTES_PATH, "utf8");
+    const orchestrator = readFileSync(ROUTES_ORCHESTRATOR_PATH, "utf8");
 
-    const importViolations = SERVER_FORBIDDEN_IMPORT_PATTERNS.filter((pattern) => contents.includes(pattern));
+    const importViolations = SERVER_FORBIDDEN_IMPORT_PATTERNS.filter(
+      (pattern) => adaptiveRoutes.includes(pattern) || orchestrator.includes(pattern),
+    );
     expect(importViolations).toEqual([]);
-    expect(contents.includes('./adaptiveEngine') || contents.includes("\"./adaptiveEngine\"")).toBe(true);
+    expect(
+      adaptiveRoutes.includes("../adaptiveEngine") || adaptiveRoutes.includes('"../adaptiveEngine"'),
+    ).toBe(true);
   });
 
   it("keeps adaptive branching out of routes", () => {
-    const contents = readFileSync(ROUTES_PATH, "utf8");
-    const branchViolations = SERVER_FORBIDDEN_BRANCH_KEYS.filter((key) => contents.includes(key));
+    const adaptiveRoutes = readFileSync(ADAPTIVE_ROUTES_PATH, "utf8");
+    const orchestrator = readFileSync(ROUTES_ORCHESTRATOR_PATH, "utf8");
+    const branchViolations = SERVER_FORBIDDEN_BRANCH_KEYS.filter(
+      (key) => adaptiveRoutes.includes(key) || orchestrator.includes(key),
+    );
 
     expect(branchViolations).toEqual([]);
   });
