@@ -1,0 +1,726 @@
+import type {
+  InsertChildProfile,
+  InsertSessionLog,
+  InsertAdaptiveAuditEventRow,
+  InsertAdaptiveStateSnapshotRow,
+  InsertVoiceSystemEvent,
+  InsertVoiceUsageEvent,
+  InsertEmailDelivery,
+  InsertEmailDeliveryEvent,
+  InsertEmailInboxMessage,
+  InsertMailAttachment,
+  InsertMailMessage,
+  InsertMailProviderConnection,
+  InsertMailSyncCursor,
+  InsertMailbox,
+  InsertPrompt,
+  InsertSkillAssessment,
+  InsertUser,
+  InsertSession,
+  ChildProfile,
+  SessionLog,
+  VoiceSystemEvent,
+  VoiceUsageEvent,
+  VoiceUsageSummary,
+  VoiceSystemSummary,
+  EmailDelivery,
+  EmailDeliveryEvent,
+  EmailInboxMessage,
+  MailAttachment,
+  MailMessage,
+  MailProviderConnection,
+  MailSyncCursor,
+  Mailbox,
+  Prompt,
+  SkillAssessment,
+  CarePlanItem,
+  InsertCarePlanItem,
+  InterventionCompletion,
+  InsertInterventionCompletion,
+  InsertOutcomeSnapshot,
+  OutcomeSnapshot,
+  TabletEvent,
+  InsertTabletEvent,
+  BehaviorEvent,
+  InsertBehaviorEvent,
+  InsertCrisisEvent,
+  InsertCrisisSignalSnapshot,
+  CrisisEvent,
+  CrisisSignalSnapshot,
+  CrisisTriggerType,
+  CrisisSuppressionRule,
+  TherapistInvite,
+  TherapistChildLink,
+  User,
+  Session,
+  UpdateChildProfileRequest,
+  OutboxEvent,
+  InsertOutboxEvent,
+  LearnerProfileRow,
+  InsertLearnerProfile,
+  SkillTargetRow,
+  SkillSessionLogRow,
+  AdaptiveAuditEventRow,
+  AdaptiveStateSnapshotRow,
+} from "@shared/schema";
+import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
+import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
+import type { IStorage } from "./types";
+import * as children from "./memory/children";
+import * as auth from "./memory/auth";
+import * as mail from "./memory/mail";
+import * as sessionLogs from "./memory/sessionLogs";
+import * as voice from "./memory/voice";
+import * as adaptive from "./memory/adaptive";
+import * as assessmentDomain from "./memory/assessment";
+import * as behavior from "./memory/behavior";
+import * as outbox from "./memory/outbox";
+
+export class MemoryStorage implements IStorage {
+  childProfiles = new Map<number, ChildProfile>();
+  sessionLogs: SessionLog[] = [];
+  adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
+  adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
+  voiceUsageEvents: VoiceUsageEvent[] = [];
+  voiceSystemEvents: VoiceSystemEvent[] = [];
+  emailDeliveries = new Map<number, EmailDelivery>();
+  emailDeliveryEvents: EmailDeliveryEvent[] = [];
+  mailProviderConnections = new Map<number, MailProviderConnection>();
+  mailboxes = new Map<number, Mailbox>();
+  mailSyncCursors = new Map<number, MailSyncCursor>();
+  mailMessages = new Map<number, MailMessage>();
+  mailAttachments = new Map<number, MailAttachment>();
+  emailInboxMessages = new Map<number, EmailInboxMessage>();
+  prompts: Prompt[] = [];
+  users = new Map<number, User>();
+  sessions = new Map<string, Session & { user: User }>();
+  nextChildProfileId = 1;
+  nextSessionLogId = 1;
+  nextAdaptiveStateSnapshotId = 1;
+  nextAdaptiveAuditEventId = 1;
+  nextVoiceUsageEventId = 1;
+  nextVoiceSystemEventId = 1;
+  nextEmailDeliveryId = 1;
+  nextEmailDeliveryEventId = 1;
+  nextMailProviderConnectionId = 1;
+  nextMailboxId = 1;
+  nextMailSyncCursorId = 1;
+  nextMailMessageId = 1;
+  nextMailAttachmentId = 1;
+  nextEmailInboxMessageId = 1;
+  nextPromptId = 1;
+  nextUserId = 1;
+  nextSessionId = 1;
+  skillAssessments: SkillAssessment[] = [];
+  nextSkillAssessmentId = 1;
+  carePlanItems: CarePlanItem[] = [];
+  nextCarePlanItemId = 1;
+  interventionCompletionsList: InterventionCompletion[] = [];
+  nextInterventionCompletionId = 1;
+  outcomeSnapshotsList: Array<{
+    id: number;
+    childId: number;
+    snapshotAt: Date;
+    windowDays: number;
+    patternIds: string[];
+    severityCounts: { low: number; medium: number; high: number };
+    abcEventCount: number;
+    recommendationIds: string[];
+    adherence7d: number | null;
+    createdAt: Date;
+  }> = [];
+  nextOutcomeSnapshotId = 1;
+  therapistInvitesList: TherapistInvite[] = [];
+  nextTherapistInviteId = 1;
+  therapistChildLinksList: TherapistChildLink[] = [];
+  nextTherapistChildLinkId = 1;
+  crisisEventsList: CrisisEvent[] = [];
+  nextCrisisEventId = 1;
+  crisisAlertDeliveriesList: Array<{
+    id: number;
+    crisisEventId: number;
+    recipientId: number;
+    channel: string;
+    status: string;
+    deliveredAt: Date | null;
+    failureReason: string | null;
+    attemptCount: number;
+    lastAttemptAt: Date | null;
+    createdAt: Date;
+  }> = [];
+  nextCrisisAlertDeliveryId = 1;
+  crisisSuppressionRulesList: CrisisSuppressionRule[] = [];
+  crisisSignalSnapshotsList: CrisisSignalSnapshot[] = [];
+  nextCrisisSignalSnapshotId = 1;
+  learnerProfilesMap = new Map<number, LearnerProfileRow>();
+  skillTargetsList: SkillTargetRow[] = [];
+  skillSessionLogsList: SkillSessionLogRow[] = [];
+  nextSkillTargetId = 1;
+  nextSkillSessionLogId = 1;
+  nextCrisisSuppressionRuleId = 1;
+  tabletEvents: TabletEvent[] = [];
+  nextTabletEventId = 1;
+  behaviorEvents: BehaviorEvent[] = [];
+  nextBehaviorEventId = 1;
+  outboxEventsList: OutboxEvent[] = [];
+  nextOutboxEventId = 1;
+  outboxLockedIds = new Set<number>();
+  /** tokenHash -> { id, userId, expiresAt } */
+  passwordResets = new Map<
+    string,
+    { id: number; userId: number; expiresAt: Date }
+  >();
+  nextPasswordResetId = 1;
+  /** userId -> latest OTP row */
+  passwordResetOtpsByUser = new Map<
+    number,
+    { id: number; otpHash: string; expiresAt: Date; attempts: number }
+  >();
+  nextPasswordResetOtpId = 1;
+
+  /** Used by domain modules + tests that patch the prototype for rollback simulation. */
+  toOutboxRow(insert: InsertOutboxEvent): OutboxEvent {
+    return outbox.toOutboxRow(this, insert);
+  }
+
+  async getChildProfile(id: number): Promise<ChildProfile | undefined> {
+    return children.getChildProfile(this, id);
+  }
+
+  async updateChildProfile(
+    id: number,
+    updates: UpdateChildProfileRequest,
+  ): Promise<ChildProfile | undefined> {
+    return children.updateChildProfile(this, id, updates);
+  }
+
+  async createChildProfile(profile: InsertChildProfile): Promise<ChildProfile> {
+    return children.createChildProfile(this, profile);
+  }
+
+  async getChildProfilesByUserId(userId: number): Promise<ChildProfile[]> {
+    return children.getChildProfilesByUserId(this, userId);
+  }
+
+  async createUser(user: InsertUser): Promise<User> {
+    return auth.createUser(this, user);
+  }
+
+  async createUserWithChildAndSession(args: {
+    user: InsertUser;
+    childProfile: Omit<InsertChildProfile, "userId">;
+    session: InsertSession;
+  }): Promise<{ user: User; childProfile: ChildProfile; session: Session }> {
+    return auth.createUserWithChildAndSession(this, args);
+  }
+
+  async updateUser(
+    id: number,
+    updates: { name?: string; passwordHash?: string; displayTitle?: string | null; organization?: string | null },
+  ): Promise<User | undefined> {
+    return auth.updateUser(this, id, updates);
+  }
+
+  async getUserByEmail(email: string): Promise<User | undefined> {
+    return auth.getUserByEmail(this, email);
+  }
+
+  async getUserById(id: number): Promise<User | undefined> {
+    return auth.getUserById(this, id);
+  }
+
+  async createSession(session: InsertSession): Promise<Session> {
+    return auth.createSession(this, session);
+  }
+
+  async getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined> {
+    return auth.getSessionByToken(this, token);
+  }
+
+  async deleteSession(token: string): Promise<void> {
+    return auth.deleteSession(this, token);
+  }
+
+  async deleteSessionsForUser(userId: number): Promise<void> {
+    return auth.deleteSessionsForUser(this, userId);
+  }
+
+  async deleteExpiredSessions(now?: Date): Promise<number> {
+    return auth.deleteExpiredSessions(this, now);
+  }
+
+  async getFirstUser(): Promise<User | undefined> {
+    return auth.getFirstUser(this);
+  }
+
+  async deletePasswordResetTokensForUser(userId: number): Promise<void> {
+    return auth.deletePasswordResetTokensForUser(this, userId);
+  }
+
+  async createPasswordResetToken(args: {
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    return auth.createPasswordResetToken(this, args);
+  }
+
+  async getPasswordResetByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined> {
+    return auth.getPasswordResetByTokenHash(this, tokenHash);
+  }
+
+  async deletePasswordResetToken(id: number): Promise<void> {
+    return auth.deletePasswordResetToken(this, id);
+  }
+
+  async deletePasswordResetOtpsForUser(userId: number): Promise<void> {
+    return auth.deletePasswordResetOtpsForUser(this, userId);
+  }
+
+  async createPasswordResetOtp(args: {
+    userId: number;
+    otpHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }> {
+    return auth.createPasswordResetOtp(this, args);
+  }
+
+  async getPasswordResetOtpForUser(
+    userId: number,
+  ): Promise<{ id: number; otpHash: string; expiresAt: Date; attempts: number } | undefined> {
+    return auth.getPasswordResetOtpForUser(this, userId);
+  }
+
+  async incrementPasswordResetOtpAttempts(id: number): Promise<void> {
+    return auth.incrementPasswordResetOtpAttempts(this, id);
+  }
+
+  async createEmailDelivery(delivery: InsertEmailDelivery): Promise<EmailDelivery> {
+    return mail.createEmailDelivery(this, delivery);
+  }
+
+  async updateEmailDelivery(
+    id: number,
+    updates: Partial<
+      Pick<
+        EmailDelivery,
+        | "status"
+        | "failureReason"
+        | "accepted"
+        | "rejected"
+        | "detail"
+        | "providerMessageId"
+        | "latestEventAt"
+        | "updatedAt"
+      >
+    >,
+  ): Promise<EmailDelivery | undefined> {
+    return mail.updateEmailDelivery(this, id, updates);
+  }
+
+  async getEmailDeliveryByProviderMessageId(providerMessageId: string): Promise<EmailDelivery | undefined> {
+    return mail.getEmailDeliveryByProviderMessageId(this, providerMessageId);
+  }
+
+  async createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent> {
+    return mail.createEmailDeliveryEvent(this, event);
+  }
+
+  async upsertMailProviderConnection(
+    connection: InsertMailProviderConnection,
+  ): Promise<MailProviderConnection> {
+    return mail.upsertMailProviderConnection(this, connection);
+  }
+
+  async getMailProviderConnectionByProviderAndMailbox(
+    provider: MailProviderConnection["provider"],
+    mailboxAddress: string | null,
+  ): Promise<MailProviderConnection | undefined> {
+    return mail.getMailProviderConnectionByProviderAndMailbox(this, provider, mailboxAddress);
+  }
+
+  async getMailProviderConnection(id: number): Promise<MailProviderConnection | undefined> {
+    return mail.getMailProviderConnection(this, id);
+  }
+
+  async upsertMailbox(mailbox: InsertMailbox): Promise<Mailbox> {
+    return mail.upsertMailbox(this, mailbox);
+  }
+
+  async getMailboxByAddress(connectionId: number, address: string): Promise<Mailbox | undefined> {
+    return mail.getMailboxByAddress(this, connectionId, address);
+  }
+
+  async getMailbox(id: number): Promise<Mailbox | undefined> {
+    return mail.getMailbox(this, id);
+  }
+
+  async upsertMailSyncCursor(cursor: InsertMailSyncCursor): Promise<MailSyncCursor> {
+    return mail.upsertMailSyncCursor(this, cursor);
+  }
+
+  async getMailSyncCursor(connectionId: number, cursorType: string): Promise<MailSyncCursor | undefined> {
+    return mail.getMailSyncCursor(this, connectionId, cursorType);
+  }
+
+  async upsertMailMessage(message: InsertMailMessage): Promise<MailMessage> {
+    return mail.upsertMailMessage(this, message);
+  }
+
+  async getMailMessageBySourceUrl(sourceMessageUrl: string): Promise<MailMessage | undefined> {
+    return mail.getMailMessageBySourceUrl(this, sourceMessageUrl);
+  }
+
+  async listMailMessages(mailboxId: number, limit = 50): Promise<MailMessage[]> {
+    return mail.listMailMessages(this, mailboxId, limit);
+  }
+
+  async getMailMessage(id: number): Promise<MailMessage | undefined> {
+    return mail.getMailMessage(this, id);
+  }
+
+  async replaceMailAttachments(messageId: number, attachments: InsertMailAttachment[]): Promise<MailAttachment[]> {
+    return mail.replaceMailAttachments(this, messageId, attachments);
+  }
+
+  async listMailAttachments(messageId: number): Promise<MailAttachment[]> {
+    return mail.listMailAttachments(this, messageId);
+  }
+
+  async upsertEmailInboxMessage(message: InsertEmailInboxMessage): Promise<EmailInboxMessage> {
+    return mail.upsertEmailInboxMessage(this, message);
+  }
+
+  async listEmailInboxMessages(limit = 50): Promise<EmailInboxMessage[]> {
+    return mail.listEmailInboxMessages(this, limit);
+  }
+
+  async getEmailInboxMessage(id: number): Promise<EmailInboxMessage | undefined> {
+    return mail.getEmailInboxMessage(this, id);
+  }
+
+  async createSessionLog(log: InsertSessionLog): Promise<SessionLog> {
+    return sessionLogs.createSessionLog(this, log);
+  }
+
+  async getSessionLogs(
+    childId: number,
+    limitOrOptions?: number | { limit?: number; offset?: number; since?: Date; eventType?: string },
+    offsetArg?: number,
+  ): Promise<SessionLog[]> {
+    return sessionLogs.getSessionLogs(this, childId, limitOrOptions, offsetArg);
+  }
+
+  async countSessionLogsByDay(
+    childId: number,
+    options: { since: Date; eventType?: string },
+  ): Promise<Array<{ day: string; count: number }>> {
+    return sessionLogs.countSessionLogsByDay(this, childId, options);
+  }
+
+  async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+    return voice.createVoiceUsageEvent(this, event);
+  }
+
+  async listVoiceUsageEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<VoiceUsageEvent[]> {
+    return voice.listVoiceUsageEvents(this, childId, options);
+  }
+
+  async getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary> {
+    return voice.getVoiceUsageSummary(this, childId, sampleEnrolled);
+  }
+
+  async createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent> {
+    return voice.createVoiceSystemEvent(this, event);
+  }
+
+  async getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
+    return voice.getVoiceSystemSummary(this);
+  }
+
+  async createAdaptiveStateSnapshot(
+    row: InsertAdaptiveStateSnapshotRow,
+  ): Promise<AdaptiveStateSnapshotRow> {
+    return adaptive.createAdaptiveStateSnapshot(this, row);
+  }
+
+  async getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined> {
+    return adaptive.getLatestAdaptiveStateSnapshot(this, childId);
+  }
+
+  async listAdaptiveStateSnapshots(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveStateSnapshot[]> {
+    return adaptive.listAdaptiveStateSnapshots(this, childId, options);
+  }
+
+  async createAdaptiveAuditEvent(
+    row: InsertAdaptiveAuditEventRow,
+  ): Promise<AdaptiveAuditEventRow> {
+    return adaptive.createAdaptiveAuditEvent(this, row);
+  }
+
+  async listAdaptiveAuditEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<AdaptiveAuditEntry[]> {
+    return adaptive.listAdaptiveAuditEvents(this, childId, options);
+  }
+
+  async createAdaptiveStateTransition(args: {
+    childId: number;
+    eventId: string;
+    build: (ctx: {
+      previousSnapshot: AdaptiveStateSnapshot | null;
+      nextSequenceNumber: number;
+    }) => {
+      schemaVersion: number;
+      eventType: string;
+      snapshot: AdaptiveStateSnapshot;
+      audit: AdaptiveAuditEntry;
+    };
+  }): Promise<{ applied: boolean; snapshot: AdaptiveStateSnapshot; audit: AdaptiveAuditEntry }> {
+    return adaptive.createAdaptiveStateTransition(this, args);
+  }
+
+  async getPrompts(): Promise<Prompt[]> {
+    return sessionLogs.getPrompts(this);
+  }
+
+  async createPrompt(prompt: InsertPrompt): Promise<Prompt> {
+    return sessionLogs.createPrompt(this, prompt);
+  }
+
+  async getLatestSkillAssessment(childId: number): Promise<SkillAssessment | undefined> {
+    return assessmentDomain.getLatestSkillAssessment(this, childId);
+  }
+
+  async updateLatestSkillAssessmentAiSummary(childId: number, aiSummary: string): Promise<SkillAssessment | undefined> {
+    return assessmentDomain.updateLatestSkillAssessmentAiSummary(this, childId, aiSummary);
+  }
+
+  async createSkillAssessment(assessment: InsertSkillAssessment): Promise<SkillAssessment> {
+    return assessmentDomain.createSkillAssessment(this, assessment);
+  }
+
+  async listCarePlanItems(childId: number): Promise<CarePlanItem[]> {
+    return behavior.listCarePlanItems(this, childId);
+  }
+
+  async replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
+    return behavior.replaceCarePlanItems(this, childId, items);
+  }
+
+  async appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]> {
+    return behavior.appendCarePlanItems(this, childId, items);
+  }
+
+  async applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]> {
+    return behavior.applyCarePlanWithOutcomeSnapshot(this, childId, items, snapshot);
+  }
+
+  async recordInterventionCompletion(
+    childId: number,
+    completion: Omit<InsertInterventionCompletion, "childId">,
+  ): Promise<InterventionCompletion> {
+    return behavior.recordInterventionCompletion(this, childId, completion);
+  }
+
+  async getLastCompletionsByChild(childId: number): Promise<Record<string, Date>> {
+    return behavior.getLastCompletionsByChild(this, childId);
+  }
+
+  async getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]> {
+    return behavior.getCompletionsSince(this, childId, since);
+  }
+
+  async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
+    return behavior.insertOutcomeSnapshot(this, childId, snapshot);
+  }
+
+  async listOutcomeSnapshots(childId: number, limit = 50): Promise<OutcomeSnapshot[]> {
+    return behavior.listOutcomeSnapshots(this, childId, limit);
+  }
+
+  async ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }> {
+    return behavior.ingestTabletEvents(this, childId, events);
+  }
+
+  async listTabletEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+  ): Promise<TabletEvent[]> {
+    return behavior.listTabletEvents(this, childId, options);
+  }
+
+  async createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent> {
+    return behavior.createBehaviorEvent(this, event);
+  }
+
+  async listBehaviorEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+  ): Promise<BehaviorEvent[]> {
+    return behavior.listBehaviorEvents(this, childId, options);
+  }
+
+  async createTherapistInvite(row: Parameters<IStorage["createTherapistInvite"]>[0]): Promise<TherapistInvite> {
+    return behavior.createTherapistInvite(this, row);
+  }
+
+  async getTherapistInviteByTokenHash(tokenHash: string) {
+    return behavior.getTherapistInviteByTokenHash(this, tokenHash);
+  }
+
+  async getTherapistInviteById(id: number) {
+    return behavior.getTherapistInviteById(this, id);
+  }
+
+  async listTherapistInvites(caregiverId: number, childId?: number) {
+    return behavior.listTherapistInvites(this, caregiverId, childId);
+  }
+
+  async updateTherapistInvite(id: number, updates: Partial<TherapistInvite>) {
+    return behavior.updateTherapistInvite(this, id, updates);
+  }
+
+  async createTherapistChildLink(row: Parameters<IStorage["createTherapistChildLink"]>[0]) {
+    return behavior.createTherapistChildLink(this, row);
+  }
+
+  async getTherapistChildLink(therapistId: number, childId: number) {
+    return behavior.getTherapistChildLink(this, therapistId, childId);
+  }
+
+  async revokeTherapistLink(linkId: number, revokedBy: number) {
+    return behavior.revokeTherapistLink(this, linkId, revokedBy);
+  }
+
+  async listTherapistChildLinksForTherapist(therapistId: number) {
+    return behavior.listTherapistChildLinksForTherapist(this, therapistId);
+  }
+
+  async getLinkedTherapistsForChild(childId: number) {
+    return behavior.getLinkedTherapistsForChild(this, childId);
+  }
+
+  async getActiveChildIdsForCrisisSweep(days: number) {
+    return behavior.getActiveChildIdsForCrisisSweep(this, days);
+  }
+
+  async listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]> {
+    return behavior.listCrisisSignalSnapshots(this, childId, limit);
+  }
+
+  async insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot> {
+    return behavior.insertCrisisSignalSnapshot(this, snapshot);
+  }
+
+  async insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent> {
+    return behavior.insertCrisisEvent(this, event);
+  }
+
+  async getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType) {
+    return behavior.getOpenCrisisEvent(this, childId, triggerType);
+  }
+
+  async getCrisisEvent(id: number) {
+    return behavior.getCrisisEvent(this, id);
+  }
+
+  async listCrisisEventsForChild(childId: number) {
+    return behavior.listCrisisEventsForChild(this, childId);
+  }
+
+  async updateCrisisEventStatus(id: number, fields: Parameters<IStorage["updateCrisisEventStatus"]>[1]) {
+    return behavior.updateCrisisEventStatus(this, id, fields);
+  }
+
+  async insertCrisisAlertDelivery(row: Parameters<IStorage["insertCrisisAlertDelivery"]>[0]) {
+    return behavior.insertCrisisAlertDelivery(this, row);
+  }
+
+  async updateCrisisAlertDelivery(
+    crisisEventId: number,
+    recipientId: number,
+    channel: "in_app" | "email",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
+    failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
+  ) {
+    return behavior.updateCrisisAlertDelivery(this, crisisEventId, recipientId, channel, status, failureReason, attemptCount, lastAttemptAt);
+  }
+
+  async listFailedCrisisEmailDeliveries() {
+    return behavior.listFailedCrisisEmailDeliveries(this);
+  }
+
+  async listCrisisAlertDeliveriesForRecipient(crisisEventId: number, recipientId: number) {
+    return behavior.listCrisisAlertDeliveriesForRecipient(this, crisisEventId, recipientId);
+  }
+
+  async getCrisisSuppressionRules(childId: number) {
+    return behavior.getCrisisSuppressionRules(this, childId);
+  }
+
+  async upsertCrisisSuppressionRule(row: Parameters<IStorage["upsertCrisisSuppressionRule"]>[0]) {
+    return behavior.upsertCrisisSuppressionRule(this, row);
+  }
+
+  async getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
+    return behavior.getLearnerProfile(this, childId);
+  }
+
+  async upsertLearnerProfile(
+    childId: number,
+    profile: Omit<InsertLearnerProfile, "childId">,
+  ): Promise<LearnerProfileRow> {
+    return behavior.upsertLearnerProfile(this, childId, profile);
+  }
+
+  async listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
+    return behavior.listSkillTargets(this, childId);
+  }
+
+  async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
+    return behavior.listSkillSessionLogs(this, childId, options);
+  }
+
+  async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
+    return outbox.insertOutboxEvent(this, row);
+  }
+
+  async claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]> {
+    return outbox.claimUnpublishedOutboxEvents(this, opts);
+  }
+
+  async markOutboxPublished(ids: number[], publishedAt: Date): Promise<void> {
+    return outbox.markOutboxPublished(this, ids, publishedAt);
+  }
+
+  async recordOutboxPublishFailure(id: number, error: string): Promise<void> {
+    return outbox.recordOutboxPublishFailure(this, id, error);
+  }
+
+  async processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }> {
+    return outbox.processUnpublishedOutboxBatch(this, opts, handler);
+  }
+
+}

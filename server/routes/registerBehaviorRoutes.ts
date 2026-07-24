@@ -1,0 +1,546 @@
+import type { Express } from "express";
+import { storage } from "../storage";
+import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
+import { z } from "zod";
+import {
+  hashPassword,
+  isLegacyScryptPasswordHash,
+  verifyPassword,
+  verifyRecaptchaV3,
+  verifyRecaptchaV2,
+} from "../auth";
+import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "../security/token";
+import { checkOtpSendRateLimit } from "../security/otpSendRateLimit";
+import { PASSWORD_RESET_OTP_TTL_MS } from "@shared/passwordReset";
+import {
+  getPasswordResetMailServiceStatus,
+  sendPasswordResetOtpEmail,
+} from "../passwordResetEmail";
+import { authRateLimit } from "../security/rateLimit";
+import { assertOwnsChild } from "../security/authMiddleware";
+import { normalizeCommunicationBoard } from "@shared/communicationBoard";
+import { validateTabletEventPayload } from "@shared/communicationBoards";
+import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
+import { pipeline } from "node:stream/promises";
+import {
+  recordBehavioralVoiceEvent,
+  recordSystemVoiceEvent,
+  serializeVoiceSystemSummary,
+  serializeVoiceUsageSummary,
+} from "../voiceTelemetry";
+import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
+import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
+import {
+  deletePronunciationOverride,
+  listPronunciationOverrides,
+  upsertPronunciationOverride,
+} from "../pronunciation/store";
+import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
+import { getRuntimeSessionStore } from "../sessionStore";
+import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
+import {
+  getThirdPartyMessageDetail,
+  ingestThirdPartyWebhook,
+  syncThirdPartyTestInbox,
+} from "../mail/service";
+import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
+import { normalizeTagsForStorage } from "@shared/behavior/normalize";
+import {
+  carePlanPatchFromRecommendations,
+  toCarePlanItemSnapshot,
+} from "@shared/behavior/carePlanPatch";
+import {
+  applyRecommendationsBodySchema,
+  applyRecommendationsResponseSchema,
+  interventionCompleteBodySchema,
+  interventionCompleteResponseSchema,
+  outcomesQuerySchema,
+  outcomeResponseSchema,
+  VERSION_APPLY_RECS,
+  VERSION_COMPLETE,
+  VERSION_OUTCOMES,
+} from "@shared/behavior/phase3Schemas";
+import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/interventionCatalog";
+import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
+import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
+import { toISODate, addDays } from "@shared/behavior/primitives";
+import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
+import { applyRecommendationsWithAudit } from "../behaviorAuditService";
+import { assessLearnerJourney } from "../journeyEngine";
+import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
+import { requireCaregiver } from "../phase4Middleware";
+import {
+  requireAuth,
+  resolveRequestedChildId,
+  setSessionCookie,
+  parseCookie,
+  serializePasswordResetMailResult,
+  parseProviderEventDate,
+  requestWantsMailDebug,
+  ensureMvpData,
+} from "./httpContext";
+
+export function registerBehaviorRoutes(app: Express): void {
+  // —— Behavior events (ABC/FBA logging) ——
+  app.get(api.behaviorEvents.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.behaviorEvents.list.query?.safeParse(req.query);
+    if (parsed && !parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+    const limit = parsed?.success ? parsed.data?.limit : undefined;
+    const offset = parsed?.success ? parsed.data?.offset : undefined;
+    const severity = parsed?.success ? parsed.data?.severity : undefined;
+    const events = await storage.listBehaviorEvents(childId, { limit, offset, severity });
+    res.json(events);
+  });
+
+  app.post(api.behaviorEvents.create.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      if (!requireCaregiver(req, res)) return;
+      const input = api.behaviorEvents.create.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const row = await storage.createBehaviorEvent({
+        ...input,
+        childId,
+        contextTags: normalizeTagsForStorage(input.contextTags ?? []),
+        notes: input.notes ?? null,
+        occurredAt: input.occurredAt as any,
+      });
+
+      // Passive signal → adaptive state (deterministic, non-diagnostic).
+      // Severity is interpreted as a regulation load proxy; tags hint at channel/context.
+      try {
+        const tags = new Set((row.contextTags ?? []) as string[]);
+        const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
+        const intensity =
+          row.severity === "high" ? 0.85 : row.severity === "low" ? 0.35 : 0.6;
+
+        await applyAdaptiveEvent(storage, {
+          eventId: `abc-${row.id}-sensory`,
+          childId,
+          schemaVersion: 1,
+          origin: "caregiver",
+          eventType: "SENSORY_OVERLOAD_DETECTED",
+          payload: { channel, intensity },
+        });
+      } catch (e) {
+        // Do not fail ABC logging if adaptive update fails.
+        console.error("[behavior-events] adaptive update failed (non-fatal)", e);
+      }
+
+      runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
+        console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
+      );
+
+      res.status(201).json(row);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      console.error("[behavior-events]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorEvents.patterns.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.behaviorEvents.patterns.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
+      const [behaviorEventsList, tabletEventsList] = await Promise.all([
+        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
+        storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+      ]);
+
+      const summary = computeBehaviorPatterns({
+        childId,
+        behaviorEvents: behaviorEventsList,
+        tabletEvents: tabletEventsList,
+        windowDays,
+      });
+      res.json(summary);
+    } catch (err) {
+      console.error("[behavior-events/patterns]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorRecommendations.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.behaviorRecommendations.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
+      const includeTrace = parsed?.success && parsed.data?.trace === "1";
+      const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays, {
+        includeEngineTrace: includeTrace,
+      });
+      res.json(recommendations);
+    } catch (err) {
+      console.error("[behavior/recommendations]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorJourney.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.behaviorJourney.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({
+          message: parsed.error.errors[0]?.message ?? "Invalid query",
+        });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed?.success ? (parsed.data?.windowDays ?? 28) : 28;
+      const result = await assessLearnerJourney(storage, childId, { windowDays });
+      res.json(result);
+    } catch (err) {
+      console.error("[behavior/journey]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  // —— Phase 3: care plan binding + completion + outcomes ——
+  app.post(api.carePlanApplyRecommendations.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      if (!requireCaregiver(req, res)) return;
+      const parsed = applyRecommendationsBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      }
+
+      const childId = await resolveRequestedChildId(req, parsed.data.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const recs = await loadBehaviorRecommendations(storage, childId, 28);
+
+      if (recs.recommendations.length === 0) {
+        const existing = await storage.listCarePlanItems(childId);
+        return res.json(
+          applyRecommendationsResponseSchema.parse({
+            schemaVersion: VERSION_APPLY_RECS,
+            childId,
+            appliedAt: new Date().toISOString(),
+            inserted: [],
+            skipped: [],
+            carePlanItemCount: existing.length,
+          }),
+        );
+      }
+
+      const existingItems = await storage.listCarePlanItems(childId);
+      const patchResult = carePlanPatchFromRecommendations(
+        recs.recommendations,
+        existingItems.map(toCarePlanItemSnapshot),
+        { selectedRanks: parsed.data.recommendationRanks },
+      );
+
+      if (!patchResult.ok) {
+        return res.status(400).json({ message: patchResult.error.code });
+      }
+
+      const [abcEvents] = await Promise.all([
+        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
+      ]);
+
+      let inserted: import("@shared/schema").CarePlanItem[] = [];
+      if (patchResult.value.append.length > 0) {
+        const auditResult = await applyRecommendationsWithAudit(storage, {
+          childId,
+          items: patchResult.value.append,
+          snapshot: {
+            windowDays: 28,
+            patternIds: recs.patterns.map((p) => p.patternId),
+            severityCounts: severityCountsFromAbcEvents(abcEvents),
+            abcEventCount: recs.metricsDigest.abcEventCount,
+            recommendationIds: recs.recommendations.map((r) => r.interventionId),
+            adherence7d: null,
+          },
+          idempotencyKey: buildRecommendationsIdempotencyKey(
+            childId,
+            recs,
+            parsed.data.idempotencyKey,
+          ),
+        });
+
+        if (!auditResult.ok) {
+          if (auditResult.reason === "duplicate") {
+            return res.status(409).json({ message: "Duplicate idempotency key" });
+          }
+          throw auditResult.error;
+        }
+        inserted = auditResult.inserted;
+      }
+
+      return res.json(
+        applyRecommendationsResponseSchema.parse({
+          schemaVersion: VERSION_APPLY_RECS,
+          childId,
+          appliedAt: new Date().toISOString(),
+          inserted: inserted.map((r) => ({
+            id: r.id,
+            interventionId: r.interventionId!,
+            goalText: r.goalText,
+            sourceRuleId: r.sourceRuleId!,
+            reviewDate: toISODate(new Date(r.reviewDate as Date)),
+          })),
+          skipped: patchResult.value.skip,
+          carePlanItemCount: existingItems.length + inserted.length,
+        }),
+      );
+    } catch (err) {
+      console.error("[care-plan/apply-recommendations]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.behaviorInterventionComplete.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      if (!requireCaregiver(req, res)) return;
+      const parsed = interventionCompleteBodySchema.safeParse(req.body);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      }
+
+      const childId = await resolveRequestedChildId(req, parsed.data.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      if (!interventionIdSchema.safeParse(parsed.data.interventionId).success) {
+        return res.status(422).json({ message: "Unknown interventionId" });
+      }
+
+      const completedAt = parsed.data.completedAt ? new Date(parsed.data.completedAt) : new Date();
+      if (completedAt.getTime() > Date.now() + 60_000) {
+        return res.status(400).json({ message: "completedAt must not be in the future" });
+      }
+
+      if (parsed.data.carePlanItemId !== undefined) {
+        const items = await storage.listCarePlanItems(childId);
+        if (!items.some((i) => i.id === parsed.data.carePlanItemId)) {
+          return res.status(403).json({ message: "carePlanItemId does not belong to this child" });
+        }
+      }
+
+      const before = await storage.getCompletionsSince(childId, new Date(0));
+      const completion = await storage.recordInterventionCompletion(childId, {
+        interventionId: parsed.data.interventionId,
+        completedAt,
+        source: parsed.data.source,
+        carePlanItemId: parsed.data.carePlanItemId ?? null,
+        notes: parsed.data.notes ?? null,
+      });
+
+      const isDuplicate = before.some(
+        (r) =>
+          r.interventionId === parsed.data.interventionId &&
+          new Date(r.completedAt as Date).getTime() === completedAt.getTime(),
+      );
+
+      const matchingRules = Object.values(PATTERN_INTERVENTION_MAP)
+        .flat()
+        .filter((r) => r.interventionId === parsed.data.interventionId);
+      const maxCooldownHours = matchingRules.reduce((max, r) => Math.max(max, r.cooldownHours), 0);
+      const cooldownExpiresAt =
+        maxCooldownHours > 0
+          ? new Date(completedAt.getTime() + maxCooldownHours * 3_600_000).toISOString()
+          : undefined;
+
+      return res.json(
+        interventionCompleteResponseSchema.parse({
+          schemaVersion: VERSION_COMPLETE,
+          completionId: completion.id,
+          interventionId: parsed.data.interventionId,
+          childId,
+          completedAt: new Date(completion.completedAt as Date).toISOString(),
+          source: completion.source as "manual" | "inferred",
+          isDuplicate,
+          affectsRecommendations: matchingRules.length > 0,
+          cooldownExpiresAt,
+        }),
+      );
+    } catch (err) {
+      console.error("[behavior/interventions/complete]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorOutcomes.get.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const parsed = outcomesQuerySchema.safeParse(req.query);
+      if (!parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+
+      const childId = await resolveRequestedChildId(req, parsed.data.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed.data.windowDays;
+      const now = new Date();
+      const since7d = addDays(now, -7);
+
+      const [abcEvents, tabletEvents, completions7d, lastCompletions] = await Promise.all([
+        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
+        storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+        storage.getCompletionsSince(childId, since7d),
+        storage.getLastCompletionsByChild(childId),
+      ]);
+
+      const recs = await loadBehaviorRecommendations(storage, childId, windowDays);
+
+      const adherence7d = computeAdherence7d(
+        completions7d.map((c) => ({
+          interventionId: c.interventionId,
+          completedAt: new Date(c.completedAt as Date),
+        })),
+        recs.recommendations,
+      );
+
+      const frequencyTrend = computeFrequencyTrend(
+        abcEvents.map((e) => ({
+          occurredAt: new Date(e.occurredAt as Date),
+          severity: e.severity as "low" | "medium" | "high",
+        })),
+        now,
+        4,
+      );
+
+      const regulationTrend = computeRegulationTrend(
+        tabletEvents.map((e) => ({
+          occurredAt: new Date(e.occurredAt as Date),
+          eventType: e.eventType,
+        })),
+        now,
+        4,
+      );
+
+      const escalatedInterventionIds = recs.recommendations
+        .filter((r) => !lastCompletions[r.interventionId])
+        .map((r) => r.interventionId)
+        .filter((id) => interventionIdSchema.safeParse(id).success) as Array<
+        z.infer<typeof interventionIdSchema>
+      >;
+
+      return res.json(
+        outcomeResponseSchema.parse({
+          schemaVersion: VERSION_OUTCOMES,
+          childId,
+          windowDays,
+          computedAt: now.toISOString(),
+          adherence7d: {
+            completedCount: adherence7d.completedCount,
+            recommendedCount: adherence7d.recommendedCount,
+            rate: adherence7d.rate,
+            byIntervention: Object.fromEntries(
+              Object.entries(adherence7d.byIntervention).map(([id, v]) => [
+                id,
+                {
+                  ...v,
+                  lastCompletedAt: v.lastCompletedAt?.toISOString() ?? null,
+                },
+              ]),
+            ),
+            dataQualityNote: adherence7d.dataQualityNote,
+          },
+          frequencyTrend,
+          regulationTrend,
+          recentCompletions: completions7d
+            .sort((a, b) => new Date(b.completedAt as Date).getTime() - new Date(a.completedAt as Date).getTime())
+            .slice(0, 20)
+            .map((c) => ({
+              completionId: c.id,
+              interventionId: c.interventionId,
+              title: INTERVENTION_CATALOG[c.interventionId as keyof typeof INTERVENTION_CATALOG]?.title ?? c.interventionId,
+              completedAt: new Date(c.completedAt as Date).toISOString(),
+              source: c.source as "manual" | "inferred",
+            })),
+          activePatternCount: recs.patterns.length,
+          escalatedInterventionIds,
+        }),
+      );
+    } catch (err) {
+      console.error("[behavior/outcomes]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  // —— Care plan items (optional) ——
+  app.get(api.carePlanItems.list.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+
+    const parsed = api.carePlanItems.list.query?.safeParse(req.query);
+    if (parsed && !parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+
+    const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+    const items = await storage.listCarePlanItems(childId);
+    res.json(items);
+  });
+
+  app.post(api.carePlanItems.replace.path, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      const input = api.carePlanItems.replace.input.parse(req.body);
+
+      const childProfile = await storage.getChildProfile(input.childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const itemsWithChildId = input.items.map((item) => ({ ...item, childId: input.childId }));
+      const saved = await storage.replaceCarePlanItems(input.childId, itemsWithChildId);
+      res.status(201).json(saved);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      const message = err instanceof Error ? err.message : "Internal Server Error";
+      console.error("[care-plan-items]", err);
+      res.status(500).json({ message });
+    }
+  });
+
+}

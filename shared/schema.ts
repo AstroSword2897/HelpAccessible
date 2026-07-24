@@ -604,6 +604,7 @@ export const adaptiveAuditEvents = pgTable(
     adaptiveAuditEventsCreatedAtIdx: index("idx_adaptive_audit_events_created_at").on(t.createdAt),
     adaptiveAuditEventsSequenceIdx: index("idx_adaptive_audit_events_sequence_number").on(t.sequenceNumber),
     adaptiveAuditEventsEventIdIdx: index("idx_adaptive_audit_events_event_id").on(t.eventId),
+    adaptiveAuditEventsEventIdUq: uniqueIndex("adaptive_audit_events_event_id_unique").on(t.eventId),
     adaptiveAuditEventsSchemaChk: check(
       "adaptive_audit_events_schema_version_check",
       sql`${t.schemaVersion} >= 1`,

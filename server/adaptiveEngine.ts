@@ -14,7 +14,6 @@ import {
 } from "@shared/adaptive/model";
 import {
   adaptiveEventEnvelopeSchema,
-  nextAdaptiveSequence,
   type AdaptiveEventEnvelope,
 } from "@shared/adaptive/events";
 import { mapStateToLandscape } from "@shared/adaptive/landscapes";
@@ -57,6 +56,20 @@ async function loadBaselineInput(storage: IStorage, childId: number): Promise<Ad
   return buildAdaptiveBaselineInput({ childProfile, assessment });
 }
 
+function uiContractFromSnapshot(
+  childId: number,
+  parsedSnapshot: AdaptiveStateSnapshot,
+): AdaptiveAuditEntry["uiContract"] {
+  const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, parsedSnapshot.state);
+  const landscape = mapStateToLandscape(parsedSnapshot.state, evaluation);
+  return deriveUiContract({
+    childId,
+    state: parsedSnapshot.state,
+    landscape,
+    evaluation,
+  });
+}
+
 export async function getAdaptiveReadModel(storage: IStorage, childId: number): Promise<{
   snapshot: AdaptiveStateSnapshot;
   uiContract: AdaptiveAuditEntry["uiContract"];
@@ -66,7 +79,7 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
   const latestAudit = (await storage.listAdaptiveAuditEvents(childId, { limit: 1, offset: 0 }))[0] ?? null;
   if (latestSnapshot) {
     const parsedSnapshot = adaptiveStateSnapshotSchema.parse(latestSnapshot);
-    if (latestAudit) {
+    if (latestAudit && latestAudit.sequenceNumber === parsedSnapshot.sequenceNumber) {
       const parsedAudit = adaptiveAuditEntrySchema.parse(latestAudit);
       return {
         snapshot: parsedSnapshot,
@@ -74,17 +87,10 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
         audit: parsedAudit,
       };
     }
-    const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, parsedSnapshot.state);
-    const landscape = mapStateToLandscape(parsedSnapshot.state, evaluation);
-    const uiContract = deriveUiContract({
-      childId,
-      state: parsedSnapshot.state,
-      landscape,
-      evaluation,
-    });
+    // Snapshot without a matching-sequence audit (or any audit): recompute UI from state.
     return {
       snapshot: parsedSnapshot,
-      uiContract,
+      uiContract: uiContractFromSnapshot(childId, parsedSnapshot),
       audit: null,
     };
   }
@@ -133,64 +139,82 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
   };
 }
 
+function synthesizeBaselineSnapshot(
+  childId: number,
+  baseline: AdaptiveBaselineInput,
+): AdaptiveStateSnapshot {
+  const state = createAdaptiveStateVector(baseline);
+  const now = Date.now();
+  return adaptiveStateSnapshotSchema.parse({
+    childId,
+    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+    sequenceNumber: 0,
+    state,
+    lastEventId: `baseline-${childId}`,
+    lastEventType: "BASELINE_INITIALIZED",
+    createdAtMs: now,
+  });
+}
+
 export async function applyAdaptiveEvent(storage: IStorage, eventInput: AdaptiveEventEnvelope): Promise<{
   snapshot: AdaptiveStateSnapshot;
   audit: AdaptiveAuditEntry;
 }> {
   const event = adaptiveEventEnvelopeSchema.parse(eventInput);
-  const { snapshot: previousSnapshot } = await getAdaptiveReadModel(storage, event.childId);
-  const sequenceNumber = nextAdaptiveSequence(previousSnapshot.sequenceNumber);
-  const serverTimestampMs = Date.now();
-  const eventRecord = {
-    ...event,
-    sequenceNumber,
-    serverTimestampMs,
-  };
+  // Precompute baseline outside the lock so the locked section only does storage I/O + reduce.
+  const baselineInput = await loadBaselineInput(storage, event.childId);
+  const baselineSnapshot = synthesizeBaselineSnapshot(event.childId, baselineInput);
 
-  const nextState = reduceAdaptiveState(previousSnapshot.state, eventRecord);
-  const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
-  const landscape = mapStateToLandscape(nextState, evaluation);
-  const uiContract = deriveUiContract({
+  const result = await storage.createAdaptiveStateTransition({
     childId: event.childId,
-    state: nextState,
-    landscape,
-    evaluation,
-  });
-
-  const snapshot = adaptiveStateSnapshotSchema.parse({
-    childId: event.childId,
-    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-    sequenceNumber,
-    state: nextState,
-    lastEventId: event.eventId,
-    lastEventType: event.eventType,
-    createdAtMs: serverTimestampMs,
-  });
-  const audit = adaptiveAuditEntrySchema.parse({
-    childId: event.childId,
-    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-    sequenceNumber,
-    event: eventRecord,
-    evaluation,
-    landscapeId: landscape.id,
-    uiContract,
-    createdAtMs: serverTimestampMs,
-  });
-
-  await storage.createAdaptiveStateSnapshot({
-    childId: event.childId,
-    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-    sequenceNumber,
-    snapshot,
-  });
-  await storage.createAdaptiveAuditEvent({
-    childId: event.childId,
-    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-    sequenceNumber,
     eventId: event.eventId,
-    eventType: event.eventType,
-    audit,
+    build: ({ previousSnapshot, nextSequenceNumber }) => {
+      const previous = previousSnapshot ?? baselineSnapshot;
+      const serverTimestampMs = Date.now();
+      const eventRecord = {
+        ...event,
+        sequenceNumber: nextSequenceNumber,
+        serverTimestampMs,
+      };
+
+      const nextState = reduceAdaptiveState(previous.state, eventRecord);
+      const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
+      const landscape = mapStateToLandscape(nextState, evaluation);
+      const uiContract = deriveUiContract({
+        childId: event.childId,
+        state: nextState,
+        landscape,
+        evaluation,
+      });
+
+      const snapshot = adaptiveStateSnapshotSchema.parse({
+        childId: event.childId,
+        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+        sequenceNumber: nextSequenceNumber,
+        state: nextState,
+        lastEventId: event.eventId,
+        lastEventType: event.eventType,
+        createdAtMs: serverTimestampMs,
+      });
+      const audit = adaptiveAuditEntrySchema.parse({
+        childId: event.childId,
+        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+        sequenceNumber: nextSequenceNumber,
+        event: eventRecord,
+        evaluation,
+        landscapeId: landscape.id,
+        uiContract,
+        createdAtMs: serverTimestampMs,
+      });
+
+      return {
+        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+        eventType: event.eventType,
+        snapshot,
+        audit,
+      };
+    },
   });
 
-  return { snapshot, audit };
+  return { snapshot: result.snapshot, audit: result.audit };
 }

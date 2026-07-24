@@ -64,10 +64,9 @@ describe("outbox claim lock lifetime", () => {
   });
 
   it("DatabaseStorage claim persists claimed_at before COMMIT", async () => {
-    const src = readFileSync(resolve(process.cwd(), "server/storage.ts"), "utf8");
-    const start = src.indexOf("class DatabaseStorage");
-    const claimStart = src.indexOf("async claimUnpublishedOutboxEvents(opts: {", start);
-    const claimEnd = src.indexOf("async markOutboxPublished(ids: number[]", claimStart);
+    const src = readFileSync(resolve(process.cwd(), "server/storage/db/outbox.ts"), "utf8");
+    const claimStart = src.indexOf("export async function claimUnpublishedOutboxEvents");
+    const claimEnd = src.indexOf("export async function markOutboxPublished", claimStart);
     const claimFn = src.slice(claimStart, claimEnd);
     expect(claimFn.includes('for("update"')).toBe(true);
     expect(claimFn.includes("claimedAt")).toBe(true);

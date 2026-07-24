@@ -1,0 +1,357 @@
+import type {
+  InsertChildProfile,
+  InsertSessionLog,
+  InsertAdaptiveAuditEventRow,
+  InsertAdaptiveStateSnapshotRow,
+  InsertVoiceSystemEvent,
+  InsertVoiceUsageEvent,
+  InsertEmailDelivery,
+  InsertEmailDeliveryEvent,
+  InsertEmailInboxMessage,
+  InsertMailAttachment,
+  InsertMailMessage,
+  InsertMailProviderConnection,
+  InsertMailSyncCursor,
+  InsertMailbox,
+  InsertPrompt,
+  InsertSkillAssessment,
+  InsertUser,
+  InsertSession,
+  ChildProfile,
+  SessionLog,
+  VoiceSystemEvent,
+  VoiceSystemSummary,
+  VoiceUsageEvent,
+  VoiceUsageSummary,
+  EmailDelivery,
+  EmailDeliveryEvent,
+  EmailInboxMessage,
+  MailAttachment,
+  MailMessage,
+  MailProviderConnection,
+  MailSyncCursor,
+  Mailbox,
+  Prompt,
+  SkillAssessment,
+  CarePlanItem,
+  InsertCarePlanItem,
+  InterventionCompletion,
+  InsertOutcomeSnapshot,
+  OutcomeSnapshot,
+  TabletEvent,
+  InsertTabletEvent,
+  BehaviorEvent,
+  InsertBehaviorEvent,
+  InsertCrisisEvent,
+  InsertCrisisSignalSnapshot,
+  CrisisEvent,
+  CrisisSignalSnapshot,
+  CrisisTriggerType,
+  CrisisSuppressionRule,
+  TherapistInvite,
+  TherapistChildLink,
+  User,
+  Session,
+  UpdateChildProfileRequest,
+  OutboxEvent,
+  InsertOutboxEvent,
+  CrisisStatus,
+  InsertInterventionCompletion,
+  AdaptiveAuditEventRow,
+  AdaptiveStateSnapshotRow,
+  LearnerProfileRow,
+  InsertLearnerProfile,
+  SkillTargetRow,
+  SkillSessionLogRow,
+} from "@shared/schema";
+import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
+import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
+
+export interface IStorage {
+  getChildProfile(id: number): Promise<ChildProfile | undefined>;
+  updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
+  createChildProfile(profile: InsertChildProfile): Promise<ChildProfile>;
+  getChildProfilesByUserId(userId: number): Promise<ChildProfile[]>;
+
+  createUser(user: InsertUser): Promise<User>;
+  createUserWithChildAndSession(args: {
+    user: InsertUser;
+    childProfile: Omit<InsertChildProfile, "userId">;
+    session: InsertSession;
+  }): Promise<{ user: User; childProfile: ChildProfile; session: Session }>;
+  updateUser(
+    id: number,
+    updates: { name?: string; passwordHash?: string; displayTitle?: string | null; organization?: string | null },
+  ): Promise<User | undefined>;
+  getUserByEmail(email: string): Promise<User | undefined>;
+  getUserById(id: number): Promise<User | undefined>;
+  createSession(session: InsertSession): Promise<Session>;
+  getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined>;
+  deleteSession(token: string): Promise<void>;
+  deleteSessionsForUser(userId: number): Promise<void>;
+  deleteExpiredSessions(now?: Date): Promise<number>;
+  getFirstUser(): Promise<User | undefined>;
+
+  deletePasswordResetTokensForUser(userId: number): Promise<void>;
+  createPasswordResetToken(args: {
+    userId: number;
+    tokenHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }>;
+  getPasswordResetByTokenHash(
+    tokenHash: string,
+  ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
+  deletePasswordResetToken(id: number): Promise<void>;
+
+  deletePasswordResetOtpsForUser(userId: number): Promise<void>;
+  createPasswordResetOtp(args: {
+    userId: number;
+    otpHash: string;
+    expiresAt: Date;
+  }): Promise<{ id: number }>;
+  getPasswordResetOtpForUser(
+    userId: number,
+  ): Promise<{ id: number; otpHash: string; expiresAt: Date; attempts: number } | undefined>;
+  incrementPasswordResetOtpAttempts(id: number): Promise<void>;
+
+  createEmailDelivery(delivery: InsertEmailDelivery): Promise<EmailDelivery>;
+  updateEmailDelivery(
+    id: number,
+    updates: Partial<
+      Pick<
+        EmailDelivery,
+        | "status"
+        | "failureReason"
+        | "accepted"
+        | "rejected"
+        | "detail"
+        | "providerMessageId"
+        | "latestEventAt"
+        | "updatedAt"
+      >
+    >,
+  ): Promise<EmailDelivery | undefined>;
+  getEmailDeliveryByProviderMessageId(providerMessageId: string): Promise<EmailDelivery | undefined>;
+  createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent>;
+  upsertMailProviderConnection(connection: InsertMailProviderConnection): Promise<MailProviderConnection>;
+  getMailProviderConnectionByProviderAndMailbox(
+    provider: MailProviderConnection["provider"],
+    mailboxAddress: string | null,
+  ): Promise<MailProviderConnection | undefined>;
+  getMailProviderConnection(id: number): Promise<MailProviderConnection | undefined>;
+  upsertMailbox(mailbox: InsertMailbox): Promise<Mailbox>;
+  getMailboxByAddress(connectionId: number, address: string): Promise<Mailbox | undefined>;
+  getMailbox(id: number): Promise<Mailbox | undefined>;
+  upsertMailSyncCursor(cursor: InsertMailSyncCursor): Promise<MailSyncCursor>;
+  getMailSyncCursor(connectionId: number, cursorType: string): Promise<MailSyncCursor | undefined>;
+  upsertMailMessage(message: InsertMailMessage): Promise<MailMessage>;
+  getMailMessageBySourceUrl(sourceMessageUrl: string): Promise<MailMessage | undefined>;
+  listMailMessages(mailboxId: number, limit?: number): Promise<MailMessage[]>;
+  getMailMessage(id: number): Promise<MailMessage | undefined>;
+  replaceMailAttachments(messageId: number, attachments: InsertMailAttachment[]): Promise<MailAttachment[]>;
+  listMailAttachments(messageId: number): Promise<MailAttachment[]>;
+  upsertEmailInboxMessage(message: InsertEmailInboxMessage): Promise<EmailInboxMessage>;
+  listEmailInboxMessages(limit?: number): Promise<EmailInboxMessage[]>;
+  getEmailInboxMessage(id: number): Promise<EmailInboxMessage | undefined>;
+
+  createSessionLog(log: InsertSessionLog): Promise<SessionLog>;
+  getSessionLogs(childId: number, limit?: number, offset?: number): Promise<SessionLog[]>;
+  getSessionLogs(
+    childId: number,
+    options?: { limit?: number; offset?: number; since?: Date; eventType?: string },
+  ): Promise<SessionLog[]>;
+  countSessionLogsByDay(
+    childId: number,
+    options: { since: Date; eventType?: string },
+  ): Promise<Array<{ day: string; count: number }>>;
+
+  createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent>;
+  listVoiceUsageEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<VoiceUsageEvent[]>;
+  getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary>;
+  createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent>;
+  getVoiceSystemSummary(): Promise<VoiceSystemSummary>;
+
+  createAdaptiveStateSnapshot(row: InsertAdaptiveStateSnapshotRow): Promise<AdaptiveStateSnapshotRow>;
+  getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined>;
+  listAdaptiveStateSnapshots(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveStateSnapshot[]>;
+  createAdaptiveAuditEvent(row: InsertAdaptiveAuditEventRow): Promise<AdaptiveAuditEventRow>;
+  listAdaptiveAuditEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveAuditEntry[]>;
+  /**
+   * Atomically allocate the next sequence for a child, insert snapshot + audit,
+   * and dedupe on eventId. Holds a per-child advisory lock (Postgres) so
+   * concurrent applyAdaptiveEvent calls cannot share a sequence number.
+   */
+  createAdaptiveStateTransition(args: {
+    childId: number;
+    eventId: string;
+    build: (ctx: {
+      previousSnapshot: AdaptiveStateSnapshot | null;
+      nextSequenceNumber: number;
+    }) => {
+      schemaVersion: number;
+      eventType: string;
+      snapshot: AdaptiveStateSnapshot;
+      audit: AdaptiveAuditEntry;
+    };
+  }): Promise<{ applied: boolean; snapshot: AdaptiveStateSnapshot; audit: AdaptiveAuditEntry }>;
+  
+  getPrompts(): Promise<Prompt[]>;
+  createPrompt(prompt: InsertPrompt): Promise<Prompt>;
+
+  getLatestSkillAssessment(childId: number): Promise<SkillAssessment | undefined>;
+  createSkillAssessment(assessment: InsertSkillAssessment): Promise<SkillAssessment>;
+  updateLatestSkillAssessmentAiSummary(childId: number, aiSummary: string): Promise<SkillAssessment | undefined>;
+
+  listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
+  replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]>;
+  appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]>;
+  applyCarePlanWithOutcomeSnapshot(
+    childId: number,
+    items: CarePlanPatchItem[],
+    snapshot: InsertOutcomeSnapshot,
+  ): Promise<CarePlanItem[]>;
+  recordInterventionCompletion(
+    childId: number,
+    completion: Omit<InsertInterventionCompletion, "childId">,
+  ): Promise<InterventionCompletion>;
+  getLastCompletionsByChild(childId: number): Promise<Record<string, Date>>;
+  getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]>;
+  insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
+  listOutcomeSnapshots(childId: number, limit?: number): Promise<OutcomeSnapshot[]>;
+
+  ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
+  listTabletEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+  ): Promise<TabletEvent[]>;
+
+  createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent>;
+  listBehaviorEvents(
+    childId: number,
+    options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+  ): Promise<BehaviorEvent[]>;
+
+  getLearnerProfile(childId: number): Promise<import("@shared/schema").LearnerProfileRow | undefined>;
+  upsertLearnerProfile(
+    childId: number,
+    profile: Omit<import("@shared/schema").InsertLearnerProfile, "childId">,
+  ): Promise<import("@shared/schema").LearnerProfileRow>;
+  listSkillTargets(childId: number): Promise<import("@shared/schema").SkillTargetRow[]>;
+  listSkillSessionLogs(
+    childId: number,
+    options?: { limit?: number },
+  ): Promise<import("@shared/schema").SkillSessionLogRow[]>;
+
+  createTherapistInvite(row: {
+    token: string;
+    tokenHash: string;
+    caregiverId: number;
+    childId: number;
+    inviteeEmail: string;
+    expiresAt: Date;
+  }): Promise<TherapistInvite>;
+  getTherapistInviteByTokenHash(tokenHash: string): Promise<TherapistInvite | undefined>;
+  getTherapistInviteById(id: number): Promise<TherapistInvite | undefined>;
+  listTherapistInvites(caregiverId: number, childId?: number): Promise<TherapistInvite[]>;
+  updateTherapistInvite(id: number, updates: Partial<TherapistInvite>): Promise<TherapistInvite | undefined>;
+  createTherapistChildLink(row: {
+    therapistId: number;
+    childId: number;
+    caregiverId: number;
+    inviteId: number;
+    expiresAt?: Date | null;
+  }): Promise<TherapistChildLink>;
+  getTherapistChildLink(therapistId: number, childId: number): Promise<TherapistChildLink | undefined>;
+  revokeTherapistLink(linkId: number, revokedBy: number): Promise<void>;
+  listTherapistChildLinksForTherapist(therapistId: number): Promise<TherapistChildLink[]>;
+  getLinkedTherapistsForChild(childId: number): Promise<User[]>;
+  getActiveChildIdsForCrisisSweep(days: number): Promise<number[]>;
+
+  listCrisisSignalSnapshots(childId: number, limit: number): Promise<CrisisSignalSnapshot[]>;
+  insertCrisisSignalSnapshot(snapshot: InsertCrisisSignalSnapshot): Promise<CrisisSignalSnapshot>;
+
+  insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent>;
+  getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType): Promise<CrisisEvent | undefined>;
+  getCrisisEvent(id: number): Promise<CrisisEvent | undefined>;
+  listCrisisEventsForChild(childId: number): Promise<CrisisEvent[]>;
+  updateCrisisEventStatus(
+    id: number,
+    fields: {
+      status: CrisisStatus;
+      acknowledgedAt?: Date | null;
+      acknowledgedBy?: number | null;
+      escalatedAt?: Date | null;
+      escalatedBy?: number | null;
+      resolvedAt?: Date | null;
+      resolvedBy?: number | null;
+      resolutionNote?: string | null;
+      triggerPayload?: Record<string, unknown>;
+    },
+  ): Promise<CrisisEvent>;
+  insertCrisisAlertDelivery(row: {
+    crisisEventId: number;
+    recipientId: number;
+    channel: "in_app" | "email";
+    status: "pending" | "delivered" | "failed" | "failed_permanent";
+    deliveredAt?: Date | null;
+    failureReason?: string | null;
+    attemptCount?: number;
+    lastAttemptAt?: Date | null;
+  }): Promise<void>;
+  updateCrisisAlertDelivery(
+    crisisEventId: number,
+    recipientId: number,
+    channel: "in_app" | "email",
+    status: "pending" | "delivered" | "failed" | "failed_permanent",
+    failureReason?: string,
+    attemptCount?: number,
+    lastAttemptAt?: Date | null,
+  ): Promise<void>;
+  listFailedCrisisEmailDeliveries(): Promise<
+    Array<{
+      crisisEventId: number;
+      recipientId: number;
+      channel: string;
+      status: string;
+      failureReason: string | null;
+      attemptCount: number;
+      lastAttemptAt: Date | null;
+      createdAt: Date;
+    }>
+  >;
+  listCrisisAlertDeliveriesForRecipient(
+    crisisEventId: number,
+    recipientId: number,
+  ): Promise<
+    Array<{
+      channel: "in_app" | "email";
+      status: "pending" | "delivered" | "failed" | "failed_permanent";
+    }>
+  >;
+  getCrisisSuppressionRules(childId: number): Promise<CrisisSuppressionRule[]>;
+  upsertCrisisSuppressionRule(row: {
+    childId: number;
+    triggerType: CrisisTriggerType;
+    suppressedUntil: Date;
+    createdByEvent?: number;
+  }): Promise<void>;
+
+  insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent>;
+  /**
+   * Soft-claims unpublished rows for the caller.
+   * DatabaseStorage persists `claimed_at` (lease) so the claim survives transaction commit;
+   * MemoryStorage uses an in-process lock set with the same lease filter.
+   * Prefer `processUnpublishedOutboxBatch` for relay-style claim→publish→mark in one txn.
+   */
+  claimUnpublishedOutboxEvents(opts: {
+    limit: number;
+    maxAttempts: number;
+  }): Promise<OutboxEvent[]>;
+  markOutboxPublished(ids: number[], publishedAt: Date): Promise<void>;
+  recordOutboxPublishFailure(id: number, error: string): Promise<void>;
+  processUnpublishedOutboxBatch(
+    opts: { limit: number; maxAttempts: number },
+    handler: (row: OutboxEvent) => Promise<"published" | "failed">,
+  ): Promise<{ published: number; failed: number }>;
+}
+
