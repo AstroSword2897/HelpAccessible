@@ -1349,7 +1349,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ### Architectural principles
 
-1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay at parity so CI runs without Postgres (`server/storage/*`).
+1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay behaviorally aligned (`server/storage/*`). Default CI uses MemoryStorage; Postgres parity tests are opt-in via `DATABASE_URL`.
 2. **Typed API contracts in `shared/routes.ts`** — path, method, and Zod shapes are shared by client hooks and server handlers; drift fails at compile time.
 3. **Deterministic domain engines** — behavior pipeline and adaptive engine are pure TypeScript (no LLM). OpenAI is limited to assessment narrative.
 4. **Board registry as ingest validator** — the same AAC pack data renders tiles and rejects forged `communication_tap` payloads.
@@ -1359,7 +1359,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 8. **Clinical guardrails** — learner-journey function hypotheses are never `confirmed: true`; Diagnose is prep-only, not diagnosis.
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
-11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over.
+11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
 
 ---
 
@@ -1390,8 +1390,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Outbox | included in `npm test` | Co-commit + claim/publish (`storage.outbox*.test.ts`, `outboxRelay.test.ts`) |
 | Adaptive concurrency | included in `npm test` | Idempotent `eventId`, sequence match, Memory uniqueness, concurrent apply (`adaptiveEngine.test.ts`) |
 | Startup diagnostics | included in `npm test` | Redis/Mailgun/voice/object-store status helpers |
+| Storage / adaptive parity | **opt-in** (`DATABASE_URL` required) | `storageParity.test.ts`, `adaptiveStorageParity.test.ts` use `describe.skip` without Postgres — **not** proven in default CI |
 
-CI relies on **`MemoryStorage` parity** so the suite does not require Postgres. Full details: [`docs/TESTING.md`](docs/TESTING.md).
+Default CI runs against **`MemoryStorage`**. Memory implements uniqueness checks that mirror Postgres constraints, but full Memory↔Postgres parity is only exercised when `DATABASE_URL` is set (local/CI service). Treat “parity” as an engineering goal + optional suite, not as automatic CI coverage. Full details: [`docs/TESTING.md`](docs/TESTING.md).
 
 ### Schema / migration checklist (existing DBs)
 
