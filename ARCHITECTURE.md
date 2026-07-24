@@ -29,7 +29,7 @@ This document describes the intended application architecture and how the app is
 | **Behavior Tracking Module** | ABC log (`behavior_events`) + tablet events → deterministic pattern detection (10 IDs) → ranked interventions → care-plan apply + intervention completion + outcomes; Overview/AbcLog surface recommendations; skill assessment drives Learn/Play complexity. |
 | **Reward System Module** | Planned; no DB tables yet. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability. |
-| **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Voice reference clips in object store; XTTS latents on voice-service disk cache. |
+| **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** (multi-clip average → `enrollmentId`) on voice-service disk cache. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **Adaptive UI contract** | Event-sourced snapshots + audits; `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. |
@@ -118,13 +118,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 
 #### Component: Overview Page
 - **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, and behavior recommendations with "Add to care plan"/"Done"/"Do this" actions.
-- **Inputs:** Active child session logs (default list page), assessment, behavior recommendations, learner journey, outcomes, adaptive state.
+- **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state.
 - **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner.
 - **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
 - **Does not own:** Recommendation ranking, crisis detection, durable analytics aggregates.
-- **Dependencies:** `use-session-logs`, `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
+- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
 - **Files:** `client/src/pages/dashboard/Overview.tsx`
-- **Known limit:** The 7-day Communication Frequency chart currently buckets the latest session-log page (default `limit: 50`, newest-first). A busy day can fill that page and make earlier days look empty even though older rows remain in Postgres — not a delete path.
+- **Chart behavior:** The 7-day Communication Frequency chart prefers SQL daily aggregates (`useSessionLogDailyCounts`). If aggregates are unavailable it falls back to bucketing the expanded 7-day log page (`limit: 200`, `since` = start of window) — not the default 50-row newest-only list. (Historical bug fixed in `a4c2d04`.)
 
 #### Component: ABC Log Page
 - **Purpose:** Antecedent–Behavior–Consequence quick-log form; shows recent entries, detected patterns, and recommended interventions.
@@ -190,12 +190,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/VoiceAnalytics.tsx`
 
 #### Component: Account Page
-- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email, sign out.
+- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email (with expiry), list/revoke invites, sign out.
 - **Inputs:** `user`, `children`, active `childId`.
-- **Outputs:** Profile/password/children mutations, therapist invite creation.
+- **Outputs:** Profile/password/children mutations; therapist invite create (`expiresInDays` 1–30, default 3); invite revoke.
 - **Owns:** Section form state.
-- **Does not own:** Auth session logic, therapist link lifecycle.
-- **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist endpoints.
+- **Does not own:** Auth session logic; invite token hashing; link enforcement on therapist routes (server).
+- **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist invite endpoints.
 - **Files:** `client/src/pages/dashboard/Account.tsx`
 
 #### Component: Test Inbox Page (dev-only)
@@ -217,7 +217,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/TherapistDashboard.tsx`
 
 #### Component: Therapist Accept Page
-- **Purpose:** Invite-acceptance flow — validates a 48-char token and creates a therapist account.
+- **Purpose:** Invite-acceptance flow — validates a 48-char hex token (24 random bytes), rejects expired invites, and creates/links a therapist account.
 - **Inputs:** `?token=` query param, account fields.
 - **Outputs:** Therapist account creation, redirect to therapist dashboard.
 - **Owns:** Form state, token guard.
@@ -430,24 +430,26 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Higher-level crisis logic, route composition.
 - **Dependencies:** `db`, `shared/schema`.
 - **Files:** `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
+- **Access rules:** `assertTherapistAccessToChild` requires an **active** link. Caregiver revoke: `DELETE /api/therapist/invites/:inviteId` (invite + matching link). Invites use `expiresAt` (`expiresInDays` 1–30, default 3); accept marks late tokens `expired`. **Gap:** no durable audit log of therapist reads.
 
 #### Component: Therapist Auth
 - **Purpose:** Generates and verifies hashed therapist invite tokens.
 - **Inputs:** Raw/stored token.
 - **Outputs:** `generateInviteToken`, `verifyInviteToken`.
-- **Owns:** Invite token hashing.
-- **Does not own:** Invite persistence, link lifecycle.
+- **Owns:** Invite token hashing (`randomBytes(24)` → 48-char hex).
+- **Does not own:** Invite persistence, expiry/revoke lifecycle (routes + storage).
 - **Dependencies:** `crypto`.
 - **Files:** `server/therapistAuth.ts`
 
 #### Component: Voice TTS Proxy & Telemetry
-- **Purpose:** Proxies multi-clip enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice, stores one reference clip per child, warms the model, and records privacy-safe voice telemetry.
-- **Inputs:** Enroll clip buffers, TTS request bodies, voice sample buffers, telemetry events, warmup requests.
-- **Outputs:** `proxyVoiceEnroll`, `proxyVoiceSynthesis(Stream)`, `warmVoiceService`, `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`, telemetry recorders + serializers, health probe.
-- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`).
+- **Purpose:** Proxies **multi-clip** enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice; persists at most **one object-store reference sample per child** (fallback `speaker_wav`); warms the model; records privacy-safe voice telemetry.
+- **Inputs:** Enroll clip buffers (wizard multi-clip), TTS request bodies, voice sample buffers, telemetry events, warmup requests.
+- **Outputs:** `proxyVoiceEnroll` → averaged `enrollmentId` on the voice-service; `proxyVoiceSynthesis(Stream)`; `warmVoiceService`; `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`; telemetry recorders + serializers; health probe.
+- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`, `enrollmentClipCount`).
 - **Does not own:** Actual synthesis / latent math (voice-service), UI.
 - **Dependencies:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 - **Files:** `server/voiceTtsProxy.ts`, `server/voiceSamples.ts`, `server/voiceTelemetry.ts`
+- **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (`enrollmentId`) — see [`docs/VOICE.md`](docs/VOICE.md).
 
 #### Component: Pronunciation Prepare Service
 - **Purpose:** Authoritative speakable-text preparation for TTS — load child/global overrides from Postgres, apply the shared layered pipeline (normalize → exceptions → G2P → passthrough), and expose CRUD for caregiver overrides.
@@ -750,7 +752,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### AAC Board Registry — `shared/communicationBoards/*`
 1. **Why:** Be the single source of truth for the communication board packs so the client renders and the server accepts exactly the same tiles.
-2. **Called by:** Child Tablet + child board components (render), `server/routes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
+2. **Called by:** Child Tablet + child board components (render), `registerSessionTabletRoutes.ts` (ingest validation), `registerPhase4Routes.ts` (safety-tile resolution).
 3. **Calls:** `zod`, `shared/schema.ts` (types).
 4. **Owns:** Board catalog, frequency tiers, phrase/tile data, per-tile label/speak/kind, tile→kind/route mapping, and `communication_tap` validation.
 5. **Fails:** An unknown board/tile or a tile whose `text`/`kind` disagrees with the registry is rejected at ingest (400) — mismatched or spoofed taps never persist.
@@ -842,7 +844,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Behavior Phase-3 Service — `server/behaviorPhase3.ts`
 1. **Why:** Assemble the recommendations read path (events → engine context → recommendations) for the API.
-2. **Called by:** `routes.ts` (recommendations/outcomes), `registerPhase4Routes.ts` (therapist summary).
+2. **Called by:** `registerBehaviorRoutes.ts` (recommendations/outcomes), `registerPhase4Routes.ts` (therapist summary).
 3. **Calls:** `storage`, `shared/behavior/recommendations`, `behaviorPipelineCache`.
 4. **Owns:** Server orchestration of recommendations + engine-context (adherence/cooldown) assembly.
 5. **Fails:** On compute error the endpoint returns an error; empty event history yields empty patterns/recommendations, not a crash.
@@ -856,14 +858,14 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Behavior Audit Service — `server/behaviorAuditService.ts`
 1. **Why:** Apply ranked recommendations to the care plan non-destructively, with idempotency + audit (Phase-3 write path).
-2. **Called by:** `routes.ts` (`POST /api/care-plan/apply-recommendations`).
+2. **Called by:** `registerBehaviorRoutes.ts` (`POST /api/care-plan/apply-recommendations`).
 3. **Calls:** `storage`, `shared/behavior/carePlanPatch`.
 4. **Owns:** Idempotency-key tracking + audit-event emission for care-plan patches.
 5. **Fails:** Duplicate idempotency key → no-op returning the prior result; patch error (`Result.err`) → 4xx, care plan unchanged.
 
 #### Learner Journey Engine — `server/journeyEngine.ts`
 1. **Why:** Load skill targets/sessions/profile and delegate to the shared journey builder for `/api/behavior/journey`.
-2. **Called by:** `routes.ts` (`assessLearnerJourney`).
+2. **Called by:** `registerBehaviorRoutes.ts` (`assessLearnerJourney`).
 3. **Calls:** `storage`, `shared/behavior/journey`.
 4. **Owns:** Row→domain-type mapping only.
 5. **Fails:** Missing learner profile → journey computed without Phase-4b inferences (never throws).
@@ -891,7 +893,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Phase 4 Middleware & Storage Core — `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
 1. **Why:** Enforce role-based access (caregiver/therapist) and provide the therapist/crisis SQL layer.
-2. **Called by:** `routes.ts` + `registerPhase4Routes.ts` (middleware); `crisisEngine`, `crisisAlerts`, `storage` (data functions).
+2. **Called by:** Domain registrars under `server/routes/*` + `registerPhase4Routes.ts` (middleware); `crisisEngine`, `crisisAlerts`, `storage` (data functions).
 3. **Calls:** `db`, `shared/schema`.
 4. **Owns:** Therapist authorization checks + Phase-4 persistence functions.
 5. **Fails:** Wrong role → 403; a therapist not linked to a child → access denied before any data read.
@@ -904,15 +906,15 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** Token mismatch → invite rejected; no state change.
 
 #### Voice TTS Proxy / Samples / Telemetry — `server/{voiceTtsProxy,voiceSamples,voiceTelemetry}.ts`
-1. **Why:** Bridge the app to the Coqui XTTS service (enroll + speak + warmup), manage one reference sample per child, and record privacy-safe telemetry.
-2. **Called by:** `routes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
+1. **Why:** Bridge the app to the Coqui XTTS service (multi-clip enroll + speak + warmup), manage one object-store reference sample per child, and record privacy-safe telemetry.
+2. **Called by:** `registerVoiceRoutes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
 3. **Calls:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
-4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy.
+4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy; profile `enrollmentId` after averaged multi-clip enroll.
 5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit for base64 clips).
 
 #### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`
 1. **Why:** Make spoken output consistent (medical/AAC terms) via exceptions + G2P without hard-coding a giant client dictionary.
-2. **Called by:** `routes.ts` (`prepare-speakable`, speak, speak/stream, overrides CRUD).
+2. **Called by:** `registerVoiceRoutes.ts` (`prepare-speakable`, speak, speak/stream, overrides CRUD).
 3. **Calls:** `pronunciation_overrides` table, shared prepare pipeline, G2P adapter.
 4. **Owns:** Child/global override maps and prepare-for-child orchestration.
 5. **Fails:** G2P/backend errors fall through to passthrough/normalized text; speak still proceeds with best-effort speakable string.
@@ -926,14 +928,14 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Security Middleware — `server/security/{authMiddleware,rateLimit,otpSendRateLimit,token}.ts`
 1. **Why:** Guard auth/ownership, throttle abuse, and hash tokens/OTPs.
-2. **Called by:** `routes.ts`, `registerPhase4Routes.ts`.
+2. **Called by:** Domain registrars under `server/routes/*`, `registerPhase4Routes.ts`.
 3. **Calls:** Express, `crypto`.
 4. **Owns:** Rate windows (300/min API, 10/15min auth, 3/10min OTP), IDOR assertion, token hashing.
 5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access.
 
 #### Email & Mail Ingestion — `server/passwordResetEmail.ts`, `server/mailgun.ts`, `server/mail/*`, `server/appUrl.ts`
 1. **Why:** Send transactional email with provider fallback and ingest inbound Mailgun mail.
-2. **Called by:** `routes.ts` (reset/webhooks/inbox), `crisisEmail`, `registerPhase4Routes.ts` (invites).
+2. **Called by:** `registerMailRoutes.ts` (reset/webhooks/inbox), `crisisEmail`, `registerPhase4Routes.ts` (invites).
 3. **Calls:** Mailgun/SMTP/Resend, `objectStore`, `db`, `appUrl`.
 4. **Owns:** Provider selection (Mailgun→SMTP→Resend→none), webhook signature verification, inbound normalization.
 5. **Fails:** No provider configured → in dev the OTP is printed to console; webhook signature mismatch → rejected; provider error → typed failure reason.
@@ -961,7 +963,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Deprecated / Not-yet-wired — `server/temporaryEmergencyAccount.ts`, `server/cache/promptCache.ts`, `server/queue/logBatcher.ts`
 1. **Why:** A dev-only seed account (marked `TODO(REMOVE)`) and two implemented-but-unwired optimizations (prompt cache, session-log batcher).
-2. **Called by:** `temporaryEmergencyAccount` — `routes.ts` (non-prod only); cache/queue — **nothing yet**.
+2. **Called by:** `temporaryEmergencyAccount` — `registerAuthRoutes.ts` (non-prod only); cache/queue — **nothing yet**.
 3. **Calls:** `storage`, `auth`, `shared/schema`.
 4. **Owns:** Nothing durable / not on the live path.
 5. **Fails:** Emergency account is guarded by `NODE_ENV !== "production"`; the unwired helpers cannot fail because they are not invoked.
@@ -1335,7 +1337,7 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
 |---------|----------------|
 | **Session** | Passport local; cookie `auxel_session` (httpOnly, SameSite=lax, Secure in production) |
 | **Caregiver** | Default role; owns children via `child_profiles.userId` |
-| **Therapist** | Created via invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` |
+| **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. No therapist **read** audit log yet. |
 | **IDOR** | `assertOwnsChild` on every caregiver child-scoped route before reads/writes |
 | **Onboarding gate** | `ProtectedRoute` → `/welcome` until `auxel_onboarding_complete_v1` + ≥1 child |
 | **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
@@ -1347,7 +1349,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ### Architectural principles
 
-1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay at parity so CI runs without Postgres (`server/storage/*`).
+1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay behaviorally aligned (`server/storage/*`). Default CI uses MemoryStorage; Postgres parity tests are opt-in via `DATABASE_URL`.
 2. **Typed API contracts in `shared/routes.ts`** — path, method, and Zod shapes are shared by client hooks and server handlers; drift fails at compile time.
 3. **Deterministic domain engines** — behavior pipeline and adaptive engine are pure TypeScript (no LLM). OpenAI is limited to assessment narrative.
 4. **Board registry as ingest validator** — the same AAC pack data renders tiles and rejects forged `communication_tap` payloads.
@@ -1357,7 +1359,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 8. **Clinical guardrails** — learner-journey function hypotheses are never `confirmed: true`; Diagnose is prep-only, not diagnosis.
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
-11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over.
+11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
 
 ---
 
@@ -1388,8 +1390,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Outbox | included in `npm test` | Co-commit + claim/publish (`storage.outbox*.test.ts`, `outboxRelay.test.ts`) |
 | Adaptive concurrency | included in `npm test` | Idempotent `eventId`, sequence match, Memory uniqueness, concurrent apply (`adaptiveEngine.test.ts`) |
 | Startup diagnostics | included in `npm test` | Redis/Mailgun/voice/object-store status helpers |
+| Storage / adaptive parity | **opt-in** (`DATABASE_URL` required) | `storageParity.test.ts`, `adaptiveStorageParity.test.ts` use `describe.skip` without Postgres — **not** proven in default CI |
 
-CI relies on **`MemoryStorage` parity** so the suite does not require Postgres. Full details: [`docs/TESTING.md`](docs/TESTING.md).
+Default CI runs against **`MemoryStorage`**. Memory implements uniqueness checks that mirror Postgres constraints, but full Memory↔Postgres parity is only exercised when `DATABASE_URL` is set (local/CI service). Treat “parity” as an engineering goal + optional suite, not as automatic CI coverage. Full details: [`docs/TESTING.md`](docs/TESTING.md).
 
 ### Schema / migration checklist (existing DBs)
 

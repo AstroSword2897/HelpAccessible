@@ -15,6 +15,7 @@ Use this template when modifying files under `shared/behavior/`, `server/behavio
 - [ ] Trace completeness tests pass (`shared/behavior/engine/pipeline.test.ts`)
 - [ ] Full Vitest suite green (`npm test`)
 - [ ] Performance budget met: pipeline < 80ms p95 on 200+200 event fixture
+- [ ] [`ARCHITECTURE.md`](../ARCHITECTURE.md) / behavior docs updated if engine contracts or closed-loop APIs changed (or N/A)
 
 ### Trace & safety
 
