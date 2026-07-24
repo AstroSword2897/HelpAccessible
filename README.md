@@ -323,7 +323,7 @@ Response (`behaviorRecommendationsSchema`):
 | `GET` | `/api/care-plan/items` | `childId?` |
 | `POST` | `/api/care-plan/items` | `{ childId, items: [{ goalText, reviewDate, notes?, status? }] }` — **full replace** |
 
-Contracts defined in `shared/routes.ts`; handlers in `server/routes.ts`; storage in `server/storage.ts` (`DatabaseStorage` + `MemoryStorage` parity).
+Contracts defined in `shared/routes.ts`; handlers in `server/routes.ts` (orchestrator) + `server/routes/register*Routes.ts` + `server/registerPhase4Routes.ts`; storage in `server/storage.ts` → `server/storage/*` (`DatabaseStorage` + `MemoryStorage`; Postgres parity tests opt-in via `DATABASE_URL`).
 
 ---
 
@@ -841,7 +841,8 @@ npm run test:watch
 | File | Contents |
 | ---- | -------- |
 | **README.md** (this file) | Project hub, **functional components** guide, setup, env, security ops |
-| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram & display guidelines |
+| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry, platform appendix |
+| **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Documentation sync requirements when architecture changes |
 | **[docs/EVENTS.md](./docs/EVENTS.md)** | Redis Streams domain events, transactional outbox, consumer contracts |
 | **[docs/REDIS.md](./docs/REDIS.md)** | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
