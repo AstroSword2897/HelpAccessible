@@ -31,6 +31,7 @@ This document describes the intended application architecture and how the app is
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability. |
 | **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** (multi-clip average → `enrollmentId`) on voice-service disk cache. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
+| **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
 | **Adaptive UI contract** | Event-sourced snapshots + audits; `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. |
 
@@ -339,7 +340,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Server Bootstrap
 - **Purpose:** Constructs the Express app + HTTP server, wires Helmet + JSON body capture + request logging, registers routes/static/Vite, and starts crons (session cleanup, 6-hour crisis sweep, failed-email retry, outbox relay).
 - **Inputs:** Env config, `NODE_ENV`, `PORT`, optional `JSON_BODY_LIMIT`, `REDIS_URL`, `VOICE_TTS_SERVICE_URL`.
-- **Outputs:** Running HTTP server; startup diagnostics (Database, Mailgun, Redis/event bus, outbox schema presence, Voice TTS URL, Object store, `PUBLIC_APP_URL`); scheduled crons + outbox relay handle.
+- **Outputs:** Running HTTP server (prod bind `127.0.0.1` by default); startup diagnostics (Database, Mailgun, Redis/event bus, outbox schema presence, Voice TTS URL, Object store, Observability, Transport, `PUBLIC_APP_URL`); scheduled crons + outbox relay handle. Production boot fails without `https://` `PUBLIC_APP_URL` / Secure cookies.
 - **Owns:** Middleware order, raised JSON/urlencoded body limit sized for multi-clip voice enrollment (base64), cron scheduling guard (`__auxelCronsStarted`).
 - **Does not own:** Route handlers, storage, relay publish logic (delegated to `outboxRelay`).
 - **Dependencies:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts`, `events/outboxRelay`, `startupDiagnostics`, `@shared/routes` (`VOICE_CLIPS_MAX_TOTAL_BYTES`).
@@ -707,6 +708,16 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 - **Dependencies:** Docker Desktop / Docker Engine.
 - **Files:** `docker-compose.yml` (`redis` service, container `auxel-redis`); [`docs/REDIS.md`](docs/REDIS.md)
 - **Ops note:** `docker compose up -d redis`. Do not self-host Redis on a random VPS for production.
+
+#### Component: Observability + local HTTPS (Docker companions)
+- **Purpose:** Opt-in OpenTelemetry (traces/metrics/logs) via Collector → Prometheus/Tempo/Loki/Grafana; Caddy TLS termination; Alertmanager for local rule evaluation.
+- **Inputs:** `OTEL_EXPORTER_OTLP_ENDPOINT` (enable SDK), `PUBLIC_APP_URL=https://…` / `COOKIE_SECURE` for Secure cookies; `LOG_LEVEL` for pino.
+- **Outputs:** OTLP ingest on 4317/4318; Grafana on 3001; Loki on 3100; HTTPS app via Caddy :443; structured JSON logs on stdout (OTLP → Loki when enabled).
+- **Owns:** Compose services + `deploy/observability/*`, `deploy/caddy/Caddyfile`, `server/instrumentation.ts`, `server/observability/metrics.ts`, `server/log.ts`, `server/requestContext.ts`.
+- **Does not own:** Crisis clinical decisions; consumer-side DLQ/lag (deferred — Phase 6); Promtail/`LOG_FILE` dual-write (rejected).
+- **Dependencies:** Docker; optional mkcert (`scripts/gen-dev-certs.sh`).
+- **Files:** [`docs/OBSERVABILITY.md`](docs/OBSERVABILITY.md), `docker-compose.yml`
+- **Ops note:** Telemetry off unless OTEL endpoint set; exporter failures must not crash the API. `redis.publisher_up` is outbox relay client health only — not cluster-wide Redis. Restrict Grafana/Tempo/Loki access in any shared environment.
 
 #### Component: Build, Scripts & Test Harness
 - **Purpose:** Production bundler, operator scripts, and the Vitest test pyramid (unit → property → functional → stress → k6 load).
@@ -1190,9 +1201,12 @@ Express API (server/index.ts → routes.ts orchestrator → server/routes/* + re
 
 ```
 Your computer
- ├── AuXel backend (`npm run dev`)
+ ├── AuXel backend (`npm run dev`) — HTTP :3000
  ├── PostgreSQL (`DATABASE_URL`)
- └── Redis container (`docker compose up -d redis`)  → see docs/REDIS.md
+ ├── Redis (`docker compose up -d redis`)  → docs/REDIS.md
+ └── Optional observability + HTTPS edge
+     (`docker compose up -d caddy otel-collector prometheus tempo grafana`)
+     → docs/OBSERVABILITY.md (Caddy :443 → app; Grafana :3001)
 ```
 
 **Actors**

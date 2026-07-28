@@ -33,7 +33,7 @@ describe("startOutboxRelay", () => {
     });
 
     const xadd = vi.fn().mockResolvedValue("1-0");
-    const redis = { xadd } as unknown as import("ioredis").default;
+    const redis = { xadd, ping: vi.fn().mockResolvedValue("PONG") } as unknown as import("ioredis").default;
     const relay = startOutboxRelay(storage, {
       redis,
       intervalMs: 60_000,
@@ -67,7 +67,7 @@ describe("startOutboxRelay", () => {
     });
 
     const xadd = vi.fn().mockRejectedValue(new Error("redis down"));
-    const redis = { xadd } as unknown as import("ioredis").default;
+    const redis = { xadd, ping: vi.fn().mockResolvedValue("PONG") } as unknown as import("ioredis").default;
     const relay = startOutboxRelay(storage, {
       redis,
       intervalMs: 60_000,
@@ -98,7 +98,7 @@ describe("startOutboxRelay", () => {
     });
 
     const xadd = vi.fn();
-    const redis = { xadd } as unknown as import("ioredis").default;
+    const redis = { xadd, ping: vi.fn().mockResolvedValue("PONG") } as unknown as import("ioredis").default;
     const relay = startOutboxRelay(storage, {
       redis,
       intervalMs: 60_000,
@@ -131,7 +131,7 @@ describe("startOutboxRelay", () => {
       await gate;
       return "1-0";
     });
-    const redis = { xadd } as unknown as import("ioredis").default;
+    const redis = { xadd, ping: vi.fn().mockResolvedValue("PONG") } as unknown as import("ioredis").default;
     const relay = startOutboxRelay(storage, {
       redis,
       intervalMs: 60_000,

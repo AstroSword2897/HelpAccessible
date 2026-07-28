@@ -724,6 +724,10 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`SMTP_HOST`** / **`SMTP_URL`** | No | **SMTP** fallback (Node **nodemailer**) if Mailgun is not configured. Use `SMTP_URL` *or* `SMTP_HOST` (+ optional `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASS`). |
 | **`RESEND_API_KEY`** | No | **Resend** fallback if neither Mailgun nor SMTP is configured. |
 | **`REDIS_URL`** | No | Optional external Redis. When set: Redis-backed sessions **and** the outbox relay that publishes to Redis Streams (`auxel:events`). When unset: DB sessions; outbox rows can still accumulate in Postgres but **no live event bus**. Local: `docker compose up -d redis` — see [docs/REDIS.md](./docs/REDIS.md). |
+| **`OTEL_EXPORTER_OTLP_ENDPOINT`** | No | When set, enables OpenTelemetry preload (OTLP HTTP). Local collector: `http://localhost:4318`. See [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md). |
+| **`OTEL_SERVICE_NAME`** | No | Resource `service.name` (default `auxel`). |
+| **`OTEL_SDK_DISABLED`** | No | `1` / `true` forces telemetry off even if endpoint is set. |
+| **`COOKIE_SECURE`** | No | `1` forces Secure session cookies; `0` forces off. Otherwise Secure when `PUBLIC_APP_URL` is `https://` or `NODE_ENV=production`. |
 | **`OBJECT_STORE_BUCKET`** | No | Enables S3/R2-style object storage for raw inbound mail, normalized payload copies, and attachments. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
 | **`PORT`** | No | HTTP port for the Node app (see `package.json` `dev` script default). |
@@ -845,6 +849,7 @@ npm run test:watch
 | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Documentation sync requirements when architecture changes |
 | **[docs/EVENTS.md](./docs/EVENTS.md)** | Redis Streams domain events, transactional outbox, consumer contracts |
 | **[docs/REDIS.md](./docs/REDIS.md)** | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
+| **[docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)** | OpenTelemetry, Prometheus/Tempo/Grafana, local HTTPS via Caddy |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
 | **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
 | **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (MPS/CUDA), enroll latents, ops |
@@ -925,9 +930,9 @@ npm start          # Rebuilds via prestart, then runs dist/index.cjs
 ## Production build & run
 
 ```bash
-npm start          # prestart runs npm run build, then node dist/index.cjs
+npm start          # prestart runs npm run build, then node --import ./dist/instrumentation.cjs dist/index.cjs
 # or explicitly:
-npm run build && NODE_ENV=production node dist/index.cjs
+npm run build && NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs
 ```
 
 **Verify routing after deploy:**
@@ -938,7 +943,7 @@ curl -i http://localhost:3000/api         # 404 application/json (not HTML)
 curl -i http://localhost:3000/            # 200 text/html (SPA)
 ```
 
-Serve behind HTTPS termination at your reverse proxy; set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Configure **`PUBLIC_APP_URL`** for correct password-reset links.
+Serve behind HTTPS termination at your reverse proxy (local: Caddy in Compose — [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)). Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](./server/security/transportPolicy.ts)); Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override). Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets.
 
 ---
 

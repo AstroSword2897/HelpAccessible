@@ -2,6 +2,7 @@ import { isDatabaseConfigured, checkDatabase, db } from "./db";
 import { isMailgunConfigured } from "./mailgun";
 import { getAppUrl } from "./appUrl";
 import { log } from "./log";
+import { describeTransportStatus } from "./security/transportPolicy";
 import { sql } from "drizzle-orm";
 
 export type DatabaseBootStatus = "connected" | "in-memory" | "failed";
@@ -37,6 +38,17 @@ export function describeObjectStoreStatus(): string {
   return "local filesystem (uploads/object-store/)";
 }
 
+/** Opt-in OpenTelemetry; off unless OTEL_EXPORTER_OTLP_ENDPOINT is set. */
+export function describeObservabilityStatus(): string {
+  if (process.env.OTEL_SDK_DISABLED === "true" || process.env.OTEL_SDK_DISABLED === "1") {
+    return "off (OTEL_SDK_DISABLED)";
+  }
+  const endpoint = process.env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim();
+  if (!endpoint) return "off (no OTEL_EXPORTER_OTLP_ENDPOINT)";
+  const service = process.env.OTEL_SERVICE_NAME?.trim() || "auxel";
+  return `on → ${endpoint} (service=${service})`;
+}
+
 export async function describeOutboxSchemaStatus(): Promise<string> {
   if (!db) return "n/a (in-memory storage)";
   try {
@@ -58,6 +70,7 @@ export async function logStartupDiagnostics(): Promise<void> {
   const redisStatus = describeRedisStatus();
   const voiceStatus = describeVoiceStatus();
   const objectStoreStatus = describeObjectStoreStatus();
+  const observabilityStatus = describeObservabilityStatus();
   const outboxStatus = dbStatus === "connected" ? await describeOutboxSchemaStatus() : "n/a";
 
   log(`Database: ${dbStatus}`);
@@ -66,6 +79,8 @@ export async function logStartupDiagnostics(): Promise<void> {
   log(`Outbox schema: ${outboxStatus}`);
   log(`Voice TTS: ${voiceStatus}`);
   log(`Object store: ${objectStoreStatus}`);
+  log(`Observability: ${observabilityStatus}`);
+  log(`Transport: ${describeTransportStatus()}`);
   log(`PUBLIC_APP_URL: ${getAppUrl()}`);
   log("Crisis crons: sweep 6h, email retry 5m");
 }

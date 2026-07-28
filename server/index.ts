@@ -8,8 +8,11 @@ import { storage } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
-import { log } from "./log";
+import { log, logger } from "./log";
+import { requestContextMiddleware } from "./requestContext";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
+import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
+import { getAppUrl } from "./appUrl";
 import { VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 
 export { log };
@@ -47,6 +50,8 @@ const JSON_BODY_LIMIT =
   process.env.JSON_BODY_LIMIT ??
   `${Math.ceil((VOICE_CLIPS_MAX_TOTAL_BYTES * 4) / 3 / (1024 * 1024)) + 8}mb`;
 
+app.use(requestContextMiddleware);
+
 app.use(
   express.json({
     limit: JSON_BODY_LIMIT,
@@ -61,23 +66,30 @@ app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
 app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
-  let capturedJsonResponse: Record<string, any> | undefined = undefined;
+  let capturedJsonResponse: Record<string, unknown> | undefined;
 
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
-    capturedJsonResponse = bodyJson;
+    capturedJsonResponse = bodyJson as Record<string, unknown>;
     return originalResJson.apply(res, [bodyJson, ...args]);
   };
 
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
-      let logLine = `${req.method} ${path} ${res.statusCode} in ${duration}ms`;
-      if (capturedJsonResponse) {
-        logLine += ` :: ${JSON.stringify(redactForLog(capturedJsonResponse))}`;
-      }
-
-      log(logLine);
+      logger.info(
+        {
+          event_type: "http_request",
+          method: req.method,
+          path,
+          status_code: res.statusCode,
+          duration_ms: duration,
+          response_preview: capturedJsonResponse
+            ? redactForLog(capturedJsonResponse)
+            : undefined,
+        },
+        `${req.method} ${path} ${res.statusCode} in ${duration}ms`,
+      );
     }
   });
 
@@ -156,6 +168,14 @@ app.get("/health", (_req, res) => {
   }
 
   const port = parseInt(process.env.PORT || "3000", 10);
+  const listenHost = getListenHost();
+
+  try {
+    assertTransportPolicy();
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 
   const dbStatus = await getDatabaseBootStatus();
   if (dbStatus === "connected") log("Database connected (PostgreSQL)");
@@ -165,9 +185,11 @@ app.get("/health", (_req, res) => {
   await logStartupDiagnostics();
 
   httpServer.listen(
-    { port, host: "0.0.0.0", reusePort: true },
+    { port, host: listenHost, reusePort: true },
     () => {
-      log(`serving on http://localhost:${port}`);
+      const publicUrl = getAppUrl();
+      log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
+      log(`public origin ${publicUrl} (TLS at edge / Caddy — open this URL)`);
       log("Probe GET /health -> application/json");
     },
   );
@@ -209,6 +231,12 @@ app.get("/health", (_req, res) => {
         globalThis.__auxelShutdownHandlersRegistered = true;
         const shutdown = async () => {
           await relay.stop();
+          try {
+            const { shutdownOpenTelemetry } = await import("./instrumentation");
+            await shutdownOpenTelemetry();
+          } catch {
+            // Instrumentation may be absent if preload was skipped.
+          }
         };
         process.once("SIGTERM", () => {
           void shutdown().finally(() => process.exit(0));

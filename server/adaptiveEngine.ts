@@ -25,6 +25,10 @@ import {
   type AdaptiveStateSnapshot,
 } from "@shared/adaptive/snapshots";
 import { createAdaptiveStateVector, reduceAdaptiveState } from "@shared/adaptive/reducer";
+import {
+  isAdaptiveSnapshotConflictError,
+  recordAdaptiveSnapshotConflict,
+} from "./observability/metrics";
 
 const compiledAdaptivePolicyEngine = compileAdaptivePolicies(ADAPTIVE_POLICY_RULES);
 
@@ -165,56 +169,64 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
   const baselineInput = await loadBaselineInput(storage, event.childId);
   const baselineSnapshot = synthesizeBaselineSnapshot(event.childId, baselineInput);
 
-  const result = await storage.createAdaptiveStateTransition({
-    childId: event.childId,
-    eventId: event.eventId,
-    build: ({ previousSnapshot, nextSequenceNumber }) => {
-      const previous = previousSnapshot ?? baselineSnapshot;
-      const serverTimestampMs = Date.now();
-      const eventRecord = {
-        ...event,
-        sequenceNumber: nextSequenceNumber,
-        serverTimestampMs,
-      };
+  try {
+    const result = await storage.createAdaptiveStateTransition({
+      childId: event.childId,
+      eventId: event.eventId,
+      build: ({ previousSnapshot, nextSequenceNumber }) => {
+        const previous = previousSnapshot ?? baselineSnapshot;
+        const serverTimestampMs = Date.now();
+        const eventRecord = {
+          ...event,
+          sequenceNumber: nextSequenceNumber,
+          serverTimestampMs,
+        };
 
-      const nextState = reduceAdaptiveState(previous.state, eventRecord);
-      const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
-      const landscape = mapStateToLandscape(nextState, evaluation);
-      const uiContract = deriveUiContract({
-        childId: event.childId,
-        state: nextState,
-        landscape,
-        evaluation,
-      });
+        const nextState = reduceAdaptiveState(previous.state, eventRecord);
+        const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
+        const landscape = mapStateToLandscape(nextState, evaluation);
+        const uiContract = deriveUiContract({
+          childId: event.childId,
+          state: nextState,
+          landscape,
+          evaluation,
+        });
 
-      const snapshot = adaptiveStateSnapshotSchema.parse({
-        childId: event.childId,
-        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-        sequenceNumber: nextSequenceNumber,
-        state: nextState,
-        lastEventId: event.eventId,
-        lastEventType: event.eventType,
-        createdAtMs: serverTimestampMs,
-      });
-      const audit = adaptiveAuditEntrySchema.parse({
-        childId: event.childId,
-        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-        sequenceNumber: nextSequenceNumber,
-        event: eventRecord,
-        evaluation,
-        landscapeId: landscape.id,
-        uiContract,
-        createdAtMs: serverTimestampMs,
-      });
+        const snapshot = adaptiveStateSnapshotSchema.parse({
+          childId: event.childId,
+          schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+          sequenceNumber: nextSequenceNumber,
+          state: nextState,
+          lastEventId: event.eventId,
+          lastEventType: event.eventType,
+          createdAtMs: serverTimestampMs,
+        });
+        const audit = adaptiveAuditEntrySchema.parse({
+          childId: event.childId,
+          schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+          sequenceNumber: nextSequenceNumber,
+          event: eventRecord,
+          evaluation,
+          landscapeId: landscape.id,
+          uiContract,
+          createdAtMs: serverTimestampMs,
+        });
 
-      return {
-        schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-        eventType: event.eventType,
-        snapshot,
-        audit,
-      };
-    },
-  });
+        return {
+          schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+          eventType: event.eventType,
+          snapshot,
+          audit,
+        };
+      },
+    });
 
-  return { snapshot: result.snapshot, audit: result.audit };
+    return { snapshot: result.snapshot, audit: result.audit };
+  } catch (err) {
+    if (isAdaptiveSnapshotConflictError(err)) {
+      console.error("[adaptive] snapshot conflict", err);
+      recordAdaptiveSnapshotConflict();
+    }
+    throw err;
+  }
 }

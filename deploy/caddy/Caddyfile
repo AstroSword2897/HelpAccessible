@@ -1,0 +1,13 @@
+{
+  # Local TLS for AuXel + Grafana. Node stays HTTP on the host :3000.
+  # Trust: first visit may prompt for Caddy local CA; prefer mkcert (scripts/gen-dev-certs.sh).
+  local_certs
+}
+
+localhost, auxel.localhost {
+  reverse_proxy host.docker.internal:3000
+}
+
+grafana.localhost {
+  reverse_proxy grafana:3000
+}

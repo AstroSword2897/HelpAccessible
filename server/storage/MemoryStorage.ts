@@ -723,4 +723,12 @@ export class MemoryStorage implements IStorage {
     return outbox.processUnpublishedOutboxBatch(this, opts, handler);
   }
 
+  async countStuckOutboxEvents(maxAttempts: number): Promise<number> {
+    return outbox.countStuckOutboxEvents(this, maxAttempts);
+  }
+
+  async countPendingOutboxEvents(maxAttempts: number): Promise<number> {
+    return outbox.countPendingOutboxEvents(this, maxAttempts);
+  }
+
 }

@@ -70,6 +70,7 @@ import {
 import type { IStorage } from "../types";
 import { outboxClaimLeaseMs, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents } from "../helpers";
 import type { MemoryStorage } from "../MemoryStorage";
+import { recordOutboxInsertDuration } from "../../observability/metrics";
 
 // Domain: outbox (MemoryStorage)
 
@@ -94,9 +95,14 @@ export function toOutboxRow(store: MemoryStorage, insert: InsertOutboxEvent): Ou
 }
 
 export async function insertOutboxEvent(store: MemoryStorage, row: InsertOutboxEvent): Promise<OutboxEvent> {
-  const created = toOutboxRow(store, row);
-  store.outboxEventsList.push(created);
-  return created;
+  const started = Date.now();
+  try {
+    const created = toOutboxRow(store, row);
+    store.outboxEventsList.push(created);
+    return created;
+  } finally {
+    recordOutboxInsertDuration(Date.now() - started);
+  }
 }
 
 export async function claimUnpublishedOutboxEvents(store: MemoryStorage, opts: {
@@ -171,5 +177,17 @@ export async function processUnpublishedOutboxBatch(store: MemoryStorage,
   }
 
   return { published, failed };
+}
+
+export async function countStuckOutboxEvents(store: MemoryStorage, maxAttempts: number): Promise<number> {
+  return store.outboxEventsList.filter(
+    (r) => r.publishedAt == null && r.attemptCount >= maxAttempts,
+  ).length;
+}
+
+export async function countPendingOutboxEvents(store: MemoryStorage, maxAttempts: number): Promise<number> {
+  return store.outboxEventsList.filter(
+    (r) => r.publishedAt == null && r.attemptCount < maxAttempts,
+  ).length;
 }
 

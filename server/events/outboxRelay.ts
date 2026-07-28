@@ -3,6 +3,15 @@ import { auxelEventSchema } from "@shared/events/schemas";
 import { publishEvent } from "@shared/events/publish";
 import type { IStorage } from "../storage";
 import { getOutboxRelayRedis, quitOutboxRelayRedis } from "./redisClient";
+import {
+  recordOutboxBatch,
+  recordOutboxPublishDuration,
+  setOutboxQueueDepth,
+  setOutboxStuckCount,
+  setRedisPublisherUp,
+  withSpan,
+} from "../observability/metrics";
+import { logger } from "../log";
 
 export type OutboxRelayHandle = {
   stop: () => Promise<void>;
@@ -35,7 +44,8 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
 
   const redis = opts?.redis !== undefined ? opts.redis : getOutboxRelayRedis();
   if (!redis) {
-    console.log("outbox relay disabled (no REDIS_URL)");
+    logger.info({ event_type: "outbox_relay" }, "outbox relay disabled (no REDIS_URL)");
+    setRedisPublisherUp(false);
     return { stop: async () => undefined };
   }
 
@@ -44,26 +54,66 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
   let inFlight: Promise<void> | null = null;
   let running = false;
 
+  const pingPublisher = async () => {
+    try {
+      const pong = await redis.ping();
+      setRedisPublisherUp(pong === "PONG" || pong === "pong" || Boolean(pong));
+    } catch {
+      setRedisPublisherUp(false);
+    }
+  };
+
   const tick = async () => {
     if (stopping || running) return;
     running = true;
     try {
-      await storage.processUnpublishedOutboxBatch(
-        { limit: batchSize, maxAttempts },
-        async (row) => {
-          const envelope = auxelEventSchema.parse(row.payload);
-          if (row.eventId !== envelope.eventId) {
-            throw new Error(
-              `outbox eventId mismatch: row=${row.eventId} envelope=${envelope.eventId}`,
-            );
-          }
-          await publishEvent(redis, envelope);
-          return "published";
-        },
-      );
+      await withSpan("outbox.relay.tick", {}, async () => {
+        const started = Date.now();
+        await pingPublisher();
+
+        const pollStarted = Date.now();
+        const result = await storage.processUnpublishedOutboxBatch(
+          { limit: batchSize, maxAttempts },
+          async (row) => {
+            const publishStarted = Date.now();
+            try {
+              const envelope = auxelEventSchema.parse(row.payload);
+              if (row.eventId !== envelope.eventId) {
+                throw new Error(
+                  `outbox eventId mismatch: row=${row.eventId} envelope=${envelope.eventId}`,
+                );
+              }
+              await publishEvent(redis, envelope);
+              return "published";
+            } finally {
+              recordOutboxPublishDuration(Date.now() - publishStarted);
+            }
+          },
+        );
+        const pollDurationMs = Date.now() - pollStarted;
+
+        recordOutboxBatch({
+          published: result.published,
+          failed: result.failed,
+          durationMs: Date.now() - started,
+          pollDurationMs,
+        });
+        try {
+          const [stuck, pending] = await Promise.all([
+            storage.countStuckOutboxEvents(maxAttempts),
+            storage.countPendingOutboxEvents(maxAttempts),
+          ]);
+          setOutboxStuckCount(stuck);
+          setOutboxQueueDepth(pending);
+        } catch (stuckErr) {
+          const message = stuckErr instanceof Error ? stuckErr.message : String(stuckErr);
+          logger.warn({ event_type: "outbox_relay", err: message }, "outbox depth metrics error");
+        }
+      });
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      console.warn("[outbox-relay] batch error", message);
+      logger.warn({ event_type: "outbox_relay", err: message }, "outbox relay batch error");
+      setRedisPublisherUp(false);
     } finally {
       running = false;
     }
@@ -101,6 +151,7 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
       if (opts?.redis === undefined) {
         await quitOutboxRelayRedis();
       }
+      setRedisPublisherUp(false);
     },
   };
 }
