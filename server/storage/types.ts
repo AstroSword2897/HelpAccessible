@@ -353,5 +353,9 @@ export interface IStorage {
     opts: { limit: number; maxAttempts: number },
     handler: (row: OutboxEvent) => Promise<"published" | "failed">,
   ): Promise<{ published: number; failed: number }>;
+  /** Unpublished rows with attempt_count >= maxAttempts (permanently stuck for relay). */
+  countStuckOutboxEvents(maxAttempts: number): Promise<number>;
+  /** Unpublished rows still eligible for retry (attempt_count < maxAttempts). */
+  countPendingOutboxEvents(maxAttempts: number): Promise<number>;
 }
 

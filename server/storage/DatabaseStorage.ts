@@ -119,4 +119,6 @@ export class DatabaseStorage implements IStorage {
   markOutboxPublished = outbox.markOutboxPublished;
   recordOutboxPublishFailure = outbox.recordOutboxPublishFailure;
   processUnpublishedOutboxBatch = outbox.processUnpublishedOutboxBatch;
+  countStuckOutboxEvents = outbox.countStuckOutboxEvents;
+  countPendingOutboxEvents = outbox.countPendingOutboxEvents;
 }

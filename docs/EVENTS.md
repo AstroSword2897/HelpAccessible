@@ -98,7 +98,11 @@ Relay semantics are **at-least-once**: Redis `XADD` can succeed and the process 
 |--------------|--------|
 | `attempt_count`, `last_error` on `outbox_events` | Dedicated dead-letter table or `dead_lettered_at` |
 | Claim skips rows with `attempt_count >= OUTBOX_MAX_ATTEMPTS` (default **100**) | Admin replay / purge UI |
-| Documented here | Metrics/alerts on skipped count |
+| Gauge `outbox.stuck_count` when OTEL is enabled ([OBSERVABILITY.md](./OBSERVABILITY.md)) | Alerts on stuck growth |
+
+### Deferred: consumer-side observability
+
+Consumer-side event processing observability and dead-letter handling (`shared/events/consume.ts`) are **intentionally deferred** until production stream consumers are introduced (Phase 6). Schema validation failures today are acknowledged with a warning and effectively discarded — address DLQ + metrics when consumers ship.
 
 ## Claim semantics (`claimUnpublishedOutboxEvents`)
 

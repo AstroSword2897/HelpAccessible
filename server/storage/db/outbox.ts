@@ -103,11 +103,17 @@ import {
 } from "../../events/outboxEnvelopes";
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import { recordOutboxInsertDuration } from "../../observability/metrics";
 // Domain: outbox (DatabaseStorage)
 export async function insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {
-  const database = requireDatabase();
-  const [created] = await database.insert(outboxEvents).values(row).returning();
-  return created;
+  const started = Date.now();
+  try {
+    const database = requireDatabase();
+    const [created] = await database.insert(outboxEvents).values(row).returning();
+    return created;
+  } finally {
+    recordOutboxInsertDuration(Date.now() - started);
+  }
 }
 
 export async function claimUnpublishedOutboxEvents(opts: {
@@ -216,5 +222,27 @@ export async function processUnpublishedOutboxBatch(
 
     return { published, failed };
   });
+}
+
+export async function countStuckOutboxEvents(maxAttempts: number): Promise<number> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select({ count: sql<number>`count(*)::int` })
+    .from(outboxEvents)
+    .where(
+      and(isNull(outboxEvents.publishedAt), gte(outboxEvents.attemptCount, maxAttempts)),
+    );
+  return Number(row?.count ?? 0);
+}
+
+export async function countPendingOutboxEvents(maxAttempts: number): Promise<number> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select({ count: sql<number>`count(*)::int` })
+    .from(outboxEvents)
+    .where(
+      and(isNull(outboxEvents.publishedAt), lt(outboxEvents.attemptCount, maxAttempts)),
+    );
+  return Number(row?.count ?? 0);
 }
 

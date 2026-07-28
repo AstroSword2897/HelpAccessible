@@ -4,6 +4,7 @@ import {
   describeRedisStatus,
   describeVoiceStatus,
   describeObjectStoreStatus,
+  describeObservabilityStatus,
 } from "./startupDiagnostics";
 
 describe("startup diagnostics helpers", () => {
@@ -45,5 +46,17 @@ describe("startup diagnostics helpers", () => {
   it("reports local object store when bucket unset", () => {
     delete process.env.OBJECT_STORE_BUCKET;
     expect(describeObjectStoreStatus()).toMatch(/local filesystem/);
+  });
+
+  it("reports observability off when endpoint unset", () => {
+    delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+    delete process.env.OTEL_SDK_DISABLED;
+    expect(describeObservabilityStatus()).toMatch(/^off/);
+  });
+
+  it("reports observability on when endpoint set", () => {
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://localhost:4318";
+    delete process.env.OTEL_SDK_DISABLED;
+    expect(describeObservabilityStatus()).toMatch(/^on/);
   });
 });

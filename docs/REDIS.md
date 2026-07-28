@@ -53,6 +53,8 @@ docker compose down            # stop + remove container (data volume kept if na
 
 Prefer **Docker Redis** for local parity with “containerized companion services.” A Homebrew `redis` install also works on port 6379, but Docker is the documented default for this stage.
 
+Observability stack + HTTPS edge (optional): `docker compose up -d` (or selective services) — see [OBSERVABILITY.md](./OBSERVABILITY.md).
+
 ---
 
 ### When you deploy publicly (first users / beta) — managed Redis

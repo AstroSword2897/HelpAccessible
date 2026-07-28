@@ -35,6 +35,7 @@ import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisi
 import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schema";
 import { deliverCrisisAlert } from "./crisisAlerts";
 import { getAppUrl } from "./appUrl";
+import { shouldUseSecureCookies } from "./security/cookieSecure";
 import {
   CRISIS_BEHAVIOR_TUNING,
   evaluateCrisisTriggers,
@@ -339,7 +340,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     });
     res.cookie(sessionStore.cookieName, session.token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
+      secure: shouldUseSecureCookies(),
       sameSite: "lax",
       maxAge: sessionStore.defaultMaxAgeMs,
       path: "/",

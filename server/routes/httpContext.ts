@@ -4,6 +4,8 @@ import { storage } from "../storage";
 import { hashPassword } from "../auth";
 import { getRuntimeSessionStore } from "../sessionStore";
 import type { PasswordResetMailResult } from "../passwordResetEmail";
+import { shouldUseSecureCookies } from "../security/cookieSecure";
+import { hashSessionToken, patchRequestLogContext } from "../requestContext";
 
 export const SESSION_DAYS = 30;
 
@@ -111,6 +113,10 @@ export async function sessionMiddleware(req: Request, _res: Response, next: Next
         name: session.user.name,
         role,
       };
+      patchRequestLogContext({
+        user_id: session.user.id,
+        session_id: hashSessionToken(token),
+      });
       if (role === "therapist") {
         const links = await storage.listTherapistChildLinksForTherapist(session.user.id);
         const active = links.find((l) => l.status === "active");
@@ -148,7 +154,7 @@ export async function resolveRequestedChildId(
 export function setSessionCookie(res: Response, token: string, cookieName: string): void {
   res.cookie(cookieName, token, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
+    secure: shouldUseSecureCookies(),
     sameSite: "lax",
     maxAge: SESSION_DAYS * 24 * 60 * 60 * 1000,
     path: "/",

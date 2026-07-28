@@ -1,0 +1,103 @@
+groups:
+  - name: auxel.http
+    rules:
+      - alert: HighHTTPErrorRate
+        expr: |
+          (
+            sum(rate(http_server_duration_milliseconds_count{http_status_code=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(http_server_duration_milliseconds_count[5m])), 1)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High HTTP 5xx error rate
+          description: More than 5% of HTTP requests are 5xx over 5m (local threshold; tune for prod).
+
+      - alert: HighHTTPLatency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(http_server_duration_milliseconds_bucket[5m])) by (le)
+          ) > 2000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: High HTTP P95 latency
+          description: HTTP P95 latency exceeds 2s for 5m.
+
+  - name: auxel.outbox
+    rules:
+      - alert: OutboxQueueGrowth
+        expr: auxel_outbox_queue_depth > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Outbox queue depth elevated
+          description: Eligible unpublished outbox rows exceed 100 for 10m.
+
+      - alert: OutboxPublishFailures
+        expr: rate(auxel_outbox_failures_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Outbox publish failures
+          description: Sustained outbox publish failure rate.
+
+      - alert: OutboxStuck
+        expr: auxel_outbox_stuck_count > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Stuck outbox rows present
+          description: Unpublished rows with attempt_count >= maxAttempts.
+
+      - alert: OutboxRelaySilent
+        expr: |
+          (max_over_time(auxel_outbox_batches_total[10m]) - min_over_time(auxel_outbox_batches_total[10m])) == 0
+          and auxel_redis_publisher_up == 1
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Outbox relay appears silent
+          description: No outbox.batches increase for 10m while redis.publisher_up is 1.
+
+      - alert: RedisPublisherUnreachable
+        expr: auxel_redis_publisher_up == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Outbox Redis publisher client unreachable
+          description: >
+            redis.publisher_up is 0 for 5m. This measures the outbox relay's Redis client PING only —
+            not cluster-wide Redis availability. Investigate REDIS_URL / relay process before paging
+            infra for a full Redis outage.
+
+  - name: auxel.crisis
+    rules:
+      - alert: CrisisEvalErrors
+        expr: rate(traces_span_metrics_calls_total{span_name="crisis.evaluate",status_code="STATUS_CODE_ERROR"}[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Crisis evaluation span errors
+          description: crisis.evaluate spans reporting errors (may be absent until span metrics enabled).
+
+  - name: auxel.otel
+    rules:
+      - alert: OTelExporterFailures
+        expr: rate(otelcol_exporter_send_failed_spans_total[5m]) > 0 or rate(otelcol_exporter_send_failed_metric_points_total[5m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: OpenTelemetry collector export failures
+          description: Collector failed to export spans or metrics to a backend.

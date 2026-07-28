@@ -8,10 +8,10 @@ describe("getAppUrl", () => {
     process.env = { ...original };
   });
 
-  it("defaults to localhost:3000 when unset", () => {
+  it("defaults to https://localhost when unset (HTTPS-first)", () => {
     delete process.env.PUBLIC_APP_URL;
     delete process.env.APP_URL;
-    expect(getAppUrl()).toBe("http://localhost:3000");
+    expect(getAppUrl()).toBe("https://localhost");
   });
 
   it("prefers PUBLIC_APP_URL and strips trailing slash", () => {

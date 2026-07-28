@@ -1,0 +1,9 @@
+{
+	# Host-native Caddy (Homebrew) when Docker Desktop is unavailable.
+	# Node stays on private HTTP :3000; this process is the public HTTPS edge.
+	local_certs
+}
+
+localhost, auxel.localhost {
+	reverse_proxy 127.0.0.1:3000
+}

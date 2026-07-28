@@ -6,7 +6,7 @@ AuXel stacks multiple independent controls. Each **level** addresses a different
 
 | Level | Focus | Primary mechanisms |
 | ----- | ----- | ------------------ |
-| **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` in production |
+| **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` cookies; production **refuses boot** without `https://` `PUBLIC_APP_URL` ([`transportPolicy.ts`](../server/security/transportPolicy.ts)); TLS at edge only |
 | **L2** | Authorization & tenancy | Session required for protected APIs; child profile **must** belong to signed-in user (`assertOwnsChild`) |
 | **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min) |
 | **L4** | Secret handling | Session + password-reset **tokens** and **email OTPs** stored as **SHA-256** only; passwords use slow hashing (scrypt in app code path) |
@@ -15,12 +15,18 @@ AuXel stacks multiple independent controls. Each **level** addresses a different
 
 **Protocol**
 
-- [ ] Production runs with `NODE_ENV=production` so `Secure` is set on session cookies.
+- [ ] Production runs with `NODE_ENV=production`, `PUBLIC_APP_URL=https://…`, and Secure session cookies (process exits on misconfig).
 - [ ] Cookies are `httpOnly` and scoped with `path: "/"` (see `server/routes.ts`).
+- [ ] Node binds privately (`LISTEN_HOST` defaults to `127.0.0.1` in production); Caddy/ALB terminates TLS.
 
 **Automated**
 
-- No dedicated cookie integration test in CI; verify in staging with browser devtools (cookie flags).
+```bash
+npm test -- server/security/transportPolicy.test.ts
+npm test -- server/security/cookieSecure.test.ts
+```
+
+- Also verify in staging with browser devtools (cookie flags on `https://`).
 
 ## L2 — Authentication & child ownership
 
