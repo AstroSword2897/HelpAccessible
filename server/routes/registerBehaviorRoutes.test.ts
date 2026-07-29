@@ -1,0 +1,709 @@
+/** @vitest-environment node */
+/**
+ * Behavior API route tests — in-process Express on private loopback (http://127.0.0.1).
+ * Public URLs remain HTTPS-first (PUBLIC_APP_URL); TLS terminates at the edge in production.
+ */
+import express from "express";
+import http from "node:http";
+import type { Server } from "node:http";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { server as mswServer } from "../../test/setup";
+import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
+import { clearIdempotencyMemory } from "../behaviorAuditService";
+import { registerBehaviorRoutes } from "./registerBehaviorRoutes";
+
+const applyAdaptiveEvent = vi.fn().mockResolvedValue(undefined);
+const runCrisisEvaluationForChildWithDelivery = vi.fn().mockResolvedValue(undefined);
+
+vi.mock("../adaptiveEngine", () => ({
+  applyAdaptiveEvent: (...args: unknown[]) => applyAdaptiveEvent(...args),
+  getAdaptiveReadModel: vi.fn(),
+}));
+
+vi.mock("../registerPhase4Routes", () => ({
+  runCrisisEvaluationForChildWithDelivery: (...args: unknown[]) =>
+    runCrisisEvaluationForChildWithDelivery(...args),
+}));
+
+type JsonRequest = {
+  method: string;
+  path: string;
+  body?: unknown;
+};
+
+type JsonResponse = {
+  status: number;
+  json: Record<string, unknown> | unknown[];
+};
+
+async function withBehaviorApp(
+  sessionUser: { id: number; email: string; name: string; role?: string },
+  run: (request: (req: JsonRequest) => Promise<JsonResponse>) => Promise<void>,
+  opts?: { defaultChildId?: number },
+) {
+  const app = express();
+  app.use(express.json());
+  app.use((req, _res, next) => {
+    (req as express.Request & { sessionUser: typeof sessionUser; defaultChildId?: number }).sessionUser =
+      sessionUser;
+    if (opts?.defaultChildId != null) {
+      (req as express.Request & { defaultChildId?: number }).defaultChildId = opts.defaultChildId;
+    }
+    next();
+  });
+  registerBehaviorRoutes(app);
+
+  const server = await new Promise<Server>((resolve) => {
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
+  });
+  const { port } = server.address() as { port: number };
+
+  const request = async ({ method, path, body }: JsonRequest): Promise<JsonResponse> => {
+    return new Promise((resolve, reject) => {
+      const payload = body ? JSON.stringify(body) : undefined;
+      const req = http.request(
+        {
+          hostname: "127.0.0.1",
+          port,
+          path,
+          method,
+          headers: payload
+            ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) }
+            : undefined,
+        },
+        (res) => {
+          const chunks: Buffer[] = [];
+          res.on("data", (chunk) => chunks.push(chunk));
+          res.on("end", () => {
+            const text = Buffer.concat(chunks).toString("utf8");
+            resolve({
+              status: res.statusCode ?? 0,
+              json: text ? (JSON.parse(text) as Record<string, unknown>) : {},
+            });
+          });
+        },
+      );
+      req.on("error", reject);
+      if (payload) req.write(payload);
+      req.end();
+    });
+  };
+
+  try {
+    await run(request);
+  } finally {
+    await new Promise<void>((resolve, reject) => {
+      server.close((err) => (err ? reject(err) : resolve()));
+    });
+  }
+}
+
+async function seedCaregiverChild() {
+  const mem = storage as MemoryStorage;
+  const caregiver = await mem.createUser({
+    email: `caregiver-${Date.now()}@example.com`,
+    passwordHash: "x",
+    name: "Caregiver",
+    role: "caregiver",
+  } as Parameters<MemoryStorage["createUser"]>[0]);
+  const child = await mem.createChildProfile({
+    userId: caregiver.id,
+    name: "Kid",
+    avatar: "a.png",
+    theme: "calm",
+    complexityLevel: 1,
+    interfaceType: "hybrid",
+  });
+  return { caregiver, child };
+}
+
+function daysAgo(n: number): string {
+  const d = new Date();
+  d.setUTCHours(10, 0, 0, 0);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString();
+}
+
+async function seedHighAbc(childId: number, days: number[]) {
+  for (const day of days) {
+    await (storage as MemoryStorage).createBehaviorEvent({
+      childId,
+      antecedent: "transition",
+      behavior: "hitting",
+      consequence: "removed",
+      severity: "high",
+      contextTags: ["transition"],
+      notes: null,
+      occurredAt: new Date(daysAgo(day)),
+    });
+  }
+}
+
+beforeAll(() => {
+  process.env.PUBLIC_APP_URL = "https://localhost";
+  mswServer.close();
+});
+
+afterAll(() => {
+  mswServer.listen({ onUnhandledRequest: "error" });
+});
+
+beforeEach(() => {
+  resetStorageForTests();
+  clearIdempotencyMemory();
+  applyAdaptiveEvent.mockClear();
+  runCrisisEvaluationForChildWithDelivery.mockClear();
+  applyAdaptiveEvent.mockResolvedValue(undefined);
+  runCrisisEvaluationForChildWithDelivery.mockResolvedValue(undefined);
+});
+
+afterEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("POST /api/behavior-events", () => {
+  it("creates event 201, fires adaptive sensory path and crisis eval", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: child.id,
+          antecedent: "noise",
+          behavior: "cover ears",
+          consequence: "leave room",
+          severity: "high",
+          contextTags: ["noise"],
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(201);
+      const body = res.json as Record<string, unknown>;
+      expect(body.childId).toBe(child.id);
+      expect(body.severity).toBe("high");
+      expect(applyAdaptiveEvent).toHaveBeenCalled();
+      const adaptiveArg = applyAdaptiveEvent.mock.calls[0]?.[1] as {
+        eventType: string;
+        payload: { channel: string };
+      };
+      expect(adaptiveArg.eventType).toBe("SENSORY_OVERLOAD_DETECTED");
+      expect(adaptiveArg.payload.channel).toBe("sound");
+      await vi.waitFor(() => {
+        expect(runCrisisEvaluationForChildWithDelivery).toHaveBeenCalled();
+      });
+    });
+  });
+
+  it("maps sensory tag to visual channel", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: child.id,
+          antecedent: "lights",
+          behavior: "squint",
+          consequence: "dimmed",
+          severity: "medium",
+          contextTags: ["sensory"],
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(201);
+      const adaptiveArg = applyAdaptiveEvent.mock.calls[0]?.[1] as {
+        payload: { channel: string };
+      };
+      expect(adaptiveArg.payload.channel).toBe("visual");
+    });
+  });
+
+  it("returns 400 on invalid body", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: { childId: child.id, severity: "high" },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  it("returns 403 for non-caregiver", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "therapist" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: child.id,
+          antecedent: "a",
+          behavior: "b",
+          consequence: "c",
+          severity: "low",
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(403);
+    });
+  });
+
+  it("returns 403 when caregiver does not own child", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const other = await (storage as MemoryStorage).createUser({
+      email: "other@example.com",
+      passwordHash: "x",
+      name: "Other",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    await withBehaviorApp({ ...other, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: child.id,
+          antecedent: "a",
+          behavior: "b",
+          consequence: "c",
+          severity: "low",
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(403);
+      expect(caregiver.id).not.toBe(other.id);
+    });
+  });
+
+  it("returns 404 for missing child", async () => {
+    const { caregiver } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: 999999,
+          antecedent: "a",
+          behavior: "b",
+          consequence: "c",
+          severity: "low",
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(404);
+    });
+  });
+});
+
+describe("GET /api/behavior-events", () => {
+  it("lists events with severity filter", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await (storage as MemoryStorage).createBehaviorEvent({
+      childId: child.id,
+      antecedent: "a",
+      behavior: "b",
+      consequence: "c",
+      severity: "high",
+      contextTags: [],
+      notes: null,
+      occurredAt: new Date(),
+    });
+    await (storage as MemoryStorage).createBehaviorEvent({
+      childId: child.id,
+      antecedent: "a2",
+      behavior: "b2",
+      consequence: "c2",
+      severity: "low",
+      contextTags: [],
+      notes: null,
+      occurredAt: new Date(),
+    });
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior-events?childId=${child.id}&severity=high`,
+      });
+      expect(res.status).toBe(200);
+      const list = res.json as Array<{ severity: string }>;
+      expect(list.length).toBe(1);
+      expect(list[0].severity).toBe("high");
+    });
+  });
+
+  it("returns 404 for missing child", async () => {
+    const { caregiver } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: "/api/behavior-events?childId=999999",
+      });
+      expect(res.status).toBe(404);
+    });
+  });
+});
+
+describe("GET /api/behavior/recommendations", () => {
+  it("returns recommendations and honors windowDays + trace=1", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior/recommendations?childId=${child.id}&windowDays=28&trace=1`,
+      });
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        childId: number;
+        patterns: unknown[];
+        recommendations: unknown[];
+        engineTrace?: unknown;
+      };
+      expect(body.childId).toBe(child.id);
+      expect(Array.isArray(body.patterns)).toBe(true);
+      expect(body.engineTrace).toBeDefined();
+    });
+  });
+
+  it("returns 403 for non-owner", async () => {
+    const { child } = await seedCaregiverChild();
+    const other = await (storage as MemoryStorage).createUser({
+      email: "o2@example.com",
+      passwordHash: "x",
+      name: "O",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    await withBehaviorApp({ ...other, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior/recommendations?childId=${child.id}`,
+      });
+      expect(res.status).toBe(403);
+    });
+  });
+});
+
+describe("POST /api/care-plan/apply-recommendations", () => {
+  it("applies recommendations and returns inserted items", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, idempotencyKey: `apply-${child.id}-1` },
+      });
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        childId: number;
+        inserted: unknown[];
+        carePlanItemCount: number;
+      };
+      expect(body.childId).toBe(child.id);
+      expect(body.carePlanItemCount).toBeGreaterThanOrEqual(0);
+    });
+  });
+
+  it("returns 409 on duplicate idempotency key when items were inserted", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+    const key = `duplicate-key-${child.id}-v1`;
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const first = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, idempotencyKey: key },
+      });
+      expect(first.status).toBe(200);
+      const firstBody = first.json as { inserted: unknown[] };
+      if (firstBody.inserted.length === 0) {
+        return;
+      }
+      // Clear plan so patch would append again — idempotency memory still has the key.
+      await (storage as MemoryStorage).replaceCarePlanItems(child.id, []);
+      const second = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, idempotencyKey: key },
+      });
+      expect(second.status).toBe(409);
+    });
+  });
+});
+
+describe("POST /api/behavior/interventions/complete", () => {
+  it("records completion with cooldown", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+          source: "manual",
+        },
+      });
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        interventionId: string;
+        isDuplicate: boolean;
+        cooldownExpiresAt?: string;
+      };
+      expect(body.interventionId).toBe("PRE_TRANSITION_VISUAL_SCHEDULE");
+      expect(body.isDuplicate).toBe(false);
+    });
+  });
+
+  it("returns 400 for unknown interventionId (Zod rejects before handler 422)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "NOT_A_REAL_INTERVENTION",
+          source: "manual",
+        },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  it("returns 400 for completedAt too far in the future", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+          source: "manual",
+          completedAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+        },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  it("returns 403 when carePlanItemId belongs to another child", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const otherChild = await (storage as MemoryStorage).createChildProfile({
+      userId: caregiver.id,
+      name: "OtherKid",
+      avatar: "b.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+    const items = await (storage as MemoryStorage).replaceCarePlanItems(otherChild.id, [
+      {
+        childId: otherChild.id,
+        goalText: "Goal",
+        interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+        sourceRuleId: "test",
+        reviewDate: new Date(),
+      } as Parameters<MemoryStorage["replaceCarePlanItems"]>[1][0],
+    ]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+          source: "manual",
+          carePlanItemId: items[0].id,
+        },
+      });
+      expect(res.status).toBe(403);
+    });
+  });
+
+  it("flags isDuplicate on same completedAt", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const completedAt = new Date().toISOString();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const first = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+          source: "manual",
+          completedAt,
+        },
+      });
+      expect(first.status).toBe(200);
+      const second = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+          source: "manual",
+          completedAt,
+        },
+      });
+      expect(second.status).toBe(200);
+      expect((second.json as { isDuplicate: boolean }).isDuplicate).toBe(true);
+    });
+  });
+});
+
+describe("GET /api/behavior/outcomes and journey", () => {
+  it("returns outcomes shape including trends", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [1, 2, 8, 9]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior/outcomes?childId=${child.id}&windowDays=28`,
+      });
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        adherence7d: unknown;
+        frequencyTrend: { direction: string };
+        regulationTrend: { direction: string };
+      };
+      expect(body.adherence7d).toBeDefined();
+      expect(body.frequencyTrend.direction).toBeTruthy();
+      expect(body.regulationTrend.direction).toBeTruthy();
+    });
+  });
+
+  it("returns journey result", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior/journey?childId=${child.id}`,
+      });
+      expect(res.status).toBe(200);
+      const body = res.json as {
+        analysis?: unknown;
+        gates?: unknown;
+        feedback?: unknown;
+        skillStateMap?: unknown;
+      };
+      expect(body.analysis).toBeDefined();
+      expect(body.gates).toBeDefined();
+      expect(body.feedback).toBeDefined();
+    });
+  });
+
+  it("outcomes 404 for missing child", async () => {
+    const { caregiver } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: "/api/behavior/outcomes?childId=999999&windowDays=28",
+      });
+      expect(res.status).toBe(404);
+    });
+  });
+});
+
+describe("care-plan items", () => {
+  it("replace persists and list returns items", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const replace = await request({
+        method: "POST",
+        path: "/api/care-plan/items",
+        body: {
+          childId: child.id,
+          items: [
+            {
+              goalText: "Use visual schedule before transitions",
+              interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+              sourceRuleId: "manual",
+              reviewDate: daysAgo(0).slice(0, 10),
+            },
+          ],
+        },
+      });
+      expect(replace.status).toBe(201);
+
+      const list = await request({
+        method: "GET",
+        path: `/api/care-plan/items?childId=${child.id}`,
+      });
+      expect(list.status).toBe(200);
+      expect((list.json as unknown[]).length).toBe(1);
+    });
+  });
+});
+
+describe("closed-loop smoke", () => {
+  it("ABC → recommendations → apply → complete → outcomes", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      for (const day of [3, 4, 5, 12, 14]) {
+        const create = await request({
+          method: "POST",
+          path: "/api/behavior-events",
+          body: {
+            childId: child.id,
+            antecedent: "transition",
+            behavior: "hitting",
+            consequence: "removed",
+            severity: "high",
+            contextTags: ["transition"],
+            occurredAt: daysAgo(day),
+          },
+        });
+        expect(create.status).toBe(201);
+      }
+
+      const recs = await request({
+        method: "GET",
+        path: `/api/behavior/recommendations?childId=${child.id}`,
+      });
+      expect(recs.status).toBe(200);
+      const recBody = recs.json as { recommendations: Array<{ interventionId: string }> };
+
+      const apply = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, idempotencyKey: `smoke-closed-loop-${child.id}` },
+      });
+      expect(apply.status).toBe(200);
+
+      const interventionId =
+        recBody.recommendations[0]?.interventionId ?? "PRE_TRANSITION_VISUAL_SCHEDULE";
+      const complete = await request({
+        method: "POST",
+        path: "/api/behavior/interventions/complete",
+        body: {
+          childId: child.id,
+          interventionId,
+          source: "manual",
+        },
+      });
+      expect(complete.status).toBe(200);
+
+      const outcomes = await request({
+        method: "GET",
+        path: `/api/behavior/outcomes?childId=${child.id}&windowDays=28`,
+      });
+      expect(outcomes.status).toBe(200);
+      expect((outcomes.json as { childId: number }).childId).toBe(child.id);
+
+      const listed = await request({
+        method: "GET",
+        path: `/api/behavior-events?childId=${child.id}`,
+      });
+      expect((listed.json as unknown[]).length).toBeGreaterThanOrEqual(5);
+    });
+  });
+});
