@@ -276,33 +276,44 @@ export async function ingestTabletEvents(childId: number, events: InsertTabletEv
   let deduped = 0;
 
   for (const e of events) {
-    const result = await database.transaction(async (tx) => {
-      const [existing] = await tx
-        .select({ id: tabletEvents.id })
-        .from(tabletEvents)
-        .where(eq(tabletEvents.clientEventId, e.clientEventId))
-        .limit(1);
-      if (existing) {
-        return "deduped" as const;
+    try {
+      const result = await database.transaction(async (tx) => {
+        const [existing] = await tx
+          .select({ id: tabletEvents.id })
+          .from(tabletEvents)
+          .where(eq(tabletEvents.clientEventId, e.clientEventId))
+          .limit(1);
+        if (existing) {
+          return "deduped" as const;
+        }
+        const [row] = await tx
+          .insert(tabletEvents)
+          .values({
+            childId,
+            clientEventId: e.clientEventId,
+            eventType: e.eventType as TabletEvent["eventType"],
+            payload: e.payload as Record<string, unknown>,
+            occurredAt: e.occurredAt as unknown as Date,
+          })
+          .returning();
+        if (row.eventType === "communication_tap") {
+          const { insert } = buildCommunicationTapOutbox(row);
+          await tx.insert(outboxEvents).values(insert);
+        }
+        return "accepted" as const;
+      });
+      if (result === "deduped") deduped += 1;
+      else accepted += 1;
+    } catch (err) {
+      // Concurrent inserts can race past the pre-check; unique index turns that into dedupe.
+      const code =
+        err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : "";
+      if (code === "23505") {
+        deduped += 1;
+        continue;
       }
-      const [row] = await tx
-        .insert(tabletEvents)
-        .values({
-          childId,
-          clientEventId: e.clientEventId,
-          eventType: e.eventType as TabletEvent["eventType"],
-          payload: e.payload as Record<string, unknown>,
-          occurredAt: e.occurredAt as unknown as Date,
-        })
-        .returning();
-      if (row.eventType === "communication_tap") {
-        const { insert } = buildCommunicationTapOutbox(row);
-        await tx.insert(outboxEvents).values(insert);
-      }
-      return "accepted" as const;
-    });
-    if (result === "deduped") deduped += 1;
-    else accepted += 1;
+      throw err;
+    }
   }
 
   return { accepted, deduped };
