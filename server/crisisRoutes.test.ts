@@ -221,6 +221,31 @@ describe("POST /api/crisis/sos", () => {
       expect(res.json.severity).toBe("critical");
     });
   });
+
+  it("does not fire SOS when caregiver_sos is suppressed", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const suppressedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    await storage.upsertCrisisSuppressionRule({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      suppressedUntil,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.isSuppressed).toBe(true);
+      expect(res.json.suppressedUntil).toBeTruthy();
+      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+    });
+
+    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toBeUndefined();
+  });
 });
 
 describe("POST /api/crisis/child-signal", () => {
@@ -255,6 +280,31 @@ describe("POST /api/crisis/child-signal", () => {
       });
       expect(res.status).toBe(400);
     });
+  });
+
+  it("does not fire child-signal when child_safety_signal is suppressed", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const suppressedUntil = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    await storage.upsertCrisisSuppressionRule({
+      childId: child.id,
+      triggerType: "child_safety_signal",
+      suppressedUntil,
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/child-signal",
+        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json.isSuppressed).toBe(true);
+      expect(res.json.suppressedUntil).toBeTruthy();
+      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+    });
+
+    expect(await storage.getOpenCrisisEvent(child.id, "child_safety_signal")).toBeUndefined();
   });
 });
 

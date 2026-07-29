@@ -44,6 +44,20 @@ export const SUPPRESSION_AFTER_RESOLUTION: Record<CrisisTriggerType, number> = {
   child_safety_signal: 12,
 };
 
+/** Active suppression window for a trigger type, if any. */
+export async function getActiveCrisisSuppression(
+  storage: IStorage,
+  childId: number,
+  triggerType: CrisisTriggerType,
+  now: Date = new Date(),
+): Promise<Date | null> {
+  const rules = await storage.getCrisisSuppressionRules(childId);
+  const match = rules.find(
+    (r) => r.triggerType === triggerType && new Date(r.suppressedUntil as Date) > now,
+  );
+  return match ? new Date(match.suppressedUntil as Date) : null;
+}
+
 const NEGLECT_THRESHOLD_DAYS = 5;
 const WINDOW_DAYS = 28;
 const MIN_PERSISTENT_SNAPSHOTS = 2;

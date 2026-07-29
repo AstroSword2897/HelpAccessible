@@ -39,6 +39,7 @@ import { shouldUseSecureCookies } from "./security/cookieSecure";
 import {
   CRISIS_BEHAVIOR_TUNING,
   evaluateCrisisTriggers,
+  getActiveCrisisSuppression,
   runCrisisEvaluationForChild,
   SUPPRESSION_AFTER_RESOLUTION,
 } from "./crisisEngine";
@@ -48,6 +49,7 @@ import { computeAdherence7d, computeFrequencyTrend } from "@shared/behavior/outc
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { childSafetySignalBodySchema, getAacHotspot, isSafetyHotspot } from "@shared/communicationBoards";
+import { logger } from "./log";
 import { addDays, toISODate } from "@shared/behavior/primitives";
 
 type AuthReq = Request & { sessionUser: { id: number; email: string; name: string; role?: string } };
@@ -491,6 +493,16 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
     if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
 
+    const suppressedUntil = await getActiveCrisisSuppression(storage, childId, "caregiver_sos");
+    if (suppressedUntil) {
+      return res.status(200).json({
+        schemaVersion: VERSION_CRISIS,
+        isSuppressed: true,
+        suppressedUntil: suppressedUntil.toISOString(),
+        message: `SOS alerts for this child are suppressed until ${suppressedUntil.toISOString()}.`,
+      });
+    }
+
     const existing = await storage.getOpenCrisisEvent(childId, "caregiver_sos");
     if (existing) {
       const deliverySummary = await buildDeliverySummary(
@@ -527,9 +539,17 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     try {
       await deliverCrisisAlert(event, storage);
     } catch (e) {
-      console.error("[sos] alert delivery", e);
+      logger.error(
+        { err: e instanceof Error ? e.message : String(e), crisisEventId: event.id },
+        "[sos] alert delivery failed",
+      );
     }
-    runCrisisEvaluationForChild(storage, childId, "manual_sos").catch(() => {});
+    runCrisisEvaluationForChild(storage, childId, "manual_sos").catch((err: unknown) => {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), childId },
+        "[sos] follow-up crisis evaluation failed",
+      );
+    });
 
     const deliverySummary = await buildDeliverySummary(
       storage,
@@ -575,6 +595,16 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       return apiErr(res, 400, "VALIDATION_ERROR", "Unknown safety tile.");
     }
 
+    const suppressedUntil = await getActiveCrisisSuppression(storage, childId, "child_safety_signal");
+    if (suppressedUntil) {
+      return res.status(200).json({
+        schemaVersion: VERSION_CRISIS,
+        isSuppressed: true,
+        suppressedUntil: suppressedUntil.toISOString(),
+        message: `Child safety alerts for this child are suppressed until ${suppressedUntil.toISOString()}.`,
+      });
+    }
+
     const existing = await storage.getOpenCrisisEvent(childId, "child_safety_signal");
     if (existing) {
       const deliverySummary = await buildDeliverySummary(
@@ -611,7 +641,10 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     try {
       await deliverCrisisAlert(event, storage);
     } catch (e) {
-      console.error("[child-signal] alert delivery", e);
+      logger.error(
+        { err: e instanceof Error ? e.message : String(e), crisisEventId: event.id },
+        "[child-signal] alert delivery failed",
+      );
     }
 
     const deliverySummary = await buildDeliverySummary(
