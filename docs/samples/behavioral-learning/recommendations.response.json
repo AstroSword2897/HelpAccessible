@@ -1,0 +1,37 @@
+{
+  "childId": 42,
+  "computedAt": "2026-07-28T23:43:00.000Z",
+  "windowDays": 28,
+  "patterns": [
+    {
+      "patternId": "A_B_HIGH_CORRELATION",
+      "severity": "action",
+      "confidence": 0.82,
+      "title": "Recurring antecedent → behavior correlation",
+      "summary": "Fixture summary only — not clinical advice.",
+      "evidence": {
+        "count": 7,
+        "threshold": 3,
+        "windowDays": 28,
+        "antecedents": ["transition"]
+      }
+    }
+  ],
+  "recommendations": [
+    {
+      "interventionId": "PRE_TRANSITION_VISUAL_SCHEDULE",
+      "rank": 1,
+      "title": "Use a transition visual before changes",
+      "caregiverAction": "Show a simple first-then or countdown before the known trigger.",
+      "triggeredByPatterns": ["A_B_HIGH_CORRELATION"],
+      "trace": []
+    }
+  ],
+  "suppressed": [],
+  "trace": [],
+  "metricsDigest": {
+    "abcEventCount": 18,
+    "tabletEventCount": 45,
+    "patternCount": 1
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "childId": 42,
+  "antecedent": "Transition from outdoor play",
+  "behavior": "Hitting and shouting",
+  "consequence": "Activity removed",
+  "severity": "high",
+  "contextTags": ["transition", "noise"],
+  "notes": "[redacted sample — do not store PHI in fixtures]",
+  "occurredAt": "2026-07-28T16:00:00.000Z"
+}

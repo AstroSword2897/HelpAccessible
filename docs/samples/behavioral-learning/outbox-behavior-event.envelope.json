@@ -1,0 +1,13 @@
+{
+  "type": "behavior_event.created.v1",
+  "eventId": "3f8a1c2d-0000-4000-8000-000000000001",
+  "occurredAt": "2026-07-28T16:00:00.000Z",
+  "childId": 42,
+  "payload": {
+    "behaviorEventId": 1337,
+    "severity": "high",
+    "antecedent": "Transition from outdoor play",
+    "observedBehavior": "Hitting and shouting",
+    "consequence": "Activity removed"
+  }
+}
