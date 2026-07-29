@@ -850,6 +850,12 @@ npm run test:watch
 | **[docs/EVENTS.md](./docs/EVENTS.md)** | Redis Streams domain events, transactional outbox, consumer contracts |
 | **[docs/REDIS.md](./docs/REDIS.md)** | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
 | **[docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)** | OpenTelemetry, Prometheus/Tempo/Grafana, local HTTPS via Caddy |
+| **[docs/OBSERVABILITY_BEHAVIOR.md](./docs/OBSERVABILITY_BEHAVIOR.md)** | Behavioral learning observability gaps vs Grafana dashboards |
+| **[docs/BEHAVIORAL_LEARNING.md](./docs/BEHAVIORAL_LEARNING.md)** | Closed-loop behavioral learning map (events → outcomes → crisis) |
+| **[docs/GOVERNANCE.md](./docs/GOVERNANCE.md)** | Ownership, RFC classes, DB privileges, contracts, extraction gates |
+| **[docs/SERVICE_BOUNDARIES.md](./docs/SERVICE_BOUNDARIES.md)** | Reserved schemas / NOLOGIN roles (no table moves yet) |
+| **[docs/SERVICE_CI.md](./docs/SERVICE_CI.md)** | Per-service CI template + privilege-guard |
+| **[docs/SERVICE_CONTRACTS.md](./docs/SERVICE_CONTRACTS.md)** | Zod → JSON Schema contracts (floor + refine caveats) |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |
 | **[docs/VOICE.md](./docs/VOICE.md)** | Voice enrollment wizard, TTS modes, prepare-speakable, warmup, `VOICE_TTS_SERVICE_URL` proxy |
 | **[docs/VOICE_COQUI_STACK.md](./docs/VOICE_COQUI_STACK.md)** | Coqui XTTS v2 microservice (MPS/CUDA), enroll latents, ops |
