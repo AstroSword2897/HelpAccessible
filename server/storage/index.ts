@@ -19,3 +19,9 @@ export function resetStorageForTests() {
   if (process.env.NODE_ENV !== "test") return;
   storage = new MemoryStorage();
 }
+
+/** System / Postgres integration tests: swap singleton to DatabaseStorage when DATABASE_URL is set. */
+export function setStorageForTests(next: IStorage) {
+  if (process.env.NODE_ENV !== "test") return;
+  storage = next;
+}
