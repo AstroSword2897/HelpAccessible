@@ -31,9 +31,12 @@ import {
 import { format, subDays } from "date-fns";
 import { useState } from "react";
 import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
+import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 export default function Overview() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
+  const applyCooldown = useActionCooldown(1000);
+  const completeCooldown = useActionCooldown(1000);
   const sevenDaysAgo = subDays(new Date(), 6);
   sevenDaysAgo.setHours(0, 0, 0, 0);
   const { data: logs, isLoading: logsLoading } = useSessionLogs({
@@ -434,30 +437,36 @@ export default function Overview() {
             </div>
             <button
               type="button"
-              disabled={applyRecommendations.isPending || activeChildId == null}
+              disabled={
+                applyRecommendations.isPending ||
+                applyCooldown.coolingDown ||
+                activeChildId == null
+              }
               onClick={() => {
-                if (activeChildId == null) return;
-                applyRecommendations.mutate(
-                  { childId: activeChildId },
-                  {
-                    onSuccess: (data) => {
-                      const n = data.inserted.length;
-                      const skipped = data.skipped.length;
-                      toast({
-                        title: n > 0 ? "Added to care plan" : "Care plan unchanged",
-                        description:
-                          n > 0
-                            ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} skipped (already active or cooldown).` : "."}`
-                            : skipped > 0
-                              ? "All recommendations were already on the plan or in cooldown."
-                              : "No new goals to add.",
-                      });
+                applyCooldown.trigger(() => {
+                  if (activeChildId == null) return;
+                  applyRecommendations.mutate(
+                    { childId: activeChildId },
+                    {
+                      onSuccess: (data) => {
+                        const n = data.inserted.length;
+                        const skipped = data.skipped.length;
+                        toast({
+                          title: n > 0 ? "Added to care plan" : "Care plan unchanged",
+                          description:
+                            n > 0
+                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} skipped (already active or cooldown).` : "."}`
+                              : skipped > 0
+                                ? "All recommendations were already on the plan or in cooldown."
+                                : "No new goals to add.",
+                        });
+                      },
+                      onError: (e) => {
+                        toast({ title: "Could not update care plan", description: e.message, variant: "destructive" });
+                      },
                     },
-                    onError: (e) => {
-                      toast({ title: "Could not update care plan", description: e.message, variant: "destructive" });
-                    },
-                  },
-                );
+                  );
+                });
               }}
               className="inline-flex shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50"
             >
@@ -479,29 +488,35 @@ export default function Overview() {
                   <div className="flex flex-col sm:flex-row gap-2 shrink-0">
                     <button
                       type="button"
-                      disabled={completeIntervention.isPending || activeChildId == null}
+                      disabled={
+                        completeIntervention.isPending ||
+                        completeCooldown.coolingDown ||
+                        activeChildId == null
+                      }
                       onClick={() => {
-                        if (activeChildId == null) return;
-                        completeIntervention.mutate(
-                          { childId: activeChildId, interventionId: rec.interventionId },
-                          {
-                            onSuccess: (data) => {
-                              toast({
-                                title: data.isDuplicate ? "Already logged" : "Marked complete",
-                                description: data.cooldownExpiresAt
-                                  ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
-                                  : "Recommendations will refresh on next load.",
-                              });
+                        completeCooldown.trigger(() => {
+                          if (activeChildId == null) return;
+                          completeIntervention.mutate(
+                            { childId: activeChildId, interventionId: rec.interventionId },
+                            {
+                              onSuccess: (data) => {
+                                toast({
+                                  title: data.isDuplicate ? "Already logged" : "Marked complete",
+                                  description: data.cooldownExpiresAt
+                                    ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
+                                    : "Recommendations will refresh on next load.",
+                                });
+                              },
+                              onError: (e) => {
+                                toast({
+                                  title: "Could not log completion",
+                                  description: e.message,
+                                  variant: "destructive",
+                                });
+                              },
                             },
-                            onError: (e) => {
-                              toast({
-                                title: "Could not log completion",
-                                description: e.message,
-                                variant: "destructive",
-                              });
-                            },
-                          },
-                        );
+                          );
+                        });
                       }}
                       className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
                     >
