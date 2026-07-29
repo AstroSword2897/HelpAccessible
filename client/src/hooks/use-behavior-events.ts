@@ -13,6 +13,7 @@ export function useBehaviorEvents(childId?: number | null) {
     },
     staleTime: 10 * 1000,
     retry: 1,
+    enabled: cid != null,
   });
 }
 
