@@ -78,7 +78,8 @@ jobs:
         run: npm ci
       - name: Drizzle push (baseline schema)
         # Early SQL migrations assume tables from Drizzle; push first then apply additive SQL.
-        run: npx drizzle-kit push --force --url "$DATABASE_URL"
+        # Use drizzle.config.ts via DATABASE_URL — `--url` alone omits dialect/schema.
+        run: npx drizzle-kit push --force
       - name: Apply migrations (lexical)
         run: |
           set -euo pipefail
@@ -125,7 +126,8 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Drizzle push (baseline schema)
-        run: npx drizzle-kit push --force --url "$DATABASE_URL"
+        # Use drizzle.config.ts via DATABASE_URL — `--url` alone omits dialect/schema.
+        run: npx drizzle-kit push --force
       - name: Apply migrations (lexical)
         run: |
           set -euo pipefail
