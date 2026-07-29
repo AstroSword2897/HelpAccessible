@@ -1,0 +1,30 @@
+[project]
+name = "auxel-mlplatform"
+version = "0.1.0"
+description = "AuXel ML platform scaffold (offline events, features, MLflow stubs)"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.0",
+  "pydantic-settings>=2.0",
+  "sqlalchemy[asyncio]>=2.0",
+  "asyncpg>=0.29",
+  "redis>=5.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+mlflow = ["mlflow>=2.14"]
+polars = ["polars>=1.0"]
+prometheus = ["prometheus-client>=0.20"]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+# Install from repo root: pip install -e ./mlplatform  requires package-dir tweak;
+# preferred: PYTHONPATH=<repo-root> for scaffold development.
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".."]

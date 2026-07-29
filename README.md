@@ -854,6 +854,7 @@ npm run test:watch
 | **[docs/BEHAVIORAL_LEARNING.md](./docs/BEHAVIORAL_LEARNING.md)** | Closed-loop behavioral learning map (events → outcomes → crisis) |
 | **[docs/GOVERNANCE.md](./docs/GOVERNANCE.md)** | Ownership, RFC classes, DB privileges, contracts, extraction gates |
 | **[docs/SERVICE_BOUNDARIES.md](./docs/SERVICE_BOUNDARIES.md)** | Reserved schemas / NOLOGIN roles (no table moves yet) |
+| **[docs/ML_PLATFORM.md](./docs/ML_PLATFORM.md)** | Offline ML warehouse scaffold (`mlplatform` schema + Python package); [ADR 001](./docs/adr/001-mlplatform-schema-objects.md) |
 | **[docs/SERVICE_CI.md](./docs/SERVICE_CI.md)** | Per-service CI template + privilege-guard |
 | **[docs/SERVICE_CONTRACTS.md](./docs/SERVICE_CONTRACTS.md)** | Zod → JSON Schema contracts (floor + refine caveats) |
 | **[docs/TESTING.md](./docs/TESTING.md)** | Vitest commands, stress suite, functional logs |

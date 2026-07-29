@@ -1,0 +1,21 @@
+project: mlplatform
+registry: data/registry.db
+provider: local
+offline_store:
+  type: postgres
+  host: ${DB_HOST}
+  port: 5432
+  database: ${DB_NAME}
+  db_schema: mlplatform
+  user: ${DB_USER}
+  password: ${DB_PASSWORD}
+online_store:
+  # Offline-first: Postgres online today; switch to redis later without rewriting views.
+  type: postgres
+  host: ${DB_HOST}
+  port: 5432
+  database: ${DB_NAME}
+  db_schema: mlplatform
+  user: ${DB_USER}
+  password: ${DB_PASSWORD}
+entity_key_serialization_version: 2
