@@ -73,6 +73,61 @@ describe("carePlanPatchFromRecommendations", () => {
     expect(result.value.append).toHaveLength(0);
     expect(result.value.skip[0].reason).toBe("within_cooldown");
   });
+
+  it("skips unknown intervention ids with no_template", () => {
+    const fake = {
+      ...makeRec("ENABLE_REGULATION_MODE", 1),
+      interventionId: "NOT_IN_CATALOG" as RankedIntervention["interventionId"],
+    };
+    const result = carePlanPatchFromRecommendations([fake], [], { now: FIXED });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.append).toHaveLength(0);
+    expect(result.value.skip).toEqual([
+      expect.objectContaining({
+        interventionId: "NOT_IN_CATALOG",
+        reason: "no_template",
+      }),
+    ]);
+  });
+
+  it("returns INVALID_RANK when selectedRanks exceeds recommendations length", () => {
+    const result = carePlanPatchFromRecommendations(
+      [makeRec("ENABLE_REGULATION_MODE", 1)],
+      [],
+      { now: FIXED, selectedRanks: [2] },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toEqual({ code: "INVALID_RANK", rank: 2, maxRank: 1 });
+  });
+
+  it("returns DUPLICATE_RANK when selectedRanks has duplicates", () => {
+    const result = carePlanPatchFromRecommendations(
+      [makeRec("ENABLE_REGULATION_MODE", 1), makeRec("PREPARE_QUIET_SPACE", 2)],
+      [],
+      { now: FIXED, selectedRanks: [1, 1] },
+    );
+    expect(result.ok).toBe(false);
+    if (result.ok) return;
+    expect(result.error).toEqual({ code: "DUPLICATE_RANK", rank: 1 });
+  });
+
+  it("appends only selectedRanks", () => {
+    const result = carePlanPatchFromRecommendations(
+      [
+        makeRec("ENABLE_REGULATION_MODE", 1),
+        makeRec("PREPARE_QUIET_SPACE", 2),
+        makeRec("LOG_ABC_WITH_CONTEXT_TAGS", 3),
+      ],
+      [],
+      { now: FIXED, selectedRanks: [2] },
+    );
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.value.append).toHaveLength(1);
+    expect(result.value.append[0].interventionId).toBe("PREPARE_QUIET_SPACE");
+  });
 });
 
 describe("storage cross-child isolation", () => {

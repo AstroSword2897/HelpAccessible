@@ -137,6 +137,190 @@ describe("inference R1", () => {
   });
 });
 
+describe("inference R2", () => {
+  it("fires when ≥3 distinct antecedents correlate", () => {
+    const r2 = INFERENCE_RULES.find((r) => r.id === "R2")!;
+    const ctx = {
+      insights: [
+        {
+          patternId: "A_B_HIGH_CORRELATION" as const,
+          severity: "watch" as const,
+          confidence: 0.7,
+          title: "loop",
+          summary: "loop",
+          evidence: { windowDays: 28, antecedents: ["noise", "demand"] },
+        },
+        {
+          patternId: "A_B_HIGH_CORRELATION_ESCALATING" as const,
+          severity: "action" as const,
+          confidence: 0.8,
+          title: "loop2",
+          summary: "loop2",
+          evidence: { windowDays: 28, antecedents: ["transition"] },
+        },
+      ],
+      metrics: {} as ReturnType<typeof computePatternMetrics>,
+      config: DEFAULT_ANALYTICS_CONFIG,
+      learnerProfile: null,
+      skillState: new Map(),
+    };
+
+    expect(r2.when(ctx)).toBe(true);
+    const built = r2.build(ctx);
+    expect(built.ruleId).toBe("R2");
+    expect(built.priority).toBe(2);
+    expect(built.summary).toMatch(/antecedent audit/i);
+  });
+
+  it("does not fire with fewer than 3 antecedents", () => {
+    const r2 = INFERENCE_RULES.find((r) => r.id === "R2")!;
+    expect(
+      r2.when({
+        insights: [
+          {
+            patternId: "A_B_HIGH_CORRELATION",
+            severity: "watch",
+            confidence: 0.7,
+            title: "loop",
+            summary: "loop",
+            evidence: { windowDays: 28, antecedents: ["noise", "demand"] },
+          },
+        ],
+        metrics: {} as ReturnType<typeof computePatternMetrics>,
+        config: DEFAULT_ANALYTICS_CONFIG,
+        learnerProfile: null,
+        skillState: new Map(),
+      }),
+    ).toBe(false);
+  });
+});
+
+describe("inference R3", () => {
+  it("fires on ENGAGEMENT_GAP without nearMissLookback", () => {
+    const r3 = INFERENCE_RULES.find((r) => r.id === "R3")!;
+    const ctx = {
+      insights: [
+        {
+          patternId: "ENGAGEMENT_GAP" as const,
+          severity: "watch" as const,
+          confidence: 0.75,
+          title: "gap",
+          summary: "gap",
+          evidence: { windowDays: 28, count: 4, nearMissLookback: false },
+        },
+      ],
+      metrics: {} as ReturnType<typeof computePatternMetrics>,
+      config: DEFAULT_ANALYTICS_CONFIG,
+      learnerProfile: null,
+      skillState: new Map(),
+    };
+    expect(r3.when(ctx)).toBe(true);
+    expect(r3.build(ctx).ruleId).toBe("R3");
+    expect(r3.build(ctx).summary).toMatch(/without tablet communication/i);
+  });
+
+  it("does not fire when nearMissLookback is true", () => {
+    const r3 = INFERENCE_RULES.find((r) => r.id === "R3")!;
+    expect(
+      r3.when({
+        insights: [
+          {
+            patternId: "ENGAGEMENT_GAP",
+            severity: "watch",
+            confidence: 0.375,
+            title: "gap",
+            summary: "gap",
+            evidence: { windowDays: 28, nearMissLookback: true },
+          },
+        ],
+        metrics: {} as ReturnType<typeof computePatternMetrics>,
+        config: DEFAULT_ANALYTICS_CONFIG,
+        learnerProfile: null,
+        skillState: new Map(),
+      }),
+    ).toBe(false);
+  });
+
+  it("tags prompt dependency when distribution is all full prompts", () => {
+    const r3 = INFERENCE_RULES.find((r) => r.id === "R3")!;
+    const built = r3.build({
+      insights: [
+        {
+          patternId: "ENGAGEMENT_GAP",
+          severity: "watch",
+          confidence: 0.75,
+          title: "gap",
+          summary: "gap",
+          evidence: { windowDays: 28, nearMissLookback: false },
+        },
+      ],
+      metrics: {} as ReturnType<typeof computePatternMetrics>,
+      config: DEFAULT_ANALYTICS_CONFIG,
+      learnerProfile: null,
+      skillState: new Map(),
+      promptLevelDistribution: { full: 3, partial: 0, independent: 0 },
+    });
+    expect(built.tags).toContain("PROMPT_DEPENDENCY_STALLED");
+  });
+});
+
+describe("inference R4", () => {
+  it("fires when ≥2 HIGH_CONTEXT_TAG_LOAD insights are present", () => {
+    const r4 = INFERENCE_RULES.find((r) => r.id === "R4")!;
+    const ctx = {
+      insights: [
+        {
+          patternId: "HIGH_CONTEXT_TAG_LOAD" as const,
+          severity: "watch" as const,
+          confidence: 0.6,
+          title: "tag",
+          summary: "tag",
+          evidence: { windowDays: 28, sampleLabels: ["noise"] },
+        },
+        {
+          patternId: "HIGH_CONTEXT_TAG_LOAD" as const,
+          severity: "watch" as const,
+          confidence: 0.6,
+          title: "tag2",
+          summary: "tag2",
+          evidence: { windowDays: 28, sampleLabels: ["crowd"] },
+        },
+      ],
+      metrics: {} as ReturnType<typeof computePatternMetrics>,
+      config: DEFAULT_ANALYTICS_CONFIG,
+      learnerProfile: null,
+      skillState: new Map(),
+    };
+    expect(r4.when(ctx)).toBe(true);
+    const built = r4.build(ctx);
+    expect(built.ruleId).toBe("R4");
+    expect(built.suggestedActions.some((a) => a.includes("noise"))).toBe(true);
+    expect(built.suggestedActions.some((a) => a.includes("crowd"))).toBe(true);
+  });
+
+  it("does not fire with a single HIGH_CONTEXT_TAG_LOAD insight", () => {
+    const r4 = INFERENCE_RULES.find((r) => r.id === "R4")!;
+    expect(
+      r4.when({
+        insights: [
+          {
+            patternId: "HIGH_CONTEXT_TAG_LOAD",
+            severity: "watch",
+            confidence: 0.6,
+            title: "tag",
+            summary: "tag",
+            evidence: { windowDays: 28, sampleLabels: ["noise"] },
+          },
+        ],
+        metrics: {} as ReturnType<typeof computePatternMetrics>,
+        config: DEFAULT_ANALYTICS_CONFIG,
+        learnerProfile: null,
+        skillState: new Map(),
+      }),
+    ).toBe(false);
+  });
+});
+
 describe("R5 exposure guard", () => {
   it("does not fire when ABC volume also dropped", () => {
     const rules = enableInferenceRulesPhase4b(INFERENCE_RULES);
