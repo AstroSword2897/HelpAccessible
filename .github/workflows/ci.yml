@@ -1,0 +1,137 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+jobs:
+  check-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Typecheck
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+        env:
+          NODE_ENV: test
+
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Contract drift check
+        run: npm run contracts:check
+
+  privilege-guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Privilege guard
+        run: bash scripts/ci-privilege-guard.sh
+
+  migration-validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_migrate
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_migrate"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_migrate
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push (baseline schema)
+        # Early SQL migrations assume tables from Drizzle; push first then apply additive SQL.
+        run: npx drizzle-kit push --force --url "$DATABASE_URL"
+      - name: Apply migrations (lexical)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            echo "Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Re-apply 035 (idempotency)
+        run: |
+          set -euo pipefail
+          echo "Re-applying migrations/035_service_schemas_and_roles.sql"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
+          echo "Re-applying 035 a second time"
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
+
+  system-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_system
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_system"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_system
+      PUBLIC_APP_URL: https://localhost
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push (baseline schema)
+        run: npx drizzle-kit push --force --url "$DATABASE_URL"
+      - name: Apply migrations (lexical)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            echo "Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: System tests (behavior closed-loop)
+        run: npm run test:system

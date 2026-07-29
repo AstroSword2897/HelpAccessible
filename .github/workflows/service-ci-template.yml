@@ -1,0 +1,54 @@
+# Reusable CI for a future service package.
+# Required package.json scripts in working-directory: lint, check, test
+# See docs/SERVICE_CI.md
+
+name: Service CI template
+
+on:
+  workflow_call:
+    inputs:
+      working-directory:
+        description: Path to the service package root
+        required: false
+        type: string
+        default: "."
+      node-version:
+        description: Node.js major version
+        required: false
+        type: string
+        default: "20"
+
+jobs:
+  service:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: ${{ inputs.working-directory }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ inputs.node-version }}
+          cache: npm
+          cache-dependency-path: ${{ inputs.working-directory }}/package-lock.json
+      - name: Install dependencies
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run check
+      - name: Unit tests
+        run: npm test
+        env:
+          NODE_ENV: test
+      - name: Migration SQL check
+        if: hashFiles(format('{0}/migrations/**/*.sql', inputs.working-directory)) != ''
+        run: |
+          set -euo pipefail
+          echo "Found migrations under ${{ inputs.working-directory }}/migrations"
+          # Structural check only in template when no Postgres service is attached.
+          # Callers that need apply+idempotency should add a Postgres service job
+          # mirroring monolith migration-validate (docs/SERVICE_CI.md).
+          test -d migrations
+          ls migrations/*.sql >/dev/null
