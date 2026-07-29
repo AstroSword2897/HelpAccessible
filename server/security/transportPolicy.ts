@@ -21,6 +21,18 @@ export function allowInsecurePublicUrl(): boolean {
   return v === "1" || v === "true" || v === "yes";
 }
 
+/** Explicit allow for binding Node to all interfaces in production (rare; prefer private bind + edge TLS). */
+export function allowPublicBind(): boolean {
+  const v = process.env.ALLOW_PUBLIC_BIND?.trim().toLowerCase();
+  return v === "1" || v === "true" || v === "yes";
+}
+
+/** True for hosts that accept connections from any interface. */
+export function isPublicBindHost(host: string): boolean {
+  const h = host.trim().toLowerCase();
+  return h === "0.0.0.0" || h === "::" || h === "[::]";
+}
+
 /** Canonical public origin for policy checks (HTTPS-first). */
 export function resolvePublicAppUrl(): string {
   const configured = (process.env.PUBLIC_APP_URL?.trim() || process.env.APP_URL?.trim() || "").replace(
@@ -34,28 +46,13 @@ export function resolvePublicAppUrl(): string {
 /** Host the app process binds to. Production defaults to loopback unless overridden. */
 export function getListenHost(): string {
   const explicit = process.env.LISTEN_HOST?.trim();
-  const host = explicit || (isProductionRuntime() ? "127.0.0.1" : "0.0.0.0");
-  // #region agent log
-  fetch("http://127.0.0.1:7555/ingest/acd4639f-7e30-43ab-8293-490704ef7357", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "6841f5" },
-    body: JSON.stringify({
-      sessionId: "6841f5",
-      runId: "https-first",
-      hypothesisId: "H2",
-      location: "server/security/transportPolicy.ts:getListenHost",
-      message: "listen host resolved",
-      data: { host, isProd: isProductionRuntime(), hadExplicit: Boolean(explicit) },
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {});
-  // #endregion
-  return host;
+  return explicit || (isProductionRuntime() ? "127.0.0.1" : "0.0.0.0");
 }
 
 /**
  * Enforce HTTPS public URL + Secure cookies.
  * Production: always. Development: always unless ALLOW_INSECURE_PUBLIC_URL=1.
+ * Production also refuses public binds (0.0.0.0 / ::) unless ALLOW_PUBLIC_BIND=1.
  */
 export function assertTransportPolicy(): void {
   const errors: string[] = [];
@@ -81,33 +78,16 @@ export function assertTransportPolicy(): void {
     if (!shouldUseSecureCookies()) {
       errors.push("Session cookies would not be Secure — set PUBLIC_APP_URL=https://… or COOKIE_SECURE=1");
     }
+    const listenHost = getListenHost();
+    if (isPublicBindHost(listenHost) && !allowPublicBind()) {
+      errors.push(
+        `LISTEN_HOST=${listenHost} exposes Node on all interfaces. Prefer 127.0.0.1 behind Caddy/ALB, ` +
+          `or set ALLOW_PUBLIC_BIND=1 only when intentional.`,
+      );
+    }
   } else if (!insecureAllowed && publicUrl.toLowerCase().startsWith("https://") && !shouldUseSecureCookies()) {
     errors.push("HTTPS PUBLIC_APP_URL requires Secure cookies (unset COOKIE_SECURE=0)");
   }
-
-  // #region agent log
-  fetch("http://127.0.0.1:7555/ingest/acd4639f-7e30-43ab-8293-490704ef7357", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "6841f5" },
-    body: JSON.stringify({
-      sessionId: "6841f5",
-      runId: "https-first",
-      hypothesisId: "H1",
-      location: "server/security/transportPolicy.ts:assertTransportPolicy",
-      message: "public HTTPS policy evaluated",
-      data: {
-        errorCount: errors.length,
-        errors: errors.map((e) => e.slice(0, 100)),
-        publicUrlScheme: publicUrl ? publicUrl.split(":")[0] : "missing",
-        hasHttpsPublicUrl: publicUrl.toLowerCase().startsWith("https://"),
-        insecureAllowed,
-        wouldUseSecureCookies: shouldUseSecureCookies(),
-        isProd: isProductionRuntime(),
-      },
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {});
-  // #endregion
 
   if (errors.length > 0) {
     throw new Error(
@@ -144,24 +124,7 @@ export function describeTransportStatus(): string {
 /** Production default: omit user/session from logs unless explicitly enabled (data minimization). */
 export function shouldIncludeSessionCorrelationInLogs(): boolean {
   const explicit = process.env.LOG_INCLUDE_SESSION_CORRELATION?.trim().toLowerCase();
-  let include: boolean;
-  if (explicit === "1" || explicit === "true" || explicit === "yes") include = true;
-  else if (explicit === "0" || explicit === "false" || explicit === "no") include = false;
-  else include = !isProductionRuntime();
-  // #region agent log
-  fetch("http://127.0.0.1:7555/ingest/acd4639f-7e30-43ab-8293-490704ef7357", {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Debug-Session-Id": "6841f5" },
-    body: JSON.stringify({
-      sessionId: "6841f5",
-      runId: "https-first",
-      hypothesisId: "H3",
-      location: "server/security/transportPolicy.ts:shouldIncludeSessionCorrelationInLogs",
-      message: "session log correlation policy",
-      data: { include, isProd: isProductionRuntime(), explicit: explicit || null },
-      timestamp: Date.now(),
-    }),
-  }).catch(() => {});
-  // #endregion
-  return include;
+  if (explicit === "1" || explicit === "true" || explicit === "yes") return true;
+  if (explicit === "0" || explicit === "false" || explicit === "no") return false;
+  return !isProductionRuntime();
 }

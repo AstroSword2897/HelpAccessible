@@ -58,7 +58,29 @@ export function parseCookie(header: string | undefined): Record<string, string> 
   );
 }
 
+export async function ensureDefaultPrompts(): Promise<void> {
+  const existingPrompts = await storage.getPrompts();
+  if (existingPrompts.length > 0) return;
+
+  for (const p of [
+    { skillCategory: "social", promptText: "Greet someone", options: ["Hello", "Goodbye", "Wait"], expectedResponse: "Hello", complexityLevel: 1 },
+    { skillCategory: "communication", promptText: "Request a toy", options: ["Toy", "Food", "Drink"], expectedResponse: "Toy", complexityLevel: 1 },
+    { skillCategory: "communication", promptText: "Ask for help opening a jar", options: ["Help", "Stop", "Bathroom"], expectedResponse: "Help", complexityLevel: 2 },
+    { skillCategory: "emotional-regulation", promptText: "Tell someone you need a break", options: ["Stop", "More", "Hello"], expectedResponse: "Stop", complexityLevel: 2 },
+  ]) {
+    await storage.createPrompt({ ...p, isActive: true });
+  }
+}
+
+/**
+ * @deprecated Prefer ensureDefaultPrompts for API paths.
+ * Full user/child seeding is development-only and must never run in production.
+ */
 export async function ensureMvpData(): Promise<{ id: number }> {
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("ensureMvpData cannot create seed users/children in production");
+  }
+
   let user = await storage.getFirstUser();
   if (!user) {
     const seedPassword = `Seed-${randomBytes(18).toString("base64url")}!aA1`;
@@ -83,18 +105,7 @@ export async function ensureMvpData(): Promise<{ id: number }> {
     });
   }
 
-  const existingPrompts = await storage.getPrompts();
-  if (existingPrompts.length === 0) {
-    for (const p of [
-      { skillCategory: "social", promptText: "Greet someone", options: ["Hello", "Goodbye", "Wait"], expectedResponse: "Hello", complexityLevel: 1 },
-      { skillCategory: "communication", promptText: "Request a toy", options: ["Toy", "Food", "Drink"], expectedResponse: "Toy", complexityLevel: 1 },
-      { skillCategory: "communication", promptText: "Ask for help opening a jar", options: ["Help", "Stop", "Bathroom"], expectedResponse: "Help", complexityLevel: 2 },
-      { skillCategory: "emotional-regulation", promptText: "Tell someone you need a break", options: ["Stop", "More", "Hello"], expectedResponse: "Stop", complexityLevel: 2 },
-    ]) {
-      await storage.createPrompt({ ...p, isActive: true });
-    }
-  }
-
+  await ensureDefaultPrompts();
   return { id: profile.id };
 }
 

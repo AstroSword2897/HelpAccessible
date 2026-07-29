@@ -2,9 +2,11 @@ import { describe, expect, it, afterEach } from "vitest";
 import { shouldUseSecureCookies } from "./cookieSecure";
 import {
   allowInsecurePublicUrl,
+  allowPublicBind,
   assertTransportPolicy,
   describeTransportStatus,
   getListenHost,
+  isPublicBindHost,
   resolvePublicAppUrl,
   shouldIncludeSessionCorrelationInLogs,
 } from "./transportPolicy";
@@ -37,10 +39,11 @@ describe("HTTPS-first transport policy", () => {
       expect(getListenHost()).toBe("127.0.0.1");
     });
 
-    it("honors LISTEN_HOST override", () => {
+    it("resolves LISTEN_HOST=0.0.0.0 as a public bind host string", () => {
       process.env.NODE_ENV = "production";
       process.env.LISTEN_HOST = "0.0.0.0";
       expect(getListenHost()).toBe("0.0.0.0");
+      expect(isPublicBindHost(getListenHost())).toBe(true);
     });
   });
 
@@ -129,6 +132,8 @@ describe("HTTPS-first transport policy", () => {
       process.env.NODE_ENV = "production";
       process.env.PUBLIC_APP_URL = "https://app.example.com/";
       delete process.env.COOKIE_SECURE;
+      delete process.env.LISTEN_HOST;
+      delete process.env.ALLOW_PUBLIC_BIND;
       expect(() => assertTransportPolicy()).not.toThrow();
     });
 
@@ -137,6 +142,26 @@ describe("HTTPS-first transport policy", () => {
       process.env.PUBLIC_APP_URL = "https://app.example.com";
       process.env.COOKIE_SECURE = "0";
       expect(() => assertTransportPolicy()).toThrow(/COOKIE_SECURE/);
+    });
+
+    it("refuses production LISTEN_HOST=0.0.0.0 without ALLOW_PUBLIC_BIND", () => {
+      process.env.NODE_ENV = "production";
+      process.env.PUBLIC_APP_URL = "https://app.example.com";
+      process.env.LISTEN_HOST = "0.0.0.0";
+      delete process.env.COOKIE_SECURE;
+      delete process.env.ALLOW_PUBLIC_BIND;
+      expect(allowPublicBind()).toBe(false);
+      expect(() => assertTransportPolicy()).toThrow(/LISTEN_HOST/);
+    });
+
+    it("allows production public bind only with ALLOW_PUBLIC_BIND=1", () => {
+      process.env.NODE_ENV = "production";
+      process.env.PUBLIC_APP_URL = "https://app.example.com";
+      process.env.LISTEN_HOST = "0.0.0.0";
+      process.env.ALLOW_PUBLIC_BIND = "1";
+      delete process.env.COOKIE_SECURE;
+      expect(allowPublicBind()).toBe(true);
+      expect(() => assertTransportPolicy()).not.toThrow();
     });
   });
 
