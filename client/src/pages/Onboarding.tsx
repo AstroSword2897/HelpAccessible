@@ -216,6 +216,7 @@ export default function Onboarding() {
                       setNextAction(option.value);
                       void finishSetup(option.value);
                     }}
+                    //PAGEDISPLAY
                     className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition-colors ${
                       nextAction === option.value
                         ? "border-primary bg-primary/5 text-foreground"
