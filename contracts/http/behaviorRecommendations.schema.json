@@ -1,0 +1,570 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/BehaviorRecommendations",
+  "definitions": {
+    "BehaviorRecommendations": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "computedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "windowDays": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "patterns": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "patternId": {
+                "type": "string",
+                "enum": [
+                  "A_B_HIGH_CORRELATION",
+                  "A_B_HIGH_CORRELATION_ESCALATING",
+                  "SEVERITY_RISING",
+                  "SEVERITY_EASING",
+                  "HIGH_CONTEXT_TAG_LOAD",
+                  "LOW_RECOVERY_RATE",
+                  "HIGH_PROMPT_DEPENDENCY",
+                  "ENGAGEMENT_GAP",
+                  "ENGAGEMENT_STEADY",
+                  "REGULATION_REQUESTS_FREQUENT"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "watch",
+                  "action"
+                ]
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "title": {
+                "type": "string"
+              },
+              "summary": {
+                "type": "string"
+              },
+              "evidence": {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "number"
+                  },
+                  "threshold": {
+                    "type": [
+                      "number",
+                      "string"
+                    ]
+                  },
+                  "windowDays": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0
+                  },
+                  "sampleLabels": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "instanceKey": {
+                    "type": "string"
+                  },
+                  "antecedents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "highRate": {
+                    "type": "number"
+                  },
+                  "priorHighRate": {
+                    "type": "number"
+                  },
+                  "rawHighCount": {
+                    "type": "number"
+                  },
+                  "priorRawHighCount": {
+                    "type": "number"
+                  },
+                  "totalCount": {
+                    "type": "number"
+                  },
+                  "priorTotalCount": {
+                    "type": "number"
+                  },
+                  "recoveryRate": {
+                    "type": "number"
+                  },
+                  "medianRecoveryMs": {
+                    "type": "number"
+                  },
+                  "unrecoveredCount": {
+                    "type": "number"
+                  },
+                  "recoveryConfidence": {
+                    "type": "string",
+                    "enum": [
+                      "low",
+                      "medium",
+                      "high"
+                    ]
+                  },
+                  "recoveryConfidenceRuleId": {
+                    "type": "string"
+                  },
+                  "recoveryConfidenceRationale": {
+                    "type": "string"
+                  },
+                  "nearMissLookback": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "windowDays"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "patternId",
+              "severity",
+              "confidence",
+              "title",
+              "summary",
+              "evidence"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recommendations": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "interventionId": {
+                "type": "string",
+                "enum": [
+                  "PRE_TRANSITION_VISUAL_SCHEDULE",
+                  "REDUCE_TABLET_COMPLEXITY",
+                  "PRACTICE_COMMUNICATION_PHRASES",
+                  "START_SHORT_LEARN_LESSON",
+                  "ENABLE_REGULATION_MODE",
+                  "PREPARE_QUIET_SPACE",
+                  "LOG_ABC_WITH_CONTEXT_TAGS",
+                  "REVIEW_SENSORY_ENVIRONMENT",
+                  "CELEBRATE_STEADY_COMMUNICATION",
+                  "PAIR_ESCAPE_LOOP_WITH_REQUESTING"
+                ]
+              },
+              "rank": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "effectivePriority": {
+                "type": "number"
+              },
+              "title": {
+                "type": "string"
+              },
+              "caregiverAction": {
+                "type": "string"
+              },
+              "href": {
+                "type": "string"
+              },
+              "triggeredByPatterns": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "trace": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "ruleId": {
+                      "type": "string"
+                    },
+                    "patternId": {
+                      "type": "string"
+                    },
+                    "interventionId": {
+                      "type": "string",
+                      "enum": [
+                        "PRE_TRANSITION_VISUAL_SCHEDULE",
+                        "REDUCE_TABLET_COMPLEXITY",
+                        "PRACTICE_COMMUNICATION_PHRASES",
+                        "START_SHORT_LEARN_LESSON",
+                        "ENABLE_REGULATION_MODE",
+                        "PREPARE_QUIET_SPACE",
+                        "LOG_ABC_WITH_CONTEXT_TAGS",
+                        "REVIEW_SENSORY_ENVIRONMENT",
+                        "CELEBRATE_STEADY_COMMUNICATION",
+                        "PAIR_ESCAPE_LOOP_WITH_REQUESTING"
+                      ]
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "ruleId",
+                    "patternId",
+                    "interventionId",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "interventionId",
+              "rank",
+              "effectivePriority",
+              "title",
+              "caregiverAction",
+              "href",
+              "triggeredByPatterns",
+              "trace"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "suppressed": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "interventionId": {
+                "type": "string",
+                "enum": [
+                  "PRE_TRANSITION_VISUAL_SCHEDULE",
+                  "REDUCE_TABLET_COMPLEXITY",
+                  "PRACTICE_COMMUNICATION_PHRASES",
+                  "START_SHORT_LEARN_LESSON",
+                  "ENABLE_REGULATION_MODE",
+                  "PREPARE_QUIET_SPACE",
+                  "LOG_ABC_WITH_CONTEXT_TAGS",
+                  "REVIEW_SENSORY_ENVIRONMENT",
+                  "CELEBRATE_STEADY_COMMUNICATION",
+                  "PAIR_ESCAPE_LOOP_WITH_REQUESTING"
+                ]
+              },
+              "reason": {
+                "type": "string",
+                "enum": [
+                  "cooldown",
+                  "contraindication",
+                  "blocked_by_pattern"
+                ]
+              },
+              "detail": {
+                "type": "string"
+              },
+              "until": {
+                "type": "string",
+                "format": "date-time"
+              }
+            },
+            "required": [
+              "interventionId",
+              "reason",
+              "detail"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "trace": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ruleId": {
+                "type": "string"
+              },
+              "patternId": {
+                "type": "string"
+              },
+              "interventionId": {
+                "type": "string",
+                "enum": [
+                  "PRE_TRANSITION_VISUAL_SCHEDULE",
+                  "REDUCE_TABLET_COMPLEXITY",
+                  "PRACTICE_COMMUNICATION_PHRASES",
+                  "START_SHORT_LEARN_LESSON",
+                  "ENABLE_REGULATION_MODE",
+                  "PREPARE_QUIET_SPACE",
+                  "LOG_ABC_WITH_CONTEXT_TAGS",
+                  "REVIEW_SENSORY_ENVIRONMENT",
+                  "CELEBRATE_STEADY_COMMUNICATION",
+                  "PAIR_ESCAPE_LOOP_WITH_REQUESTING"
+                ]
+              },
+              "message": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ruleId",
+              "patternId",
+              "interventionId",
+              "message"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "metricsDigest": {
+          "type": "object",
+          "properties": {
+            "abcEventCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "tabletEventCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "patternCount": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "abcEventCount",
+            "tabletEventCount",
+            "patternCount"
+          ],
+          "additionalProperties": false
+        },
+        "engineTrace": {
+          "type": "object",
+          "properties": {
+            "stageDurationsMs": {
+              "type": "object",
+              "properties": {
+                "b1_windowing": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "b2_patternMatch": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "b3_scoring": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "b4_inference": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "b6_recommendations": {
+                  "type": "number",
+                  "minimum": 0
+                },
+                "total": {
+                  "type": "number",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "b1_windowing",
+                "b2_patternMatch",
+                "b3_scoring",
+                "b4_inference",
+                "b6_recommendations",
+                "total"
+              ],
+              "additionalProperties": false
+            },
+            "patternSteps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "stage": {
+                    "type": "string",
+                    "const": "B2"
+                  },
+                  "patternId": {
+                    "type": "string"
+                  },
+                  "instanceKey": {
+                    "type": "string"
+                  },
+                  "severity": {
+                    "type": "string",
+                    "enum": [
+                      "info",
+                      "watch",
+                      "action"
+                    ]
+                  },
+                  "engineConfidence": {
+                    "type": "number"
+                  },
+                  "evidenceLevel": {
+                    "type": "string",
+                    "enum": [
+                      "strong",
+                      "moderate",
+                      "emerging"
+                    ]
+                  },
+                  "citationKey": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stage",
+                  "patternId",
+                  "instanceKey",
+                  "severity",
+                  "engineConfidence",
+                  "evidenceLevel",
+                  "citationKey",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "recommendationSteps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "stage": {
+                    "type": "string",
+                    "const": "B6"
+                  },
+                  "ruleId": {
+                    "type": "string"
+                  },
+                  "patternIds": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "interventionId": {
+                    "type": "string"
+                  },
+                  "evidenceLevel": {
+                    "type": "string",
+                    "enum": [
+                      "strong",
+                      "moderate",
+                      "emerging"
+                    ]
+                  },
+                  "citationKey": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "stage",
+                  "ruleId",
+                  "patternIds",
+                  "interventionId",
+                  "evidenceLevel",
+                  "citationKey",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "humanSummary": {
+              "type": "string"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "outcomeImpacts": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "completion_boost",
+                      "neglect_cap",
+                      "possible_adverse"
+                    ]
+                  },
+                  "interventionId": {
+                    "type": "string"
+                  },
+                  "patternId": {
+                    "type": "string"
+                  },
+                  "message": {
+                    "type": "string"
+                  },
+                  "evidenceCitationKey": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "message"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "clinicianReviewRequired": {
+              "type": "boolean"
+            },
+            "possibleAdverse": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "stageDurationsMs",
+            "patternSteps",
+            "recommendationSteps",
+            "humanSummary",
+            "warnings",
+            "outcomeImpacts",
+            "clinicianReviewRequired"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "childId",
+        "computedAt",
+        "windowDays",
+        "patterns",
+        "recommendations",
+        "suppressed",
+        "trace",
+        "metricsDigest"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
