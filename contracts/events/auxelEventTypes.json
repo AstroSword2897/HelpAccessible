@@ -1,0 +1,8 @@
+{
+  "$comment": "Mirror of AUXEL_EVENT_TYPES — regenerate via npm run contracts:generate",
+  "types": [
+    "communication_tap.logged.v1",
+    "behavior_event.created.v1",
+    "crisis.fired.v1"
+  ]
+}
