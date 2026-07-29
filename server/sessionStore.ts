@@ -1,6 +1,8 @@
 import { randomBytes } from "crypto";
 import Redis from "ioredis";
 import { storage } from "./storage";
+import { hashToken } from "./security/token";
+import { logger } from "./log";
 
 const SESSION_DAYS = 30;
 const DEFAULT_COOKIE_NAME = "auxel_session";
@@ -36,8 +38,9 @@ export interface RuntimeSessionStore {
   deleteExpiredSessions(now?: Date): Promise<number>;
 }
 
-function sessionKey(token: string): string {
-  return `${REDIS_PREFIX}:session:${token}`;
+/** Redis key uses SHA-256(token) so a dump cannot yield live cookie values. */
+function sessionKey(rawToken: string): string {
+  return `${REDIS_PREFIX}:session:${hashToken(rawToken)}`;
 }
 
 function userSessionKey(userId: number): string {
@@ -65,7 +68,11 @@ function parseSessionRecord(token: string, raw: string | null): RuntimeSession |
       user: parsed.user,
       expiresAt,
     };
-  } catch {
+  } catch (err) {
+    logger.debug(
+      { err: err instanceof Error ? err.message : String(err) },
+      "session-store: ignoring corrupt Redis session payload",
+    );
     return null;
   }
 }
@@ -115,10 +122,11 @@ class RedisBackedSessionStore implements RuntimeSessionStore {
 
   async createSession(user: SessionUserSnapshot, expiresAt = new Date(Date.now() + this.defaultMaxAgeMs)): Promise<RuntimeSession> {
     const token = randomBytes(32).toString("hex");
+    const tokenDigest = hashToken(token);
     const ttlSeconds = Math.max(1, Math.ceil((expiresAt.getTime() - Date.now()) / 1000));
     const record = JSON.stringify(toSessionRecord(user, expiresAt));
     await this.redis.set(sessionKey(token), record, "EX", ttlSeconds);
-    await this.redis.sadd(userSessionKey(user.id), token);
+    await this.redis.sadd(userSessionKey(user.id), tokenDigest);
     await this.redis.expire(userSessionKey(user.id), ttlSeconds);
     return { token, user, expiresAt };
   }
@@ -137,14 +145,14 @@ class RedisBackedSessionStore implements RuntimeSessionStore {
     const session = await this.getSession(token);
     await this.redis.del(sessionKey(token));
     if (session) {
-      await this.redis.srem(userSessionKey(session.user.id), token);
+      await this.redis.srem(userSessionKey(session.user.id), hashToken(token));
     }
   }
 
   async deleteSessionsForUser(userId: number): Promise<void> {
-    const tokens = await this.redis.smembers(userSessionKey(userId));
-    if (tokens.length > 0) {
-      await this.redis.del(...tokens.map(sessionKey));
+    const digests = await this.redis.smembers(userSessionKey(userId));
+    if (digests.length > 0) {
+      await this.redis.del(...digests.map((digest) => `${REDIS_PREFIX}:session:${digest}`));
     }
     await this.redis.del(userSessionKey(userId));
   }
@@ -153,13 +161,14 @@ class RedisBackedSessionStore implements RuntimeSessionStore {
     const existing = await this.getSession(token);
     if (!existing) return;
     const ttlSeconds = Math.max(1, Math.ceil((existing.expiresAt.getTime() - Date.now()) / 1000));
+    const tokenDigest = hashToken(token);
     await this.redis.set(
       sessionKey(token),
       JSON.stringify(toSessionRecord(user, existing.expiresAt)),
       "EX",
       ttlSeconds,
     );
-    await this.redis.sadd(userSessionKey(user.id), token);
+    await this.redis.sadd(userSessionKey(user.id), tokenDigest);
     await this.redis.expire(userSessionKey(user.id), ttlSeconds);
   }
 
@@ -178,8 +187,9 @@ function createRuntimeStore(): RuntimeSessionStore {
       lazyConnect: true,
       maxRetriesPerRequest: 1,
     });
-    redis.connect().catch((error) => {
-      console.error("[session-store] Redis connection failed, falling back to database sessions.", error);
+    redis.connect().catch((error: unknown) => {
+      const message = error instanceof Error ? error.message : String(error);
+      console.error("[session-store] Redis connection failed, falling back to database sessions.", message);
     });
     return new RedisBackedSessionStore(redis);
   }
@@ -192,4 +202,3 @@ export function getRuntimeSessionStore(): RuntimeSessionStore {
   }
   return runtimeStore;
 }
-

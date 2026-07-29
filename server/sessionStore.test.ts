@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { hashToken } from "./security/token";
 
 const originalEnv = { ...process.env };
 
@@ -38,6 +39,7 @@ describe("runtime session store", () => {
 
   it("uses Redis-backed sessions when REDIS_URL is configured", async () => {
     process.env.REDIS_URL = "redis://mock:6379";
+    process.env.REDIS_PREFIX = "auxel";
 
     class MockRedis {
       kv = new Map<string, string>();
@@ -86,8 +88,13 @@ describe("runtime session store", () => {
       }
     }
 
+    const mock = new MockRedis();
     vi.doMock("ioredis", () => ({
-      default: MockRedis,
+      default: class {
+        constructor() {
+          return mock;
+        }
+      },
     }));
 
     const { getRuntimeSessionStore } = await import("./sessionStore");
@@ -97,6 +104,17 @@ describe("runtime session store", () => {
       email: "redis@example.com",
       name: "Redis User",
     });
+
+    const digest = hashToken(created.token);
+    expect(digest).toMatch(/^[0-9a-f]{64}$/);
+    expect(mock.kv.has(`auxel:session:${digest}`)).toBe(true);
+    expect(mock.kv.has(`auxel:session:${created.token}`)).toBe(false);
+    for (const key of mock.kv.keys()) {
+      expect(key).not.toContain(created.token);
+    }
+    const userSet = mock.sets.get("auxel:user-sessions:42");
+    expect(userSet?.has(digest)).toBe(true);
+    expect(userSet?.has(created.token)).toBe(false);
 
     await expect(sessionStore.getSession(created.token)).resolves.toMatchObject({
       user: { id: 42, email: "redis@example.com", name: "Redis User" },
@@ -115,4 +133,3 @@ describe("runtime session store", () => {
     await expect(sessionStore.getSession(created.token)).resolves.toBeNull();
   });
 });
-
