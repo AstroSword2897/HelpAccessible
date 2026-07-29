@@ -1,30 +1,93 @@
-# Contributing to AuXel
+# Development Workflow
 
-## Documentation Sync Requirements
+All contributors should follow the development lifecycle below when making changes to AuXel.
 
-Architecture documentation must describe the **current** system, not historical bugs or superseded designs.
+## 1. Understand Before Changing
 
-Update **[ARCHITECTURE.md](./ARCHITECTURE.md)** (and related docs under `docs/` when claims live there) in the **same PR** when you change any of:
+Before modifying code:
 
-- Core services / application adapters (`server/*`)
-- Data models / migrations (`shared/schema.ts`, `migrations/`)
-- API contracts or handlers (`shared/routes.ts`, `server/routes*`)
-- Event flows (outbox, Redis Streams, dual-path consumers)
-- Adaptive / behavior engines (`shared/adaptive/*`, `shared/behavior/*`)
-- ML / voice pipelines (`voice-service/`, voice proxy)
-- Infrastructure or deployment assumptions (Redis, object store, email, Compose)
+- Identify the owning service/module.
+- Review related architecture documentation.
+- Confirm whether the behavior is:
+  - Current and supported
+  - Experimental
+  - Planned / 🚧 unshipped
+- For service boundaries, contracts, DB privileges, and extraction readiness, follow **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)** (ownership, RFC classes, privilege bans, Tempo span attributes). Related: [SERVICE_BOUNDARIES.md](docs/SERVICE_BOUNDARIES.md), [SERVICE_CI.md](docs/SERVICE_CI.md), [SERVICE_CONTRACTS.md](docs/SERVICE_CONTRACTS.md). Behavioral Learning map: [BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md).
 
-### Rules of thumb
+Avoid introducing new patterns without documenting why they are needed.
 
-- Prefer **current behavior** + explicit **🚧 planned** markers for unfinished work.
-- Do **not** leave resolved bugs as “Known limits.”
-- If a limitation is still real, say so and point at the code path.
-- Dual-path / Phase 6 and similar roadmap items stay marked **unshipped** until consumers exist — see [`docs/EVENTS.md`](./docs/EVENTS.md).
+---
 
-### PR checklist
+## 2. Design the Change
 
-Use the repo PR template (or at minimum include):
+Before implementation, consider:
 
-- [ ] Architecture / docs updated if this PR changes system behavior (or N/A with reason)
+- Does this belong in an existing service?
+- Does this require a new abstraction?
+- Does this change affect:
+  - API contracts?
+  - Database models?
+  - Events?
+  - User workflows?
+  - Security boundaries?
+  - Performance characteristics?
 
-Behavior-engine PRs also use [`.github/PULL_REQUEST_TEMPLATE/behavior-engine.md`](./.github/PULL_REQUEST_TEMPLATE/behavior-engine.md).
+For larger changes, document the proposed design before coding.
+
+---
+
+## 3. Implement
+
+During development:
+
+- Follow existing project patterns.
+- Keep modules focused on one responsibility.
+- Avoid unnecessary dependencies.
+- Prefer readable code over clever code.
+- Add error handling for external systems.
+- Do not expose sensitive user data in logs.
+
+---
+
+## 4. Test
+
+Every change should include appropriate validation.
+
+Minimum expectations:
+
+| Change Type | Required Validation |
+|---|---|
+| API change | API tests |
+| Database change | Migration validation |
+| UI change | Component/interaction tests |
+| Event change | Producer/consumer tests |
+| Voice change | Pipeline validation |
+| Adaptive logic | Behavior-engine tests |
+
+Tests should verify expected behavior, not implementation details.
+
+---
+
+## 5. Review
+
+Before opening a PR, verify:
+
+- [ ] The change solves the intended problem
+- [ ] Existing functionality is not broken
+- [ ] Tests cover important paths
+- [ ] Documentation reflects current behavior
+- [ ] No planned features are represented as shipped
+- [ ] No temporary debugging code remains
+
+---
+
+## 6. Maintainability Standards
+
+AuXel code should prioritize:
+
+### Clarity
+
+Prefer:
+
+```ts
+const communicationPreference = getUserPreference();
