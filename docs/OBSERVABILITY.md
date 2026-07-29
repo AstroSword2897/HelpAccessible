@@ -139,4 +139,6 @@ If the OTLP endpoint is unset, disabled, or unreachable:
 
 - [EVENTS.md](./EVENTS.md) — outbox / Streams
 - [REDIS.md](./REDIS.md) — Redis hosting
+- [OBSERVABILITY_BEHAVIOR.md](./OBSERVABILITY_BEHAVIOR.md) — behavioral learning metrics gaps vs infrastructure dashboards
+- [GOVERNANCE.md](./GOVERNANCE.md) §G6 — metrics, logs, and Tempo span attributes
 - Compose: `docker-compose.yml`, configs under `deploy/observability/`, `deploy/caddy/`
