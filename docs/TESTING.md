@@ -11,6 +11,10 @@ This repo uses a **test pyramid**: fast unit/property checks on every push, heav
                     │  E2E (future)     │  ← Playwright / Cypress — not wired yet
                     └────────┬────────┘
                              │
+                    ┌────────▼────────┐
+                    │  System           │  ← Postgres + Express private bind (`npm run test:system`)
+                    └────────┬────────┘
+                             │
          ┌───────────────────▼───────────────────┐
          │  Integration: RTL + MSW (*.functional) │
          └───────────────────┬───────────────────┘
@@ -27,6 +31,7 @@ This repo uses a **test pyramid**: fast unit/property checks on every push, heav
 | **Unit** | Pure functions, security helpers, config matrices | Network, DB, browser |
 | **Property (fast-check)** | Invariants over **random** inputs — edge cases humans miss | System throughput |
 | **Functional (RTL + MSW)** | Hooks, fetch paths, UI states **without** a real backend | Real DB locks, TLS |
+| **System** | Behavior closed-loop on **Postgres** via private `127.0.0.1` bind; `PUBLIC_APP_URL=https://…` (HTTPS-first; TLS at edge) | Browser E2E, Caddy TLS, multi-service chaos |
 | **Deterministic stress** (50k×3 loops) | CPU-bound regression on normalization / ordering | Concurrency, heap leaks |
 | **Concurrent stress** (`Promise.all`) | Many parallel async chains; catches mistakes if shared mutable state is added | Multi-process load |
 | **Memory stress** (`--expose-gc`) | Heap growth bounded after many allocations (when GC exposed) | Native leaks in native addons |
@@ -40,8 +45,17 @@ This repo uses a **test pyramid**: fast unit/property checks on every push, heav
 
 ```bash
 npm run check   # TypeScript
-npm test        # Unit, security, property, functional UI — excludes test/stress
+npm test        # Unit, security, property, functional UI — excludes test/stress and test/system
 ```
+
+### Tier 1b — **system** (CI with Postgres; skip locally without `DATABASE_URL`)
+
+```bash
+# PUBLIC_APP_URL=https://localhost DATABASE_URL=postgres://… npm run test:system
+npm run test:system
+```
+
+Closed-loop behavioral learning against real Postgres (`test/system/*.system.test.ts`). Private Node bind uses `http://127.0.0.1`; public URL stays HTTPS-first.
 
 ### Tier 2 — **pre-release / optional CI**
 

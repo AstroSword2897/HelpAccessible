@@ -3,6 +3,7 @@ import { format } from "date-fns";
 import { AlertTriangle, Download, Inbox, Loader2, MailOpen, RefreshCcw, ShieldCheck } from "lucide-react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useEmailTestInbox, useEmailTestInboxMessage } from "@/hooks/use-email-inbox";
+import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 function formatTimestamp(value: Date | string | null | undefined) {
   if (!value) return "Unknown";
@@ -58,7 +59,7 @@ function buildConfigurationMessage(inbox: {
     return "The inbound mail provider is not configured on this server yet.";
   }
   if (inbox.syncStatus === "mailbox_not_configured") {
-    return "The inbound mailbox address is not configured on this server yet.";
+    return "MAILGUN_TEST_INBOX_RECIPIENT is not configured on the server.";
   }
   if (inbox.syncStatus === "sync_error") {
     return "The app could not sync fresh stored messages from the provider.";
@@ -68,6 +69,7 @@ function buildConfigurationMessage(inbox: {
 
 export default function TestInbox() {
   const [selectedId, setSelectedId] = useState<number | null>(null);
+  const refreshCooldown = useActionCooldown(1000);
   const {
     data: inbox,
     isLoading: inboxLoading,
@@ -77,6 +79,7 @@ export default function TestInbox() {
   } = useEmailTestInbox(25);
   const messages = inbox?.messages ?? [];
   const configurationMessage = buildConfigurationMessage(inbox);
+  const syncReady = inbox?.syncStatus === "ready";
   const {
     data: selectedMessage,
     isLoading: detailLoading,
@@ -106,6 +109,7 @@ export default function TestInbox() {
 
   const rawMessageHref = selectedId != null ? `/api/email/test-inbox/${selectedId}?raw=1` : null;
   const attachmentCount = selectedMessage?.attachments.length ?? 0;
+  const refreshDisabled = inboxFetching || refreshCooldown.coolingDown;
 
   return (
     <DashboardLayout>
@@ -114,13 +118,18 @@ export default function TestInbox() {
           <div className="space-y-2">
             <h1 className="text-3xl font-display font-bold text-foreground">Test Inbox</h1>
             <p className="max-w-3xl text-muted-foreground">
-              Review Mailgun-backed test messages without leaving the dashboard. Refreshing this page syncs stored messages from the provider, then lets you inspect the saved payload safely.
+              Review Mailgun-backed test messages without leaving the dashboard. Refreshing this page syncs
+              stored messages from the provider, then lets you inspect the saved payload safely.
             </p>
           </div>
           <button
             type="button"
-            onClick={() => void refetch()}
-            disabled={inboxFetching}
+            onClick={() => {
+              refreshCooldown.trigger(() => {
+                void refetch();
+              });
+            }}
+            disabled={refreshDisabled}
             className="inline-flex h-11 items-center justify-center gap-2 rounded-2xl border bg-card px-4 text-sm font-medium text-foreground shadow-sm hover:bg-muted disabled:opacity-60"
           >
             {inboxFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCcw className="h-4 w-4" />}
@@ -169,7 +178,8 @@ export default function TestInbox() {
               Safe viewer
             </div>
             <p className="mt-3 text-sm text-muted-foreground">
-              HTML email content is shown as captured text or raw payload only. The app does not render stored email HTML directly into the dashboard.
+              HTML email content is shown as captured text or raw payload only. The app does not render stored
+              email HTML directly into the dashboard.
             </p>
           </div>
         </div>
@@ -188,10 +198,18 @@ export default function TestInbox() {
                 <div className="font-medium">Test inbox needs provider setup</div>
                 <div>
                   {configurationMessage} Set `EMAIL_FROM`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, and
-                  ` MAILGUN_TEST_INBOX_RECIPIENT` in `.env`, plus `REDIS_URL` / object storage envs when ready, then restart the server to sync real stored messages.
+                  `MAILGUN_TEST_INBOX_RECIPIENT` in `.env`, plus `REDIS_URL` / object storage envs when ready,
+                  then restart the server to sync real stored messages.
                 </div>
               </div>
             </div>
+          </div>
+        ) : null}
+
+        {!inboxError && syncReady && messages.length === 0 ? (
+          <div className="rounded-2xl border border-border/70 bg-muted/20 p-4 text-sm text-muted-foreground">
+            Provider sync is ready, but no stored messages are in the app yet. Trigger a password reset (or
+            another Mailgun-backed email) to this recipient, then use Refresh inbox.
           </div>
         ) : null}
 
@@ -328,7 +346,8 @@ export default function TestInbox() {
                     </pre>
                   ) : (
                     <div className="rounded-2xl border bg-muted/20 p-4 text-sm text-muted-foreground">
-                      No plain-text body was stored. Use the raw MIME or provider payload below for deeper inspection.
+                      No plain-text body was stored. Use the raw MIME or provider payload below for deeper
+                      inspection.
                     </div>
                   )}
                 </div>

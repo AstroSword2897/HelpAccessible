@@ -12,20 +12,21 @@ export type AvatarPreset = {
   src: string;
 };
 
-/** Curated dicebear presets the child can pick from on the tablet. */
+/**
+ * Curated DiceBear presets spanning distinct silhouettes/moods:
+ * 2 friendly human, 2 calm/soft, 2 playful, 2 bold/quirky, 1 robot, 1 abstract.
+ */
 export const TABLET_AVATAR_PRESETS: AvatarPreset[] = [
-  { id: "bottts:aria", label: "Robot A", src: "https://api.dicebear.com/7.x/bottts/svg?seed=aria" },
-  { id: "bottts:rio", label: "Robot B", src: "https://api.dicebear.com/7.x/bottts/svg?seed=rio" },
-  { id: "fun-emoji:sunny", label: "Sunny", src: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=sunny" },
-  { id: "fun-emoji:calm", label: "Calm", src: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=calm" },
-  { id: "lorelei:nova", label: "Nova", src: "https://api.dicebear.com/7.x/lorelei/svg?seed=nova" },
-  { id: "lorelei:jade", label: "Jade", src: "https://api.dicebear.com/7.x/lorelei/svg?seed=jade" },
   { id: "avataaars:kai", label: "Kai", src: "https://api.dicebear.com/7.x/avataaars/svg?seed=kai" },
   { id: "avataaars:mira", label: "Mira", src: "https://api.dicebear.com/7.x/avataaars/svg?seed=mira" },
+  { id: "lorelei:nova", label: "Nova", src: "https://api.dicebear.com/7.x/lorelei/svg?seed=nova" },
+  { id: "micah:sage", label: "Sage", src: "https://api.dicebear.com/7.x/micah/svg?seed=sage" },
+  { id: "fun-emoji:sunny", label: "Sunny", src: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=sunny" },
+  { id: "big-ears:pip", label: "Pip", src: "https://api.dicebear.com/7.x/big-ears/svg?seed=pip" },
+  { id: "adventurer:rex", label: "Rex", src: "https://api.dicebear.com/7.x/adventurer/svg?seed=rex" },
+  { id: "pixel-art:zig", label: "Zig", src: "https://api.dicebear.com/7.x/pixel-art/svg?seed=zig" },
+  { id: "bottts:aria", label: "Aria", src: "https://api.dicebear.com/7.x/bottts/svg?seed=aria" },
   { id: "shapes:orbit", label: "Orbit", src: "https://api.dicebear.com/7.x/shapes/svg?seed=orbit" },
-  { id: "shapes:bloom", label: "Bloom", src: "https://api.dicebear.com/7.x/shapes/svg?seed=bloom" },
-  { id: "thumbs:star", label: "Star", src: "https://api.dicebear.com/7.x/thumbs/svg?seed=star" },
-  { id: "thumbs:wave", label: "Wave", src: "https://api.dicebear.com/7.x/thumbs/svg?seed=wave" },
 ];
 
 export function avatarSrcForProfile(avatar: string | null | undefined, fallbackName: string): string {
@@ -71,7 +72,7 @@ export function AvatarPicker({ avatar, name, disabled, onSelect }: AvatarPickerP
       </PopoverTrigger>
       <PopoverContent align="end" className="w-72 rounded-2xl p-4">
         <p className="text-sm font-semibold text-foreground mb-1">Choose your avatar</p>
-        <p className="text-xs text-muted-foreground mb-3">Tap a face to use it on the tablet.</p>
+        <p className="text-xs text-muted-foreground mb-3">Pick a look that feels like you.</p>
         <div className="grid grid-cols-4 gap-2">
           {TABLET_AVATAR_PRESETS.map((preset) => {
             const selected = selectedId === preset.id;

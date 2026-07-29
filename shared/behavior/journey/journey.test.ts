@@ -5,7 +5,7 @@ import { computeSkillStateMap } from "./skillState";
 import { evaluateAllProgressionGates } from "./progression";
 import { generatePersonalizedFeedback, selectNextSteps } from "./feedback";
 import { buildLearnerJourneyResult } from "./index";
-import type { LearnerProfile, SkillSessionLog, SkillTarget } from "./types";
+import type { LearnerProfile, SkillSessionLog, SkillState, SkillTarget } from "./types";
 import type { Inference } from "../analytics/types";
 
 const NOW = new Date("2026-06-10T12:00:00.000Z");
@@ -274,5 +274,116 @@ describe("journey T10 maintainedSince", () => {
 
     const map = computeSkillStateMap([target], sessions, NOW);
     expect(map.get(1)?.phase).toBe("maintenance");
+  });
+});
+
+function baseSkillState(overrides: Partial<SkillState> = {}): SkillState {
+  return {
+    targetId: 1,
+    label: "request break",
+    domain: "communication",
+    phase: "acquisition",
+    promptDependencyLevel: "partial",
+    masteryMet: false,
+    maintainedSince: null,
+    consecutiveAccurateSessions: 2,
+    consecutivePartialSessions: 1,
+    accuracyLast5Sessions: 0.7,
+    lastSessionDate: NOW,
+    generalizationTrialCount: 0,
+    allKnownSettings: true,
+    notes: [],
+    ...overrides,
+  };
+}
+
+describe("journey GATE_ACCURACY_STABLE", () => {
+  it("fails below 0.7 and passes at 0.7", () => {
+    const failMap = new Map([[1, baseSkillState({ accuracyLast5Sessions: 0.69 })]]);
+    const passMap = new Map([[1, baseSkillState({ accuracyLast5Sessions: 0.7 })]]);
+    const richProfile: LearnerProfile = {
+      ...profile,
+      reinforcerCategories: ["edible:cracker", "social:praise"],
+    };
+
+    const failGate = evaluateAllProgressionGates(failMap, [], richProfile).find(
+      (g) => g.gateId === "GATE_ACCURACY_STABLE",
+    );
+    const passGate = evaluateAllProgressionGates(passMap, [], richProfile).find(
+      (g) => g.gateId === "GATE_ACCURACY_STABLE",
+    );
+
+    expect(failGate?.passed).toBe(false);
+    expect(passGate?.passed).toBe(true);
+  });
+});
+
+describe("journey GATE_REINFORCER_VALID", () => {
+  it("fails when reinforcerCategories.length < 2", () => {
+    const map = new Map([[1, baseSkillState()]]);
+    const gate = evaluateAllProgressionGates(map, [], profile).find(
+      (g) => g.gateId === "GATE_REINFORCER_VALID",
+    );
+    expect(profile.reinforcerCategories).toHaveLength(1);
+    expect(gate?.passed).toBe(false);
+    expect(gate?.blockedBy[0]).toMatch(/Fewer than 2 reinforcer/);
+  });
+});
+
+describe("journey evaluateAllProgressionGates merge", () => {
+  it("merges blocked-by when two skills fail the same gate", () => {
+    const map = new Map([
+      [1, baseSkillState({ targetId: 1, accuracyLast5Sessions: 0.5 })],
+      [2, baseSkillState({ targetId: 2, label: "wait", accuracyLast5Sessions: 0.4 })],
+    ]);
+    const richProfile: LearnerProfile = {
+      ...profile,
+      reinforcerCategories: ["edible:cracker", "social:praise"],
+    };
+    const gate = evaluateAllProgressionGates(map, [], richProfile).find(
+      (g) => g.gateId === "GATE_ACCURACY_STABLE",
+    );
+    expect(gate?.passed).toBe(false);
+    // Both skills emit the same blockedBy message; merge dedupes to one.
+    expect(gate?.blockedBy).toEqual(["Accuracy over last 5 sessions is below 70%"]);
+  });
+});
+
+describe("journey functionHypothesis attention", () => {
+  it("derives attention for HIGH_PROMPT_DEPENDENCY", () => {
+    const result = deriveFunctionHypothesis(
+      {
+        patternId: "HIGH_PROMPT_DEPENDENCY",
+        severity: "watch",
+        confidence: 0.8,
+        title: "t",
+        summary: "s",
+        evidence: { windowDays: 28 },
+      },
+      profile,
+      DEFAULT_ANALYTICS_CONFIG,
+    );
+    expect(result.hypothesis).toBe("attention");
+    expect(result.ruleId).toBe("prompt_dependency");
+    expect(result.confirmed).toBe(false);
+  });
+});
+
+describe("journey functionHypothesis engagement unknown", () => {
+  it("returns unknown for ENGAGEMENT_GAP via engagement_or_recovery_unknown rule", () => {
+    const result = deriveFunctionHypothesis(
+      {
+        patternId: "ENGAGEMENT_GAP",
+        severity: "watch",
+        confidence: 0.7,
+        title: "t",
+        summary: "s",
+        evidence: { windowDays: 28 },
+      },
+      profile,
+      DEFAULT_ANALYTICS_CONFIG,
+    );
+    expect(result.hypothesis).toBe("unknown");
+    expect(result.ruleId).toBe("engagement_or_recovery_unknown");
   });
 });

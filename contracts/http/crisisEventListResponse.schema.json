@@ -1,0 +1,303 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/CrisisEventListResponse",
+  "definitions": {
+    "CrisisEventListResponse": {
+      "type": "object",
+      "properties": {
+        "schemaVersion": {
+          "type": "string",
+          "const": "1.0.0"
+        },
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "open": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "childId": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "triggerType": {
+                "type": "string",
+                "enum": [
+                  "pattern_threshold",
+                  "caregiver_sos",
+                  "recommendation_neglect",
+                  "child_safety_signal"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning",
+                  "urgent",
+                  "critical"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "acknowledged",
+                  "escalated",
+                  "resolved"
+                ]
+              },
+              "triggerPayload": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "firedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "acknowledgedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "escalatedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolvedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolutionNote": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "deliverySummary": {
+                "type": "object",
+                "properties": {
+                  "inApp": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "delivered"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "delivered",
+                      "failed",
+                      "failed_permanent",
+                      "not_configured"
+                    ]
+                  }
+                },
+                "required": [
+                  "inApp",
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "childId",
+              "triggerType",
+              "severity",
+              "status",
+              "triggerPayload",
+              "firedAt",
+              "acknowledgedAt",
+              "escalatedAt",
+              "resolvedAt",
+              "resolutionNote",
+              "title",
+              "description"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "recent": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "childId": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "triggerType": {
+                "type": "string",
+                "enum": [
+                  "pattern_threshold",
+                  "caregiver_sos",
+                  "recommendation_neglect",
+                  "child_safety_signal"
+                ]
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "warning",
+                  "urgent",
+                  "critical"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "open",
+                  "acknowledged",
+                  "escalated",
+                  "resolved"
+                ]
+              },
+              "triggerPayload": {
+                "type": "object",
+                "additionalProperties": {}
+              },
+              "firedAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "acknowledgedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "escalatedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolvedAt": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "resolutionNote": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "title": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "deliverySummary": {
+                "type": "object",
+                "properties": {
+                  "inApp": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "delivered"
+                    ]
+                  },
+                  "email": {
+                    "type": "string",
+                    "enum": [
+                      "pending",
+                      "delivered",
+                      "failed",
+                      "failed_permanent",
+                      "not_configured"
+                    ]
+                  }
+                },
+                "required": [
+                  "inApp",
+                  "email"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "id",
+              "childId",
+              "triggerType",
+              "severity",
+              "status",
+              "triggerPayload",
+              "firedAt",
+              "acknowledgedAt",
+              "escalatedAt",
+              "resolvedAt",
+              "resolutionNote",
+              "title",
+              "description"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 10
+        }
+      },
+      "required": [
+        "schemaVersion",
+        "childId",
+        "open",
+        "recent"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

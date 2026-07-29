@@ -971,7 +971,7 @@ export const tabletEvents = pgTable(
   (t) => ({
     tabletEventsChildIdIdx: index("idx_tablet_events_child_id").on(t.childId),
     tabletEventsOccurredAtIdx: index("idx_tablet_events_occurred_at").on(t.occurredAt),
-    tabletEventsClientIdUnique: index("tablet_events_client_event_id_unique").on(t.clientEventId),
+    tabletEventsClientIdUnique: uniqueIndex("tablet_events_client_event_id_unique").on(t.clientEventId),
   }),
 );
 

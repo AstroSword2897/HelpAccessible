@@ -77,7 +77,7 @@ import {
   serializePasswordResetMailResult,
   parseProviderEventDate,
   requestWantsMailDebug,
-  ensureMvpData,
+  ensureDefaultPrompts,
 } from "./httpContext";
 
 export function registerSessionTabletRoutes(app: Express): void {
@@ -195,7 +195,7 @@ export function registerSessionTabletRoutes(app: Express): void {
   // —— Prompts (session-aware) ——
   app.get(api.prompts.list.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
-    await ensureMvpData();
+    await ensureDefaultPrompts();
     const promptsList = await storage.getPrompts();
     res.json(promptsList);
   });

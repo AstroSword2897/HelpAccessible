@@ -16,7 +16,11 @@
     "test:all": "vitest run && npm run test:stress",
     "test:nightly": "vitest run && npm run test:stress:gc",
     "test:watch": "vitest",
-    "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push"
+    "test:system": "vitest run --config vitest.system.config.ts",
+    "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push",
+    "contracts:generate": "tsx scripts/generate-contracts.ts",
+    "contracts:check": "vitest run contracts/contracts.drift.test.ts",
+    "privilege-guard": "bash scripts/ci-privilege-guard.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1054.0",
@@ -132,7 +136,8 @@
     "tsx": "^4.20.5",
     "typescript": "5.6.3",
     "vite": "^7.3.0",
-    "vitest": "^4.1.0"
+    "vitest": "^4.1.0",
+    "zod-to-json-schema": "^3.25.2"
   },
   "overrides": {
     "drizzle-kit": {

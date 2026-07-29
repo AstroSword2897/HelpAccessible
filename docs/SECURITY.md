@@ -6,18 +6,19 @@ AuXel stacks multiple independent controls. Each **level** addresses a different
 
 | Level | Focus | Primary mechanisms |
 | ----- | ----- | ------------------ |
-| **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` cookies; production **refuses boot** without `https://` `PUBLIC_APP_URL` ([`transportPolicy.ts`](../server/security/transportPolicy.ts)); TLS at edge only |
+| **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` cookies; production **refuses boot** without `https://` `PUBLIC_APP_URL` ([`transportPolicy.ts`](../server/security/transportPolicy.ts)); TLS at edge only; production refuses public binds (`0.0.0.0` / `::`) unless `ALLOW_PUBLIC_BIND=1` |
 | **L2** | Authorization & tenancy | Session required for protected APIs; child profile **must** belong to signed-in user (`assertOwnsChild`) |
-| **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min) |
-| **L4** | Secret handling | Session + password-reset **tokens** and **email OTPs** stored as **SHA-256** only; passwords use slow hashing (scrypt in app code path) |
+| **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min). Limits are **in-process** (not shared across instances) |
+| **L4** | Secret handling | Session + password-reset **tokens** and **email OTPs** stored as **SHA-256** only (Postgres/Memory rows and Redis keys/set members); passwords use **argon2id** (legacy scrypt hashes verified and upgraded on login) |
 
 ## L1 — Session cookies
 
 **Protocol**
 
 - [ ] Production runs with `NODE_ENV=production`, `PUBLIC_APP_URL=https://…`, and Secure session cookies (process exits on misconfig).
-- [ ] Cookies are `httpOnly` and scoped with `path: "/"` (see `server/routes.ts`).
+- [ ] Cookies are `httpOnly` and scoped with `path: "/"` (see `server/routes.ts` / session cookie helpers).
 - [ ] Node binds privately (`LISTEN_HOST` defaults to `127.0.0.1` in production); Caddy/ALB terminates TLS.
+- [ ] Production `LISTEN_HOST=0.0.0.0` / `::` is refused unless `ALLOW_PUBLIC_BIND=1` (rare escape hatch).
 
 **Automated**
 
@@ -54,6 +55,7 @@ Covers `assertOwnsChild` and documents expected behavior for mismatched owners.
 
 - `server/security/rateLimit.ts`: `apiRateLimit`, `authRateLimit`
 - Applied in `server/routes.ts`: `app.use("/api", apiRateLimit)` and `authRateLimit` on auth POST routes.
+- **Multi-instance note:** counters live in a process-local `Map`. Behind multiple Node workers or hosts, effective limits scale with instance count. Prefer a single sticky instance for auth-sensitive deploys until a Redis-backed limiter exists.
 
 **Automated**
 
@@ -66,11 +68,15 @@ npm test -- server/security/securityProtocols.test.ts
 **Protocol**
 
 - [ ] Database (or memory store) must **not** contain raw session cookies or raw reset links—only `hashToken(...)`.
+- [ ] When `REDIS_URL` is set, Redis session keys and per-user session set members store **SHA-256 digests** of the cookie token (same `hashToken`), never the raw value.
 - [ ] Password reset tokens are single-use and expire (1 hour); successful reset clears all sessions for that user.
+- [ ] New password hashes use **argon2id**; legacy scrypt (`salt.hash`) verifies and upgrades on successful login.
 
 **Automated**
 
 - `server/security/securityProtocols.test.ts` — `hashToken` shape and determinism.
+- `server/sessionStore.test.ts` — Redis store never persists raw cookie tokens as keys.
+- `server/security/password.test.ts` — argon2id + legacy upgrade path.
 - `shared/scenarios.test.ts` — MemoryStorage session + password-reset flows.
 
 ## reCAPTCHA (optional hardening)

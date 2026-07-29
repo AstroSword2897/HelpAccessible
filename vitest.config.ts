@@ -8,7 +8,7 @@ export default defineConfig({
     environment: "jsdom",
     include: ["**/*.test.ts", "**/*.test.tsx"],
     /** Heavy property/stress loops live in test/stress — run via `npm run test:stress` */
-    exclude: ["**/node_modules/**", "**/dist/**", "test/stress/**"],
+    exclude: ["**/node_modules/**", "**/dist/**", "test/stress/**", "test/system/**"],
     globals: true,
     setupFiles: ["./test/setup.ts"],
   },

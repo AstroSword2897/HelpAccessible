@@ -1,0 +1,42 @@
+{
+  "schemaVersion": "1.0.0",
+  "childId": 42,
+  "windowDays": 28,
+  "computedAt": "2026-07-28T23:43:00.000Z",
+  "adherence7d": {
+    "completedCount": 2,
+    "recommendedCount": 3,
+    "rate": 0.67,
+    "byIntervention": {
+      "PRE_TRANSITION_VISUAL_SCHEDULE": {
+        "interventionTitle": "Use a transition visual before changes",
+        "recommended": 1,
+        "completed": 1,
+        "rate": 1,
+        "lastCompletedAt": "2026-07-27T10:00:00.000Z"
+      }
+    },
+    "dataQualityNote": null
+  },
+  "frequencyTrend": {
+    "weeks": [
+      {
+        "weekStart": "2026-07-07",
+        "weekEnd": "2026-07-14",
+        "abcCount": 3,
+        "highCount": 1
+      }
+    ],
+    "direction": "rising",
+    "slopeEventsPerWeek": 2,
+    "sufficientData": true
+  },
+  "regulationTrend": {
+    "weeks": [],
+    "direction": "insufficient_data",
+    "sufficientData": false
+  },
+  "recentCompletions": [],
+  "activePatternCount": 2,
+  "escalatedInterventionIds": []
+}
