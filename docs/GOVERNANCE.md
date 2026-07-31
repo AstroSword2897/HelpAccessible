@@ -7,7 +7,7 @@ Normative policy for architecture foundations, contracts, database privileges, a
 | Asset | Primary | Secondary | Without RFC? |
 |-------|---------|-----------|--------------|
 | `public` tables (monolith) | App / monolith | Security | Additive columns/indexes: yes; renames/drops: RFC |
-| Empty schemas `auth`…`mlplatform` | Architecture | Security | Objects inside reserved schema: RFC + migration |
+| Empty schemas `auth`…`crisis`; `mlplatform` objects | Architecture | Security | Objects inside reserved schema: RFC + migration ([ADR 001](./adr/001-mlplatform-schema-objects.md) for mlplatform scaffold) |
 | Role `auxel_<schema>` grants | Security / DBA | Architecture | SQL-only; superuser apply; never in app runtime PRs |
 | Domain events `*.v1` | Domain (behavior/crisis) | Architecture | Optional additive fields: PR + contract regen; breaking: `*.v2` + RFC |
 | `contracts/http/*` | API owners | Architecture | Same as events |
@@ -27,7 +27,7 @@ Normative policy for architecture foundations, contracts, database privileges, a
 | `personalization` | Adaptive + journey | adaptive snapshots/audits, `learner_profile` |
 | `analytics` | Outcomes / read models | `outcome_snapshots`, behavior analytics |
 | `crisis` | Crisis / alerts | `crisis_*` |
-| `mlplatform` | Future ML / offline training | none (reserved) |
+| `mlplatform` | ML offline training scaffold (events / feature values / metadata) | none in monolith; see [ADR 001](./adr/001-mlplatform-schema-objects.md), [ML_PLATFORM.md](./ML_PLATFORM.md) |
 
 ## G2. Change-control classes
 

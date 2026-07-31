@@ -15,7 +15,7 @@ Created by [`migrations/035_service_schemas_and_roles.sql`](../migrations/035_se
 | `personalization` | `auxel_personalization` | Adaptive / journey |
 | `analytics` | `auxel_analytics` | Outcomes / analytics |
 | `crisis` | `auxel_crisis` | Crisis / alerts |
-| `mlplatform` | `auxel_mlplatform` | Future ML (empty) |
+| `mlplatform` | `auxel_mlplatform` | ML offline training scaffold (migrations `036`–`038`; not extracted). See [ADR 001](./adr/001-mlplatform-schema-objects.md), [ML_PLATFORM.md](./ML_PLATFORM.md). |
 
 Each role: `NOLOGIN`; `USAGE` + `CREATE` on its schema only; **no** grants on `public`. App `DATABASE_URL` is unchanged and must not use these roles until an extraction RFC passes GOVERNANCE G5.
 

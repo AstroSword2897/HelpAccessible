@@ -5,9 +5,13 @@
 - **Numbering**: There is no `027_*.sql` (historical gap). Continue from `028` onward. Apply additive SQL files in lexical order after `db:push` when upgrading an existing database.
 - **`034_tablet_events_client_event_id_unique.sql`**: Deduplicates `tablet_events.client_event_id` and ensures a **UNIQUE** index (aligns Drizzle `uniqueIndex` with production idempotency).
 - **`035_service_schemas_and_roles.sql`**: Reserves empty schemas (`auth`, `aac`, `voice`, `assessment`, `personalization`, `analytics`, `crisis`, `mlplatform`) and matching `auxel_<schema>` **NOLOGIN** roles. **Does not move tables.** Apply as superuser/DB owner. Role creation uses `DO $$ … pg_roles …` (not plain `IF NOT EXISTS` on roles). Safe to re-apply; CI `migration-validate` applies it twice. See [docs/SERVICE_BOUNDARIES.md](../docs/SERVICE_BOUNDARIES.md) and [docs/GOVERNANCE.md](../docs/GOVERNANCE.md) §G4.
+- **`036`–`038` (mlplatform scaffold)**: Event warehouse (`event_id_registry`, `events_raw` + DEFAULT partition), `feature_values_raw`, feature/MLflow/`dataset_versions` metadata. RFC: [docs/adr/001-mlplatform-schema-objects.md](../docs/adr/001-mlplatform-schema-objects.md). Design: [docs/ML_PLATFORM.md](../docs/ML_PLATFORM.md). Apply as superuser after `035`. **Does not** grant the app role.
 
 Example with `psql`:
 ```bash
 psql $DATABASE_URL -f migrations/001_add_indexes.sql
 psql $DATABASE_URL -f migrations/035_service_schemas_and_roles.sql
+psql $DATABASE_URL -f migrations/036_mlplatform_events.sql
+psql $DATABASE_URL -f migrations/037_mlplatform_feature_values.sql
+psql $DATABASE_URL -f migrations/038_mlplatform_metadata.sql
 ```
