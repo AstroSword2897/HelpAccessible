@@ -85,6 +85,7 @@ describe("ChildTablet user flows (functional)", () => {
     await waitFor(() => {
       expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
     });
+    expect(screen.getByTestId("tablet-live-region")).toBeInTheDocument();
     logFlowEvent({
       phase: "communicate",
       action: "grid visible",
