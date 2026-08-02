@@ -1,8 +1,10 @@
 /**
- * In-process rate limiter (sliding window, by IP).
- * No external dependency — suitable for a single-server deployment.
+ * Rate limiter (fixed window, by IP).
+ * Uses Redis when REDIS_URL is set (shared across replicas); otherwise in-process.
+ * On Redis errors, falls back to in-process so a Redis outage does not block the API.
  */
 import type { Request, Response, NextFunction } from "express";
+import { redisConsumeRateLimit } from "./rateLimitRedis";
 
 interface WindowEntry {
   count: number;
@@ -33,26 +35,52 @@ function getIP(req: Request): string {
   return req.socket?.remoteAddress ?? "unknown";
 }
 
+function consumeInProcess(
+  key: string,
+  windowMs: number,
+  max: number,
+): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const entry = windows.get(key);
+
+  if (!entry || entry.resetAt < now) {
+    windows.set(key, { count: 1, resetAt: now + windowMs });
+    return { allowed: true, retryAfterSec: 0 };
+  }
+
+  entry.count += 1;
+  if (entry.count > max) {
+    return {
+      allowed: false,
+      retryAfterSec: Math.max(1, Math.ceil((entry.resetAt - now) / 1000)),
+    };
+  }
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+async function consumeRateLimit(
+  key: string,
+  windowMs: number,
+  max: number,
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  const redisResult = await redisConsumeRateLimit({ key, windowMs, max });
+  if (redisResult) return redisResult;
+  return consumeInProcess(key, windowMs, max);
+}
+
 export function rateLimit(opts: {
   windowMs: number;
   max: number;
   message?: string;
   keyPrefix?: string;
 }) {
-  return (req: Request, res: Response, next: NextFunction) => {
+  return async (req: Request, res: Response, next: NextFunction) => {
     const ip = getIP(req);
     const key = `${opts.keyPrefix ?? "rl"}:${ip}`;
-    const now = Date.now();
-    const entry = windows.get(key);
+    const result = await consumeRateLimit(key, opts.windowMs, opts.max);
 
-    if (!entry || entry.resetAt < now) {
-      windows.set(key, { count: 1, resetAt: now + opts.windowMs });
-      return next();
-    }
-
-    entry.count += 1;
-    if (entry.count > opts.max) {
-      res.set("Retry-After", String(Math.ceil((entry.resetAt - now) / 1000)));
+    if (!result.allowed) {
+      res.set("Retry-After", String(result.retryAfterSec));
       return res.status(429).json({
         message: opts.message ?? "Too many requests. Please wait and try again.",
       });

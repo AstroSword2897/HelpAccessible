@@ -24,7 +24,7 @@ describe("Security L3: rate limiting", () => {
     resetRateLimitStateForTests();
   });
 
-  it("allows requests up to max, then returns 429 with Retry-After", () => {
+  it("allows requests up to max, then returns 429 with Retry-After", async () => {
     const limiter = rateLimit({
       windowMs: 60_000,
       max: 4,
@@ -36,7 +36,7 @@ describe("Security L3: rate limiting", () => {
 
     for (let i = 0; i < 4; i++) {
       const res = {} as Response;
-      limiter(mockReq(ip), res, next);
+      await limiter(mockReq(ip), res, next);
       expect(next).toHaveBeenCalledTimes(i + 1);
     }
 
@@ -47,7 +47,7 @@ describe("Security L3: rate limiting", () => {
     } as unknown as Response;
 
     next.mockClear();
-    limiter(mockReq(ip), blockedRes, next);
+    await limiter(mockReq(ip), blockedRes, next);
 
     expect(next).not.toHaveBeenCalled();
     expect(blockedRes.status).toHaveBeenCalledWith(429);
@@ -55,7 +55,7 @@ describe("Security L3: rate limiting", () => {
     expect(blockedRes.set).toHaveBeenCalledWith("Retry-After", expect.any(String));
   });
 
-  it("uses first X-Forwarded-For hop when present (proxy-aware key)", () => {
+  it("uses first X-Forwarded-For hop when present (proxy-aware key)", async () => {
     const limiter = rateLimit({
       windowMs: 60_000,
       max: 1,
@@ -68,10 +68,10 @@ describe("Security L3: rate limiting", () => {
       json: vi.fn().mockReturnThis(),
     } as unknown as Response;
 
-    limiter(mockReq("127.0.0.1", "198.51.100.2, 10.0.0.1"), {} as Response, next);
+    await limiter(mockReq("127.0.0.1", "198.51.100.2, 10.0.0.1"), {} as Response, next);
     expect(next).toHaveBeenCalledTimes(1);
 
-    limiter(mockReq("127.0.0.1", "198.51.100.2, 10.0.0.1"), resStub, next);
+    await limiter(mockReq("127.0.0.1", "198.51.100.2, 10.0.0.1"), resStub, next);
     expect(resStub.status).toHaveBeenCalledWith(429);
   });
 });

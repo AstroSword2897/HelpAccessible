@@ -8,7 +8,7 @@ AuXel stacks multiple independent controls. Each **level** addresses a different
 | ----- | ----- | ------------------ |
 | **L1** | Session transport | HTTP-only cookies, `SameSite=lax`, `Secure` cookies; production **refuses boot** without `https://` `PUBLIC_APP_URL` ([`transportPolicy.ts`](../server/security/transportPolicy.ts)); TLS at edge only; production refuses public binds (`0.0.0.0` / `::`) unless `ALLOW_PUBLIC_BIND=1` |
 | **L2** | Authorization & tenancy | Session required for protected APIs; child profile **must** belong to signed-in user (`assertOwnsChild`) |
-| **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min). Limits are **in-process** (not shared across instances) |
+| **L3** | Abuse & availability | Per-IP **API** rate limit (300/min); stricter **auth** limiter on signup/login/forgot/reset (10 / 15 min). With `REDIS_URL`, limits are **Redis-backed** (`{REDIS_PREFIX}:rl:*`); otherwise in-process. Redis errors fall back to in-process. |
 | **L4** | Secret handling | Session + password-reset **tokens** and **email OTPs** stored as **SHA-256** only (Postgres/Memory rows and Redis keys/set members); passwords use **argon2id** (legacy scrypt hashes verified and upgraded on login) |
 
 ## L1 — Session cookies
@@ -53,9 +53,10 @@ Covers `assertOwnsChild` and documents expected behavior for mismatched owners.
 
 **Limits (code)**
 
-- `server/security/rateLimit.ts`: `apiRateLimit`, `authRateLimit`
+- `server/security/rateLimit.ts`: `apiRateLimit`, `authRateLimit` (Redis when configured; see `rateLimitRedis.ts`)
+- OTP send caps: `server/security/otpSendRateLimit.ts` (same Redis/in-process policy)
 - Applied in `server/routes.ts`: `app.use("/api", apiRateLimit)` and `authRateLimit` on auth POST routes.
-- **Multi-instance note:** counters live in a process-local `Map`. Behind multiple Node workers or hosts, effective limits scale with instance count. Prefer a single sticky instance for auth-sensitive deploys until a Redis-backed limiter exists.
+- **Multi-instance:** set `REDIS_URL` so replicas share counters. Without Redis, counters are process-local.
 
 **Automated**
 

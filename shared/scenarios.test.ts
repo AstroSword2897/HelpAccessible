@@ -717,7 +717,8 @@ describe("Scenario: prompt cache reduces storage round-trips", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe("Scenario: rate limiter enforces request caps per window", () => {
   it("allows up to `max` requests and then blocks", async () => {
-    const { rateLimit } = await import("./../../HelpAccessible/server/security/rateLimit");
+    const { rateLimit, resetRateLimitStateForTests } = await import("../server/security/rateLimit");
+    resetRateLimitStateForTests();
 
     const MAX = 3;
     const middleware = rateLimit({ windowMs: 60_000, max: MAX, keyPrefix: "test-rl" });
@@ -732,7 +733,7 @@ describe("Scenario: rate limiter enforces request caps per window", () => {
       } as unknown as import("express").Response;
       let calledNext = false;
       const next = () => { calledNext = true; };
-      middleware(req, res, next as import("express").NextFunction);
+      await middleware(req, res, next as import("express").NextFunction);
       if (!calledNext) blocked++;
     }
     expect(blocked).toBe(5); // 5 requests over the cap were blocked

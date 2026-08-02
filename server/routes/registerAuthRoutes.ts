@@ -247,7 +247,7 @@ export function registerAuthRoutes(app: Express): void {
     try {
       const { email } = authApi.forgotPassword.input.parse(req.body);
       const mailService = getPasswordResetMailServiceStatus();
-      const sendLimit = checkOtpSendRateLimit(email);
+      const sendLimit = await checkOtpSendRateLimit(email);
       if (!sendLimit.ok) {
         const mins = Math.max(1, Math.ceil(sendLimit.retryAfterSec / 60));
         return res.status(429).json({
