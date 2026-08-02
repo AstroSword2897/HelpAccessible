@@ -727,6 +727,7 @@ Copy **`.env.example`** → **`.env`**. Below is the full list used by this code
 | **`OTEL_EXPORTER_OTLP_ENDPOINT`** | No | When set, enables OpenTelemetry preload (OTLP HTTP). Local collector: `http://localhost:4318`. See [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md). |
 | **`OTEL_SERVICE_NAME`** | No | Resource `service.name` (default `auxel`). |
 | **`OTEL_SDK_DISABLED`** | No | `1` / `true` forces telemetry off even if endpoint is set. |
+| **`AUTH_SCHEMA_DUAL_WRITE`** | No | `true` enables fail-closed dual-write of identity tables into schema `auth` (same transaction as `public`). Requires migration `039`. Reads stay on `public`. See [docs/adr/002-auth-schema-dual-write.md](./docs/adr/002-auth-schema-dual-write.md). |
 | **`COOKIE_SECURE`** | No | `1` forces Secure session cookies; `0` forces off. Otherwise Secure when `PUBLIC_APP_URL` is `https://` or `NODE_ENV=production`. |
 | **`OBJECT_STORE_BUCKET`** | No | Enables S3/R2-style object storage for raw inbound mail, normalized payload copies, and attachments. |
 | **`NODE_ENV`** | Automatic | `production` enables `Secure` cookie flag, etc. |
@@ -743,6 +744,7 @@ If reCAPTCHA vars are **unset**, signup/login still work (development-friendly).
 ## Database & storage
 
 - **With `DATABASE_URL`:** Drizzle **`npm run db:push`** creates/updates tables including `users`, `sessions`, `password_reset_tokens`, `password_reset_otps` (email OTP, **2‑minute** TTL, `TIMESTAMPTZ` + CHECKs), `child_profiles`, `session_logs`, `prompts`, `skill_assessments`, **`care_plan_items`**, **`tablet_events`**, **`behavior_events`**, outbound email tracking, and provider-backed inbound mail tables (`mail_provider_connections`, `mailboxes`, `mail_sync_cursors`, `mail_messages`, `mail_attachments`).
+- **Auth dual-write (transition):** after `035`, apply `migrations/039_auth_schema_dual_write.sql`, set `AUTH_SCHEMA_DUAL_WRITE=true`, then verify with `npm run check:auth-dual-write-consistency` (optional `--sample`). Drift guard: `npm run check:auth-schema-drift`. RFC: [docs/adr/002-auth-schema-dual-write.md](./docs/adr/002-auth-schema-dual-write.md).
 - **Raw SQL:** `migrations/003_password_reset_otps.sql` (new installs); **`004_password_reset_otps_upgrade_to_pg_standards.sql`** if you already applied an older `003` without `TIMESTAMPTZ`/constraints.
 - **Without `DATABASE_URL`:** `MemoryStorage` — good for CI and quick UI work; **no** durability.
 - **Blob storage:** if `OBJECT_STORE_BUCKET` is set, inbound mail raw MIME, normalized payload copies, and attachments are persisted to S3/R2-style storage; otherwise the app falls back to `uploads/object-store/`.
