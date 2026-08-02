@@ -1295,7 +1295,7 @@ ChildTablet / AbcLog
   → crisis eval (pattern threshold | recommendation neglect | SOS | child safety signal)
 ```
 
-Deep roadmap and thresholds: [README § Behavioral closed loop](./README.md#behavioral-closed-loop-status--roadmap). Evidence citations: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md).
+Closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md). Evidence citations: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md). Product overview: [README — Behavioral learning & adaptive engine](./README.md#behavioral-learning--adaptive-engine).
 
 #### 2. AAC tap ingest (registry-validated)
 
@@ -1382,7 +1382,8 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 | Doc | Contents |
 |-----|----------|
-| [README.md](./README.md) | Setup, env reference, behavioral closed-loop roadmap, commands |
+| [README.md](./README.md) | Product hub, setup, commands; points to BEHAVIORAL_LEARNING for the loop |
+| [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) | Events → patterns → care plan → crisis map |
 | [docs/auxel-architecture.mmd](docs/auxel-architecture.mmd) | L0–L8 Mermaid system diagram |
 | [docs/EVENTS.md](docs/EVENTS.md) | Outbox + Redis Streams contracts |
 | [docs/REDIS.md](docs/REDIS.md) | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
