@@ -113,7 +113,8 @@ HTTP / span-metric alert expressions may need tuning after first live scrape (OT
 
 - `pg` auto-instrumentation: `enhancedDatabaseReporting: false` — no SQL binds.
 - Do not log PII (emails, OTP, speak text) into attributes or log bodies.
-- `child.id` + crisis severity + time can form a sensitive profile — restrict Grafana/Tempo/Loki access.
+- Crisis `crisis.evaluate*` spans set `"child.id_hash"` only (never raw `"child.id"`). Hash secret: `TELEMETRY_HASH_SECRET` or fallback `SESSION_SECRET`.
+- Even hashed correlation + severity + time can be sensitive — restrict Grafana/Tempo/Loki access.
 
 ## Grafana access control
 

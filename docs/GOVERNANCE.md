@@ -93,7 +93,7 @@ Until then: monolith is system of record; empty schemas are **reservations only*
 
 - **Metrics:** infrastructure OK; learning-effectiveness metrics are backlog; prefer `auxel_<domain>_*`; no high-cardinality `child_id` Prometheus labels without RFC.  
 - **Logs:** existing redaction; export aggregates only; no raw antecedents/behaviors in committed samples.  
-- **Traces (Tempo):** Span attributes are in scope. Today [`server/crisisEngine.ts`](../server/crisisEngine.ts) sets `"child.id"` on `crisis.evaluate*` spans. Prefer opaque/hash correlation where possible; if `child.id` remains, treat timing+severity+child id as a re-identification risk (behavioral profile). Ban ABC free text, passwords, session tokens, raw email as span attributes. Changing PII-ish span attributes is **Security-sensitive**. Extraction RFCs must state a trace attribute allowlist.  
+- **Traces (Tempo):** Span attributes are in scope. Crisis spans use opaque `"child.id_hash"` (HMAC, see [`server/observability/telemetryIds.ts`](../server/observability/telemetryIds.ts)) — never raw numeric `"child.id"`. Ban ABC free text, passwords, session tokens, raw email as span attributes. Changing PII-ish span attributes is **Security-sensitive**. Extraction RFCs must state a trace attribute allowlist.  
 - **Grafana:** `auxel-` prefix under deploy provisioning; removing ops-critical panels needs RFC.  
 - **Alertmanager:** null receiver until a notification RFC.
 
