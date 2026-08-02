@@ -140,7 +140,16 @@ export function clampAllowedActions(
   definition: AdaptiveLandscapeDefinition,
   maxChoices: number,
 ): AdaptiveActionId[] {
-  const guaranteed: AdaptiveActionId[] = ["communicate"];
-  const base = definition.allowedActions.filter((action) => action !== "communicate");
-  return [...guaranteed, ...base].slice(0, Math.max(1, Math.min(ADAPTIVE_MAX_SIMULTANEOUS_CHOICES, maxChoices)));
+  const cap = Math.max(1, Math.min(ADAPTIVE_MAX_SIMULTANEOUS_CHOICES, maxChoices));
+  // Mode tabs (Learn/Play) must not be squeezed out by secondary actions under the choice cap.
+  const modeActions = (["startPrompts", "startGames"] as const).filter(
+    (action) =>
+      definition.allowedActions.includes(action) && !definition.forbiddenActions.includes(action),
+  );
+  const secondary = definition.allowedActions.filter(
+    (action) => action !== "communicate" && action !== "startPrompts" && action !== "startGames",
+  );
+  const prioritized: AdaptiveActionId[] = ["communicate", ...modeActions, ...secondary];
+  const unique = prioritized.filter((action, index, list) => list.indexOf(action) === index);
+  return unique.slice(0, cap);
 }

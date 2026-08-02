@@ -613,21 +613,46 @@ export default function ChildTablet() {
           )}
         </div>
 
-        <AvatarPicker
-          avatar={profile?.avatar}
-          name={profile?.name || "Child"}
-          disabled={isBusy || isUpdatingProfile}
-          onSelect={(avatarId) => {
-            if (childId == null) return;
-            void updateChildProfile({ childId, avatar: avatarId }).catch(() => {
-              toast({
-                title: "Couldn’t save avatar",
-                description: "Try again in a moment.",
-                variant: "destructive",
+        <div className="flex items-center gap-3">
+          {allowedActions.has("exitRegulationMode") && (
+            <button
+              type="button"
+              data-testid="exit-calm-mode"
+              disabled={isBusy}
+              onClick={() => {
+                void emitAdaptiveEvent({
+                  eventType: "REGULATION_EXIT_REQUESTED",
+                  payload: {},
+                }).then(() => {
+                  announce("Ready for more activities");
+                  toast({
+                    title: "Ready for more",
+                    description: "Learn and Play can come back when the tablet settles.",
+                    duration: 2500,
+                  });
+                });
+              }}
+              className="px-4 py-2 rounded-2xl text-sm font-semibold bg-amber-100 text-amber-950 border border-amber-200 hover:bg-amber-200 disabled:opacity-50"
+            >
+              Ready for more
+            </button>
+          )}
+          <AvatarPicker
+            avatar={profile?.avatar}
+            name={profile?.name || "Child"}
+            disabled={isBusy || isUpdatingProfile}
+            onSelect={(avatarId) => {
+              if (childId == null) return;
+              void updateChildProfile({ childId, avatar: avatarId }).catch(() => {
+                toast({
+                  title: "Couldn’t save avatar",
+                  description: "Try again in a moment.",
+                  variant: "destructive",
+                });
               });
-            });
-          }}
-        />
+            }}
+          />
+        </div>
       </header>
 
       <main className="flex-1 relative p-6">
