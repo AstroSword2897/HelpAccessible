@@ -1,5 +1,7 @@
 # Product backlog — completion status (AUX / TODO)
 
+Active engineering remediation (post-audit): **[REMEDIATION_BACKLOG.md](./REMEDIATION_BACKLOG.md)**.
+
 All items below have been **addressed** in code, documentation, or explicit operational guidance. See linked docs for detail.
 
 | ID | Item | Completion |
