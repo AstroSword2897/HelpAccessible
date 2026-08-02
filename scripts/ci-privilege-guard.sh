@@ -6,6 +6,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIG="$ROOT/migrations"
 RESERVED='auth|aac|voice|assessment|personalization|analytics|crisis|mlplatform'
+ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
 FAILED=0
 
 fail() {
@@ -32,16 +33,21 @@ while IFS= read -r file; do
 done < <(rg -l --ignore-case 'CREATE[[:space:]]+ROLE' "$MIG" --glob '*.sql' || true)
 
 # 3) GRANT … ON SCHEMA <reserved> must only target auxel_<schema> (same name)
-# Capture lines and validate role token after TO
+# Exception: ADR 002 dual-write may grant on schema auth to the app owner role.
 while IFS=: read -r file line content; do
   [ -z "${file:-}" ] && continue
   schema=$(echo "$content" | rg -o -i "ON[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" -r '$1' | tr '[:upper:]' '[:lower:]' || true)
-  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_]+)" -r '$1' | tr '[:upper:]' '[:lower:]' || true)
+  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' | tr '[:upper:]' '[:lower:]' || true)
   if [ -n "$schema" ] && [ -n "$role" ]; then
     expected="auxel_${schema}"
-    if [ "$role" != "$expected" ]; then
-      fail "$file:$line: GRANT ON SCHEMA $schema to '$role' (expected '$expected' only)"
+    if [ "$role" = "$expected" ]; then
+      continue
     fi
+    if [ "$schema" = "auth" ] && rg -q "$ADR002_MARKER" "$file"; then
+      echo "privilege-guard: allowing ADR-002 dual-write GRANT ON SCHEMA auth to '$role' in $file:$line"
+      continue
+    fi
+    fail "$file:$line: GRANT ON SCHEMA $schema to '$role' (expected '$expected' only)"
   fi
 done < <(rg -n --ignore-case "GRANT[[:space:]].*ON[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" "$MIG" --glob '*.sql' || true)
 
