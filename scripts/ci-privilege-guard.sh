@@ -1,21 +1,35 @@
 #!/usr/bin/env bash
 # Fail CI if migrations violate SERVICE_CI / GOVERNANCE privilege rules.
 # No database required. Patterns documented in docs/SERVICE_CI.md.
+#
+# Override scan directory: PRIVILEGE_GUARD_MIG_DIR=/path/to/migrations
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-MIG="$ROOT/migrations"
+MIG="${PRIVILEGE_GUARD_MIG_DIR:-$ROOT/migrations}"
 RESERVED='auth|aac|voice|assessment|personalization|analytics|crisis|mlplatform'
 ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
 FAILED=0
 
 fail() {
   echo "privilege-guard FAIL: $*" >&2
+  echo "  → add ${ADR002_MARKER} citation in that migration (auth dual-write only) or remove the grant." >&2
   FAILED=1
+}
+
+has_adr002() {
+  local file="$1"
+  # Fixed-string match — do not treat dots in the ADR path as regex wildcards.
+  rg -F -q "$ADR002_MARKER" "$file"
 }
 
 if ! command -v rg >/dev/null 2>&1; then
   echo "privilege-guard: ripgrep (rg) is required" >&2
+  exit 1
+fi
+
+if [ ! -d "$MIG" ]; then
+  echo "privilege-guard: migrations dir not found: $MIG" >&2
   exit 1
 fi
 
@@ -32,24 +46,65 @@ while IFS= read -r file; do
   fi
 done < <(rg -l --ignore-case 'CREATE[[:space:]]+ROLE' "$MIG" --glob '*.sql' || true)
 
-# 3) GRANT … ON SCHEMA <reserved> must only target auxel_<schema> (same name)
-# Exception: ADR 002 dual-write may grant on schema auth to the app owner role.
+# Helper: allow grant to auxel_<schema>, or ADR-002 exception for auth only.
+check_grant_target() {
+  local file="$1" line="$2" form="$3" schema="$4" role="$5"
+  schema=$(echo "$schema" | tr '[:upper:]' '[:lower:]')
+  role=$(echo "$role" | tr '[:upper:]' '[:lower:]')
+  local expected="auxel_${schema}"
+  if [ "$role" = "$expected" ]; then
+    return 0
+  fi
+  if [ "$schema" = "auth" ] && has_adr002 "$file"; then
+    echo "privilege-guard: allowing ADR-002 dual-write $form on auth to '$role' in $file:$line"
+    return 0
+  fi
+  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or ADR-002 citation for auth)"
+}
+
+# 3a) GRANT … ON SCHEMA <reserved>
 while IFS=: read -r file line content; do
   [ -z "${file:-}" ] && continue
-  schema=$(echo "$content" | rg -o -i "ON[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" -r '$1' | tr '[:upper:]' '[:lower:]' || true)
-  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' | tr '[:upper:]' '[:lower:]' || true)
+  schema=$(echo "$content" | rg -o -i "ON[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" -r '$1' || true)
+  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' || true)
   if [ -n "$schema" ] && [ -n "$role" ]; then
-    expected="auxel_${schema}"
-    if [ "$role" = "$expected" ]; then
-      continue
-    fi
-    if [ "$schema" = "auth" ] && rg -q "$ADR002_MARKER" "$file"; then
-      echo "privilege-guard: allowing ADR-002 dual-write GRANT ON SCHEMA auth to '$role' in $file:$line"
-      continue
-    fi
-    fail "$file:$line: GRANT ON SCHEMA $schema to '$role' (expected '$expected' only)"
+    check_grant_target "$file" "$line" "GRANT ON SCHEMA" "$schema" "$role"
   fi
 done < <(rg -n --ignore-case "GRANT[[:space:]].*ON[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" "$MIG" --glob '*.sql' || true)
+
+# 3b) GRANT … ON ALL TABLES IN SCHEMA <reserved>
+while IFS=: read -r file line content; do
+  [ -z "${file:-}" ] && continue
+  schema=$(echo "$content" | rg -o -i "ALL[[:space:]]+TABLES[[:space:]]+IN[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" -r '$1' || true)
+  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' || true)
+  if [ -n "$schema" ] && [ -n "$role" ]; then
+    check_grant_target "$file" "$line" "GRANT ON ALL TABLES IN SCHEMA" "$schema" "$role"
+  fi
+done < <(rg -n --ignore-case "GRANT[[:space:]].*ALL[[:space:]]+TABLES[[:space:]]+IN[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" "$MIG" --glob '*.sql' || true)
+
+# 3c) GRANT … ON ALL SEQUENCES IN SCHEMA <reserved>
+while IFS=: read -r file line content; do
+  [ -z "${file:-}" ] && continue
+  schema=$(echo "$content" | rg -o -i "ALL[[:space:]]+SEQUENCES[[:space:]]+IN[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" -r '$1' || true)
+  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' || true)
+  if [ -n "$schema" ] && [ -n "$role" ]; then
+    check_grant_target "$file" "$line" "GRANT ON ALL SEQUENCES IN SCHEMA" "$schema" "$role"
+  fi
+done < <(rg -n --ignore-case "GRANT[[:space:]].*ALL[[:space:]]+SEQUENCES[[:space:]]+IN[[:space:]]+SCHEMA[[:space:]]+($RESERVED)" "$MIG" --glob '*.sql' || true)
+
+# 3d) GRANT … ON [TABLE|SEQUENCE] <reserved>.<object>  (also bare ON auth.users)
+while IFS=: read -r file line content; do
+  [ -z "${file:-}" ] && continue
+  # Skip lines already covered by ALL TABLES / ALL SEQUENCES / ON SCHEMA
+  if echo "$content" | rg -qi "ALL[[:space:]]+(TABLES|SEQUENCES)[[:space:]]+IN[[:space:]]+SCHEMA|ON[[:space:]]+SCHEMA[[:space:]]"; then
+    continue
+  fi
+  schema=$(echo "$content" | rg -o -i "ON[[:space:]]+(TABLE[[:space:]]+|SEQUENCE[[:space:]]+)?($RESERVED)\.[a-zA-Z0-9_]+" -r '$2' || true)
+  role=$(echo "$content" | rg -o -i "TO[[:space:]]+([a-zA-Z0-9_%]+)" -r '$1' || true)
+  if [ -n "$schema" ] && [ -n "$role" ]; then
+    check_grant_target "$file" "$line" "GRANT ON TABLE/SEQUENCE" "$schema" "$role"
+  fi
+done < <(rg -n --ignore-case "GRANT[[:space:]].*ON[[:space:]]+(TABLE[[:space:]]+|SEQUENCE[[:space:]]+)?($RESERVED)\.[a-zA-Z0-9_]+" "$MIG" --glob '*.sql' || true)
 
 if [ "$FAILED" -ne 0 ]; then
   echo "See docs/SERVICE_CI.md and docs/GOVERNANCE.md §G2/G4" >&2
