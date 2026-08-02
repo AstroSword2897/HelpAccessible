@@ -3,8 +3,48 @@
 # reachable from other machines on the LAN. Caddy 80/443 stay on all interfaces
 # for local HTTPS; use a firewall in any shared environment.
 # See docs/REDIS.md and docs/OBSERVABILITY.md.
+#
+# Node app image (optional profile):
+#   docker compose --profile app build app
+#   docker compose --profile app up -d app
+# Requires DATABASE_URL + PUBLIC_APP_URL=https://… in `.env` (see .env.example).
 
 services:
+  app:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: auxel-app
+    ports:
+      - "127.0.0.1:3000:3000"
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      LISTEN_HOST: "0.0.0.0"
+      ALLOW_PUBLIC_BIND: "1"
+      REDIS_URL: redis://redis:6379
+      REDIS_PREFIX: ${REDIS_PREFIX:-auxel}
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
   redis:
     image: redis:8-alpine
     container_name: auxel-redis

@@ -31,4 +31,20 @@ Recommended org-level practices (outside the repo):
 
 ---
 
+## Docker app image
+
+Production-style Node image lives at the repo root [`Dockerfile`](../Dockerfile). Compose service `app` is behind profile `app` so default sidecar `docker compose up` is unchanged.
+
+```bash
+# Build
+docker compose --profile app build app
+
+# Run (needs `.env` with DATABASE_URL + PUBLIC_APP_URL=https://…)
+docker compose --profile app up -d app
+
+curl -sS http://127.0.0.1:3000/health   # {"status":"ok"}
+```
+
+Do not bake secrets into the image; pass them via Compose/`env_file`. See [REDIS.md](./REDIS.md) for Redis and [.env.example](../.env.example).
+
 For **beta testing** logistics, see **[BETA_TESTING.md](./BETA_TESTING.md)**.
