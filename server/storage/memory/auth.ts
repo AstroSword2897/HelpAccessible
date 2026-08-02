@@ -226,7 +226,9 @@ export async function getPasswordResetOtpForUser(store: MemoryStorage,
 export async function incrementPasswordResetOtpAttempts(store: MemoryStorage, id: number): Promise<void> {
   for (const [uid, row] of Array.from(store.passwordResetOtpsByUser.entries())) {
     if (row.id === id) {
-      store.passwordResetOtpsByUser.set(uid, { ...row, attempts: row.attempts + 1 });
+      // Mutate in place so concurrent awaits see a single counter (no lost updates from stale copies).
+      row.attempts += 1;
+      store.passwordResetOtpsByUser.set(uid, row);
       return;
     }
   }

@@ -292,14 +292,10 @@ export async function getPasswordResetOtpForUser(
 
 export async function incrementPasswordResetOtpAttempts(id: number): Promise<void> {
   const database = requireDatabase();
-  const [row] = await database
-    .select({ attempts: passwordResetOtps.attempts })
-    .from(passwordResetOtps)
-    .where(eq(passwordResetOtps.id, id));
-  if (!row) return;
+  // Atomic increment — avoid lost updates under concurrent verify attempts.
   await database
     .update(passwordResetOtps)
-    .set({ attempts: row.attempts + 1 })
+    .set({ attempts: sql`${passwordResetOtps.attempts} + 1` })
     .where(eq(passwordResetOtps.id, id));
 }
 
