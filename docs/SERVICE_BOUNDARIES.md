@@ -8,7 +8,7 @@ Created by [`migrations/035_service_schemas_and_roles.sql`](../migrations/035_se
 
 | Schema | Role | Intent |
 |--------|------|--------|
-| `auth` | `auxel_auth` | Identity / sessions |
+| `auth` | `auxel_auth` | Identity / sessions. Dual-write shadow tables: [ADR 002](./adr/002-auth-schema-dual-write.md) (migration `039`; app DML grants temporary during transition). |
 | `aac` | `auxel_aac` | Tablet / AAC |
 | `voice` | `auxel_voice` | Voice / TTS |
 | `assessment` | `auxel_assessment` | Skill assessment |
@@ -17,14 +17,15 @@ Created by [`migrations/035_service_schemas_and_roles.sql`](../migrations/035_se
 | `crisis` | `auxel_crisis` | Crisis / alerts |
 | `mlplatform` | `auxel_mlplatform` | ML offline training scaffold (migrations `036`–`038`; not extracted). See [ADR 001](./adr/001-mlplatform-schema-objects.md), [ML_PLATFORM.md](./ML_PLATFORM.md). |
 
-Each role: `NOLOGIN`; `USAGE` + `CREATE` on its schema only; **no** grants on `public`. App `DATABASE_URL` is unchanged and must not use these roles until an extraction RFC passes GOVERNANCE G5.
+Each role: `NOLOGIN`; `USAGE` + `CREATE` on its schema only; **no** grants on `public`. App `DATABASE_URL` is unchanged and must not use these roles until an extraction RFC passes GOVERNANCE G5 — **except** the temporary dual-write grants on `auth` authorized by [ADR 002](./adr/002-auth-schema-dual-write.md).
 
 ## Hard rules
 
 - No `ALTER TABLE … SET SCHEMA` until RFC.  
 - No cross-schema FKs from `public` into reserved schemas.  
 - No LOGIN passwords for `auxel_*` in git.  
-- Creating objects inside a reserved schema requires RFC + migration.
+- Creating objects inside a reserved schema requires RFC + migration.  
+- App-role grants onto reserved schemas are banned by privilege-guard **except** ADR-002-cited dual-write grants on `auth` (see [SERVICE_CI.md](./SERVICE_CI.md)).
 
 ## Adding a future service
 
