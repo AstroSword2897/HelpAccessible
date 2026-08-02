@@ -1,0 +1,103 @@
+name: CI deep (main + nightly)
+
+# Deep suite: system tests, auth dual-write DB integration, consistency sample.
+# Not required on PRs — keeps the fast invariant suite under the feedback budget.
+on:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "0 8 * * *" # 08:00 UTC daily
+  workflow_dispatch:
+
+concurrency:
+  group: ci-deep-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  system-test:
+    name: system-test (closed-loop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_system
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_system"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_system
+      PUBLIC_APP_URL: https://localhost
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push (baseline schema)
+        run: npx drizzle-kit push --force
+      - name: Apply migrations (lexical)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            echo "Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: System tests (behavior closed-loop)
+        run: npm run test:system
+
+  auth-dual-write-integration:
+    name: auth-dual-write-integration (createUserWithChildAndSession write set)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_dualwrite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_dualwrite"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_dualwrite
+      AUTH_SCHEMA_DUAL_WRITE: "true"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push (baseline schema)
+        run: npx drizzle-kit push --force
+      - name: Apply migrations (lexical)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            echo "Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Dual-write DB integration (exact write set)
+        run: npm run test:auth-dual-write-integration
+      - name: Consistency sample (public vs auth)
+        run: npm run check:auth-dual-write-consistency -- --sample
