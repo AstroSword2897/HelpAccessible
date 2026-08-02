@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ADAPTIVE_LANDSCAPES, mapStateToLandscape } from "./landscapes";
+import { ADAPTIVE_LANDSCAPES, clampAllowedActions, mapStateToLandscape } from "./landscapes";
 import { ADAPTIVE_POLICY_RULES, compileAdaptivePolicies, evaluateCompiledPolicies } from "./policies";
 import { createAdaptiveStateVector } from "./reducer";
 import { deriveUiContract } from "./uiContract";
@@ -54,5 +54,12 @@ describe("adaptive landscapes", () => {
     expect(contract.visibleModes).toEqual(["communicate"]);
     expect(contract.communicationAlwaysAvailable).toBe(true);
     expect(contract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+  });
+
+  it("keeps Learn/Play mode actions under the choice cap for ADAPTIVE_DEFAULT", () => {
+    const clamped = clampAllowedActions(ADAPTIVE_LANDSCAPES.ADAPTIVE_DEFAULT, 4);
+    expect(clamped).toContain("communicate");
+    expect(clamped).toContain("startPrompts");
+    expect(clamped).toContain("startGames");
   });
 });

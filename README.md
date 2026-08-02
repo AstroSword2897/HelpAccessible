@@ -942,6 +942,15 @@ npm start          # prestart runs npm run build, then node --import ./dist/inst
 npm run build && NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs
 ```
 
+**Docker (Compose profile `app`):**
+
+```bash
+docker compose --profile app build app
+# Needs DATABASE_URL + PUBLIC_APP_URL=https://… in `.env` — see docs/OPERATIONS.md
+docker compose --profile app up -d app
+curl -sS http://127.0.0.1:3000/health
+```
+
 **Verify routing after deploy:**
 
 ```bash
@@ -950,7 +959,7 @@ curl -i http://localhost:3000/api         # 404 application/json (not HTML)
 curl -i http://localhost:3000/            # 200 text/html (SPA)
 ```
 
-Serve behind HTTPS termination at your reverse proxy (local: Caddy in Compose — [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)). Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](./server/security/transportPolicy.ts)); Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override). Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets.
+Serve behind HTTPS termination at your reverse proxy (local: Caddy in Compose — [docs/OBSERVABILITY.md](./docs/OBSERVABILITY.md)). Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](./server/security/transportPolicy.ts)); Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override; Compose app sets `0.0.0.0` + `ALLOW_PUBLIC_BIND=1`). Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets.
 
 ---
 

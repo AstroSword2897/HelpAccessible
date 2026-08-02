@@ -73,7 +73,9 @@ export function reduceAdaptiveState(
       next.interactionTolerance = withDelta(next.interactionTolerance, event.payload.correct ? 0.02 : -0.02);
       break;
     case "MODE_SWITCH_REQUESTED":
-      next.transitionReadiness = withDelta(next.transitionReadiness, -0.06);
+      // Light cost only — a -0.06 hit per switch was trapping caregivers in CALM_REGULATION
+      // (transitionReadiness < 0.4) and hiding Learn/Play after one or two taps.
+      next.transitionReadiness = withDelta(next.transitionReadiness, -0.02);
       break;
     case "REGULATION_ENTER_REQUESTED":
       next.regulationStability = withDelta(next.regulationStability, 0.05);
@@ -81,8 +83,10 @@ export function reduceAdaptiveState(
       next.transitionReadiness = withDelta(next.transitionReadiness, 0.08);
       break;
     case "REGULATION_EXIT_REQUESTED":
-      next.transitionReadiness = withDelta(next.transitionReadiness, 0.06);
-      next.interactionTolerance = withDelta(next.interactionTolerance, 0.03);
+      next.transitionReadiness = withDelta(next.transitionReadiness, 0.14);
+      next.regulationStability = withDelta(next.regulationStability, 0.1);
+      next.interactionTolerance = withDelta(next.interactionTolerance, 0.05);
+      next.sessionDemand = withDelta(next.sessionDemand, -0.04);
       break;
     case "SENSORY_OVERLOAD_DETECTED":
       next.sensoryLoad[event.payload.channel] = clampAdaptiveValue(event.payload.intensity);
