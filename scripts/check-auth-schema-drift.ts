@@ -16,7 +16,10 @@ import {
   users,
 } from "../shared/schema";
 
-type ColMeta = { name: string; dataType: string; notNull: boolean; hasDefault: boolean };
+type ColMeta = { name: string; dataType: string; notNull: boolean };
+
+const FIX_HINT =
+  "Fix: update shared/identityTableColumns.ts factories, then rebuild both public (shared/schema.ts) and auth (shared/authSchema.ts) table defs.";
 
 function summarize(table: Parameters<typeof getTableColumns>[0]): ColMeta[] {
   const cols = getTableColumns(table);
@@ -25,30 +28,26 @@ function summarize(table: Parameters<typeof getTableColumns>[0]): ColMeta[] {
       name: c.name,
       dataType: String(c.dataType),
       notNull: Boolean(c.notNull),
-      hasDefault: Boolean(c.hasDefault),
     }))
     .sort((a, b) => a.name.localeCompare(b.name));
 }
 
-function assertSame(label: string, publicCols: ColMeta[], authCols: ColMeta[]): string[] {
+function formatSide(side: "public" | "auth", col: ColMeta | undefined): string {
+  if (!col) return `${side}=(missing)`;
+  return `${side}=(dataType=${col.dataType}, notNull=${col.notNull})`;
+}
+
+function assertSame(table: string, publicCols: ColMeta[], authCols: ColMeta[]): string[] {
   const errors: string[] = [];
   const pubMap = new Map(publicCols.map((c) => [c.name, c]));
   const authMap = new Map(authCols.map((c) => [c.name, c]));
 
-  for (const name of new Set([...pubMap.keys(), ...authMap.keys()])) {
-    const p = pubMap.get(name);
-    const a = authMap.get(name);
-    if (!p) {
-      errors.push(`${label}: auth has extra column ${name}`);
-      continue;
-    }
-    if (!a) {
-      errors.push(`${label}: auth missing column ${name}`);
-      continue;
-    }
-    if (p.dataType !== a.dataType || p.notNull !== a.notNull) {
+  for (const column of new Set([...pubMap.keys(), ...authMap.keys()])) {
+    const p = pubMap.get(column);
+    const a = authMap.get(column);
+    if (!p || !a || p.dataType !== a.dataType || p.notNull !== a.notNull) {
       errors.push(
-        `${label}.${name}: public=${JSON.stringify(p)} auth=${JSON.stringify(a)}`,
+        `table=${table} column=${column} ${formatSide("public", p)} ${formatSide("auth", a)}. ${FIX_HINT}`,
       );
     }
   }
@@ -71,11 +70,11 @@ export function collectAuthSchemaDriftErrors(): string[] {
 function main(): void {
   const errors = collectAuthSchemaDriftErrors();
   if (errors.length) {
-    console.error("auth schema drift FAIL:");
+    console.error("schema-drift FAIL (public vs auth identity columns):");
     for (const e of errors) console.error(`  - ${e}`);
     process.exit(1);
   }
-  console.log("auth schema drift OK");
+  console.log("schema-drift OK (public vs auth identity columns)");
 }
 
 const isMain = process.argv[1]?.includes("check-auth-schema-drift");
