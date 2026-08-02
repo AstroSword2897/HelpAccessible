@@ -105,11 +105,20 @@ import {
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
 import { hashToken } from "../../security/token";
+import {
+  authSessions,
+  authUsers,
+} from "@shared/authSchema";
+import { shadowDelete, shadowInsert, shadowUpdate } from "./authDualWrite";
+
 // Domain: auth (DatabaseStorage)
 export async function createUser(user: InsertUser): Promise<User> {
   const database = requireDatabase();
-  const [newUser] = await database.insert(users).values(user).returning();
-  return newUser;
+  return await database.transaction(async (tx) => {
+    const [newUser] = await tx.insert(users).values(user).returning();
+    await shadowInsert(tx, "users", authUsers, newUser as unknown as Record<string, unknown>);
+    return newUser;
+  });
 }
 
 export async function createUserWithChildAndSession(args: {
@@ -120,6 +129,7 @@ export async function createUserWithChildAndSession(args: {
   const database = requireDatabase();
   return await database.transaction(async (tx) => {
     const [newUser] = await tx.insert(users).values(args.user).returning();
+    await shadowInsert(tx, "users", authUsers, newUser as unknown as Record<string, unknown>);
     const [newChild] = await tx
       .insert(childProfiles)
       .values({
@@ -132,6 +142,7 @@ export async function createUserWithChildAndSession(args: {
       .insert(sessions)
       .values({ ...args.session, userId: newUser.id, token: hashToken(args.session.token) })
       .returning();
+    await shadowInsert(tx, "sessions", authSessions, newSession as unknown as Record<string, unknown>);
     return { user: newUser, childProfile: newChild, session: newSession };
   });
 }
@@ -141,8 +152,13 @@ export async function updateUser(
   updates: { name?: string; passwordHash?: string; displayTitle?: string | null; organization?: string | null },
 ): Promise<User | undefined> {
   const database = requireDatabase();
-  const [updated] = await database.update(users).set(updates).where(eq(users.id, id)).returning();
-  return updated;
+  return await database.transaction(async (tx) => {
+    const [updated] = await tx.update(users).set(updates).where(eq(users.id, id)).returning();
+    if (updated) {
+      await shadowUpdate(tx, "users", authUsers, updates as Record<string, unknown>, eq(authUsers.id, id));
+    }
+    return updated;
+  });
 }
 
 export async function getUserByEmail(email: string): Promise<User | undefined> {
@@ -159,11 +175,14 @@ export async function getUserById(id: number): Promise<User | undefined> {
 
 export async function createSession(session: InsertSession): Promise<Session> {
   const database = requireDatabase();
-  const [newSession] = await database
-    .insert(sessions)
-    .values({ ...session, token: hashToken(session.token) })
-    .returning();
-  return newSession;
+  return await database.transaction(async (tx) => {
+    const [newSession] = await tx
+      .insert(sessions)
+      .values({ ...session, token: hashToken(session.token) })
+      .returning();
+    await shadowInsert(tx, "sessions", authSessions, newSession as unknown as Record<string, unknown>);
+    return newSession;
+  });
 }
 
 export async function getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined> {
@@ -183,22 +202,32 @@ export async function getSessionByToken(token: string): Promise<(Session & { use
 
 export async function deleteSession(token: string): Promise<void> {
   const database = requireDatabase();
-  await database.delete(sessions).where(eq(sessions.token, hashToken(token)));
+  const hashed = hashToken(token);
+  await database.transaction(async (tx) => {
+    await tx.delete(sessions).where(eq(sessions.token, hashed));
+    await shadowDelete(tx, "sessions", authSessions, eq(authSessions.token, hashed));
+  });
 }
 
 export async function deleteSessionsForUser(userId: number): Promise<void> {
   const database = requireDatabase();
-  await database.delete(sessions).where(eq(sessions.userId, userId));
+  await database.transaction(async (tx) => {
+    await tx.delete(sessions).where(eq(sessions.userId, userId));
+    await shadowDelete(tx, "sessions", authSessions, eq(authSessions.userId, userId));
+  });
 }
 
 export async function deleteExpiredSessions(now?: Date): Promise<number> {
   const database = requireDatabase();
   const cutoff = now ?? new Date();
-  const result = await database
-    .delete(sessions)
-    .where(lt(sessions.expiresAt, cutoff))
-    .returning({ id: sessions.id });
-  return result.length;
+  return await database.transaction(async (tx) => {
+    const result = await tx
+      .delete(sessions)
+      .where(lt(sessions.expiresAt, cutoff))
+      .returning({ id: sessions.id });
+    await shadowDelete(tx, "sessions", authSessions, lt(authSessions.expiresAt, cutoff));
+    return result.length;
+  });
 }
 
 export async function getFirstUser(): Promise<User | undefined> {
