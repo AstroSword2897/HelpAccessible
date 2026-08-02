@@ -20,7 +20,9 @@
     "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push",
     "contracts:generate": "tsx scripts/generate-contracts.ts",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
-    "privilege-guard": "bash scripts/ci-privilege-guard.sh"
+    "privilege-guard": "bash scripts/ci-privilege-guard.sh",
+    "check:auth-schema-drift": "tsx scripts/check-auth-schema-drift.ts",
+    "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1054.0",

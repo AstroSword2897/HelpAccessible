@@ -21,8 +21,13 @@ import {
   type TherapistInvite,
   type User,
 } from "@shared/schema";
+import {
+  authTherapistChildLinks,
+  authTherapistInvites,
+} from "@shared/authSchema";
 import { and, desc, eq, gte, inArray } from "drizzle-orm";
 import type { db as DbInstance } from "./db";
+import { shadowInsert, shadowUpdate } from "./storage/db/authDualWrite";
 
 type Db = NonNullable<typeof DbInstance>;
 
@@ -37,19 +42,22 @@ export async function dbCreateTherapistInvite(
     expiresAt: Date;
   },
 ): Promise<TherapistInvite> {
-  const [invite] = await database
-    .insert(therapistInvites)
-    .values({
-      token: row.token,
-      tokenHash: row.tokenHash,
-      caregiverId: row.caregiverId,
-      childId: row.childId,
-      inviteeEmail: row.inviteeEmail.toLowerCase(),
-      status: "pending",
-      expiresAt: row.expiresAt,
-    })
-    .returning();
-  return invite;
+  return await database.transaction(async (tx) => {
+    const [invite] = await tx
+      .insert(therapistInvites)
+      .values({
+        token: row.token,
+        tokenHash: row.tokenHash,
+        caregiverId: row.caregiverId,
+        childId: row.childId,
+        inviteeEmail: row.inviteeEmail.toLowerCase(),
+        status: "pending",
+        expiresAt: row.expiresAt,
+      })
+      .returning();
+    await shadowInsert(tx, "therapist_invites", authTherapistInvites, invite as unknown as Record<string, unknown>);
+    return invite;
+  });
 }
 
 export async function dbGetTherapistInviteByTokenHash(
@@ -91,8 +99,19 @@ export async function dbUpdateTherapistInvite(
   id: number,
   updates: Partial<TherapistInvite>,
 ): Promise<TherapistInvite | undefined> {
-  const [row] = await database.update(therapistInvites).set(updates).where(eq(therapistInvites.id, id)).returning();
-  return row;
+  return await database.transaction(async (tx) => {
+    const [row] = await tx.update(therapistInvites).set(updates).where(eq(therapistInvites.id, id)).returning();
+    if (row) {
+      await shadowUpdate(
+        tx,
+        "therapist_invites",
+        authTherapistInvites,
+        updates as Record<string, unknown>,
+        eq(authTherapistInvites.id, id),
+      );
+    }
+    return row;
+  });
 }
 
 export async function dbCreateTherapistChildLink(
@@ -105,18 +124,21 @@ export async function dbCreateTherapistChildLink(
     expiresAt?: Date | null;
   },
 ): Promise<TherapistChildLink> {
-  const [link] = await database
-    .insert(therapistChildLinks)
-    .values({
-      therapistId: row.therapistId,
-      childId: row.childId,
-      caregiverId: row.caregiverId,
-      inviteId: row.inviteId,
-      status: "active",
-      expiresAt: row.expiresAt ?? null,
-    })
-    .returning();
-  return link;
+  return await database.transaction(async (tx) => {
+    const [link] = await tx
+      .insert(therapistChildLinks)
+      .values({
+        therapistId: row.therapistId,
+        childId: row.childId,
+        caregiverId: row.caregiverId,
+        inviteId: row.inviteId,
+        status: "active",
+        expiresAt: row.expiresAt ?? null,
+      })
+      .returning();
+    await shadowInsert(tx, "therapist_child_links", authTherapistChildLinks, link as unknown as Record<string, unknown>);
+    return link;
+  });
 }
 
 export async function dbGetTherapistChildLink(
@@ -133,10 +155,20 @@ export async function dbGetTherapistChildLink(
 }
 
 export async function dbRevokeTherapistLink(database: Db, linkId: number, revokedBy: number): Promise<void> {
-  await database
-    .update(therapistChildLinks)
-    .set({ status: "revoked", revokedAt: new Date(), revokedBy })
-    .where(eq(therapistChildLinks.id, linkId));
+  const updates = { status: "revoked" as const, revokedAt: new Date(), revokedBy };
+  await database.transaction(async (tx) => {
+    await tx
+      .update(therapistChildLinks)
+      .set(updates)
+      .where(eq(therapistChildLinks.id, linkId));
+    await shadowUpdate(
+      tx,
+      "therapist_child_links",
+      authTherapistChildLinks,
+      updates as Record<string, unknown>,
+      eq(authTherapistChildLinks.id, linkId),
+    );
+  });
 }
 
 export async function dbListTherapistChildLinks(

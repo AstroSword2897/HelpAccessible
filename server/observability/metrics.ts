@@ -31,6 +31,7 @@ let crisisSuppressed: Counter | null = null;
 let crisisOutcomes: Counter | null = null;
 let adaptiveSnapshotConflicts: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
+let authDualWriteAttempts: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -95,6 +96,10 @@ function ensureInstruments(): void {
   redisPublishDuration = m.createHistogram("redis.publish_duration_ms", {
     description: "Redis Streams XADD latency for domain event publish",
     unit: "ms",
+  });
+  authDualWriteAttempts = m.createCounter("auth.dual_write_attempts", {
+    description:
+      "Auth schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -175,6 +180,19 @@ export function recordCrisisOutcome(triggerType: string, outcome: "fired" | "sup
 export function recordAdaptiveSnapshotConflict(): void {
   ensureInstruments();
   adaptiveSnapshotConflicts!.add(1);
+}
+
+export function recordAuthDualWriteAttempt(args: {
+  table: "users" | "sessions" | "therapist_invites" | "therapist_child_links";
+  operation: "insert" | "update" | "delete";
+  status: "success" | "failure";
+}): void {
+  ensureInstruments();
+  authDualWriteAttempts!.add(1, {
+    table: args.table,
+    operation: args.operation,
+    status: args.status,
+  });
 }
 
 export async function withSpan<T>(

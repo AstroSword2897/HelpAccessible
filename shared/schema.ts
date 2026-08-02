@@ -19,6 +19,12 @@ import type {
   AdaptiveAuditEntry,
   AdaptiveStateSnapshot,
 } from "./adaptive/snapshots";
+import {
+  buildSessionsColumns,
+  buildTherapistChildLinksColumns,
+  buildTherapistInvitesColumns,
+  buildUsersColumns,
+} from "./identityTableColumns";
 
 export type SensoryPreferences = {
   sound: boolean;
@@ -131,30 +137,25 @@ export type UserRole = z.infer<typeof userRoleSchema>;
 
 export const users = pgTable(
   "users",
-  {
-    id: serial("id").primaryKey(),
-    email: text("email").notNull().unique(),
-    passwordHash: text("password_hash").notNull(),
-    name: text("name").notNull().default("Caregiver"),
-    role: text("role").$type<UserRole>().notNull().default("caregiver"),
-    displayTitle: text("display_title"),
-    organization: text("organization"),
-    createdAt: timestamp("created_at").defaultNow(),
-  },
+  buildUsersColumns(),
   (t) => ({
     usersEmailIdx: index("idx_users_email").on(t.email),
     usersRoleIdx: index("idx_users_role").on(t.role),
   }),
 );
 
+const publicSessionCols = buildSessionsColumns();
+
 export const sessions = pgTable(
   "sessions",
   {
-    id: serial("id").primaryKey(),
-    userId: integer("user_id").notNull().references(() => users.id),
-    token: text("token").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-    createdAt: timestamp("created_at").defaultNow(),
+    id: publicSessionCols.id,
+    userId: integer("user_id")
+      .notNull()
+      .references(() => users.id),
+    token: publicSessionCols.token,
+    expiresAt: publicSessionCols.expiresAt,
+    createdAt: publicSessionCols.createdAt,
   },
   (t) => ({
     sessionsTokenUq: uniqueIndex("sessions_token_unique").on(t.token),
@@ -819,34 +820,9 @@ export type CrisisSeverity = z.infer<typeof crisisSeveritySchema>;
 export const crisisStatusSchema = z.enum(["open", "acknowledged", "escalated", "resolved"]);
 export type CrisisStatus = z.infer<typeof crisisStatusSchema>;
 
-export const therapistInvites = pgTable("therapist_invites", {
-  id: serial("id").primaryKey(),
-  token: text("token").notNull().unique(),
-  tokenHash: text("token_hash").notNull().unique(),
-  caregiverId: integer("caregiver_id").notNull(),
-  childId: integer("child_id").notNull(),
-  inviteeEmail: text("invitee_email").notNull(),
-  therapistId: integer("therapist_id"),
-  status: text("status").notNull().default("pending"),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
-  acceptedAt: timestamp("accepted_at", { withTimezone: true, mode: "date" }),
-  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
-  revokedBy: integer("revoked_by"),
-});
+export const therapistInvites = pgTable("therapist_invites", buildTherapistInvitesColumns());
 
-export const therapistChildLinks = pgTable("therapist_child_links", {
-  id: serial("id").primaryKey(),
-  therapistId: integer("therapist_id").notNull(),
-  childId: integer("child_id").notNull(),
-  caregiverId: integer("caregiver_id").notNull(),
-  inviteId: integer("invite_id").notNull(),
-  status: text("status").notNull().default("active"),
-  grantedAt: timestamp("granted_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-  revokedAt: timestamp("revoked_at", { withTimezone: true, mode: "date" }),
-  revokedBy: integer("revoked_by"),
-  expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }),
-});
+export const therapistChildLinks = pgTable("therapist_child_links", buildTherapistChildLinksColumns());
 
 export const crisisSignalSnapshots = pgTable(
   "crisis_signal_snapshots",
