@@ -237,7 +237,7 @@ describe("Hacking attempts: rate limit exhaustion", () => {
     resetRateLimitStateForTests();
   });
 
-  it("blocks after burst (credential stuffing simulation)", () => {
+  it("blocks after burst (credential stuffing simulation)", async () => {
     const limiter = rateLimit({
       windowMs: 60_000,
       max: 5,
@@ -246,7 +246,7 @@ describe("Hacking attempts: rate limit exhaustion", () => {
     const ip = "198.51.100.99";
     const next = vi.fn() as () => void;
     for (let i = 0; i < 5; i++) {
-      limiter(
+      await limiter(
         { headers: {}, socket: { remoteAddress: ip } } as Request,
         {} as Response,
         next,
@@ -258,7 +258,7 @@ describe("Hacking attempts: rate limit exhaustion", () => {
       json: vi.fn().mockReturnThis(),
     } as unknown as Response;
     next.mockClear();
-    limiter({ headers: {}, socket: { remoteAddress: ip } } as Request, res, next);
+    await limiter({ headers: {}, socket: { remoteAddress: ip } } as Request, res, next);
     expect(res.status).toHaveBeenCalledWith(429);
   });
 });

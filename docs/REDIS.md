@@ -5,8 +5,9 @@ AuXel uses Redis (when `REDIS_URL` is set) for:
 - Runtime cookie sessions (multi-instance-safe)
 - Optional behavior pipeline cache
 - Transactional **outbox relay** → **Redis Streams** domain event bus (`{REDIS_PREFIX}:events`, default `auxel:events`)
+- **Global rate limits** (`auth` / `api` IP windows and password-reset OTP send caps) via `{REDIS_PREFIX}:rl:*` keys
 
-Redis is **optional** for core APIs: without `REDIS_URL`, sessions stay in Postgres and the outbox relay no-ops. See [EVENTS.md](./EVENTS.md) and [ARCHITECTURE.md](../ARCHITECTURE.md) (graceful degradation).
+Redis is **optional** for core APIs: without `REDIS_URL`, sessions stay in Postgres, the outbox relay no-ops, and rate limits use an **in-process** fixed window (not shared across replicas). If Redis errors while configured, rate limiting **falls back to in-process** so the API stays available. See [EVENTS.md](./EVENTS.md) and [ARCHITECTURE.md](../ARCHITECTURE.md) (graceful degradation).
 
 **Do not self-host Redis on a random VPS for production** unless you specifically want to own backups, security patches, monitoring, and uptime.
 

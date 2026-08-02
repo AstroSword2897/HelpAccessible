@@ -7,6 +7,7 @@ import {
   recordCrisisOutcome,
   withSpan,
 } from "./observability/metrics";
+import { crisisChildSpanAttrs } from "./observability/telemetryIds";
 
 export type CrisisEvaluationSource =
   | "abc_ingest"
@@ -133,7 +134,7 @@ export async function evaluateCrisisTriggers(
 ): Promise<CrisisEvaluationResult> {
   return withSpan(
     "crisis.evaluate",
-    { "child.id": input.childId },
+    crisisChildSpanAttrs(input.childId),
     async () => {
       const result = await evaluateCrisisTriggersInner(input, storage);
       recordCrisisEvaluation({
@@ -158,7 +159,7 @@ async function evaluateCrisisTriggersInner(
   const evaluated: CrisisEvaluationResult["evaluated"] = [];
 
   const { activeSuppression, outcomeSnapshots, signalSnapshots, lastCompletions, recs } =
-    await withSpan("crisis.evaluate.load", { "child.id": childId }, async () => {
+    await withSpan("crisis.evaluate.load", crisisChildSpanAttrs(childId), async () => {
       const suppressionRules = await storage.getCrisisSuppressionRules(childId);
       const active = new Map(
         suppressionRules
@@ -178,7 +179,7 @@ async function evaluateCrisisTriggersInner(
       };
     });
 
-  await withSpan("crisis.evaluate.pattern_threshold", { "child.id": childId }, async () => {
+  await withSpan("crisis.evaluate.pattern_threshold", crisisChildSpanAttrs(childId), async () => {
     const triggerType: CrisisTriggerType = "pattern_threshold";
     const suppressedUntil = activeSuppression.get(triggerType);
 
@@ -233,7 +234,7 @@ async function evaluateCrisisTriggersInner(
     }
   });
 
-  await withSpan("crisis.evaluate.neglect", { "child.id": childId }, async () => {
+  await withSpan("crisis.evaluate.neglect", crisisChildSpanAttrs(childId), async () => {
     const triggerType: CrisisTriggerType = "recommendation_neglect";
     const suppressedUntil = activeSuppression.get(triggerType);
 
@@ -323,7 +324,7 @@ export async function persistNewCrisisTriggers(
   storage: IStorage,
   onInserted?: (event: Awaited<ReturnType<IStorage["insertCrisisEvent"]>>) => Promise<void>,
 ): Promise<number> {
-  return withSpan("crisis.evaluate.persist", { "child.id": childId }, async () => {
+  return withSpan("crisis.evaluate.persist", crisisChildSpanAttrs(childId), async () => {
     let fired = 0;
     for (const trigger of result.triggered) {
       const existing = await storage.getOpenCrisisEvent(childId, trigger.triggerType);
