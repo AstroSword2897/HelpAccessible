@@ -6,6 +6,7 @@ import type { AuxelEvent } from "@shared/events/schemas";
 import {
   isAdaptiveSnapshotConflictError,
   recordAdaptiveSnapshotConflict,
+  recordAuthDualWriteAttempt,
   setOutboxStuckCount,
   setOutboxQueueDepth,
   setRedisPublisherUp,
@@ -39,6 +40,11 @@ describe("observability metrics helpers", () => {
   it("no-ops when recording without SDK", () => {
     expect(() => {
       recordAdaptiveSnapshotConflict();
+      recordAuthDualWriteAttempt({
+        table: "users",
+        operation: "insert",
+        status: "success",
+      });
       setOutboxStuckCount(3);
       setOutboxQueueDepth(7);
       setRedisPublisherUp(true);
