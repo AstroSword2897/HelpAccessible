@@ -1,12 +1,18 @@
 name: CI
 
+# Fast invariant suite — required on PRs. Deep jobs live in ci-deep.yml (main + nightly).
 on:
   push:
     branches: [main, master]
   pull_request:
 
+concurrency:
+  group: ci-fast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   check-and-test:
+    name: check-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -19,14 +25,28 @@ jobs:
         run: npm ci
       - name: Typecheck
         run: npm run check
-      - name: Auth schema drift
-        run: npm run check:auth-schema-drift
       - name: Unit tests
         run: npm test
         env:
           NODE_ENV: test
 
+  schema-drift:
+    name: schema-drift (public vs auth columns)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Public vs auth identity column parity
+        run: npm run check:auth-schema-drift
+
   contracts:
+    name: contracts
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -41,16 +61,20 @@ jobs:
         run: npm run contracts:check
 
   privilege-guard:
+    name: privilege-guard (ADR-002 / reserved schemas)
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
       - name: Install ripgrep
         run: sudo apt-get update && sudo apt-get install -y ripgrep
-      - name: Privilege guard
+      - name: Privilege guard (positive)
         run: bash scripts/ci-privilege-guard.sh
+      - name: Privilege guard (negative — expect reject unauthorized auth GRANT)
+        run: bash scripts/ci-privilege-guard-negative.sh
 
   migration-validate:
+    name: migration-validate + grant-smoke (auth dual-write)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     services:
@@ -98,46 +122,3 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
       - name: Auth dual-write grant smoke
         run: bash scripts/ci-auth-dual-write-grants.sh
-
-  system-test:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: auxel
-          POSTGRES_PASSWORD: auxel
-          POSTGRES_DB: auxel_system
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U auxel -d auxel_system"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      PGPASSWORD: auxel
-      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_system
-      PUBLIC_APP_URL: https://localhost
-      NODE_ENV: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Drizzle push (baseline schema)
-        # Use drizzle.config.ts via DATABASE_URL — `--url` alone omits dialect/schema.
-        run: npx drizzle-kit push --force
-      - name: Apply migrations (lexical)
-        run: |
-          set -euo pipefail
-          for f in migrations/*.sql; do
-            echo "Applying $f"
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
-          done
-      - name: System tests (behavior closed-loop)
-        run: npm run test:system
