@@ -1,9 +1,14 @@
 name: CI
 
+# Fast invariant suite — required on PRs. Deep jobs live in ci-deep.yml (main + nightly).
 on:
   push:
     branches: [main, master]
   pull_request:
+
+concurrency:
+  group: ci-fast-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check-and-test:
@@ -117,47 +122,3 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
       - name: Auth dual-write grant smoke
         run: bash scripts/ci-auth-dual-write-grants.sh
-
-  system-test:
-    name: system-test
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:15
-        env:
-          POSTGRES_USER: auxel
-          POSTGRES_PASSWORD: auxel
-          POSTGRES_DB: auxel_system
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U auxel -d auxel_system"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      PGPASSWORD: auxel
-      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_system
-      PUBLIC_APP_URL: https://localhost
-      NODE_ENV: test
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "20"
-          cache: npm
-      - name: Install dependencies
-        run: npm ci
-      - name: Drizzle push (baseline schema)
-        # Use drizzle.config.ts via DATABASE_URL — `--url` alone omits dialect/schema.
-        run: npx drizzle-kit push --force
-      - name: Apply migrations (lexical)
-        run: |
-          set -euo pipefail
-          for f in migrations/*.sql; do
-            echo "Applying $f"
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
-          done
-      - name: System tests (behavior closed-loop)
-        run: npm run test:system
