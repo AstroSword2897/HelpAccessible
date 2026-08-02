@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearch } from "wouter";
 import { AppLogoLockup } from "@/components/AppLogo";
 import { useAuth } from "@/hooks/use-auth";
@@ -32,17 +32,25 @@ export default function Onboarding() {
   const [nextAction, setNextAction] = useState<NextAction>("/child");
   const [showMoreDestinations, setShowMoreDestinations] = useState(false);
   const [saving, setSaving] = useState(false);
+  const caregiverNameSeeded = useRef(false);
+  const childNameSeeded = useRef(false);
 
   const setupMode = useMemo(() => new URLSearchParams(search).get("setup") === "1", [search]);
 
+  // Seed once from auth/profile. Do not re-fill when the user clears the field to rewrite it.
   useEffect(() => {
-    if (user?.name && !caregiverName) setCaregiverName(user.name);
-  }, [caregiverName, user?.name]);
+    if (caregiverNameSeeded.current || !user?.name) return;
+    setCaregiverName(user.name);
+    caregiverNameSeeded.current = true;
+  }, [user?.name]);
 
   useEffect(() => {
+    if (childNameSeeded.current) return;
     const nextName = profile?.name ?? activeChild?.name ?? "";
-    if (nextName && !childName) setChildName(nextName);
-  }, [activeChild?.name, childName, profile?.name]);
+    if (!nextName) return;
+    setChildName(nextName);
+    childNameSeeded.current = true;
+  }, [activeChild?.name, profile?.name]);
 
   async function ensureChildProfile(): Promise<number> {
     if (activeChildId) return activeChildId;
