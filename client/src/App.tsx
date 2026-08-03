@@ -33,7 +33,7 @@ import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
 import TherapistAccept from "./pages/dashboard/TherapistAccept";
 import PlayHome from "./pages/learn-and-play/PlayHome";
 import DomainPlay from "./pages/learn-and-play/DomainPlay";
-import ActivityComingSoon from "./pages/learn-and-play/ActivityComingSoon";
+import ActivityPlay from "./pages/learn-and-play/ActivityPlay";
 
 function Router() {
   return (
@@ -55,7 +55,7 @@ function Router() {
       </Route>
       <Route path="/play/domain/:domainId/activity/:subdomainId">
         <ProtectedRoute>
-          <ActivityComingSoon />
+          <ActivityPlay />
         </ProtectedRoute>
       </Route>
       <Route path="/play/domain/:domainId">
