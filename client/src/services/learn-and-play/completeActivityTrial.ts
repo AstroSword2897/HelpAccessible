@@ -3,6 +3,7 @@ import {
   type ComplexityLevel,
   type DomainId,
   type HelpLevel,
+  type LapThemeId,
   type LevelUpEvent,
   type SubdomainId,
   type TrialResult,
@@ -24,7 +25,7 @@ export interface CompleteActivityTrialInput {
   independentLevel: ComplexityLevel;
   helpLevel: HelpLevel;
   promptStepCount: number;
-  themeId: string;
+  themeId: LapThemeId | string;
   choice: TrialChoiceResult;
 }
 
