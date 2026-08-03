@@ -34,6 +34,7 @@ import TherapistAccept from "./pages/dashboard/TherapistAccept";
 import PlayHome from "./pages/learn-and-play/PlayHome";
 import DomainPlay from "./pages/learn-and-play/DomainPlay";
 import ActivityPlay from "./pages/learn-and-play/ActivityPlay";
+import CaregiverLearnPlay from "./pages/dashboard/CaregiverLearnPlay";
 
 function Router() {
   return (
@@ -128,6 +129,11 @@ function Router() {
         </ProtectedRoute>
       </Route>
 
+      <Route path="/dashboard/learn-and-play">
+        <ProtectedRoute>
+          <CaregiverLearnPlay />
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/therapist/accept" component={TherapistAccept} />
       <Route path="/dashboard/therapist">
         <ProtectedRoute>
