@@ -31,6 +31,7 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import VisitPacket from "./pages/dashboard/VisitPacket";
 import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
 import TherapistAccept from "./pages/dashboard/TherapistAccept";
+import PlayHome from "./pages/learn-and-play/PlayHome";
 
 function Router() {
   return (
@@ -48,6 +49,11 @@ function Router() {
       <Route path="/child">
         <ProtectedRoute>
           <ChildTablet />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/play">
+        <ProtectedRoute>
+          <PlayHome />
         </ProtectedRoute>
       </Route>
       <Route path="/assessment">

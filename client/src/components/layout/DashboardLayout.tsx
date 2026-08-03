@@ -1,8 +1,20 @@
-import { ReactNode } from "react";
+import { type ReactNode, useState } from "react";
 import { Link, useLocation } from "wouter";
-import { LayoutDashboard, BarChart3, FileCheck, SlidersHorizontal, TabletSmartphone, Menu, X, UserCircle, Stethoscope, AudioLines, Inbox } from "lucide-react";
+import {
+  LayoutDashboard,
+  BarChart3,
+  FileCheck,
+  SlidersHorizontal,
+  TabletSmartphone,
+  Menu,
+  X,
+  UserCircle,
+  Stethoscope,
+  AudioLines,
+  Inbox,
+  Gamepad2,
+} from "lucide-react";
 import { AppLogoWordmark } from "@/components/AppLogo";
-import { useState } from "react";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -58,9 +70,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
             );
           })}
         </nav>
-        <div className="p-4 border-t">
-          <Link 
-            href="/child" 
+        <div className="p-4 border-t space-y-2">
+          <Link
+            href="/play"
+            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-semibold shadow-sm hover:bg-primary/15 transition-all"
+          >
+            <Gamepad2 className="w-5 h-5" />
+            Launch Play
+          </Link>
+          <Link
+            href="/child"
             className="flex items-center gap-3 px-4 py-3 rounded-xl bg-accent text-accent-foreground font-semibold shadow-sm hover:bg-accent/90 transition-all hover:-translate-y-0.5"
           >
             <TabletSmartphone className="w-5 h-5" />
