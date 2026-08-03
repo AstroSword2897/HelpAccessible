@@ -1,10 +1,11 @@
 import {
   stepDownHelp,
+  buildGrowthEvent,
   type ComplexityLevel,
   type DomainId,
+  type GrowthEvent,
   type HelpLevel,
   type LapThemeId,
-  type LevelUpEvent,
   type SubdomainId,
   type TrialResult,
 } from "@shared/learn-and-play";
@@ -29,9 +30,11 @@ export interface CompleteActivityTrialInput {
   choice: TrialChoiceResult;
 }
 
-export interface CompleteActivityTrialResult {
-  starsTotal: number;
-  levelUp: LevelUpEvent | null;
+/**
+ * Growth-oriented trial result for the quest UI.
+ * Includes legacy fields for callers that still read starsTotal / levelUp directly.
+ */
+export interface CompleteActivityTrialResult extends GrowthEvent {
   finalHelp: HelpLevel;
   promptStepCount: number;
   steppedDown: boolean;
@@ -39,7 +42,7 @@ export interface CompleteActivityTrialResult {
 
 /**
  * Single entry for ActivityPlay trial completion: mismatch gate → help step →
- * TrialResult → pipeline (persist, stars, high-water, level-up).
+ * TrialResult → pipeline (persist, stars, high-water, level-up) → GrowthEvent.
  */
 export async function completeActivityTrial(
   input: CompleteActivityTrialInput,
@@ -94,9 +97,19 @@ export async function completeActivityTrial(
     isLevelUp,
   });
 
-  return {
+  const growth = buildGrowthEvent({
     starsTotal: completed.starsTotal,
+    starsAwarded: completed.earn.starsAwarded,
+    correct: input.choice.correct,
+    helpLevel: finalHelp,
+    didFade: trial.didFade,
     levelUp: completed.levelUp,
+    domainId: input.domainId,
+    subdomainId: input.subdomainId,
+  });
+
+  return {
+    ...growth,
     finalHelp,
     promptStepCount: steps,
     steppedDown,
