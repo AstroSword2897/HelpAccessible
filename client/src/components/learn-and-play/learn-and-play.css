@@ -1,0 +1,39 @@
+/* StarJar styles — intentionally unimported on PR1; PlayLayout (PR2) imports this file. */
+
+.lap-star-jar {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.35rem;
+  min-width: 4.5rem;
+}
+
+.lap-star-jar__glass {
+  width: 2.75rem;
+  height: 3.5rem;
+  border: 2px solid rgba(255, 255, 255, 0.55);
+  border-radius: 0.75rem 0.75rem 1rem 1rem;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+  display: flex;
+  align-items: flex-end;
+}
+
+.lap-star-jar__fill {
+  width: 100%;
+  background: linear-gradient(180deg, #fbbf24, #f59e0b);
+  transition: height 200ms ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lap-star-jar__fill {
+    transition: none;
+  }
+}
+
+.lap-star-jar__ratio {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
