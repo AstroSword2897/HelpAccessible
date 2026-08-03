@@ -7,11 +7,13 @@ import {
   mockSnapshotsForChild,
   nextTargetLevel,
   storageKeyForChild,
+  type LevelUpEvent,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
 import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
 import { HelpEnergyMeter } from "@/components/learn-and-play/HelpEnergyMeter";
 import { TrialCanvas } from "@/components/learn-and-play/TrialCanvas";
+import { LevelUpModal } from "@/components/learn-and-play/LevelUpModal";
 import { useHelpEnergy } from "@/hooks/learn-and-play/useHelpEnergy";
 import { completeActivityTrial } from "@/services/learn-and-play/completeActivityTrial";
 import { useActiveChild } from "@/hooks/use-active-child";
@@ -31,6 +33,7 @@ export default function ActivityPlay() {
   const { activeChildId } = useActiveChild();
   const help = useHelpEnergy();
   const [stars, setStars] = useState(0);
+  const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -122,6 +125,7 @@ export default function ActivityPlay() {
               });
               if (completed.steppedDown) help.stepDown();
               setStars(completed.starsTotal);
+              if (completed.levelUp) setLevelUp(completed.levelUp);
             } catch (e) {
               setError(e instanceof Error ? e.message : "Trial failed");
             } finally {
@@ -141,6 +145,18 @@ export default function ActivityPlay() {
           </button>
         </div>
       </ThemeEngine>
+      {levelUp ? (
+        <LevelUpModal
+          fromLevel={levelUp.fromLevel}
+          toLevel={levelUp.toLevel}
+          powerName="Tell Others What I Need"
+          starsBonus={levelUp.starsToAward}
+          onCollect={() => {
+            setLevelUp(null);
+            setLocation(`/play/domain/${domainId}`);
+          }}
+        />
+      ) : null}
     </PlayLayout>
   );
 }
