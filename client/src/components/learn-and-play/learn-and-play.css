@@ -1,3 +1,5 @@
+/* StarJar styles — intentionally unimported on PR1; PlayLayout (PR2) imports this file. */
+
 .lap-star-jar {
   display: flex;
   flex-direction: column;
