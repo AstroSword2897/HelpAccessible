@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import {
+  defaultThemeFromInterests,
   isDomainId,
   isSubdomainId,
   mockSnapshotsForChild,
@@ -8,6 +9,7 @@ import {
   storageKeyForChild,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
+import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
 import { HelpEnergyMeter } from "@/components/learn-and-play/HelpEnergyMeter";
 import { TrialCanvas } from "@/components/learn-and-play/TrialCanvas";
 import { useHelpEnergy } from "@/hooks/learn-and-play/useHelpEnergy";
@@ -63,6 +65,13 @@ export default function ActivityPlay() {
     return snapshots.find((s) => s.subdomainId === subdomainId) ?? null;
   }, [snapshots, subdomainId]);
 
+  const theme = useMemo(() => {
+    const ia = snapshots
+      .filter((s) => s.domainId === "interests_affinities")
+      .map((s) => s.independentLevel);
+    return defaultThemeFromInterests(ia);
+  }, [snapshots]);
+
   if (!routeOk || !snap || !domainId || !subdomainId || !isDomainId(domainId) || !isSubdomainId(subdomainId)) {
     return (
       <PlayLayout>
@@ -87,49 +96,51 @@ export default function ActivityPlay() {
       <div className="my-3">
         <HelpEnergyMeter currentLevel={help.currentLevel} />
       </div>
-      <p className="mb-3 text-sm">Pick the matching card.</p>
-      <TrialCanvas
-        choices={[
-          { id: "a", label: "Train", correct: true },
-          { id: "b", label: "Cloud", correct: false },
-          { id: "c", label: "Chair", correct: false },
-        ]}
-        onComplete={async (result) => {
-          if (busy) return;
-          setBusy(true);
-          setError(null);
-          try {
-            const completed = await completeActivityTrial({
-              childId: activeChildId!,
-              domainId,
-              subdomainId,
-              plannedLevel: planned,
-              independentLevel: snap.independentLevel,
-              helpLevel: help.currentLevel,
-              promptStepCount: help.promptStepCount,
-              themeId: "default",
-              choice: result,
-            });
-            if (completed.steppedDown) help.stepDown();
-            setStars(completed.starsTotal);
-          } catch (e) {
-            setError(e instanceof Error ? e.message : "Trial failed");
-          } finally {
-            setBusy(false);
-          }
-        }}
-      />
-      <div className="mt-3 flex gap-2">
-        <button
-          type="button"
-          className="rounded border px-2 py-1 text-xs"
-          onClick={() => {
-            help.stepDown();
+      <ThemeEngine theme={theme}>
+        <p className="mb-3 text-sm">Pick the matching card. Theme: {theme}</p>
+        <TrialCanvas
+          choices={[
+            { id: "a", label: "Train", correct: true },
+            { id: "b", label: "Cloud", correct: false },
+            { id: "c", label: "Chair", correct: false },
+          ]}
+          onComplete={async (result) => {
+            if (busy) return;
+            setBusy(true);
+            setError(null);
+            try {
+              const completed = await completeActivityTrial({
+                childId: activeChildId!,
+                domainId,
+                subdomainId,
+                plannedLevel: planned,
+                independentLevel: snap.independentLevel,
+                helpLevel: help.currentLevel,
+                promptStepCount: help.promptStepCount,
+                themeId: theme,
+                choice: result,
+              });
+              if (completed.steppedDown) help.stepDown();
+              setStars(completed.starsTotal);
+            } catch (e) {
+              setError(e instanceof Error ? e.message : "Trial failed");
+            } finally {
+              setBusy(false);
+            }
           }}
-        >
-          Need a hint
-        </button>
-      </div>
+        />
+        <div className="mt-3 flex gap-2">
+          <button
+            type="button"
+            className="rounded border px-2 py-1 text-xs"
+            onClick={() => {
+              help.stepDown();
+            }}
+          >
+            Need a hint
+          </button>
+        </div>
+      </ThemeEngine>
     </PlayLayout>
   );
 }
