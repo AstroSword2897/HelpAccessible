@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { STAR_ECONOMY, calculateStars } from "./economy";
 import { HELP_BASE_STARS, HELP_LEVELS } from "./mapping";
-import { LAP_THEME_IDS } from "./interestThemeMap";
 
 describe("calculateStars", () => {
   it("covers help × didFade × isLevelUp grid", () => {
@@ -22,11 +21,12 @@ describe("calculateStars", () => {
     expect(calculateStars("VISUAL", true, true)).toBe(30);
   });
 
-  it("is theme-neutral (theme cannot alter scoring)", () => {
-    const expected = calculateStars("VERBAL", true, false);
-    for (const _theme of LAP_THEME_IDS) {
-      // Theme is intentionally not a calculateStars argument.
-      expect(calculateStars("VERBAL", true, false)).toBe(expected);
-    }
+  it("is theme-neutral (theme is not a scoring input)", () => {
+    // calculateStars(help, didFade, isLevelUp, config?) — no theme parameter.
+    expect(calculateStars.length).toBeLessThanOrEqual(4);
+    const a = calculateStars("VERBAL", true, false);
+    const b = calculateStars("VERBAL", true, false);
+    expect(a).toBe(b);
+    expect(a).toBe(HELP_BASE_STARS.VERBAL + STAR_ECONOMY.promptFadeBonus);
   });
 });
