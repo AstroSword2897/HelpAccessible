@@ -72,7 +72,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </nav>
         <div className="p-4 border-t space-y-2">
           <Link
-            href="/play"
+            href="/child?mode=games"
             className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-semibold shadow-sm hover:bg-primary/15 transition-all"
           >
             <Gamepad2 className="w-5 h-5" />
