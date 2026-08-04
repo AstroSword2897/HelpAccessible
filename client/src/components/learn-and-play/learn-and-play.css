@@ -37,11 +37,19 @@
   font-weight: 600;
 }
 
+.lap-domain-node__hit {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+  pointer-events: all;
+}
+
 .lap-domain-node__orb {
   fill: #334155;
   stroke: #94a3b8;
   stroke-width: 2;
   cursor: pointer;
+  pointer-events: none;
 }
 
 .lap-domain-node--growing .lap-domain-node__orb {
@@ -77,4 +85,36 @@
   display: flex;
   gap: 0.5rem;
   margin-bottom: 0.5rem;
+}
+
+.lap-help-meter {
+  display: flex;
+  gap: 0.35rem;
+  align-items: stretch;
+}
+
+.lap-help-meter__segment {
+  flex: 1;
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  opacity: 0.45;
+}
+
+.lap-help-meter__segment--active {
+  opacity: 1;
+  outline: 2px solid #fbbf24;
+}
+
+.lap-ability-node--locked {
+  opacity: 0.55;
+}
+
+.lap-ability-node--current {
+  outline: 2px solid #38bdf8;
 }

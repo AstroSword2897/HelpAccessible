@@ -37,7 +37,14 @@ export function DomainNode({
       role="button"
       tabIndex={0}
       aria-label={`${label}, ${rankLabel}, ${status}`}
-      onClick={() => onSelect(domainId)}
+      onPointerDown={(e) => {
+        // Keep map pan from capturing this gesture.
+        e.stopPropagation();
+      }}
+      onClick={(e) => {
+        e.stopPropagation();
+        onSelect(domainId);
+      }}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
@@ -45,6 +52,8 @@ export function DomainNode({
         }
       }}
     >
+      {/* Invisible hit pad — glow/filter is not part of the painted hit target. */}
+      <circle r={48} className="lap-domain-node__hit" />
       <circle r={36} className="lap-domain-node__orb" />
       <text textAnchor="middle" dy="-4" className="lap-domain-node__label">
         {label}

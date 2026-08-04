@@ -25,6 +25,19 @@ const ORBIT_RADIUS = 160;
 const MAP_CENTER = MAP_SIZE / 2;
 const MIN_SCALE = 0.6;
 const MAX_SCALE = 2;
+/** Ignore jitter so taps on empty space don't steal clicks; real pans still feel immediate. */
+const PAN_THRESHOLD_PX = 6;
+
+type DragState = {
+  pointerId: number;
+  pointerX: number;
+  pointerY: number;
+  panX: number;
+  panY: number;
+  unitX: number;
+  unitY: number;
+  active: boolean;
+};
 
 export const DEFAULT_DOMAIN_VIEW = {
   rankLevel: 1 as ComplexityLevel,
@@ -32,13 +45,16 @@ export const DEFAULT_DOMAIN_VIEW = {
   status: "growing" as DomainNodeStatus,
 };
 
+function isDomainNodeTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof Element)) return false;
+  return Boolean(target.closest(".lap-domain-node"));
+}
+
 export function GalaxyMap({ domains, onSelect }: GalaxyMapProps) {
   const [scale, setScale] = useState(1);
   /** Pan in viewBox units (same space as node coordinates). */
   const [pan, setPan] = useState({ x: 0, y: 0 });
-  const drag = useRef<{ pointerX: number; pointerY: number; panX: number; panY: number } | null>(
-    null,
-  );
+  const drag = useRef<DragState | null>(null);
 
   const byId = useMemo(() => new Map(domains.map((d) => [d.domainId, d])), [domains]);
 
@@ -77,38 +93,49 @@ export function GalaxyMap({ domains, onSelect }: GalaxyMapProps) {
       <svg
         viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`}
         className="lap-galaxy-map__svg"
-        role="img"
+        role="group"
         aria-label="My World skill galaxies"
         onPointerDown={(e) => {
+          // Domain nodes own the gesture so clicks navigate instead of panning.
+          if (isDomainNodeTarget(e.target)) return;
           const svg = e.currentTarget;
           const rect = svg.getBoundingClientRect();
           const unitX = MAP_SIZE / Math.max(1, rect.width);
           const unitY = MAP_SIZE / Math.max(1, rect.height);
           drag.current = {
+            pointerId: e.pointerId,
             pointerX: e.clientX * unitX,
             pointerY: e.clientY * unitY,
             panX: pan.x,
             panY: pan.y,
+            unitX,
+            unitY,
+            active: false,
           };
           svg.setPointerCapture(e.pointerId);
         }}
         onPointerMove={(e) => {
-          if (!drag.current) return;
-          const svg = e.currentTarget;
-          const rect = svg.getBoundingClientRect();
-          const unitX = MAP_SIZE / Math.max(1, rect.width);
-          const unitY = MAP_SIZE / Math.max(1, rect.height);
+          const state = drag.current;
+          if (!state || state.pointerId !== e.pointerId) return;
+          const dxPx = (e.clientX * state.unitX - state.pointerX) / state.unitX;
+          const dyPx = (e.clientY * state.unitY - state.pointerY) / state.unitY;
+          if (!state.active) {
+            if (Math.hypot(dxPx, dyPx) < PAN_THRESHOLD_PX) return;
+            state.active = true;
+          }
           setPan({
-            x: drag.current.panX + (e.clientX * unitX - drag.current.pointerX),
-            y: drag.current.panY + (e.clientY * unitY - drag.current.pointerY),
+            x: state.panX + (e.clientX * state.unitX - state.pointerX),
+            y: state.panY + (e.clientY * state.unitY - state.pointerY),
           });
         }}
         onPointerUp={(e) => {
-          drag.current = null;
-          e.currentTarget.releasePointerCapture(e.pointerId);
+          if (drag.current?.pointerId === e.pointerId) drag.current = null;
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) {
+            e.currentTarget.releasePointerCapture(e.pointerId);
+          }
         }}
-        onPointerCancel={() => {
-          drag.current = null;
+        onPointerCancel={(e) => {
+          if (drag.current?.pointerId === e.pointerId) drag.current = null;
         }}
       >
         <defs>
