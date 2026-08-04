@@ -80,6 +80,8 @@ export type { IndexResult, IndexStatus, ScoringConfig } from "./scoring";
 export { LAP_ANALYTICS_EVENTS, isLapAnalyticsEvent } from "./analytics";
 export type { LapAnalyticsEvent } from "./analytics";
 
+export { defaultThemeFromInterests, LAP_THEME_IDS } from "./interestThemeMap";
+export type { LapThemeId } from "./interestThemeMap";
 
 export { mockSnapshotsForChild } from "./fixtures/mockSnapshots";
 export { demoGameOnlyTrial, asComplexityLevel } from "./fixtures/demoTrials";
