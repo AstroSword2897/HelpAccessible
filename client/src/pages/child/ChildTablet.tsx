@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { AnimatePresence } from "framer-motion";
 import { Gamepad2, MessageSquare, ArrowLeft, Star } from "lucide-react";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
@@ -14,9 +14,7 @@ import { useChildSafetySignal } from "@/hooks/use-child-safety-signal";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { AvatarPicker } from "@/components/child/AvatarPicker";
 import {
-  COMMUNICATION_CARD_COPY,
   normalizeCommunicationBoard,
-  orderIntentsForAssessment,
 } from "@shared/communicationBoard";
 import {
   getAacBoard,
@@ -26,33 +24,33 @@ import {
   type AacHotspot,
 } from "@shared/communicationBoards";
 import { speakCommunicationPhrase, speakBrowserText, warmVoiceService } from "@/lib/voiceTts";
-import { activeBoardStorageKey, GAME_CHALLENGES } from "./tablet/constants";
+import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
 import { TalkModePanel } from "./tablet/TalkModePanel";
 import { LearnModePanel } from "./tablet/LearnModePanel";
 import { PlayModePanel } from "./tablet/PlayModePanel";
-import type {
-  CommunicationIntent,
-  GameFeedback,
-  PromptFeedback,
-  TabletMode,
-} from "./tablet/types";
+import type { PromptFeedback, TabletMode } from "./tablet/types";
+import { DOMAINS, type DomainId } from "@shared/learn-and-play";
+
+function initialTabletModeFromSearch(search: string): TabletMode {
+  const mode = new URLSearchParams(search).get("mode");
+  if (mode === "games" || mode === "play") return "games";
+  if (mode === "prompts" || mode === "learn") return "prompts";
+  if (mode === "communicate" || mode === "talk") return "communicate";
+  return "communicate";
+}
 
 export default function ChildTablet() {
   const reduceMotion = usePrefersReducedMotion();
+  const search = useSearch();
   const [liveMessage, setLiveMessage] = useState("");
-  const [activeMode, setActiveMode] = useState<TabletMode>("communicate");
+  const [activeMode, setActiveMode] = useState<TabletMode>(() => initialTabletModeFromSearch(search));
   const [pendingModeSwitch, setPendingModeSwitch] = useState<TabletMode | null>(null);
   const [lessonIndex, setLessonIndex] = useState(0);
   const [lessonFeedback, setLessonFeedback] = useState<PromptFeedback | null>(null);
   const [lessonStartedAt, setLessonStartedAt] = useState<number | null>(null);
   const [lessonActive, setLessonActive] = useState(false);
-  const [gameIndex, setGameIndex] = useState(0);
-  const [gameScore, setGameScore] = useState(0);
-  const [gameFeedback, setGameFeedback] = useState<GameFeedback | null>(null);
-  const [gameStartedAt, setGameStartedAt] = useState<number | null>(null);
-  const [gameActive, setGameActive] = useState(false);
   const [activeBoardId, setActiveBoardId] = useState(DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities");
   const [boardPageIndex, setBoardPageIndex] = useState(0);
   const [messageBuffer, setMessageBuffer] = useState("");
@@ -105,10 +103,6 @@ export default function ChildTablet() {
     setMessageBuffer("");
   }, [activeBoardId]);
 
-  const orderedIntents = useMemo(
-    () => orderIntentsForAssessment(domainScores),
-    [domainScores],
-  );
   const configuredTtsMode = board.voice?.ttsMode ?? "off";
   const voiceTtsMode = configuredTtsMode === "off" ? "browser" : configuredTtsMode;
   const voiceDefaultTone = board.voice?.defaultTone ?? "neutral";
@@ -122,18 +116,6 @@ export default function ChildTablet() {
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
   const visibleModes = uiContract?.visibleModes ?? (profile?.interfaceType === "simple" ? ["communicate", "games"] : ["communicate", "prompts", "games"]);
-
-  const communicationCards = useMemo(() => {
-    return orderedIntents.map((intent) => {
-      const copy = COMMUNICATION_CARD_COPY[intent];
-      return {
-        intent,
-        label: copy.defaultLabel,
-        message: copy.message,
-        details: copy.details,
-      };
-    });
-  }, [orderedIntents]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -149,14 +131,20 @@ export default function ChildTablet() {
   }, [prompts, effectiveComplexity, domainScores]);
 
   const activePrompt = lessonPrompts[lessonIndex];
-  const roundCount = Math.min(GAME_CHALLENGES.length, Math.max(2, effectiveComplexity));
-  const activeGameChallenges = GAME_CHALLENGES.slice(0, roundCount);
-  const activeGameChallenge = activeGameChallenges[gameIndex];
 
   useEffect(() => {
     if (visibleModes.includes(activeMode)) return;
     setActiveMode((visibleModes[0] as TabletMode) ?? "communicate");
   }, [activeMode, visibleModes]);
+
+  useEffect(() => {
+    const mode = new URLSearchParams(search).get("mode");
+    if (!mode) return;
+    const next = initialTabletModeFromSearch(search);
+    if (next === activeMode) return;
+    if (!visibleModes.includes(next)) return;
+    setActiveMode(next);
+  }, [search, visibleModes, activeMode]);
 
   async function emitAdaptiveEvent(
     event:
@@ -449,74 +437,12 @@ export default function ChildTablet() {
     await createLog("prompt_started", `Next prompt: ${nextPrompt.promptText}`);
   }
 
-  async function startGame() {
-    if (!allowedActions.has("startGames")) return;
-    setGameActive(true);
-    setGameIndex(0);
-    setGameScore(0);
-    setGameFeedback(null);
-    setGameStartedAt(Date.now());
-    tabletEvents.enqueue("game_started", { rounds: roundCount });
-    await createLog("game_started", `Started recognition game with ${roundCount} rounds`);
-    await emitAdaptiveEvent({
-      eventType: "GAME_STARTED",
-      payload: {},
-    });
-    announce("Game started");
-  }
-
-  async function submitGameAnswer(selectedIntent: CommunicationIntent) {
-    if (!activeGameChallenge || gameFeedback) return;
-
-    const isCorrect = selectedIntent === activeGameChallenge.correctIntent;
-    const responseTimeMs = gameStartedAt ? Date.now() - gameStartedAt : undefined;
-
-    setGameFeedback({ isCorrect, selectedIntent });
-    if (isCorrect) setGameScore((current) => current + 1);
-
-    tabletEvents.enqueue("game_completed", {
-      prompt: activeGameChallenge.prompt,
-      selectedIntent,
-      expectedIntent: activeGameChallenge.correctIntent,
-      isCorrect,
-      responseTimeMs: responseTimeMs ?? null,
-    });
-    await createLog("game_response", `${activeGameChallenge.prompt} -> ${selectedIntent}`, {
-      isCorrect,
-      responseTimeMs,
-    });
-    await emitAdaptiveEvent({
-      eventType: "GAME_COMPLETED",
-      payload: { correct: isCorrect, responseTimeMs },
-    });
-
-    notify(
-      isCorrect ? "Correct choice" : "Keep practicing",
-      isCorrect
-        ? "That button matches the situation."
-        : `The best match was ${activeGameChallenge.label}.`,
-    );
-  }
-
-  async function advanceGame() {
-    const nextIndex = gameIndex + 1;
-    if (nextIndex >= activeGameChallenges.length) {
-      const finalScore = gameScore + (gameFeedback?.isCorrect ? 1 : 0);
-      setGameActive(false);
-      setGameFeedback(null);
-      setGameStartedAt(null);
-      tabletEvents.enqueue("game_completed", { finalScore, total: activeGameChallenges.length });
-      await createLog(
-        "game_completed",
-        `Finished recognition game with score ${finalScore}/${activeGameChallenges.length}`,
-      );
-      notify("Game complete", `Score: ${finalScore}/${activeGameChallenges.length}`);
-      return;
-    }
-
-    setGameIndex(nextIndex);
-    setGameFeedback(null);
-    setGameStartedAt(Date.now());
+  function handleGalaxyDomainSelect(domainId: DomainId) {
+    const label = DOMAINS[domainId].label;
+    tabletEvents.enqueue("game_started", { surface: "galaxy", domainId, label });
+    void createLog("game_started", `Galaxy domain selected: ${label}`);
+    void emitAdaptiveEvent({ eventType: "GAME_STARTED", payload: {} });
+    announce(label);
   }
 
   if (activeChildId == null) {
@@ -605,7 +531,7 @@ export default function ChildTablet() {
               icon={<Gamepad2 className="w-8 h-8" />}
               label="Play"
               color={
-                hasAssessment && allowedActions.has("startGames")
+                allowedActions.has("startGames")
                   ? "bg-secondary text-secondary-foreground"
                   : "bg-slate-400 text-white"
               }
@@ -716,22 +642,14 @@ export default function ChildTablet() {
             />
           )}
 
-          {activeMode === "games" && (
+          {activeMode === "games" && childId != null && (
             <PlayModePanel
               reduceMotion={reduceMotion}
-              hasAssessment={hasAssessment}
-              gameActive={gameActive}
-              activeGameChallenge={activeGameChallenge}
-              activeGameChallenges={activeGameChallenges}
-              gameIndex={gameIndex}
-              gameScore={gameScore}
-              gameFeedback={gameFeedback}
-              communicationCards={communicationCards}
-              isBusy={isBusy}
+              childId={childId}
               canStartGames={allowedActions.has("startGames")}
-              onStartGame={() => void startGame()}
-              onSubmitAnswer={(intent) => void submitGameAnswer(intent)}
-              onAdvance={() => void advanceGame()}
+              domainScores={domainScores ?? null}
+              profileComplexity={profile?.complexityLevel ?? null}
+              onDomainSelect={handleGalaxyDomainSelect}
             />
           )}
         </AnimatePresence>
