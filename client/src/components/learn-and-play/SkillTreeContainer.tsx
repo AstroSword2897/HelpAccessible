@@ -18,7 +18,8 @@ interface SkillTreeContainerProps {
   domainId: DomainId;
   subdomains: SkillTreeSubdomain[];
   focusedSubdomainId: SubdomainId | null;
-  onFocus: (id: SubdomainId) => void;
+  focusedLevel: ComplexityLevel | null;
+  onFocus: (id: SubdomainId, level: ComplexityLevel) => void;
   onLaunch: (id: SubdomainId) => void;
 }
 
@@ -38,6 +39,7 @@ export function SkillTreeContainer({
   domainId,
   subdomains,
   focusedSubdomainId,
+  focusedLevel,
   onFocus,
   onLaunch,
 }: SkillTreeContainerProps) {
@@ -55,9 +57,11 @@ export function SkillTreeContainer({
             </svg>
             {COMPLEXITY_LEVELS.map((level) => {
               const state = nodeState(level, sub.independentLevel);
-              const current =
-                state === "current" &&
-                (focusedSubdomainId == null || focusedSubdomainId === sub.subdomainId);
+              const selected =
+                focusedSubdomainId === sub.subdomainId &&
+                (focusedLevel == null
+                  ? state === "current"
+                  : focusedLevel === level);
               return (
                 <AbilityNode
                   key={`${sub.subdomainId}-${level}`}
@@ -65,8 +69,8 @@ export function SkillTreeContainer({
                   level={level}
                   state={state}
                   title={`L${level}`}
-                  selected={focusedSubdomainId === sub.subdomainId && current}
-                  onSelect={() => onFocus(sub.subdomainId)}
+                  selected={selected}
+                  onSelect={() => onFocus(sub.subdomainId, level)}
                   onLaunch={state === "current" ? () => onLaunch(sub.subdomainId) : undefined}
                 />
               );

@@ -31,8 +31,8 @@ export function PlayModePanel({
 
   function handleSelect(domainId: DomainId) {
     onDomainSelect?.(domainId);
-    // Stay on tablet Play; domain query is a bookmark for the next PR's domain view.
-    setLocation(`/child?mode=games&domain=${domainId}`);
+    // Open DomainPlay skill tree (PR3).
+    setLocation(`/play/domain/${domainId}`);
   }
 
   return (

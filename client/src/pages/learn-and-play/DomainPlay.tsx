@@ -58,10 +58,13 @@ export default function DomainPlay() {
   }, [domainId, snaps]);
 
   const [focusId, setFocusId] = useState<SubdomainId | null>(null);
+  const [focusLevel, setFocusLevel] = useState<ComplexityLevel | null>(null);
   const focused = subdomainViews.find((s) => s.subdomainId === focusId) ?? subdomainViews[0];
-  const planned = focused
+  const safeTarget = focused
     ? nextTargetLevel(focused.independentLevel, focused.supportedLevel)
     : (1 as ComplexityLevel);
+  /** Selected ability level, or the safe next growth target when none chosen yet. */
+  const planned = focusLevel ?? safeTarget;
   const mismatch = focused ? isMismatch(planned, focused.independentLevel) : false;
   const projection = focused
     ? projectGameState({
@@ -77,7 +80,7 @@ export default function DomainPlay() {
 
   return (
     <PlayLayout currentStars={readStars(activeChildId)} nextMilestone={150}>
-      <Link href="/play" className="text-sm underline">
+      <Link href="/child?mode=games" className="text-sm underline">
         ← My World
       </Link>
       <h1 className="mt-2 text-2xl font-semibold">{DOMAINS[domainId].label}</h1>
@@ -86,7 +89,11 @@ export default function DomainPlay() {
         domainId={domainId}
         subdomains={subdomainViews}
         focusedSubdomainId={focused?.subdomainId ?? null}
-        onFocus={(id) => setFocusId(id)}
+        focusedLevel={focusLevel}
+        onFocus={(id, level) => {
+          setFocusId(id);
+          setFocusLevel(level);
+        }}
         onLaunch={(id) => setLocation(`/play/domain/${domainId}/activity/${id}`)}
       />
       {focused && projection ? (
