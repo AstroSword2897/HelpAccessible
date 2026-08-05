@@ -20,9 +20,14 @@ import hashlib
 import os
 import struct
 import tempfile
+import threading
+import time
+from collections.abc import Callable
 from contextlib import suppress
+from functools import partial
+from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any
+from typing import Any, TypeVar
 
 import numpy as np
 import soundfile as sf
@@ -31,13 +36,19 @@ import torchaudio
 from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
-app = FastAPI(title="AuXel Voice TTS", version="0.2.1")
+from metrics import metrics
+
+SERVICE_VERSION = "0.3.0"
+app = FastAPI(title="AuXel Voice TTS", version=SERVICE_VERSION)
 
 STREAM_MAGIC = b"AUX1"
 MAX_STREAM_SENTENCES = 24
 
 _tts = None
 _device_name: str = "cpu"
+_model_load_lock = threading.Lock()
+_model_operation_lock = threading.Lock()
+_Result = TypeVar("_Result")
 
 
 def _mps_available() -> bool:
@@ -81,6 +92,46 @@ def _load_audio_soundfile(audiopath: str, sampling_rate: int) -> torch.Tensor:
     return audio
 
 
+def _start_request(endpoint: str) -> float:
+    metrics.request_started(endpoint)
+    return time.perf_counter()
+
+
+def _finish_request(endpoint: str, outcome: str, status_code: int, started_at: float) -> None:
+    metrics.request_finished(
+        endpoint=endpoint,
+        outcome=outcome,
+        status_code=status_code,
+        duration_seconds=time.perf_counter() - started_at,
+    )
+
+
+def _run_model_operation(
+    operation: str,
+    mode: str,
+    callback: Callable[[], _Result],
+) -> tuple[_Result, float]:
+    """Serialize access to Coqui's model and record queue + execution time."""
+    queued_at = time.perf_counter()
+    with _model_operation_lock:
+        started_at = time.perf_counter()
+        outcome = "success"
+        try:
+            return callback(), time.perf_counter() - started_at
+        except Exception:
+            outcome = "error"
+            raise
+        finally:
+            finished_at = time.perf_counter()
+            metrics.record_model_operation(
+                operation=operation,
+                mode=mode,
+                outcome=outcome,
+                duration_seconds=finished_at - started_at,
+                queue_wait_seconds=started_at - queued_at,
+            )
+
+
 def _patch_xtts_audio_loader() -> None:
     """Newer torchaudio routes load() through TorchCodec; patch Coqui to use soundfile instead."""
     import TTS.tts.models.xtts as xtts_mod
@@ -112,9 +163,21 @@ def _ensure_wav_path(src_path: str, suffix: str) -> str:
 
 def get_tts():
     global _tts, _device_name
-    if _tts is None:
+    if _tts is not None:
+        return _tts
+
+    with _model_load_lock:
+        if _tts is not None:
+            return _tts
+
+        started_at = time.perf_counter()
+        outcome = "success"
+        model = os.environ.get(
+            "XTTS_MODEL",
+            "tts_models/multilingual/multi-dataset/xtts_v2",
+        )
         try:
-            # PyTorch 2.6+ defaults torch.load(weights_only=True), which breaks Coqui XTTS checkpoints.
+            # Coqui XTTS checkpoints require weights_only=False on newer PyTorch.
             _orig_load = torch.load
 
             def _load_compat(*args, **kwargs):
@@ -130,17 +193,30 @@ def get_tts():
             # Helpful on Apple Silicon when an op lacks an MPS kernel.
             os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
 
-            model = os.environ.get(
-                "XTTS_MODEL",
-                "tts_models/multilingual/multi-dataset/xtts_v2",
-            )
             device = resolve_device()
             _device_name = device
             # Load on CPU first; Coqui `gpu=True` only moves to CUDA.
             _tts = TTS(model_name=model, progress_bar=False, gpu=False)
             if device != "cpu":
                 _tts.to(device)
+            try:
+                engine_version = version("TTS")
+            except PackageNotFoundError:
+                engine_version = "unknown"
+            parameter_count = sum(
+                parameter.numel() for parameter in _tts.synthesizer.tts_model.parameters()
+            )
+            metrics.set_model_loaded(
+                model=model,
+                device=device,
+                loaded=True,
+                engine_version=engine_version,
+                parameter_count=parameter_count,
+            )
         except Exception as e:
+            outcome = "error"
+            _tts = None
+            metrics.set_model_loaded(model=model, device=_device_name, loaded=False)
             raise HTTPException(
                 status_code=503,
                 detail=(
@@ -149,6 +225,10 @@ def get_tts():
                     "On Apple Silicon use the default VOICE_DEVICE=auto (MPS)."
                 ),
             ) from e
+        finally:
+            duration = time.perf_counter() - started_at
+            metrics.model_loads_total.labels(outcome=outcome).inc()
+            metrics.model_load_duration_seconds.labels(outcome=outcome).observe(duration)
     return _tts
 
 
@@ -228,11 +308,17 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
                 blob = torch.load(path, map_location=device)
             gpt = blob["gpt"].to(device)
             spk = blob["spk"].to(device)
+            metrics.embedding_cache_total.labels(cache="reference", result="hit").inc()
             return gpt, spk
         except Exception:
-            pass
+            metrics.embedding_cache_total.labels(cache="reference", result="error").inc()
 
-    gpt, spk = model.get_conditioning_latents(audio_path=wav_path)
+    metrics.embedding_cache_total.labels(cache="reference", result="miss").inc()
+    (gpt, spk), _ = _run_model_operation(
+        "conditioning",
+        "reference",
+        lambda: model.get_conditioning_latents(audio_path=wav_path),
+    )
 
     if _embed_cache_enabled():
         with suppress(OSError):
@@ -250,14 +336,17 @@ def _enrollment_cache_path(enrollment_id: str) -> Path:
 def _load_enrollment(enrollment_id: str, device):
     path = _enrollment_cache_path(enrollment_id)
     if not path.is_file():
+        metrics.embedding_cache_total.labels(cache="enrollment", result="miss").inc()
         return None, None
     try:
         try:
             blob = torch.load(path, map_location=device, weights_only=True)
         except TypeError:
             blob = torch.load(path, map_location=device)
+        metrics.embedding_cache_total.labels(cache="enrollment", result="hit").inc()
         return blob["gpt"].to(device), blob["spk"].to(device)
     except Exception:
+        metrics.embedding_cache_total.labels(cache="enrollment", result="error").inc()
         return None, None
 
 
@@ -271,6 +360,13 @@ def _wav_bytes_from_numpy(tts, wav_arr) -> bytes:
     finally:
         with suppress(OSError):
             os.unlink(out_path)
+
+
+def _audio_duration_seconds(tts, wav_arr) -> float:
+    sample_rate = getattr(tts.synthesizer, "output_sample_rate", None)
+    if not sample_rate:
+        sample_rate = 24_000
+    return max(0.0, float(len(wav_arr)) / float(sample_rate))
 
 
 def _unlink_quiet(path: str) -> None:
@@ -289,21 +385,35 @@ def _synthesize_xtts(
     speaker_hash: str | None = None,
     gpt_lat=None,
     spk_emb=None,
+    request_started_at: float | None = None,
 ):
     model = tts.synthesizer.tts_model
     if gpt_lat is None or spk_emb is None:
         if spk_path is None or speaker_hash is None:
-            raise ValueError("Either (spk_path, speaker_hash) or (gpt_lat, spk_emb) must be provided")
+            raise ValueError(
+                "Either (spk_path, speaker_hash) or (gpt_lat, spk_emb) must be provided"
+            )
         gpt_lat, spk_emb = _load_or_compute_latents(tts, model, spk_path, speaker_hash)
 
     if not stream_sentences:
-        out = model.inference(
-            text.strip(),
-            lang,
-            gpt_lat,
-            spk_emb,
-            enable_text_splitting=True,
-            **infer_kw,
+        out, inference_seconds = _run_model_operation(
+            "synthesis",
+            "buffered",
+            lambda: model.inference(
+                text.strip(),
+                lang,
+                gpt_lat,
+                spk_emb,
+                enable_text_splitting=True,
+                **infer_kw,
+            ),
+        )
+        audio_seconds = _audio_duration_seconds(tts, out["wav"])
+        metrics.record_generated_audio(
+            mode="buffered",
+            input_characters=len(text.strip()),
+            audio_seconds=audio_seconds,
+            inference_seconds=inference_seconds,
         )
         return _wav_bytes_from_numpy(tts, out["wav"])
 
@@ -314,20 +424,61 @@ def _synthesize_xtts(
 
     def gen():
         yield STREAM_MAGIC
-        for sen in sens:
-            out = model.inference(
-                sen,
-                lang,
-                gpt_lat,
-                spk_emb,
-                enable_text_splitting=False,
-                **infer_kw,
+        for index, sentence in enumerate(sens):
+            out, inference_seconds = _run_model_operation(
+                "synthesis",
+                "stream",
+                partial(
+                    model.inference,
+                    sentence,
+                    lang,
+                    gpt_lat,
+                    spk_emb,
+                    enable_text_splitting=False,
+                    **infer_kw,
+                ),
+            )
+            audio_seconds = _audio_duration_seconds(tts, out["wav"])
+            metrics.record_generated_audio(
+                mode="stream",
+                input_characters=len(sentence),
+                audio_seconds=audio_seconds,
+                inference_seconds=inference_seconds,
             )
             chunk = _wav_bytes_from_numpy(tts, out["wav"])
+            if index == 0 and request_started_at is not None:
+                metrics.time_to_first_audio_seconds.labels(mode="stream").observe(
+                    time.perf_counter() - request_started_at
+                )
+            metrics.stream_chunks_total.inc()
             yield struct.pack(">I", len(chunk))
             yield chunk
 
     return gen
+
+
+def _update_device_metrics() -> None:
+    if _device_name == "cuda" and torch.cuda.is_available():
+        metrics.device_memory_bytes.labels(device="cuda", kind="allocated").set(
+            torch.cuda.memory_allocated()
+        )
+        metrics.device_memory_bytes.labels(device="cuda", kind="reserved").set(
+            torch.cuda.memory_reserved()
+        )
+    elif _device_name == "mps" and _mps_available():
+        metrics.device_memory_bytes.labels(device="mps", kind="allocated").set(
+            torch.mps.current_allocated_memory()
+        )
+        metrics.device_memory_bytes.labels(device="mps", kind="driver").set(
+            torch.mps.driver_allocated_memory()
+        )
+
+
+@app.get("/metrics")
+def metrics_endpoint() -> Response:
+    _update_device_metrics()
+    metrics.update_process_metrics()
+    return Response(content=metrics.render(), media_type=metrics.content_type())
 
 
 @app.get("/health")
@@ -340,7 +491,7 @@ def health():
     return {
         "ok": True,
         "service": "auxel-voice",
-        "version": "0.2.1",
+        "version": SERVICE_VERSION,
         "device": device,
         "cuda": device == "cuda",
         "mps": device == "mps",
