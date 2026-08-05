@@ -140,13 +140,13 @@ def _patch_xtts_audio_loader() -> None:
 
 
 def _ensure_wav_path(src_path: str, suffix: str) -> str:
-    """Return a WAV path Coqui can load via soundfile. Converts when needed if librosa can decode."""
+    """Return a WAV path that Coqui can load through soundfile."""
     if suffix.lower() == ".wav":
         return src_path
     try:
         import librosa
 
-        y, sr = librosa.load(src_path, sr=22050, mono=True)
+        y, _ = librosa.load(src_path, sr=22050, mono=True)
     except Exception as e:
         raise HTTPException(
             status_code=400,

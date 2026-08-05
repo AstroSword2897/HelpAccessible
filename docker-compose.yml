@@ -8,8 +8,42 @@
 #   docker compose --profile app build app
 #   docker compose --profile app up -d app
 # Requires DATABASE_URL + PUBLIC_APP_URL=https://… in `.env` (see .env.example).
+# Voice worker image (optional, CPU by default):
+#   docker compose --profile voice build voice
+#   docker compose --profile voice up -d voice prometheus grafana
 
 services:
+  voice:
+    profiles: ["voice"]
+    build:
+      context: .
+      dockerfile: voice-service/Dockerfile
+    container_name: auxel-voice
+    environment:
+      VOICE_DEVICE: ${VOICE_DEVICE:-cpu}
+      XTTS_MODEL: ${XTTS_MODEL:-tts_models/multilingual/multi-dataset/xtts_v2}
+      TTS_LANGUAGE: ${TTS_LANGUAGE:-en}
+      VOICE_EMBED_CACHE: ${VOICE_EMBED_CACHE:-1}
+      VOICE_EMBED_CACHE_DIR: /var/lib/auxel-voice/embeddings
+      COQUI_TOS_AGREED: "1"
+    volumes:
+      - auxel_voice_cache:/var/lib/auxel-voice
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4)",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    restart: unless-stopped
+
   app:
     profiles: ["app"]
     build:
@@ -96,6 +130,8 @@ services:
   prometheus:
     image: prom/prometheus:v2.55.1
     container_name: auxel-prometheus
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - ./deploy/observability/prometheus-rules.yml:/etc/prometheus/prometheus-rules.yml:ro
@@ -164,6 +200,7 @@ services:
     restart: unless-stopped
 
 volumes:
+  auxel_voice_cache:
   auxel_redis_data:
   auxel_caddy_data:
   auxel_caddy_config:

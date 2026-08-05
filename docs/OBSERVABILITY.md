@@ -86,6 +86,10 @@ Observability and Redis publish to **`127.0.0.1` only** (not the LAN). Caddy `80
 | `crisis.outcomes` | counter | Labeled `trigger_type` + `outcome` (`fired` \| `suppressed` \| `none`) |
 | `adaptive.snapshot_conflict_count` | counter | Adaptive unique/conflict failures |
 
+Voice worker metrics use the `voice_tts_` prefix and are scraped directly from the Python service. They include request/inference latency, model-operation outcomes and queue wait, cold-load state, time-to-first-audio, real-time factor, generated audio, cache outcomes, active requests, and accelerator memory. No voice text or user/enrollment identifiers are labels.
+
+The local Prometheus job scrapes `host.docker.internal:8080`. That address reaches a host-launched worker and also reaches the optional Compose voice service through its loopback-published port, so the targets page stays meaningful in either development mode.
+
 Spans: `outbox.relay.tick`; `crisis.evaluate` + stages `load` / `pattern_threshold` / `neglect` / `persist`; auto HTTP/Express/`pg`/`ioredis`/runtime/pino.
 
 Prometheus scrape namespace prefix from the collector exporter is typically `auxel_` (e.g. `auxel_outbox_queue_depth`).
@@ -98,6 +102,7 @@ Under **AuXel** folder:
 - **AuXel Outbox / Events** — queue depth, stuck, publish rates, **Redis publisher client (outbox relay)** panel (scoped description; Phase 6 consumer lag called out)
 - **AuXel Crisis** — evaluations / fired / suppressed / outcomes by trigger
 - **AuXel Runtime** — memory / event loop (from runtime instrumentation when present)
+- **AuXel Voice Service** — worker health, model/inference statistics, streaming latency, cache effectiveness, throughput, and resource use
 
 Local login: `admin` / `admin` — **dev only**.
 
@@ -106,6 +111,8 @@ Local login: `admin` / `admin` — **dev only**.
 Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/prometheus-rules.yml); Alertmanager receiver is a local **null** sink.
 
 Notable: **`RedisPublisherUnreachable`** — annotations state this is the **outbox publisher client**, not “Redis cluster down.”
+
+Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, and model-operation failures. The checked-in thresholds are production starting points; tune them against the deployed GPU class and phrase-length distribution.
 
 HTTP / span-metric alert expressions may need tuning after first live scrape (OTEL HTTP metric names vary by instrumentation version).
 

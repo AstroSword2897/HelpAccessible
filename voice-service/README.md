@@ -58,6 +58,17 @@ uvicorn main:app --host 0.0.0.0 --port 8080
 
 First run may **download multi‑GB models** — ensure disk and network.
 
+## Container runtime
+
+The optional Compose profile builds a one-worker production-shaped image, persists model/embedding artifacts, and lets Prometheus scrape the worker over the private Compose network:
+
+```bash
+docker compose --profile voice build voice
+docker compose --profile voice up -d voice prometheus grafana alertmanager
+```
+
+If the Node app also runs in Compose, set `VOICE_TTS_SERVICE_URL=http://voice:8080`. The checked-in image defaults to CPU because accelerator runtimes are host-specific. For production GPU deployment, build on the matching NVIDIA CUDA/PyTorch base, set `VOICE_DEVICE=cuda`, retain one worker per GPU/model, and apply memory/CPU/GPU limits in the deployment platform.
+
 ## Environment
 
 | Variable | Default | Purpose |
@@ -67,6 +78,9 @@ First run may **download multi‑GB models** — ensure disk and network.
 | `VOICE_DEVICE` | `auto` | `auto` (CUDA → MPS → CPU), or force `cuda` / `mps` / `cpu` |
 | `VOICE_EMBED_CACHE` | `1` | Set `0` to disable on-disk speaker latent cache |
 | `VOICE_EMBED_CACHE_DIR` | `cache/embeddings` | Cache directory (under `voice-service/`) |
+| `VOICE_BIND_HOST` | `127.0.0.1` | Uvicorn bind address used by the start script |
+| `VOICE_PORT` | `8080` | Uvicorn port used by the start script |
+| `VOICE_SKIP_INSTALL` | `0` | Set `1` only in an immutable image to skip the startup dependency check |
 | `PYTORCH_ENABLE_MPS_FALLBACK` | `1` (via start script) | On Apple Silicon, fall back to CPU for unsupported ops |
 
 ### Apple Silicon (M3 Pro)
@@ -88,9 +102,56 @@ curl -s http://127.0.0.1:8080/health
 
 ## Health
 
-`GET /health` — returns `{ ok, cuda }` so you can verify GPU visibility from inside the container/VM.
+`GET /health` — reports reachability, selected device, service version, and whether the model is loaded. It does not cold-load the model.
+
+`GET /metrics` — Prometheus exposition endpoint. It never includes input text, speaker filenames, child IDs, or enrollment IDs. The provisioned **AuXel Voice Service** Grafana dashboard covers:
+
+- request rate, outcomes, active work, and end-to-end p50/p95/p99 latency;
+- model load, conditioning, synthesis, and inference-queue latency;
+- streaming time-to-first-audio and completed/cancelled streams;
+- generated audio, input character volume, chunks, and real-time factor;
+- reference/enrollment cache hit ratios;
+- process CPU/RSS and CUDA/MPS memory when available.
+
+## Manual observability test
+
+Start the worker in terminal 1. The script now repairs an incomplete existing venv instead of assuming it is usable:
+
+```bash
+./scripts/start-voice-service.sh
+```
+
+In terminal 2, verify the lightweight endpoints before downloading/loading XTTS:
+
+```bash
+curl -fsS http://127.0.0.1:8080/health | python3 -m json.tool
+curl -fsS http://127.0.0.1:8080/metrics | grep '^voice_tts_model_loaded'
+```
+
+Start the local observability stack, then check the Prometheus target and dashboard:
+
+```bash
+docker compose up -d prometheus grafana alertmanager
+open http://127.0.0.1:9090/targets
+open http://127.0.0.1:3001/d/auxel-voice/auxel-voice-service
+```
+
+The `voice-service` Prometheus target must be **UP**. On Linux, a host process bound to `127.0.0.1` may not be reachable from Docker; bind it to an explicitly firewalled interface with `VOICE_BIND_HOST=0.0.0.0` or deploy the worker and Prometheus on a private service network.
+
+To test a real synthesis without the app proxy, use a consented, non-sensitive WAV reference:
+
+```bash
+curl -fS -o /tmp/auxel-test.wav \
+  -F 'text=Hello, this is a voice observability test.' \
+  -F 'speaker_wav=@/absolute/path/to/reference.wav;type=audio/wav' \
+  http://127.0.0.1:8080/synthesize
+```
+
+Then refresh Grafana. **Requests / min**, **Request p95**, **Model loaded**, model-operation latency, audio volume, and real-time factor should populate. A second request with the same WAV should increase the `reference` embedding-cache hit ratio.
 
 ## Production notes
 
 - Run behind TLS; do not expose without auth — the main app’s `/api/voice/speak` already requires a session.
+- Keep `/metrics` on the private monitoring network; it is intentionally unauthenticated for Prometheus scraping.
+- Run one Uvicorn worker per loaded model/accelerator. The process serializes model operations to protect Coqui state and exposes queue wait so capacity pressure is visible.
 - Scale with multiple GPU workers and a queue (Redis, etc.) per [docs/VOICE_COQUI_STACK.md](../docs/VOICE_COQUI_STACK.md).
