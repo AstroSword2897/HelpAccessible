@@ -1,19 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import {
+  buildQuestMetadata,
   defaultThemeFromInterests,
   isDomainId,
   isSubdomainId,
   mockSnapshotsForChild,
   nextTargetLevel,
+  resolveActivityDefinition,
   storageKeyForChild,
-  type LevelUpEvent,
+  type GrowthEvent,
+  type LapThemeId,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
 import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
-import { HelpEnergyMeter } from "@/components/learn-and-play/HelpEnergyMeter";
-import { TrialCanvas } from "@/components/learn-and-play/TrialCanvas";
-import { LevelUpModal } from "@/components/learn-and-play/LevelUpModal";
+import { QuestController } from "@/components/learn-and-play/QuestController";
 import { useHelpEnergy } from "@/hooks/learn-and-play/useHelpEnergy";
 import { completeActivityTrial } from "@/services/learn-and-play/completeActivityTrial";
 import { useActiveChild } from "@/hooks/use-active-child";
@@ -27,13 +28,17 @@ function readStars(childId: number): number {
   }
 }
 
+/**
+ * Route shell: load CCF context → quest + activity definition → QuestController.
+ * Does not hardcode trial choices or quest copy.
+ */
 export default function ActivityPlay() {
   const params = useParams<{ domainId: string; subdomainId: string }>();
   const [, setLocation] = useLocation();
   const { activeChildId } = useActiveChild();
   const help = useHelpEnergy();
   const [stars, setStars] = useState(0);
-  const [levelUp, setLevelUp] = useState<LevelUpEvent | null>(null);
+  const [lastGrowth, setLastGrowth] = useState<GrowthEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -68,22 +73,45 @@ export default function ActivityPlay() {
     return snapshots.find((s) => s.subdomainId === subdomainId) ?? null;
   }, [snapshots, subdomainId]);
 
-  const theme = useMemo(() => {
+  const theme = useMemo((): LapThemeId => {
     const ia = snapshots
       .filter((s) => s.domainId === "interests_affinities")
       .map((s) => s.independentLevel);
     return defaultThemeFromInterests(ia);
   }, [snapshots]);
 
-  if (!routeOk || !snap || !domainId || !subdomainId || !isDomainId(domainId) || !isSubdomainId(subdomainId)) {
+  const planned = snap ? nextTargetLevel(snap.independentLevel, snap.supportedLevel) : null;
+
+  const quest = useMemo(() => {
+    if (!routeOk || !planned || !domainId || !subdomainId) return null;
+    if (!isDomainId(domainId) || !isSubdomainId(subdomainId)) return null;
+    return buildQuestMetadata({
+      domainId,
+      subdomainId,
+      plannedLevel: planned,
+      helpLevel: help.currentLevel,
+      themeId: theme,
+    });
+  }, [routeOk, planned, domainId, subdomainId, help.currentLevel, theme]);
+
+  const activity = useMemo(() => {
+    if (!routeOk || !planned || !domainId || !subdomainId) return null;
+    if (!isDomainId(domainId) || !isSubdomainId(subdomainId)) return null;
+    return resolveActivityDefinition({
+      domainId,
+      subdomainId,
+      level: planned,
+      themeId: theme,
+    });
+  }, [routeOk, planned, domainId, subdomainId, theme]);
+
+  if (!routeOk || !snap || !quest || !activity || !planned || !domainId || !subdomainId) {
     return (
       <PlayLayout>
-        <p className="text-sm text-slate-300">Loading activity…</p>
+        <p className="text-sm text-slate-300">Loading quest…</p>
       </PlayLayout>
     );
   }
-
-  const planned = nextTargetLevel(snap.independentLevel, snap.supportedLevel);
 
   return (
     <PlayLayout currentStars={stars} nextMilestone={150}>
@@ -94,21 +122,25 @@ export default function ActivityPlay() {
       >
         ← Back to path
       </button>
-      <h1 className="mt-2 text-xl font-semibold">Activity</h1>
-      {error ? <p className="text-rose-300">{error}</p> : null}
-      <div className="my-3">
-        <HelpEnergyMeter currentLevel={help.currentLevel} />
-      </div>
       <ThemeEngine theme={theme}>
-        <p className="mb-3 text-sm">Pick the matching card. Theme: {theme}</p>
-        <TrialCanvas
-          choices={[
-            { id: "a", label: "Train", correct: true },
-            { id: "b", label: "Cloud", correct: false },
-            { id: "c", label: "Chair", correct: false },
-          ]}
-          onComplete={async (result) => {
-            if (busy) return;
+        <QuestController
+          quest={quest}
+          activity={activity}
+          helpLevel={help.currentLevel}
+          busy={busy}
+          error={error}
+          lastGrowth={lastGrowth}
+          onNeedHint={() => help.stepDown()}
+          onDismissReward={() => {
+            setLastGrowth(null);
+            setLocation(`/play/domain/${domainId}`);
+          }}
+          onCollectLevelUp={() => {
+            setLastGrowth(null);
+            setLocation(`/play/domain/${domainId}`);
+          }}
+          onTrialComplete={async (result) => {
+            if (busy || lastGrowth) return;
             setBusy(true);
             setError(null);
             try {
@@ -125,7 +157,7 @@ export default function ActivityPlay() {
               });
               if (completed.steppedDown) help.stepDown();
               setStars(completed.starsTotal);
-              if (completed.levelUp) setLevelUp(completed.levelUp);
+              setLastGrowth(completed);
             } catch (e) {
               setError(e instanceof Error ? e.message : "Trial failed");
             } finally {
@@ -133,30 +165,7 @@ export default function ActivityPlay() {
             }
           }}
         />
-        <div className="mt-3 flex gap-2">
-          <button
-            type="button"
-            className="rounded border px-2 py-1 text-xs"
-            onClick={() => {
-              help.stepDown();
-            }}
-          >
-            Need a hint
-          </button>
-        </div>
       </ThemeEngine>
-      {levelUp ? (
-        <LevelUpModal
-          fromLevel={levelUp.fromLevel}
-          toLevel={levelUp.toLevel}
-          powerName="Tell Others What I Need"
-          starsBonus={levelUp.starsToAward}
-          onCollect={() => {
-            setLevelUp(null);
-            setLocation(`/play/domain/${domainId}`);
-          }}
-        />
-      ) : null}
     </PlayLayout>
   );
 }
