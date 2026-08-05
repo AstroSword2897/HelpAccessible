@@ -10,6 +10,7 @@ HTTP responses include `storageBackend: "memory"`. Trials and mismatch audits ar
 
 | Endpoint | Returns |
 |----------|---------|
+| `GET /api/learn-and-play/config` | Economy + scoring config + `storageBackend` (no clinical indices) |
 | `GET /api/learn-and-play/projection` | `GameStateProjection[]` + high-water ranks only |
 | `POST /api/learn-and-play/trials` | Accept/dedupe ack |
 
@@ -25,7 +26,8 @@ Learner clients must **never** call `GET /api/learn-and-play/telemetry` (403 for
 
 ## Consent
 
-- AI next-target suggestions: opt-in via `auxel_lap_ai_consent_v1:{userId}` (caregiver).
+- AI next-target suggestions: opt-in per child via `storageKeyForChild(childId, "ai_consent")` → `auxel_lap_v1:{childId}:ai_consent` (caregiver toggle).
+- Do **not** use a user-scoped key such as `auxel_lap_ai_consent_v1:{userId}` — shared devices must isolate consent by child.
 - Interest theme packs are cosmetic; they never enter `calculateStars`.
 
 ## Retention (TBD)
@@ -35,5 +37,5 @@ Learner clients must **never** call `GET /api/learn-and-play/telemetry` (403 for
 
 ## Shared devices
 
-- All local keys use `auxel_lap_v1:{childId}:*`.
-- Switching child clears session markers and reloads projection state.
+- All local keys (including AI consent) use `auxel_lap_v1:{childId}:*`.
+- Switching child clears session markers and reloads projection state; consent for child A must not apply to child B.

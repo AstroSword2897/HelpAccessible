@@ -287,3 +287,10 @@ export function __learnAndPlayMemoryStatsForTests() {
     overrideCount: mismatchOverrides.length,
   };
 }
+
+/** Clears in-memory trial/override stores between route tests. */
+export function __resetLearnAndPlayMemoryForTests() {
+  trialById.clear();
+  trialsByChild.clear();
+  mismatchOverrides.length = 0;
+}

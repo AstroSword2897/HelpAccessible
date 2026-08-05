@@ -3,7 +3,7 @@
  * verify session logs. Results are written to test-results/ via flowLogger.
  */
 import React from "react";
-import { describe, it, expect, beforeEach, afterAll } from "vitest";
+import { describe, it, expect, beforeEach, afterAll, vi } from "vitest";
 import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
@@ -11,6 +11,17 @@ import { http, HttpResponse } from "msw";
 import ChildTablet from "./ChildTablet";
 import { server } from "../../../../test/setup";
 import { clearFlowLogs, logFlowEvent, writeFlowSummary } from "../../../../test/lib/flowLogger";
+import { activeBoardStorageKey } from "./tablet/constants";
+
+const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/voiceTts", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/voiceTts")>("@/lib/voiceTts");
+  return {
+    ...actual,
+    speakCommunicationPhrase: (...args: unknown[]) => speakCommunicationPhrase(...args),
+    warmVoiceService: vi.fn(),
+  };
+});
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -29,13 +40,66 @@ const sessionLogRequests: { body: unknown; at: string }[] = [];
 /** Survives beforeEach clears — used for final summary */
 const allSessionLogRequests: { body: unknown; at: string; test: string }[] = [];
 
+function installTabletHandlers(opts?: { withAssessment?: boolean }) {
+  server.use(
+    http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
+    http.get("/api/skill-assessment", () =>
+      opts?.withAssessment
+        ? HttpResponse.json(
+            {
+              id: 1,
+              childId: 1,
+              domainScores: {
+                communication: 1,
+                social: 2,
+                adaptive: 3,
+                play: 3,
+              },
+              supportLevel: 2,
+              recommendedComplexity: 2,
+              freeResponseData: null,
+              aiSummary: null,
+              completedAt: new Date().toISOString(),
+            },
+            { status: 200 },
+          )
+        : HttpResponse.json(null, { status: 200 }),
+    ),
+    http.post("/api/tablet/events", async () =>
+      HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
+    ),
+    http.post("/api/session-logs", async ({ request }) => {
+      const body = await request.json();
+      const row = { body, at: new Date().toISOString() };
+      sessionLogRequests.push(row);
+      allSessionLogRequests.push({ ...row, test: "shared_handlers" });
+      const b = body as Record<string, unknown>;
+      return HttpResponse.json(
+        {
+          id: sessionLogRequests.length,
+          childId: b.childId,
+          eventType: b.eventType,
+          details: b.details,
+          isCorrect: b.isCorrect ?? null,
+          responseTimeMs: b.responseTimeMs ?? null,
+          createdAt: new Date().toISOString(),
+        },
+        { status: 201 },
+      );
+    }),
+  );
+}
+
 describe("ChildTablet user flows (functional)", () => {
   beforeEach(() => {
     clearFlowLogs();
     sessionLogRequests.length = 0;
+    speakCommunicationPhrase.mockReset();
+    speakCommunicationPhrase.mockResolvedValue(undefined);
     logFlowEvent({ phase: "setup", action: "reset MSW session log capture" });
     // Mode URL sync writes ?mode= into history; isolate tests from each other.
     window.history.replaceState(null, "", "/child");
+    localStorage.removeItem(activeBoardStorageKey(1));
   });
 
   afterAll(() => {
@@ -216,6 +280,109 @@ describe("ChildTablet user flows (functional)", () => {
     logFlowEvent({
       phase: "communicate",
       action: "communication grid visible with assessment",
+      outcome: "pass",
+    });
+  });
+
+  it("crisis safety signal runs before TTS and TTS throw does not block crisis", async () => {
+    let resolveCrisis!: (value: { message: string }) => void;
+    const crisisStarted = vi.fn();
+    const crisisPromise = new Promise<{ message: string }>((resolve) => {
+      resolveCrisis = resolve;
+    });
+
+    installTabletHandlers();
+    server.use(
+      http.post("/api/crisis/child-signal", async () => {
+        crisisStarted();
+        return HttpResponse.json(await crisisPromise, { status: 200 });
+      }),
+    );
+
+    localStorage.setItem(activeBoardStorageKey(1), "mental-health");
+    render(<ChildTablet />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
+        /My child/i,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /mental health/i }));
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /who & subjects/i })).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByRole("button", { name: /who & subjects/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /not safe/i })).toBeInTheDocument();
+    });
+
+    speakCommunicationPhrase.mockImplementation(
+      () =>
+        new Promise((_resolve, reject) => {
+          setTimeout(() => reject(new Error("tts boom")), 0);
+        }),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /not safe/i }));
+
+    await waitFor(() => expect(crisisStarted).toHaveBeenCalled());
+    expect(speakCommunicationPhrase).not.toHaveBeenCalled();
+
+    resolveCrisis({ message: "A grown-up has been notified." });
+
+    await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalled());
+    // TTS rejection must not surface as an unhandled failure after crisis completes.
+    await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalledTimes(1));
+
+    logFlowEvent({
+      phase: "crisis",
+      action: "crisis-before-TTS",
+      outcome: "pass",
+    });
+  });
+
+  it("Play then Talk updates mode query string", async () => {
+    installTabletHandlers({ withAssessment: true });
+    render(<ChildTablet />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
+        /My child/i,
+      );
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^play$/i }));
+    await waitFor(() => {
+      expect(window.location.search).toMatch(/mode=games/);
+    });
+
+    fireEvent.click(screen.getByRole("button", { name: /^talk$/i }));
+    await waitFor(() => {
+      expect(window.location.search).toMatch(/mode=talk/);
+    });
+
+    logFlowEvent({
+      phase: "modes",
+      action: "Play→Talk URL sync",
+      outcome: "pass",
+    });
+  });
+
+  it("refresh with mode=games keeps Play tab active", async () => {
+    installTabletHandlers({ withAssessment: true });
+    window.history.replaceState(null, "", "/child?mode=games");
+    render(<ChildTablet />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /^play$/i })).toHaveAttribute("aria-pressed", "true");
+    });
+    expect(window.location.search).toMatch(/mode=games/);
+
+    logFlowEvent({
+      phase: "modes",
+      action: "refresh mode=games persistence",
       outcome: "pass",
     });
   });

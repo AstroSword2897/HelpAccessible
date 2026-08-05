@@ -1,9 +1,16 @@
 import React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 
 vi.mock("@/components/layout/DashboardLayout", () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
+}));
+
+vi.mock("wouter", () => ({
+  Link: ({ children, href }: { children: React.ReactNode; href: string }) => (
+    <a href={href}>{children}</a>
+  ),
+  useLocation: () => ["/dashboard/learn-and-play", vi.fn()],
 }));
 
 const useActiveChildMock = vi.fn();
@@ -34,5 +41,14 @@ describe("CaregiverLearnPlay", () => {
     expect(screen.getByText(/Capability snapshot/i)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Allow AI next-target suggestions/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Why this recommendation/i })).toBeInTheDocument();
+  });
+
+  it("Why This drawer cites growth target from mission", () => {
+    useActiveChildMock.mockReturnValue({ activeChildId: 7 });
+    render(<CaregiverLearnPlay />);
+    fireEvent.click(screen.getByRole("button", { name: /Why this recommendation/i }));
+    expect(screen.getByText(/Suggested next level for/i)).toBeInTheDocument();
+    expect(screen.getByText(/one step above independence/i)).toBeInTheDocument();
+    expect(screen.getByText(/nextTargetLevel/i)).toBeInTheDocument();
   });
 });
