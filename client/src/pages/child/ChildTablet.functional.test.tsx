@@ -34,6 +34,8 @@ describe("ChildTablet user flows (functional)", () => {
     clearFlowLogs();
     sessionLogRequests.length = 0;
     logFlowEvent({ phase: "setup", action: "reset MSW session log capture" });
+    // Mode URL sync writes ?mode= into history; isolate tests from each other.
+    window.history.replaceState(null, "", "/child");
   });
 
   afterAll(() => {

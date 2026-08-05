@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence } from "framer-motion";
 import { Gamepad2, MessageSquare, ArrowLeft, Star } from "lucide-react";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
@@ -41,9 +41,19 @@ function initialTabletModeFromSearch(search: string): TabletMode {
   return "communicate";
 }
 
+function modeQueryForTabletMode(mode: TabletMode): string {
+  if (mode === "games") return "games";
+  if (mode === "prompts") return "learn";
+  return "talk";
+}
+
+const CRISIS_SIGNAL_COOLDOWN_MS = 5000;
+const PENDING_MODE_SWITCH_TTL_MS = 3000;
+
 export default function ChildTablet() {
   const reduceMotion = usePrefersReducedMotion();
   const search = useSearch();
+  const [, setLocation] = useLocation();
   const [liveMessage, setLiveMessage] = useState("");
   const [activeMode, setActiveMode] = useState<TabletMode>(() => initialTabletModeFromSearch(search));
   const [pendingModeSwitch, setPendingModeSwitch] = useState<TabletMode | null>(null);
@@ -62,6 +72,9 @@ export default function ChildTablet() {
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
   const serverFallbackNotified = useRef(false);
+  const crisisSignalInFlight = useRef(false);
+  const lastCrisisAtMs = useRef(0);
+  const pendingModeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pronunciationReview, setPronunciationReview] = useState<{
     displayText: string;
     g2pTokens: string[];
@@ -115,7 +128,17 @@ export default function ChildTablet() {
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
-  const visibleModes = uiContract?.visibleModes ?? (profile?.interfaceType === "simple" ? ["communicate", "games"] : ["communicate", "prompts", "games"]);
+  const effectiveVisibleModes = useMemo(() => {
+    const base =
+      uiContract?.visibleModes ??
+      (profile?.interfaceType === "simple"
+        ? (["communicate", "games"] as TabletMode[])
+        : (["communicate", "prompts", "games"] as TabletMode[]));
+    if (profile?.interfaceType === "simple") {
+      return base.filter((mode) => mode !== "prompts");
+    }
+    return base;
+  }, [uiContract?.visibleModes, profile?.interfaceType]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -133,18 +156,26 @@ export default function ChildTablet() {
   const activePrompt = lessonPrompts[lessonIndex];
 
   useEffect(() => {
-    if (visibleModes.includes(activeMode)) return;
-    setActiveMode((visibleModes[0] as TabletMode) ?? "communicate");
-  }, [activeMode, visibleModes]);
+    if (effectiveVisibleModes.includes(activeMode)) return;
+    setActiveMode((effectiveVisibleModes[0] as TabletMode) ?? "communicate");
+  }, [activeMode, effectiveVisibleModes]);
 
   useEffect(() => {
     const mode = new URLSearchParams(search).get("mode");
     if (!mode) return;
     const next = initialTabletModeFromSearch(search);
     if (next === activeMode) return;
-    if (!visibleModes.includes(next)) return;
+    if (!effectiveVisibleModes.includes(next)) return;
     setActiveMode(next);
-  }, [search, visibleModes, activeMode]);
+  }, [search, effectiveVisibleModes, activeMode]);
+
+  useEffect(() => {
+    return () => {
+      if (pendingModeSwitchTimer.current != null) {
+        clearTimeout(pendingModeSwitchTimer.current);
+      }
+    };
+  }, []);
 
   async function emitAdaptiveEvent(
     event:
@@ -220,36 +251,40 @@ export default function ChildTablet() {
   async function speakPhrase(text: string, uiActionId: string) {
     if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
     announce(`Speaking: ${text}`);
-    await speakCommunicationPhrase(text, voiceTtsMode, {
-      childId: childId ?? undefined,
-      uiActionId,
-      emotion: voiceDefaultTone,
-      onPrepared: (info) => {
-        if (
-          childId != null &&
-          (info.g2pTokens.length > 0 ||
-            info.displayText.trim().split(/\s+/).some((w) => w.length > 8))
-        ) {
-          setPronunciationReview({
-            displayText: info.displayText,
-            g2pTokens: info.g2pTokens,
+    try {
+      await speakCommunicationPhrase(text, voiceTtsMode, {
+        childId: childId ?? undefined,
+        uiActionId,
+        emotion: voiceDefaultTone,
+        onPrepared: (info) => {
+          if (
+            childId != null &&
+            (info.g2pTokens.length > 0 ||
+              info.displayText.trim().split(/\s+/).some((w) => w.length > 8))
+          ) {
+            setPronunciationReview({
+              displayText: info.displayText,
+              g2pTokens: info.g2pTokens,
+            });
+          }
+        },
+        onServerUnavailable: () => {
+          if (configuredTtsMode === "server" && !serverFallbackNotified.current) {
+            serverFallbackNotified.current = true;
+            toast({
+              title: "Using device voice",
+              description: "Cloned voice service is offline — falling back to browser speech.",
+              duration: 3500,
+            });
+          }
+          void speakBrowserText(text, { childId: childId ?? undefined }).catch(() => {
+            /* browser speech unsupported */
           });
-        }
-      },
-      onServerUnavailable: () => {
-        if (configuredTtsMode === "server" && !serverFallbackNotified.current) {
-          serverFallbackNotified.current = true;
-          toast({
-            title: "Using device voice",
-            description: "Cloned voice service is offline — falling back to browser speech.",
-            duration: 3500,
-          });
-        }
-        void speakBrowserText(text, { childId: childId ?? undefined }).catch(() => {
-          /* browser speech unsupported */
-        });
-      },
-    });
+        },
+      });
+    } catch {
+      /* TTS must never block communication or crisis escalation */
+    }
   }
 
   function handleBoardChange(nextBoardId: string) {
@@ -285,6 +320,45 @@ export default function ChildTablet() {
       setMessageBuffer((prev) => (prev ? `${prev} ${hotspot.speak}` : hotspot.speak));
     }
 
+    const isCrisisSafety =
+      hotspot.kind === "safety" && hotspot.routeTo === "crisis" && childId != null;
+
+    // Crisis escalation must never wait on TTS or adaptive telemetry.
+    if (isCrisisSafety) {
+      const now = Date.now();
+      if (crisisSignalInFlight.current || now - lastCrisisAtMs.current < CRISIS_SIGNAL_COOLDOWN_MS) {
+        notify("Help already alerted", "A grown-up was just notified. Help is on the way.");
+      } else {
+        crisisSignalInFlight.current = true;
+        lastCrisisAtMs.current = now;
+        try {
+          const result = await triggerChildSafetySignal({
+            childId,
+            boardId: activeBoard.id,
+            tileId: hotspot.tileId,
+          });
+          notify("Help is on the way", result.message ?? "A grown-up has been notified.");
+        } catch (err) {
+          notify("Could not send alert", err instanceof Error ? err.message : "Please try again.");
+        } finally {
+          crisisSignalInFlight.current = false;
+        }
+      }
+
+      void speakPhrase(hotspot.speak, "boardTileTap");
+      void emitAdaptiveEvent({
+        eventType: "COMMUNICATION_SUCCEEDED",
+        payload: { modality: "aac" },
+      });
+      if (hotspot.adaptiveSignal === "distress") {
+        void emitAdaptiveEvent({
+          eventType: "SENSORY_OVERLOAD_DETECTED",
+          payload: { channel: "visual", intensity: 0.7 },
+        });
+      }
+      return;
+    }
+
     await speakPhrase(hotspot.speak, "boardTileTap");
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
@@ -296,20 +370,6 @@ export default function ChildTablet() {
         eventType: "SENSORY_OVERLOAD_DETECTED",
         payload: { channel: "visual", intensity: 0.7 },
       });
-    }
-
-    if (hotspot.kind === "safety" && hotspot.routeTo === "crisis" && childId != null) {
-      try {
-        const result = await triggerChildSafetySignal({
-          childId,
-          boardId: activeBoard.id,
-          tileId: hotspot.tileId,
-        });
-        notify("Help is on the way", result.message ?? "A grown-up has been notified.");
-      } catch (err) {
-        notify("Could not send alert", err instanceof Error ? err.message : "Please try again.");
-      }
-      return;
     }
 
     if (activeBoard.layout !== "spell") {
@@ -340,9 +400,16 @@ export default function ChildTablet() {
 
   async function requestModeSwitch(nextMode: TabletMode) {
     if (nextMode === activeMode) return;
-    if (!visibleModes.includes(nextMode)) return;
+    if (!effectiveVisibleModes.includes(nextMode)) return;
     if (uiContract?.transitionGate && pendingModeSwitch !== nextMode) {
       setPendingModeSwitch(nextMode);
+      if (pendingModeSwitchTimer.current != null) {
+        clearTimeout(pendingModeSwitchTimer.current);
+      }
+      pendingModeSwitchTimer.current = setTimeout(() => {
+        setPendingModeSwitch(null);
+        pendingModeSwitchTimer.current = null;
+      }, PENDING_MODE_SWITCH_TTL_MS);
       toast({
         title: "Confirm switch",
         description: `Tap ${nextMode === "prompts" ? "Learn" : nextMode === "games" ? "Play" : "Talk"} again to switch modes.`,
@@ -350,8 +417,13 @@ export default function ChildTablet() {
       });
       return;
     }
+    if (pendingModeSwitchTimer.current != null) {
+      clearTimeout(pendingModeSwitchTimer.current);
+      pendingModeSwitchTimer.current = null;
+    }
     setPendingModeSwitch(null);
     setActiveMode(nextMode);
+    setLocation(`/child?mode=${modeQueryForTabletMode(nextMode)}`);
     tabletEvents.enqueue("mode_switch", { mode: nextMode });
     await emitAdaptiveEvent({
       eventType: "MODE_SWITCH_REQUESTED",
@@ -502,7 +574,7 @@ export default function ChildTablet() {
         </Link>
 
         <div className="flex gap-4">
-          {visibleModes.includes("communicate") && (
+          {effectiveVisibleModes.includes("communicate") && (
             <TabButton
               active={activeMode === "communicate"}
               onClick={() => void requestModeSwitch("communicate")}
@@ -511,7 +583,7 @@ export default function ChildTablet() {
               color="bg-primary text-primary-foreground"
             />
           )}
-          {visibleModes.includes("prompts") && profile?.interfaceType !== "simple" && (
+          {effectiveVisibleModes.includes("prompts") && (
             <TabButton
               active={activeMode === "prompts"}
               onClick={() => void requestModeSwitch("prompts")}
@@ -524,7 +596,7 @@ export default function ChildTablet() {
               }
             />
           )}
-          {visibleModes.includes("games") && (
+          {effectiveVisibleModes.includes("games") && (
             <TabButton
               active={activeMode === "games"}
               onClick={() => void requestModeSwitch("games")}
@@ -648,7 +720,7 @@ export default function ChildTablet() {
               childId={childId}
               canStartGames={allowedActions.has("startGames")}
               domainScores={domainScores ?? null}
-              profileComplexity={profile?.complexityLevel ?? null}
+              profileComplexity={effectiveComplexity}
               onDomainSelect={handleGalaxyDomainSelect}
             />
           )}
