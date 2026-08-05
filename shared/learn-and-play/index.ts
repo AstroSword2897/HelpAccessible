@@ -87,3 +87,24 @@ export { mockSnapshotsForChild } from "./fixtures/mockSnapshots";
 export { demoGameOnlyTrial, asComplexityLevel } from "./fixtures/demoTrials";
 
 export { storageKeyForChild } from "./storageKeys";
+
+export { buildQuestMetadata, unlockedAbilityName } from "./quest";
+export type { QuestMetadata } from "./quest";
+
+export { resolveActivityDefinition } from "./activityDefinition";
+export type { ActivityDefinition, ActivityOption } from "./activityDefinition";
+
+export {
+  formatLevelLabel,
+  buildRewardEvent,
+  buildCapabilityUpdate,
+  buildAchievement,
+  buildGrowthEvent,
+} from "./growthEvent";
+export type {
+  RewardEvent,
+  RewardEventType,
+  CapabilityUpdate,
+  Achievement,
+  GrowthEvent,
+} from "./growthEvent";

@@ -87,6 +87,72 @@
   margin-bottom: 0.5rem;
 }
 
+
+.lap-quest-header {
+  margin: 0.75rem 0 1rem;
+}
+
+.lap-quest-header__title {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+}
+
+.lap-quest-header__meta {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.75rem 0 0;
+}
+
+.lap-quest-header__meta dt {
+  margin: 0;
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
+.lap-quest-header__meta dd {
+  margin: 0.1rem 0 0;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.lap-reward-toast {
+  margin-top: 1rem;
+  border: 1px solid rgba(251, 191, 36, 0.45);
+  border-radius: 0.75rem;
+  background: rgba(15, 23, 42, 0.92);
+  padding: 1rem;
+}
+
+.lap-reward-toast__stars {
+  margin: 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #fbbf24;
+}
+
+.lap-reward-toast__reason,
+.lap-reward-toast__message,
+.lap-reward-toast__achievement {
+  margin: 0.35rem 0 0;
+  font-size: 0.9rem;
+}
+
+.lap-reward-toast__dismiss {
+  margin-top: 0.75rem;
+  border-radius: 0.5rem;
+  background: #f59e0b;
+  color: #0f172a;
+  font-weight: 600;
+  padding: 0.4rem 0.85rem;
+}
+
+.lap-trial-choice__image {
+  display: block;
+}
+
 .lap-help-meter {
   display: flex;
   gap: 0.35rem;

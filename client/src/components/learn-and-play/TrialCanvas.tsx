@@ -1,13 +1,9 @@
 import { useMemo, useState } from "react";
-
-export interface TrialChoice {
-  id: string;
-  label: string;
-  correct: boolean;
-}
+import type { ActivityOption } from "@shared/learn-and-play";
 
 interface TrialCanvasProps {
-  choices: TrialChoice[];
+  choices: ActivityOption[];
+  disabled?: boolean;
   onComplete: (result: {
     selectedOptionId: string;
     correct: boolean;
@@ -15,9 +11,13 @@ interface TrialCanvasProps {
   }) => void;
 }
 
-export function TrialCanvas({ choices, onComplete }: TrialCanvasProps) {
+/**
+ * Renders an ActivityDefinition choice interaction — does not invent options.
+ */
+export function TrialCanvas({ choices, disabled = false, onComplete }: TrialCanvasProps) {
   const startedAt = useMemo(() => Date.now(), []);
   const [locked, setLocked] = useState(false);
+  const inactive = locked || disabled;
 
   return (
     <div className="grid gap-3 sm:grid-cols-3" role="group" aria-label="Choose an answer">
@@ -25,10 +25,11 @@ export function TrialCanvas({ choices, onComplete }: TrialCanvasProps) {
         <button
           key={choice.id}
           type="button"
-          disabled={locked}
-          className="rounded-xl border border-slate-500 bg-slate-800 p-4 text-lg hover:bg-slate-700 disabled:opacity-50"
+          disabled={inactive}
+          className="lap-trial-choice rounded-xl border border-slate-500 bg-slate-800 p-4 text-lg hover:bg-slate-700 disabled:opacity-50"
+          aria-label={choice.audio ?? choice.label}
           onClick={() => {
-            if (locked) return;
+            if (inactive) return;
             setLocked(true);
             onComplete({
               selectedOptionId: choice.id,
@@ -37,6 +38,13 @@ export function TrialCanvas({ choices, onComplete }: TrialCanvasProps) {
             });
           }}
         >
+          {choice.image ? (
+            <img
+              src={choice.image}
+              alt=""
+              className="lap-trial-choice__image mb-2 mx-auto h-16 w-16 object-contain"
+            />
+          ) : null}
           {choice.label}
         </button>
       ))}
