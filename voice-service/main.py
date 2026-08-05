@@ -720,57 +720,63 @@ async def synthesize(
             _unlink_quiet(spk_path)
 
 
-@app.post("/synthesize/stream")
-async def synthesize_stream(
-    text: str = Form(..., min_length=1, max_length=500),
-    speaker_wav: UploadFile | None = File(None),
-    enrollment_id: str | None = Form(None),
-    speed: float | None = Form(None),
-    temperature: float | None = Form(None),
-    length_penalty: float | None = Form(None),
-    repetition_penalty: float | None = Form(None),
-    top_k: int | None = Form(None),
-    top_p: float | None = Form(None),
-    emotion: str | None = Form(None),
-):
-    lang = os.environ.get("TTS_LANGUAGE", "en")
-    infer_kw = build_inference_kwargs(
-        speed=speed,
-        temperature=temperature,
-        length_penalty=length_penalty,
-        repetition_penalty=repetition_penalty,
-        top_k=top_k,
-        top_p=top_p,
-        emotion=emotion,
+def _instrument_stream(source, endpoint: str, started_at: float, cleanup_paths: list[str]):
+    outcome = "success"
+    status_code = 200
+    try:
+        yield from source
+    except GeneratorExit:
+        outcome = "cancelled"
+        status_code = 499
+        raise
+    except Exception:
+        outcome = "error"
+        status_code = 500
+        raise
+    finally:
+        for path in cleanup_paths:
+            _unlink_quiet(path)
+        _finish_request(endpoint, outcome, status_code, started_at)
+
+
+def _build_single_wav_stream(tts, text: str, lang: str, spk_path: str, started_at: float):
+    out_fd, out_path = tempfile.mkstemp(suffix=".wav")
+    os.close(out_fd)
+    try:
+        _, inference_seconds = _run_model_operation(
+            "synthesis",
+            "stream",
+            lambda: tts.tts_to_file(
+                text=text,
+                speaker_wav=spk_path,
+                language=lang,
+                file_path=out_path,
+            ),
+        )
+        audio_seconds = float(sf.info(out_path).duration)
+        metrics.record_generated_audio(
+            mode="stream",
+            input_characters=len(text.strip()),
+            audio_seconds=audio_seconds,
+            inference_seconds=inference_seconds,
+        )
+        with open(out_path, "rb") as wav_file:
+            body = wav_file.read()
+    finally:
+        _unlink_quiet(out_path)
+
+    metrics.time_to_first_audio_seconds.labels(mode="stream").observe(
+        time.perf_counter() - started_at
     )
+    metrics.stream_chunks_total.inc()
+    return iter((STREAM_MAGIC, struct.pack(">I", len(body)), body))
 
-    tts = get_tts()
-    spk_path: str | None = None
 
-    if not is_xtts(tts):
-        if speaker_wav is None:
-            raise HTTPException(status_code=400, detail="speaker_wav required for non-XTTS models")
-        _, spk_path, _ = await _read_speaker_file(speaker_wav)
-        out_fd, out_path = tempfile.mkstemp(suffix=".wav")
-        os.close(out_fd)
-        try:
-            tts.tts_to_file(text=text, speaker_wav=spk_path, language=lang, file_path=out_path)
-            with open(out_path, "rb") as f:
-                body = f.read()
-
-            def single_wav():
-                yield STREAM_MAGIC
-                yield struct.pack(">I", len(body))
-                yield body
-
-            return StreamingResponse(single_wav(), media_type="application/octet-stream")
-        finally:
-            _unlink_quiet(out_path)
-            _unlink_quiet(spk_path)
-
+async def _resolve_xtts_speaker(tts, enrollment_id: str | None, speaker_wav: UploadFile | None):
     model = tts.synthesizer.tts_model
     device = next(model.parameters()).device
     gpt_lat, spk_emb = None, None
+    spk_path: str | None = None
     spk_hash: str | None = None
 
     if enrollment_id:
@@ -789,21 +795,84 @@ async def synthesize_stream(
             )
         _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
 
+    return gpt_lat, spk_emb, spk_path, spk_hash
+
+
+@app.post("/synthesize/stream")
+async def synthesize_stream(
+    text: str = Form(..., min_length=1, max_length=500),
+    speaker_wav: UploadFile | None = File(None),
+    enrollment_id: str | None = Form(None),
+    speed: float | None = Form(None),
+    temperature: float | None = Form(None),
+    length_penalty: float | None = Form(None),
+    repetition_penalty: float | None = Form(None),
+    top_k: int | None = Form(None),
+    top_p: float | None = Form(None),
+    emotion: str | None = Form(None),
+):
+    started_at = _start_request("synthesize_stream")
+    spk_path: str | None = None
+    handed_off = False
+
     try:
-        chunk_gen = _synthesize_xtts(
-            tts,
-            text,
-            lang,
-            infer_kw,
-            stream_sentences=True,
-            spk_path=spk_path,
-            speaker_hash=spk_hash,
-            gpt_lat=gpt_lat,
-            spk_emb=spk_emb,
+        lang = os.environ.get("TTS_LANGUAGE", "en")
+        infer_kw = build_inference_kwargs(
+            speed=speed,
+            temperature=temperature,
+            length_penalty=length_penalty,
+            repetition_penalty=repetition_penalty,
+            top_k=top_k,
+            top_p=top_p,
+            emotion=emotion,
         )
-        return StreamingResponse(chunk_gen(), media_type="application/octet-stream")
+        tts = get_tts()
+        if not is_xtts(tts):
+            if speaker_wav is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="speaker_wav required for non-XTTS models",
+                )
+            _, spk_path, _ = await _read_speaker_file(speaker_wav)
+            source = _build_single_wav_stream(tts, text, lang, spk_path, started_at)
+        else:
+            gpt_lat, spk_emb, spk_path, spk_hash = await _resolve_xtts_speaker(
+                tts,
+                enrollment_id,
+                speaker_wav,
+            )
+            chunk_gen = _synthesize_xtts(
+                tts,
+                text,
+                lang,
+                infer_kw,
+                stream_sentences=True,
+                spk_path=spk_path,
+                speaker_hash=spk_hash,
+                gpt_lat=gpt_lat,
+                spk_emb=spk_emb,
+                request_started_at=started_at,
+            )
+            source = chunk_gen()
+
+        cleanup_paths = [spk_path] if spk_path else []
+        response = StreamingResponse(
+            _instrument_stream(
+                source,
+                "synthesize_stream",
+                started_at,
+                cleanup_paths,
+            ),
+            media_type="application/octet-stream",
+        )
+        handed_off = True
+        return response
+    except HTTPException as exc:
+        _finish_request("synthesize_stream", "error", exc.status_code, started_at)
+        raise
+    except Exception:
+        _finish_request("synthesize_stream", "error", 500, started_at)
+        raise
     finally:
-        if spk_path:
+        if not handed_off and spk_path:
             _unlink_quiet(spk_path)
-
-
