@@ -101,3 +101,61 @@ groups:
         annotations:
           summary: OpenTelemetry collector export failures
           description: Collector failed to export spans or metrics to a backend.
+
+  - name: auxel.voice
+    rules:
+      - alert: VoiceServiceDown
+        expr: max(up{job="voice-service"}) == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Voice service is unreachable
+          description: Prometheus has been unable to scrape the voice worker for 2 minutes.
+
+      - alert: VoiceHighErrorRate
+        expr: |
+          sum(rate(voice_tts_requests_total{outcome="error"}[5m]))
+          /
+          clamp_min(sum(rate(voice_tts_requests_total[5m])), 1e-9) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice request error rate is elevated
+          description: More than 5% of completed voice requests have failed for 5 minutes.
+
+      - alert: VoiceSlowTimeToFirstAudio
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(voice_tts_time_to_first_audio_seconds_bucket[10m])) by (le)
+          ) > 5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice streaming startup is slow
+          description: Voice time-to-first-audio p95 has exceeded 5 seconds for 10 minutes.
+
+      - alert: VoiceInferenceSlowerThanRealtime
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(voice_tts_real_time_factor_bucket[10m])) by (le)
+          ) > 2
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice inference is slower than real time
+          description: Voice real-time-factor p95 has exceeded 2 for 15 minutes; check accelerator saturation and queueing.
+
+      - alert: VoiceModelOperationErrors
+        expr: sum(rate(voice_tts_inferences_total{outcome="error"}[5m])) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice model operations are failing
+          description: Conditioning or synthesis model operations have failed continuously for 5 minutes.

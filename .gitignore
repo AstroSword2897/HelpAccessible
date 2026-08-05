@@ -13,8 +13,8 @@ uploads/
 .venv/
 voice-service/.venv/
 .venv-voice/
-voice-service/__pycache__/
-voice-service/*.pyc
+voice-service/**/__pycache__/
+voice-service/**/*.pyc
 mlplatform/**/__pycache__/
 mlplatform/**/*.pyc
 .venv-mlplatform/
