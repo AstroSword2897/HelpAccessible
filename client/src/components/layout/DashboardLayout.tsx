@@ -20,7 +20,8 @@ interface DashboardLayoutProps {
   children: ReactNode;
 }
 
-function isNavActive(location: string, path: string): boolean {
+/** Exported for unit tests — nested Learn & Play routes must stay highlighted. */
+export function isNavActive(location: string, path: string): boolean {
   if (path === "/dashboard") return location === "/dashboard";
   return location === path || location.startsWith(`${path}/`);
 }

@@ -17,11 +17,9 @@ import { AiConsentToggle } from "@/components/learn-and-play/AiConsentToggle";
 import { WhyThisDrawer } from "@/components/learn-and-play/WhyThisDrawer";
 import { PreValidationDisclaimer } from "@/components/learn-and-play/PreValidationDisclaimer";
 import { useActiveChild } from "@/hooks/use-active-child";
-import { useAuth } from "@/hooks/use-auth";
 
 export default function CaregiverLearnPlay() {
   const { activeChildId } = useActiveChild();
-  const { user } = useAuth();
   const [, setLocation] = useLocation();
   const [whyOpen, setWhyOpen] = useState(false);
 
@@ -46,36 +44,60 @@ export default function CaregiverLearnPlay() {
     return { byMyself, withHelp, working };
   }, [snaps]);
 
-  const missions = DOMAIN_IDS.slice(0, 3).map((domainId) => {
-    const levels = snaps.filter((s) => s.domainId === domainId);
-    const ind =
-      levels.length > 0
-        ? rollupDomainIndependentLevel(levels.map((s) => s.independentLevel))
-        : (1 as ComplexityLevel);
-    const sup =
-      levels.length > 0
-        ? rollupDomainSupportedLevel(levels.map((s) => s.supportedLevel))
-        : ind;
-    const target = nextTargetLevel(ind, sup);
-    return {
-      domainId,
-      title: `${DOMAINS[domainId].label} mission`,
-      target: `${DOMAINS[domainId].label} (L${ind} → L${target})`,
-      steps: ["Warm up with a preferred interest", "Practice one short trial", "Celebrate independence"],
-      estimatedMinutes: 8,
-      interestHook: "trains / dinosaurs",
-    };
-  });
+  const missions = useMemo(() => {
+    return DOMAIN_IDS.slice(0, 3).map((domainId) => {
+      const levels = snaps.filter((s) => s.domainId === domainId);
+      const ind =
+        levels.length > 0
+          ? rollupDomainIndependentLevel(levels.map((s) => s.independentLevel))
+          : (1 as ComplexityLevel);
+      const sup =
+        levels.length > 0
+          ? rollupDomainSupportedLevel(levels.map((s) => s.supportedLevel))
+          : ind;
+      const target = nextTargetLevel(ind, sup);
+      return {
+        domainId,
+        ind,
+        target,
+        title: `${DOMAINS[domainId].label} mission`,
+        targetLabel: `${DOMAINS[domainId].label} (L${ind} → L${target})`,
+        steps: ["Warm up with a preferred interest", "Practice one short trial", "Celebrate independence"],
+        estimatedMinutes: 8,
+        interestHook: "trains / dinosaurs",
+      };
+    });
+  }, [snaps]);
 
+  const primaryMission = missions[0];
   const gr = computeGR(2, 3);
   const showBiggestWin = exceedsMdc(gr);
+
+  if (activeChildId == null) {
+    return (
+      <DashboardLayout>
+        <div className="mx-auto max-w-4xl space-y-4 p-4">
+          <h1 className="text-2xl font-semibold">Learn &amp; Play</h1>
+          <p className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+            Select an active child to view Learn &amp; Play missions and recommendations.
+          </p>
+        </div>
+      </DashboardLayout>
+    );
+  }
+
+  const whyConfidence =
+    primaryMission && primaryMission.target > primaryMission.ind ? 0.85 : 0.55;
+  const whyAiText = primaryMission
+    ? `Suggested next level for ${DOMAINS[primaryMission.domainId].label} is L${primaryMission.target} (one step above independence L${primaryMission.ind}, capped by support).`
+    : "Suggested next level is one step above independence, capped by support.";
 
   return (
     <DashboardLayout>
       <div className="mx-auto max-w-4xl space-y-6 p-4">
         <h1 className="text-2xl font-semibold">Learn &amp; Play</h1>
         <PreValidationDisclaimer />
-        {user?.id != null ? <AiConsentToggle userId={user.id} /> : null}
+        <AiConsentToggle childId={activeChildId} />
         <button type="button" className="text-sm text-sky-700 underline" onClick={() => setWhyOpen(true)}>
           Why this recommendation?
         </button>
@@ -114,7 +136,7 @@ export default function CaregiverLearnPlay() {
             <MissionCard
               key={m.domainId}
               title={m.title}
-              target={m.target}
+              target={m.targetLabel}
               steps={m.steps}
               estimatedMinutes={m.estimatedMinutes}
               interestHook={m.interestHook}
@@ -128,12 +150,16 @@ export default function CaregiverLearnPlay() {
         <WhyThisDrawer
           open={whyOpen}
           onClose={() => setWhyOpen(false)}
-          dataUsed={["independentLevel rollup (min)", "nextTargetLevel", "interest theme"]}
+          dataUsed={[
+            "independentLevel rollup (min)",
+            `nextTargetLevel → L${primaryMission?.target ?? "?"}`,
+            "interest theme",
+          ]}
           pattern="growth_step"
-          confidence={0.72}
+          confidence={whyConfidence}
           alternatives={["Stay at current level for fluency", "Practice with visual help"]}
-          rationaleId="lap-rationale-demo"
-          aiText="Suggested next level is one step above independence, capped by support."
+          rationaleId={`lap-rationale-${primaryMission?.domainId ?? "demo"}-L${primaryMission?.ind ?? 0}-L${primaryMission?.target ?? 0}`}
+          aiText={whyAiText}
         />
       </div>
     </DashboardLayout>

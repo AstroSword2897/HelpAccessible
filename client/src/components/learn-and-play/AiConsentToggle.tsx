@@ -2,11 +2,11 @@ import { useEffect, useState } from "react";
 import { storageKeyForChild } from "@shared/learn-and-play";
 
 interface AiConsentToggleProps {
-  userId: number;
+  childId: number;
 }
 
-export function AiConsentToggle({ userId }: AiConsentToggleProps) {
-  const key = `auxel_lap_ai_consent_v1:${userId}`;
+export function AiConsentToggle({ childId }: AiConsentToggleProps) {
+  const key = storageKeyForChild(childId, "ai_consent");
   const [enabled, setEnabled] = useState(false);
 
   useEffect(() => {
@@ -36,5 +36,3 @@ export function AiConsentToggle({ userId }: AiConsentToggleProps) {
     </label>
   );
 }
-
-void storageKeyForChild;
