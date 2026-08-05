@@ -503,14 +503,20 @@ def health():
 @app.post("/warmup")
 def warmup():
     """Load XTTS into memory (cold start can take tens of seconds on first call)."""
+    started_at = _start_request("warmup")
     try:
         tts = get_tts()
+        _finish_request("warmup", "success", 200, started_at)
         return {
             "ok": True,
             "model_loaded": tts is not None,
             "device": _device_name,
         }
+    except HTTPException as exc:
+        _finish_request("warmup", "error", exc.status_code, started_at)
+        raise
     except Exception as e:
+        _finish_request("warmup", "error", 503, started_at)
         raise HTTPException(status_code=503, detail=f"Warmup failed: {e}") from e
 
 
@@ -539,54 +545,74 @@ async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
 
 @app.post("/enroll")
 async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
-    if not speaker_wav:
-        raise HTTPException(status_code=400, detail="At least one speaker_wav file required")
-    if len(speaker_wav) > 12:
-        raise HTTPException(status_code=400, detail="Maximum 12 reference clips per enrollment")
-
-    tts = get_tts()
-    if not is_xtts(tts):
-        raise HTTPException(status_code=422, detail="Enrollment requires XTTS model")
-
-    model = tts.synthesizer.tts_model
-    device = next(model.parameters()).device
-
-    clip_hashes: list[str] = []
-    all_gpt: list = []
-    all_spk: list = []
-    tmp_paths: list[str] = []
-
+    started_at = _start_request("enroll")
     try:
+        if not speaker_wav:
+            raise HTTPException(status_code=400, detail="At least one speaker_wav file required")
+        if len(speaker_wav) > 12:
+            raise HTTPException(status_code=400, detail="Maximum 12 reference clips per enrollment")
+
+        tts = get_tts()
+        if not is_xtts(tts):
+            raise HTTPException(status_code=422, detail="Enrollment requires XTTS model")
+
+        model = tts.synthesizer.tts_model
+        device = next(model.parameters()).device
+
+        clip_hashes: list[str] = []
+        all_gpt: list = []
+        all_spk: list = []
+        tmp_paths: list[str] = []
+
         try:
-            for clip in speaker_wav:
-                _, path, h = await _read_speaker_file(clip)
-                tmp_paths.append(path)
-                clip_hashes.append(h)
-                gpt, spk = model.get_conditioning_latents(audio_path=path)
-                all_gpt.append(gpt.to(device))
-                all_spk.append(spk.to(device))
-        except HTTPException:
-            raise
-        except Exception as e:
-            raise HTTPException(
-                status_code=500,
-                detail=f"Enrollment failed while encoding voice samples: {e!s}",
-            ) from e
-    finally:
-        for p in tmp_paths:
-            with suppress(OSError):
-                os.unlink(p)
+            try:
+                for clip in speaker_wav:
+                    _, path, h = await _read_speaker_file(clip)
+                    tmp_paths.append(path)
+                    clip_hashes.append(h)
+                    (gpt, spk), _ = _run_model_operation(
+                        "conditioning",
+                        "enroll",
+                        partial(model.get_conditioning_latents, audio_path=path),
+                    )
+                    all_gpt.append(gpt.to(device))
+                    all_spk.append(spk.to(device))
+            except HTTPException:
+                raise
+            except Exception as e:
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Enrollment failed while encoding voice samples: {e!s}",
+                ) from e
+        finally:
+            for p in tmp_paths:
+                with suppress(OSError):
+                    os.unlink(p)
 
-    gpt_avg = torch.stack(all_gpt).mean(dim=0)
-    spk_avg = torch.stack(all_spk).mean(dim=0)
+        gpt_avg = torch.stack(all_gpt).mean(dim=0)
+        spk_avg = torch.stack(all_spk).mean(dim=0)
 
-    combined = "".join(sorted(clip_hashes))
-    enrollment_id = hashlib.sha256(combined.encode()).hexdigest()
+        combined = "".join(sorted(clip_hashes))
+        enrollment_id = hashlib.sha256(combined.encode()).hexdigest()
 
-    path = _enrollment_cache_path(enrollment_id)
-    torch.save({"gpt": gpt_avg.cpu(), "spk": spk_avg.cpu()}, path)
-
-    return JSONResponse({"enrollment_id": enrollment_id})
+        enrollment_path = _enrollment_cache_path(enrollment_id)
+        torch.save({"gpt": gpt_avg.cpu(), "spk": spk_avg.cpu()}, enrollment_path)
+        duration = time.perf_counter() - started_at
+        metrics.enrollment_duration_seconds.labels(outcome="success").observe(duration)
+        _finish_request("enroll", "success", 200, started_at)
+        return JSONResponse({"enrollment_id": enrollment_id})
+    except HTTPException as exc:
+        metrics.enrollment_duration_seconds.labels(outcome="error").observe(
+            time.perf_counter() - started_at
+        )
+        _finish_request("enroll", "error", exc.status_code, started_at)
+        raise
+    except Exception:
+        metrics.enrollment_duration_seconds.labels(outcome="error").observe(
+            time.perf_counter() - started_at
+        )
+        _finish_request("enroll", "error", 500, started_at)
+        raise
 
 
 @app.post("/synthesize")
@@ -602,21 +628,21 @@ async def synthesize(
     top_p: float | None = Form(None),
     emotion: str | None = Form(None),
 ):
-    lang = os.environ.get("TTS_LANGUAGE", "en")
-    infer_kw = build_inference_kwargs(
-        speed=speed,
-        temperature=temperature,
-        length_penalty=length_penalty,
-        repetition_penalty=repetition_penalty,
-        top_k=top_k,
-        top_p=top_p,
-        emotion=emotion,
-    )
-
-    tts = get_tts()
+    started_at = _start_request("synthesize")
     spk_path: str | None = None
 
     try:
+        lang = os.environ.get("TTS_LANGUAGE", "en")
+        infer_kw = build_inference_kwargs(
+            speed=speed,
+            temperature=temperature,
+            length_penalty=length_penalty,
+            repetition_penalty=repetition_penalty,
+            top_k=top_k,
+            top_p=top_p,
+            emotion=emotion,
+        )
+        tts = get_tts()
         if is_xtts(tts):
             model = tts.synthesizer.tts_model
             device = next(model.parameters()).device
@@ -650,6 +676,7 @@ async def synthesize(
                 gpt_lat=gpt_lat,
                 spk_emb=spk_emb,
             )
+            _finish_request("synthesize", "success", 200, started_at)
             return Response(content=wav_bytes, media_type="audio/wav")
 
         # Non-XTTS models
@@ -659,17 +686,35 @@ async def synthesize(
         out_fd, out_path = tempfile.mkstemp(suffix=".wav")
         os.close(out_fd)
         try:
-            tts.tts_to_file(
-                text=text,
-                speaker_wav=spk_path,
-                language=lang,
-                file_path=out_path,
+            _, inference_seconds = _run_model_operation(
+                "synthesis",
+                "buffered",
+                lambda: tts.tts_to_file(
+                    text=text,
+                    speaker_wav=spk_path,
+                    language=lang,
+                    file_path=out_path,
+                ),
+            )
+            audio_seconds = float(sf.info(out_path).duration)
+            metrics.record_generated_audio(
+                mode="buffered",
+                input_characters=len(text.strip()),
+                audio_seconds=audio_seconds,
+                inference_seconds=inference_seconds,
             )
             with open(out_path, "rb") as f:
                 wav_bytes = f.read()
         finally:
             _unlink_quiet(out_path)
+        _finish_request("synthesize", "success", 200, started_at)
         return Response(content=wav_bytes, media_type="audio/wav")
+    except HTTPException as exc:
+        _finish_request("synthesize", "error", exc.status_code, started_at)
+        raise
+    except Exception:
+        _finish_request("synthesize", "error", 500, started_at)
+        raise
     finally:
         if spk_path:
             _unlink_quiet(spk_path)
