@@ -1,0 +1,12 @@
+extends:
+  - spectral:oas
+
+rules:
+  operation-operationId: error
+  operation-tags: error
+  oas3-schema: error
+  openapi-tags: warn
+  info-contact: warn
+  operation-description: warn
+  # Error envelope must stay documented for all error responses.
+  operation-success-response: error
