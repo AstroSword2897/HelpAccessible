@@ -1,4 +1,4 @@
-/* StarJar styles — intentionally unimported on PR1; PlayLayout (PR2) imports this file. */
+/* Learner shell styles — imported by PlayLayout. */
 
 .lap-star-jar {
   display: flex;
@@ -37,3 +37,84 @@
   font-weight: 600;
 }
 
+.lap-domain-node__hit {
+  fill: transparent;
+  stroke: none;
+  cursor: pointer;
+  pointer-events: all;
+}
+
+.lap-domain-node__orb {
+  fill: #334155;
+  stroke: #94a3b8;
+  stroke-width: 2;
+  cursor: pointer;
+  pointer-events: none;
+}
+
+.lap-domain-node--growing .lap-domain-node__orb {
+  fill: #166534;
+  filter: drop-shadow(0 0 8px rgba(34, 197, 94, 0.55));
+}
+
+.lap-domain-node--active .lap-domain-node__orb {
+  fill: #1d4ed8;
+  filter: drop-shadow(0 0 12px rgba(59, 130, 246, 0.85));
+}
+
+.lap-domain-node--mastered .lap-domain-node__orb {
+  fill: #a16207;
+  stroke: #fbbf24;
+}
+
+.lap-domain-node__label,
+.lap-domain-node__rank {
+  fill: #f8fafc;
+  font-size: 9px;
+  pointer-events: none;
+}
+
+.lap-galaxy-map__svg {
+  width: 100%;
+  max-width: 640px;
+  touch-action: none;
+  border-radius: 1rem;
+}
+
+.lap-galaxy-map__controls {
+  display: flex;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.lap-help-meter {
+  display: flex;
+  gap: 0.35rem;
+  align-items: stretch;
+}
+
+.lap-help-meter__segment {
+  flex: 1;
+  min-height: 2.5rem;
+  border-radius: 0.5rem;
+  border: 1px solid #64748b;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.65rem;
+  opacity: 0.45;
+}
+
+.lap-help-meter__segment--active {
+  opacity: 1;
+  outline: 2px solid #fbbf24;
+}
+
+.lap-ability-node--locked {
+  opacity: 0.55;
+}
+
+.lap-ability-node--current {
+  outline: 2px solid #38bdf8;
+}
