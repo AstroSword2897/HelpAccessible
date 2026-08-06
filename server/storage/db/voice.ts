@@ -105,11 +105,30 @@ import {
 } from "../../events/outboxEnvelopes";
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import {
+  voiceSystemEventsShadow,
+  voiceUsageEventsShadow,
+} from "@shared/voiceSchema";
+import {
+  isVoiceSchemaDualWriteEnabled,
+  withVoiceShadow,
+} from "./voiceDualWrite";
 // Domain: voice (DatabaseStorage)
 export async function createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
   const database = requireDatabase();
-  const [row] = await database.insert(voiceUsageEvents).values(event).returning();
-  return row;
+  if (!isVoiceSchemaDualWriteEnabled()) {
+    const [row] = await database.insert(voiceUsageEvents).values(event).returning();
+    return row;
+  }
+
+  return database.transaction(async (tx) => {
+    const values = { ...event, createdAt: event.createdAt ?? new Date() };
+    const [row] = await tx.insert(voiceUsageEvents).values(values).returning();
+    await withVoiceShadow("voice_usage_events", "insert", async () => {
+      await tx.insert(voiceUsageEventsShadow).values(row);
+    });
+    return row;
+  });
 }
 
 export async function listVoiceUsageEvents(
@@ -139,8 +158,19 @@ export async function getVoiceUsageSummary(childId: number, sampleEnrolled: bool
 
 export async function createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent> {
   const database = requireDatabase();
-  const [row] = await database.insert(voiceSystemEvents).values(event).returning();
-  return row;
+  if (!isVoiceSchemaDualWriteEnabled()) {
+    const [row] = await database.insert(voiceSystemEvents).values(event).returning();
+    return row;
+  }
+
+  return database.transaction(async (tx) => {
+    const values = { ...event, createdAt: event.createdAt ?? new Date() };
+    const [row] = await tx.insert(voiceSystemEvents).values(values).returning();
+    await withVoiceShadow("voice_system_events", "insert", async () => {
+      await tx.insert(voiceSystemEventsShadow).values(row);
+    });
+    return row;
+  });
 }
 
 export async function getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
@@ -148,4 +178,3 @@ export async function getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
   const rows = await database.select().from(voiceSystemEvents);
   return summarizeVoiceSystemEvents(rows);
 }
-
