@@ -94,6 +94,32 @@ describe("VoiceServiceClient", () => {
     expect(result.contentType).toBe("application/octet-stream");
   });
 
+  it("merges extraHeaders into every request without disturbing caller headers", async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(jsonResponse({ ok: true, model_loaded: true, device: "mps" }))
+      .mockResolvedValueOnce(jsonResponse({ enrollment_id: "enrollment-1" }));
+    const client = new VoiceServiceClient("http://voice-api:8090", fetchMock, {
+      authorization: "Bearer service-token",
+    });
+
+    await client.warmup();
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "http://voice-api:8090/warmup",
+      expect.objectContaining({
+        method: "POST",
+        headers: { authorization: "Bearer service-token" },
+      }),
+    );
+
+    const clip = new Blob([new Uint8Array([1, 2, 3])], { type: "audio/wav" });
+    await client.enroll([{ audio: clip, filename: "reference.wav" }]);
+    const enrollInit = fetchMock.mock.calls[1]?.[1];
+    expect(enrollInit?.headers).toEqual({ authorization: "Bearer service-token" });
+    expect(enrollInit?.body).toBeInstanceOf(FormData);
+  });
+
   it("turns bounded upstream errors into typed failures", async () => {
     const fetchMock = vi
       .fn<typeof fetch>()
