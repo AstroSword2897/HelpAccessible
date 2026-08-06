@@ -121,6 +121,8 @@ Artifacts (gitignored):
 - `test-results/frontend-functional-flow.jsonl`
 - `test-results/frontend-functional-summary.json`
 
+- **`scripts/ci-no-lap-mock-imports.sh`** — CI guard: `mockSnapshotsForChild` only from allowlisted runtime files (`scripts/mock-import-allowlist.json`).
+
 ### Learn & Play E2E backlog (Playwright/Cypress — not implemented yet)
 
 1. Caregiver login → Learn & Play → consent → Why This  
