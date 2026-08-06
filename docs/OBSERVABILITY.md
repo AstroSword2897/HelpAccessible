@@ -90,6 +90,8 @@ Voice worker metrics use the `voice_tts_` prefix and are scraped directly from t
 
 The Node service exports `voice.dual_write_attempts`, `voice.object_dual_write_attempts`, and `voice.object_read_fallbacks` through OTLP. Prometheus exposes them with the `auxel_` namespace and normalized underscores. Their labels are limited to fixed table, operation, and status values; child IDs and object keys are never metric labels.
 
+It also exports `voice.usage_events` (labeled `event_type`, one of the six values in `VoiceUsageEventType`) and `voice.enrollment_attempts` (labeled `outcome`: `success` \| `failure`), incremented from the same call sites regardless of whether `VOICE_API_ENABLED` is on — these are what the "Fallback-to-browser-speech rate" and "Enrollment error rate" dashboard panels and their alerts are built from.
+
 The local Prometheus job scrapes `host.docker.internal:8080`. That address reaches a host-launched worker and also reaches the optional Compose voice service through its loopback-published port, so the targets page stays meaningful in either development mode.
 
 Spans: `outbox.relay.tick`; `crisis.evaluate` + stages `load` / `pattern_threshold` / `neglect` / `persist`; auto HTTP/Express/`pg`/`ioredis`/runtime/pino.
@@ -114,7 +116,7 @@ Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/p
 
 Notable: **`RedisPublisherUnreachable`** — annotations state this is the **outbox publisher client**, not “Redis cluster down.”
 
-Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, model-operation failures, database/object dual-write failures, and namespaced-key fallback reads. The checked-in thresholds are production starting points; tune performance thresholds against the deployed GPU class and phrase-length distribution. Dual-write failures should remain zero throughout migration soak.
+Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, model-operation failures, database/object dual-write failures, namespaced-key fallback reads, and (from the `voice.usage_events`/`voice.enrollment_attempts` counters above) a sustained high fallback-to-browser-speech rate or enrollment error rate. The checked-in thresholds are production starting points; tune performance thresholds against the deployed GPU class and phrase-length distribution. Dual-write failures should remain zero throughout migration soak; the fallback/enrollment rate alerts are ratio-based (15% sustained for 15m) since some baseline rate is expected in normal operation — watch them closely during the `VOICE_API_ENABLED` cutover week specifically (see docs/VOICE.md's voice-api cutover runbook).
 
 HTTP / span-metric alert expressions may need tuning after first live scrape (OTEL HTTP metric names vary by instrumentation version).
 
