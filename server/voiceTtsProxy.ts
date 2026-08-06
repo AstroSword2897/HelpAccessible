@@ -9,6 +9,7 @@ import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
 import { getVoiceApiClient, isVoiceApiEnabled } from "./voiceApi";
+import { recordVoiceEnrollmentAttempt } from "./observability/metrics";
 import { VoiceApiError } from "@shared/voiceApiClient";
 import { VoiceServiceError, type VoiceReferenceClip, type VoiceSynthesisInput } from "@shared/voiceServiceClient";
 
@@ -116,6 +117,7 @@ export async function proxyVoiceEnroll(
     }));
     try {
       const result = await getVoiceApiClient().enroll(clips);
+      recordVoiceEnrollmentAttempt("success");
       return { enrollmentId: result.enrollment_id, clipCount: args.clips.length };
     } catch (error) {
       await recordSystemVoiceEvent(storage, {
@@ -124,12 +126,14 @@ export async function proxyVoiceEnroll(
         provider: "server",
         failureCode: "enroll_fetch_failed",
       });
+      recordVoiceEnrollmentAttempt("failure");
       return voiceApiErrorToResult(error);
     }
   }
 
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
+    recordVoiceEnrollmentAttempt("failure");
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
@@ -151,11 +155,13 @@ export async function proxyVoiceEnroll(
       provider: "server",
       failureCode: "enroll_fetch_failed",
     });
+    recordVoiceEnrollmentAttempt("failure");
     return { error: e instanceof Error ? e.message : "Enrollment fetch failed", status: 502 };
   }
 
   if (!upstream.ok) {
     const errText = await upstream.text();
+    recordVoiceEnrollmentAttempt("failure");
     return {
       error: errText.slice(0, 500) || `Voice service returned ${upstream.status}`,
       status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
@@ -164,8 +170,10 @@ export async function proxyVoiceEnroll(
 
   const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(await upstream.json());
   if (!parsed.success) {
+    recordVoiceEnrollmentAttempt("failure");
     return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
   }
+  recordVoiceEnrollmentAttempt("success");
   return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length };
 }
 

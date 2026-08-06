@@ -10,6 +10,7 @@ import type {
 import { voiceAnalyticsEventIngestSchema, voiceTelemetryProviderSchema, voiceUsageEventTypeSchema } from "@shared/routes";
 import type { IStorage } from "./storage";
 import { getVoiceApiClient, isVoiceApiEnabled } from "./voiceApi";
+import { recordVoiceUsageEvent } from "./observability/metrics";
 
 const uiActionIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/);
 const failureCodeSchema = z.string().min(1).max(64).regex(/^[a-z0-9._-]+$/);
@@ -76,13 +77,16 @@ export async function recordBehavioralVoiceEvent(
     // (migrated from this same board.voice.caregiverConsentAt field by ADR 003), so
     // the local canCollectChildVoiceTelemetry(args.board) check is skipped here.
     const parsed = behavioralEventSchema.parse(args);
-    return getVoiceApiClient().recordUsageEvent(parsed);
+    const result = await getVoiceApiClient().recordUsageEvent(parsed);
+    if (result.ok) recordVoiceUsageEvent(parsed.eventType);
+    return result;
   }
   if (!canCollectChildVoiceTelemetry(args.board)) {
     return { ok: false, reason: "consent_required" };
   }
   const payload = sanitizeBehavioralInsert(args);
   await storage.createVoiceUsageEvent(payload);
+  recordVoiceUsageEvent(payload.eventType);
   return { ok: true };
 }
 
