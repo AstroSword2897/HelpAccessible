@@ -7,6 +7,8 @@ import {
   isAdaptiveSnapshotConflictError,
   recordAdaptiveSnapshotConflict,
   recordAuthDualWriteAttempt,
+  recordVoiceEnrollmentAttempt,
+  recordVoiceUsageEvent,
   setOutboxStuckCount,
   setOutboxQueueDepth,
   setRedisPublisherUp,
@@ -49,6 +51,10 @@ describe("observability metrics helpers", () => {
       setOutboxQueueDepth(7);
       setRedisPublisherUp(true);
       setRedisPublisherUp(false);
+      recordVoiceUsageEvent("fallback_used");
+      recordVoiceUsageEvent("tts_requested");
+      recordVoiceEnrollmentAttempt("success");
+      recordVoiceEnrollmentAttempt("failure");
     }).not.toThrow();
   });
 });

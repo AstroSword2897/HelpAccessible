@@ -11,6 +11,7 @@ import {
   type Meter,
   type Tracer,
 } from "@opentelemetry/api";
+import type { VoiceUsageEventType as VoiceUsageEventTypeLabel } from "@shared/schema";
 
 const METER_NAME = "auxel";
 const TRACER_NAME = "auxel";
@@ -35,6 +36,8 @@ let authDualWriteAttempts: Counter | null = null;
 let voiceDualWriteAttempts: Counter | null = null;
 let voiceObjectDualWriteAttempts: Counter | null = null;
 let voiceObjectReadFallbacks: Counter | null = null;
+let voiceUsageEvents: Counter | null = null;
+let voiceEnrollmentAttempts: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -114,6 +117,14 @@ function ensureInstruments(): void {
   });
   voiceObjectReadFallbacks = m.createCounter("voice.object_read_fallbacks", {
     description: "Voice sample reads served from the namespaced fallback key.",
+  });
+  voiceUsageEvents = m.createCounter("voice.usage_events", {
+    description:
+      "Behavioral voice usage events recorded (labels: event_type). Used to derive the " +
+      "fallback-to-browser-speech rate as fallback_used / tts_requested. Low cardinality only.",
+  });
+  voiceEnrollmentAttempts = m.createCounter("voice.enrollment_attempts", {
+    description: "Voice enrollment attempts (labels: outcome: success|failure).",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -233,6 +244,16 @@ export function recordVoiceObjectDualWriteAttempt(args: {
 export function recordVoiceObjectReadFallback(): void {
   ensureInstruments();
   voiceObjectReadFallbacks!.add(1);
+}
+
+export function recordVoiceUsageEvent(eventType: VoiceUsageEventTypeLabel): void {
+  ensureInstruments();
+  voiceUsageEvents!.add(1, { event_type: eventType });
+}
+
+export function recordVoiceEnrollmentAttempt(outcome: "success" | "failure"): void {
+  ensureInstruments();
+  voiceEnrollmentAttempts!.add(1, { outcome });
 }
 
 export async function withSpan<T>(
