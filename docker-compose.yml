@@ -11,10 +11,12 @@
 # Voice worker image (optional, CPU by default):
 #   docker compose --profile voice build voice
 #   docker compose --profile voice up -d voice prometheus grafana
+# Authenticated Node voice boundary plus worker:
+#   VOICE_API_TOKEN=replace-me docker compose --profile voice-api up -d --build voice-api
 
 services:
   voice:
-    profiles: ["voice"]
+    profiles: ["voice", "voice-api"]
     build:
       context: .
       dockerfile: voice-service/Dockerfile
@@ -42,6 +44,37 @@ services:
       timeout: 5s
       retries: 5
       start_period: 20s
+    restart: unless-stopped
+
+  voice-api:
+    profiles: ["voice-api"]
+    build:
+      context: .
+      dockerfile: voice-api/Dockerfile
+    container_name: auxel-voice-api
+    environment:
+      VOICE_API_HOST: 0.0.0.0
+      VOICE_API_PORT: "8090"
+      VOICE_API_TOKEN: ${VOICE_API_TOKEN:-}
+      VOICE_TTS_SERVICE_URL: http://voice:8080
+      VOICE_API_UPSTREAM_TIMEOUT_MS: ${VOICE_API_UPSTREAM_TIMEOUT_MS:-120000}
+    ports:
+      - "127.0.0.1:8090:8090"
+    depends_on:
+      voice:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:8090/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
     restart: unless-stopped
 
   app:
