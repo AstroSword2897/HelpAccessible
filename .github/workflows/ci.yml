@@ -73,6 +73,17 @@ jobs:
       - name: Privilege guard (negative — expect reject unauthorized auth GRANT)
         run: bash scripts/ci-privilege-guard-negative.sh
 
+  lap-mock-import-guard:
+    name: lap-mock-import-guard
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Ban new mockSnapshotsForChild imports (allowlist)
+        run: bash scripts/ci-no-lap-mock-imports.sh
+
   migration-validate:
     name: migration-validate + grant-smoke (auth dual-write)
     runs-on: ubuntu-latest

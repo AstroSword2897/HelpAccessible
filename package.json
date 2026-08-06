@@ -23,6 +23,7 @@
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "privilege-guard": "bash scripts/ci-privilege-guard.sh",
     "privilege-guard:negative": "bash scripts/ci-privilege-guard-negative.sh",
+    "check:lap-mock-imports": "bash scripts/ci-no-lap-mock-imports.sh",
     "check:auth-schema-drift": "tsx scripts/check-auth-schema-drift.ts",
     "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts",
     "auth:openapi:lint": "npx --yes @stoplight/spectral-cli@6.15.0 lint auth-service/openapi/v1.yaml --ruleset auth-service/.spectral.yaml --fail-severity error",
