@@ -9,6 +9,7 @@ import type {
 } from "@shared/schema";
 import { voiceAnalyticsEventIngestSchema, voiceTelemetryProviderSchema, voiceUsageEventTypeSchema } from "@shared/routes";
 import type { IStorage } from "./storage";
+import { getVoiceApiClient, isVoiceApiEnabled } from "./voiceApi";
 
 const uiActionIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/);
 const failureCodeSchema = z.string().min(1).max(64).regex(/^[a-z0-9._-]+$/);
@@ -70,6 +71,13 @@ export async function recordBehavioralVoiceEvent(
   storage: IStorage,
   args: z.input<typeof behavioralEventSchema> & { board: CommunicationBoardSettings | null | undefined },
 ): Promise<{ ok: true } | { ok: false; reason: "consent_required" }> {
+  if (isVoiceApiEnabled()) {
+    // voice-api checks consent itself against voice.enrollments.caregiver_consent_at
+    // (migrated from this same board.voice.caregiverConsentAt field by ADR 003), so
+    // the local canCollectChildVoiceTelemetry(args.board) check is skipped here.
+    const parsed = behavioralEventSchema.parse(args);
+    return getVoiceApiClient().recordUsageEvent(parsed);
+  }
   if (!canCollectChildVoiceTelemetry(args.board)) {
     return { ok: false, reason: "consent_required" };
   }
@@ -82,6 +90,11 @@ export async function recordSystemVoiceEvent(
   storage: IStorage,
   args: z.input<typeof systemEventSchema>,
 ): Promise<void> {
+  if (isVoiceApiEnabled()) {
+    const parsed = systemEventSchema.parse(args);
+    await getVoiceApiClient().recordSystemEvent(parsed);
+    return;
+  }
   const payload = sanitizeSystemInsert(args);
   await storage.createVoiceSystemEvent(payload);
 }

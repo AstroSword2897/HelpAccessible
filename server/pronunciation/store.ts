@@ -12,6 +12,7 @@ import {
   isVoiceSchemaDualWriteEnabled,
   withVoiceShadow,
 } from "../storage/db/voiceDualWrite";
+import { getVoiceApiClient, isVoiceApiEnabled } from "../voiceApi";
 
 type MemRow = PronunciationOverride & { id: number };
 type VoicePronunciationInsert = typeof voicePronunciationOverrides.$inferInsert;
@@ -97,6 +98,9 @@ async function ensureSeeds(): Promise<void> {
 }
 
 export async function listPronunciationOverrides(childId?: number | null): Promise<PronunciationOverride[]> {
+  if (isVoiceApiEnabled()) {
+    return getVoiceApiClient().listPronunciationOverrides(childId);
+  }
   await ensureSeeds();
   if (db) {
     const global = await db
@@ -124,6 +128,9 @@ export async function upsertPronunciationOverride(input: {
   verified?: boolean;
   source?: PronunciationSource;
 }): Promise<PronunciationOverride> {
+  if (isVoiceApiEnabled()) {
+    return getVoiceApiClient().upsertPronunciationOverride(input);
+  }
   await ensureSeeds();
   const term = input.term.trim().toLowerCase().slice(0, 80);
   const spoken = input.spoken.trim().slice(0, 200);
@@ -256,6 +263,9 @@ export async function upsertPronunciationOverride(input: {
 }
 
 export async function deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
+  if (isVoiceApiEnabled()) {
+    return getVoiceApiClient().deletePronunciationOverride(id, childId);
+  }
   if (db) {
     const where = and(
       eq(pronunciationOverrides.id, id),
