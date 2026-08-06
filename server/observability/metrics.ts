@@ -32,6 +32,9 @@ let crisisOutcomes: Counter | null = null;
 let adaptiveSnapshotConflicts: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
+let voiceDualWriteAttempts: Counter | null = null;
+let voiceObjectDualWriteAttempts: Counter | null = null;
+let voiceObjectReadFallbacks: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -100,6 +103,17 @@ function ensureInstruments(): void {
   authDualWriteAttempts = m.createCounter("auth.dual_write_attempts", {
     description:
       "Auth schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
+  });
+  voiceDualWriteAttempts = m.createCounter("voice.dual_write_attempts", {
+    description:
+      "Voice schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
+  });
+  voiceObjectDualWriteAttempts = m.createCounter("voice.object_dual_write_attempts", {
+    description:
+      "Voice object dual-write attempts (labels: operation, status). Low cardinality only.",
+  });
+  voiceObjectReadFallbacks = m.createCounter("voice.object_read_fallbacks", {
+    description: "Voice sample reads served from the namespaced fallback key.",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -193,6 +207,32 @@ export function recordAuthDualWriteAttempt(args: {
     operation: args.operation,
     status: args.status,
   });
+}
+
+export function recordVoiceDualWriteAttempt(args: {
+  table: "enrollments" | "voice_usage_events" | "voice_system_events" | "pronunciation_overrides";
+  operation: "insert" | "update" | "delete";
+  status: "success" | "failure";
+}): void {
+  ensureInstruments();
+  voiceDualWriteAttempts!.add(1, {
+    table: args.table,
+    operation: args.operation,
+    status: args.status,
+  });
+}
+
+export function recordVoiceObjectDualWriteAttempt(args: {
+  operation: "store" | "delete";
+  status: "success" | "failure";
+}): void {
+  ensureInstruments();
+  voiceObjectDualWriteAttempts!.add(1, args);
+}
+
+export function recordVoiceObjectReadFallback(): void {
+  ensureInstruments();
+  voiceObjectReadFallbacks!.add(1);
 }
 
 export async function withSpan<T>(
