@@ -4,11 +4,17 @@
  */
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { pronunciationOverrides, type PronunciationOverrideRow } from "@shared/schema";
+import { voicePronunciationOverrides } from "@shared/voiceSchema";
 import type { PronunciationCategory, PronunciationOverride, PronunciationSource } from "@shared/pronunciation/types";
 import { SEED_PRONUNCIATION_EXCEPTIONS } from "@shared/pronunciation/seedExceptions";
 import { db } from "../db";
+import {
+  isVoiceSchemaDualWriteEnabled,
+  withVoiceShadow,
+} from "../storage/db/voiceDualWrite";
 
 type MemRow = PronunciationOverride & { id: number };
+type VoicePronunciationInsert = typeof voicePronunciationOverrides.$inferInsert;
 
 const MEMORY: MemRow[] = [];
 let memSeq = 1;
@@ -26,6 +32,16 @@ function rowToOverride(row: PronunciationOverrideRow): PronunciationOverride {
   };
 }
 
+function toVoicePronunciationRow(
+  row: PronunciationOverrideRow,
+): VoicePronunciationInsert {
+  return {
+    ...row,
+    category: row.category as PronunciationCategory,
+    source: row.source as PronunciationSource,
+  };
+}
+
 async function ensureSeeds(): Promise<void> {
   if (seedsLoaded) return;
   seedsLoaded = true;
@@ -39,14 +55,28 @@ async function ensureSeeds(): Promise<void> {
     if (existing.length > 0) return;
 
     for (const item of SEED_PRONUNCIATION_EXCEPTIONS) {
-      await db.insert(pronunciationOverrides).values({
+      const now = new Date();
+      const values = {
         childId: null,
         term: item.term.toLowerCase(),
         spoken: item.spoken,
         category: item.category,
         verified: true,
         source: "seed",
-        updatedAt: new Date(),
+        createdAt: now,
+        updatedAt: now,
+      } as const;
+      if (!isVoiceSchemaDualWriteEnabled()) {
+        await db.insert(pronunciationOverrides).values(values);
+        continue;
+      }
+      await db.transaction(async (tx) => {
+        const [row] = await tx.insert(pronunciationOverrides).values(values).returning();
+        await withVoiceShadow("pronunciation_overrides", "insert", async () => {
+          await tx
+            .insert(voicePronunciationOverrides)
+            .values(toVoicePronunciationRow(row!));
+        });
       });
     }
     return;
@@ -104,6 +134,7 @@ export async function upsertPronunciationOverride(input: {
   const source = input.source ?? "caregiver";
 
   if (db) {
+    const database = db;
     // Manual upsert: unique indexes are partial so onConflictDoUpdate is awkward.
     const existing =
       input.childId == null
@@ -129,32 +160,70 @@ export async function upsertPronunciationOverride(input: {
             .limit(1);
 
     if (existing[0]) {
-      const [updated] = await db
-        .update(pronunciationOverrides)
-        .set({
-          spoken,
-          category,
-          verified,
-          source,
-          updatedAt: new Date(),
-        })
-        .where(eq(pronunciationOverrides.id, existing[0].id))
-        .returning();
-      return rowToOverride(updated!);
-    }
-
-    const [inserted] = await db
-      .insert(pronunciationOverrides)
-      .values({
-        childId: input.childId,
-        term,
+      const changes = {
         spoken,
         category,
         verified,
         source,
         updatedAt: new Date(),
-      })
-      .returning();
+      };
+      if (!isVoiceSchemaDualWriteEnabled()) {
+        const [updated] = await database
+          .update(pronunciationOverrides)
+          .set(changes)
+          .where(eq(pronunciationOverrides.id, existing[0].id))
+          .returning();
+        return rowToOverride(updated!);
+      }
+
+      const updated = await database.transaction(async (tx) => {
+        const [row] = await tx
+          .update(pronunciationOverrides)
+          .set(changes)
+          .where(eq(pronunciationOverrides.id, existing[0].id))
+          .returning();
+        await withVoiceShadow("pronunciation_overrides", "update", async () => {
+          await tx
+            .insert(voicePronunciationOverrides)
+            .values(toVoicePronunciationRow(row!))
+            .onConflictDoUpdate({
+              target: voicePronunciationOverrides.id,
+              set: changes,
+            });
+        });
+        return row!;
+      });
+      return rowToOverride(updated!);
+    }
+
+    const now = new Date();
+    const values = {
+      childId: input.childId,
+      term,
+      spoken,
+      category,
+      verified,
+      source,
+      createdAt: now,
+      updatedAt: now,
+    };
+    if (!isVoiceSchemaDualWriteEnabled()) {
+      const [inserted] = await database
+        .insert(pronunciationOverrides)
+        .values(values)
+        .returning();
+      return rowToOverride(inserted!);
+    }
+
+    const inserted = await database.transaction(async (tx) => {
+      const [row] = await tx.insert(pronunciationOverrides).values(values).returning();
+      await withVoiceShadow("pronunciation_overrides", "insert", async () => {
+        await tx
+          .insert(voicePronunciationOverrides)
+          .values(toVoicePronunciationRow(row!));
+      });
+      return row!;
+    });
     return rowToOverride(inserted!);
   }
 
@@ -188,15 +257,32 @@ export async function upsertPronunciationOverride(input: {
 
 export async function deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
   if (db) {
-    const deleted = await db
-      .delete(pronunciationOverrides)
-      .where(
-        and(
-          eq(pronunciationOverrides.id, id),
-          eq(pronunciationOverrides.childId, childId),
-        ),
-      )
-      .returning({ id: pronunciationOverrides.id });
+    const where = and(
+      eq(pronunciationOverrides.id, id),
+      eq(pronunciationOverrides.childId, childId),
+    );
+    if (!isVoiceSchemaDualWriteEnabled()) {
+      const deleted = await db
+        .delete(pronunciationOverrides)
+        .where(where)
+        .returning({ id: pronunciationOverrides.id });
+      return deleted.length > 0;
+    }
+
+    const deleted = await db.transaction(async (tx) => {
+      const rows = await tx
+        .delete(pronunciationOverrides)
+        .where(where)
+        .returning({ id: pronunciationOverrides.id });
+      if (rows.length > 0) {
+        await withVoiceShadow("pronunciation_overrides", "delete", async () => {
+          await tx
+            .delete(voicePronunciationOverrides)
+            .where(eq(voicePronunciationOverrides.id, id));
+        });
+      }
+      return rows;
+    });
     return deleted.length > 0;
   }
   const before = MEMORY.length;
