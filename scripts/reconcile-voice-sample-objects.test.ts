@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { ObjectStore, ObjectStoreObject } from "../server/objectStore";
+import type { ObjectStore, ObjectStoreObject } from "@shared/objectStore";
 import { reconcileVoiceSampleObjects } from "./reconcile-voice-sample-objects";
 
 function memoryObjectStore(initial: ObjectStoreObject[]): {

@@ -1,5 +1,5 @@
 import { storage } from "../storage";
-import { getObjectStore } from "../objectStore";
+import { getObjectStore } from "@shared/objectStore";
 import { createMailgunReceivingAdapter } from "./providers/mailgunAdapter";
 import type { MailConnectionStatus, MailFetchedAttachment, MailFetchedMessage } from "./providerTypes";
 import type { InsertMailAttachment, MailAttachment, MailMessage, MailProviderConnection, Mailbox } from "@shared/schema";
