@@ -31,6 +31,7 @@
     "check:voice-dual-write-consistency": "tsx scripts/check-voice-dual-write-consistency.ts",
     "check:voice-object-consistency": "tsx scripts/reconcile-voice-sample-objects.ts",
     "backfill:voice-sample-objects": "tsx scripts/reconcile-voice-sample-objects.ts --write",
+    "sync-voice-schema-sequences": "tsx scripts/sync-voice-schema-sequences.ts",
     "auth:openapi:lint": "npx --yes @stoplight/spectral-cli@6.15.0 lint auth-service/openapi/v1.yaml --ruleset auth-service/.spectral.yaml --fail-severity error",
     "auth:openapi:diff": "npx --yes openapi-diff@0.24.1 auth-service/openapi/v1.baseline.yaml auth-service/openapi/v1.yaml",
     "auth:isolation": "bash scripts/ci-auth-no-lap-import.sh"
