@@ -8,7 +8,7 @@ const originalEnv = { ...process.env };
 afterEach(() => {
   process.env = { ...originalEnv };
   rmSync(OBJECT_STORE_ROOT, { recursive: true, force: true });
-  vi.doUnmock("./objectStore");
+  vi.doUnmock("@shared/objectStore");
   vi.doUnmock("./log");
   vi.doUnmock("./observability/metrics");
   vi.resetModules();
@@ -39,7 +39,7 @@ describe("voice sample storage", () => {
     delete process.env.VOICE_SCHEMA_DUAL_WRITE;
     delete process.env.OBJECT_STORE_BUCKET;
 
-    const { getObjectStore } = await import("./objectStore");
+    const { getObjectStore } = await import("@shared/objectStore");
     const { storeVoiceSample, getVoiceSample, deleteVoiceSample } = await import("./voiceSamples");
     const sampleBuffer = Buffer.from("dual-written-audio");
 
@@ -88,7 +88,7 @@ describe("voice sample storage", () => {
       }),
       getObjectMetadata: vi.fn(),
     };
-    vi.doMock("./objectStore", () => ({ getObjectStore: () => objectStore }));
+    vi.doMock("@shared/objectStore", () => ({ getObjectStore: () => objectStore }));
     vi.doMock("./log", () => ({ logger: { error: vi.fn() } }));
     vi.doMock("./observability/metrics", () => ({
       recordVoiceObjectDualWriteAttempt: vi.fn(),

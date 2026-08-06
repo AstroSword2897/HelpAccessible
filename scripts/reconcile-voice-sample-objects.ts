@@ -5,7 +5,7 @@
  *   npm run backfill:voice-sample-objects
  */
 import pg from "pg";
-import { getObjectStore, type ObjectStore, type ObjectStoreObject } from "../server/objectStore";
+import { getObjectStore, type ObjectStore, type ObjectStoreObject } from "@shared/objectStore";
 
 const AUDIO_EXTENSIONS = ["webm", "m4a", "wav", "ogg"] as const;
 

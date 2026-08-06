@@ -2,8 +2,8 @@
  * Stores reference audio for communication-board voice enrollment.
  * Uses the shared object-store abstraction for durability; tests keep an in-memory fallback.
  */
-import { getObjectStore } from "./objectStore";
-import type { ObjectStore, ObjectStoreObject } from "./objectStore";
+import { getObjectStore } from "@shared/objectStore";
+import type { ObjectStore, ObjectStoreObject } from "@shared/objectStore";
 import { logger } from "./log";
 import {
   recordVoiceObjectDualWriteAttempt,
