@@ -183,3 +183,31 @@ groups:
         annotations:
           summary: Voice sample used the shadow-key fallback
           description: A legacy reference object was missing while its namespaced copy existed; run the object consistency check.
+
+      - alert: VoiceFallbackToBrowserSpeechRateHigh
+        expr: |
+          (
+            sum(rate(auxel_voice_usage_events_total{event_type="fallback_used"}[15m]))
+            /
+            clamp_min(sum(rate(auxel_voice_usage_events_total{event_type="tts_requested"}[15m])), 1e-9)
+          ) > 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice fallback-to-browser-speech rate is high
+          description: More than 15% of TTS requests fell back to browser speech over 15m. Watch closely during the voice-api cutover monitoring week.
+
+      - alert: VoiceEnrollmentErrorRateHigh
+        expr: |
+          (
+            sum(rate(auxel_voice_enrollment_attempts_total{outcome="failure"}[15m]))
+            /
+            clamp_min(sum(rate(auxel_voice_enrollment_attempts_total[15m])), 1e-9)
+          ) > 0.15
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice enrollment error rate is high
+          description: More than 15% of voice enrollment attempts failed over 15m. Watch closely during the voice-api cutover monitoring week.
