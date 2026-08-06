@@ -141,6 +141,41 @@ Rollback is immediate: unset both flags and restart the Node service. Public
 tables and legacy object keys remain the read source, so shadow data should be
 kept for investigation rather than deleted.
 
+### voice-api cutover runbook
+
+Separate from the schema migration above: this flips which *process* serves
+voice traffic (monolith in-process code vs. the standalone `voice-api`
+service), not which schema is authoritative. `voice-api` always reads/writes
+the `voice` schema directly and only the `voice` schema — it does not
+participate in the public/voice dual-write.
+
+1. Apply `migrations/041_voice_api_service_role.sql`, then set a password on
+   `auxel_voice_service` out of band (never commit it) and build
+   `VOICE_API_DATABASE_URL` from those credentials.
+2. Run `npm run sync-voice-schema-sequences` against the target database once,
+   after any dual-write soak has been running. Required: dual-write mirrors
+   public-table row ids into the shadow tables directly, which does not
+   advance the shadow tables' own sequences, so `voice-api`'s first
+   independent insert can otherwise collide with an id already in use.
+3. Deploy `voice-api` (`docker compose --profile voice-api up -d --build
+   voice-api`) with `VOICE_API_DATABASE_URL` set to the `auxel_voice_service`
+   connection string and `VOICE_API_TOKEN` set to a secret-manager-generated
+   value. Confirm `GET /health` responds before continuing.
+4. On the monolith, set `VOICE_API_URL` and a matching `VOICE_API_TOKEN`, but
+   leave `VOICE_API_ENABLED` unset.
+5. Enable `VOICE_API_ENABLED=true` on the monolith and restart. Every voice
+   call site (TTS proxy, sample storage, telemetry, pronunciation overrides)
+   now goes through `voice-api` instead of running in-process.
+6. Watch the Grafana "AuXel Voice Service" dashboard for at least one week:
+   TTS latency panels (already existed), and the fallback-to-browser-speech
+   rate and enrollment error rate panels added alongside this runbook.
+   `VoiceFallbackToBrowserSpeechRateHigh` and `VoiceEnrollmentErrorRateHigh`
+   page at a sustained 15% rate.
+7. Rollback is immediate: unset `VOICE_API_ENABLED` and restart the monolith.
+   Every gated function returns to its exact prior in-process behavior; no
+   data migration is needed to undo, since reads never moved off the
+   monolith's own storage for callers with the flag off.
+
 ## Performance (illustrative)
 
 | Hardware | Typical latency |
