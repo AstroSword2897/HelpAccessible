@@ -11,6 +11,7 @@ import {
 } from "./observability/metrics";
 import { isVoiceObjectDualWriteEnabled } from "./storage/db/voiceDualWrite";
 import { setVoiceEnrollmentObjectKey } from "./storage/db/voiceEnrollment";
+import { getVoiceApiClient, isVoiceApiEnabled } from "./voiceApi";
 
 const MEMORY = new Map<number, { buffer: Buffer; mime: string }>();
 const AUDIO_EXTENSIONS = ["webm", "m4a", "wav", "ogg"] as const;
@@ -37,6 +38,10 @@ function useMemoryFallback(): boolean {
 export async function storeVoiceSample(childId: number, buffer: Buffer, mime: string): Promise<void> {
   if (buffer.length > 6 * 1024 * 1024) {
     throw Object.assign(new Error("Voice sample too large (max 6 MB)"), { status: 400 });
+  }
+  if (isVoiceApiEnabled()) {
+    await getVoiceApiClient().putSample(childId, buffer, mime);
+    return;
   }
   if (useMemoryFallback()) {
     MEMORY.set(childId, { buffer, mime });
@@ -134,6 +139,10 @@ async function readFromPrefix(
 }
 
 export async function getVoiceSample(childId: number): Promise<{ buffer: Buffer; mime: string } | undefined> {
+  if (isVoiceApiEnabled()) {
+    const sample = await getVoiceApiClient().getSample(childId);
+    return sample ? { buffer: Buffer.from(sample.buffer), mime: sample.mime } : undefined;
+  }
   if (useMemoryFallback()) {
     return MEMORY.get(childId);
   }
@@ -148,6 +157,10 @@ export async function getVoiceSample(childId: number): Promise<{ buffer: Buffer;
 
 
 export async function deleteVoiceSample(childId: number): Promise<void> {
+  if (isVoiceApiEnabled()) {
+    await getVoiceApiClient().deleteSample(childId);
+    return;
+  }
   if (useMemoryFallback()) {
     MEMORY.delete(childId);
     return;
