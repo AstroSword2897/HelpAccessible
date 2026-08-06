@@ -88,6 +88,8 @@ Observability and Redis publish to **`127.0.0.1` only** (not the LAN). Caddy `80
 
 Voice worker metrics use the `voice_tts_` prefix and are scraped directly from the Python service. They include request/inference latency, model-operation outcomes and queue wait, cold-load state, time-to-first-audio, real-time factor, generated audio, cache outcomes, active requests, and accelerator memory. No voice text or user/enrollment identifiers are labels.
 
+The Node service exports `voice.dual_write_attempts`, `voice.object_dual_write_attempts`, and `voice.object_read_fallbacks` through OTLP. Prometheus exposes them with the `auxel_` namespace and normalized underscores. Their labels are limited to fixed table, operation, and status values; child IDs and object keys are never metric labels.
+
 The local Prometheus job scrapes `host.docker.internal:8080`. That address reaches a host-launched worker and also reaches the optional Compose voice service through its loopback-published port, so the targets page stays meaningful in either development mode.
 
 Spans: `outbox.relay.tick`; `crisis.evaluate` + stages `load` / `pattern_threshold` / `neglect` / `persist`; auto HTTP/Express/`pg`/`ioredis`/runtime/pino.
@@ -112,7 +114,7 @@ Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/p
 
 Notable: **`RedisPublisherUnreachable`** — annotations state this is the **outbox publisher client**, not “Redis cluster down.”
 
-Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, and model-operation failures. The checked-in thresholds are production starting points; tune them against the deployed GPU class and phrase-length distribution.
+Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, model-operation failures, database/object dual-write failures, and namespaced-key fallback reads. The checked-in thresholds are production starting points; tune performance thresholds against the deployed GPU class and phrase-length distribution. Dual-write failures should remain zero throughout migration soak.
 
 HTTP / span-metric alert expressions may need tuning after first live scrape (OTEL HTTP metric names vary by instrumentation version).
 
