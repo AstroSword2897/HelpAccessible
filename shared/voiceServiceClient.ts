@@ -146,12 +146,25 @@ function synthesisForm(input: VoiceSynthesisInput): FormData {
 export class VoiceServiceClient {
   private readonly baseUrl: string;
 
-  constructor(baseUrl: string, private readonly fetchImpl: FetchLike = fetch) {
+  /**
+   * extraHeaders is merged into every request (e.g. an Authorization bearer
+   * token when baseUrl points at voice-api rather than the Python service
+   * directly, which has no auth). Omit it and requests are sent exactly as
+   * before this option existed.
+   */
+  constructor(
+    baseUrl: string,
+    private readonly fetchImpl: FetchLike = fetch,
+    private readonly extraHeaders?: Record<string, string>,
+  ) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
   }
 
   private async request(path: string, init?: RequestInit): Promise<Response> {
-    const response = await this.fetchImpl(`${this.baseUrl}${path}`, init);
+    const requestInit = this.extraHeaders
+      ? { ...init, headers: { ...this.extraHeaders, ...(init?.headers as Record<string, string> | undefined) } }
+      : init;
+    const response = await this.fetchImpl(`${this.baseUrl}${path}`, requestInit);
     if (!response.ok) {
       throw new VoiceServiceError(await errorMessage(response), response.status, path);
     }
