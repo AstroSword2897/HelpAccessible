@@ -104,6 +104,12 @@ import {
 } from "../../events/outboxEnvelopes";
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import { voiceEnrollments } from "@shared/voiceSchema";
+import { buildVoiceEnrollmentSnapshot } from "./voiceEnrollment";
+import {
+  isVoiceSchemaDualWriteEnabled,
+  withVoiceShadow,
+} from "./voiceDualWrite";
 // Domain: children (DatabaseStorage)
 export async function getChildProfile(id: number): Promise<ChildProfile | undefined> {
   const database = requireDatabase();
@@ -117,26 +123,92 @@ export async function getChildProfile(id: number): Promise<ChildProfile | undefi
 export async function updateChildProfile(id: number, updates: UpdateChildProfileRequest): Promise<ChildProfile | undefined> {
   const database = requireDatabase();
   /** drizzle-zod infers jsonb nested fields as `unknown`; column type is CommunicationBoardSettings */
-  const [profile] = await database
-    .update(childProfiles)
-    .set(updates as Partial<ChildProfile>)
-    .where(eq(childProfiles.id, id))
-    .returning();
-  return profile;
+  if (!isVoiceSchemaDualWriteEnabled()) {
+    const [profile] = await database
+      .update(childProfiles)
+      .set(updates as Partial<ChildProfile>)
+      .where(eq(childProfiles.id, id))
+      .returning();
+    return profile;
+  }
+
+  return database.transaction(async (tx) => {
+    const [profile] = await tx
+      .update(childProfiles)
+      .set(updates as Partial<ChildProfile>)
+      .where(eq(childProfiles.id, id))
+      .returning();
+    if (!profile) return undefined;
+
+    const enrollment = buildVoiceEnrollmentSnapshot(
+      profile.id,
+      profile.communicationBoard,
+    );
+    if (!enrollment) {
+      await withVoiceShadow("enrollments", "delete", async () => {
+        await tx
+          .delete(voiceEnrollments)
+          .where(eq(voiceEnrollments.childId, profile.id));
+      });
+      return profile;
+    }
+
+    await withVoiceShadow("enrollments", "update", async () => {
+      await tx
+        .insert(voiceEnrollments)
+        .values(enrollment)
+        .onConflictDoUpdate({
+          target: voiceEnrollments.childId,
+          set: {
+            caregiverConsentAt: enrollment.caregiverConsentAt,
+            enrollmentStatus: enrollment.enrollmentStatus,
+            referenceAudioUrl: enrollment.referenceAudioUrl,
+            ttsMode: enrollment.ttsMode,
+            enrollmentId: enrollment.enrollmentId,
+            enrollmentClipCount: enrollment.enrollmentClipCount,
+            defaultTone: enrollment.defaultTone,
+            updatedAt: new Date(),
+          },
+        });
+    });
+    return profile;
+  });
 }
 
 export async function createChildProfile(profile: InsertChildProfile): Promise<ChildProfile> {
   const database = requireDatabase();
-  const [newProfile] = await database.insert(childProfiles).values({
+  const values = {
     ...profile,
     userId: profile.userId ?? null,
     communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
-  }).returning();
-  return newProfile;
+  };
+  if (!isVoiceSchemaDualWriteEnabled()) {
+    const [newProfile] = await database
+      .insert(childProfiles)
+      .values(values)
+      .returning();
+    return newProfile;
+  }
+
+  return database.transaction(async (tx) => {
+    const [newProfile] = await tx
+      .insert(childProfiles)
+      .values(values)
+      .returning();
+    const enrollment = buildVoiceEnrollmentSnapshot(
+      newProfile.id,
+      newProfile.communicationBoard,
+    );
+    if (enrollment) {
+      await withVoiceShadow("enrollments", "insert", async () => {
+        await tx.insert(voiceEnrollments).values(enrollment);
+      });
+    }
+    return newProfile;
+  });
 }
 
 export async function getChildProfilesByUserId(userId: number): Promise<ChildProfile[]> {
   const database = requireDatabase();
   return await database.select().from(childProfiles).where(eq(childProfiles.userId, userId));
 }
-
