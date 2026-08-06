@@ -101,3 +101,48 @@ jobs:
         run: npm run test:auth-dual-write-integration
       - name: Consistency sample (public vs auth)
         run: npm run check:auth-dual-write-consistency -- --sample
+
+  voice-dual-write-integration:
+    name: voice-dual-write-integration (transaction + parity)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_voice_dualwrite
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_voice_dualwrite"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_voice_dualwrite
+      VOICE_SCHEMA_DUAL_WRITE: "true"
+      NODE_ENV: test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push (baseline schema)
+        run: npx drizzle-kit push --force
+      - name: Apply migrations (lexical)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            echo "Applying $f"
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Voice dual-write database integration
+        run: npm run test:voice-dual-write-integration
+      - name: Voice database parity
+        run: npm run check:voice-dual-write-consistency
