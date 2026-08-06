@@ -1,0 +1,47 @@
+name: Auth Service OpenAPI
+
+on:
+  push:
+    paths:
+      - "auth-service/**"
+      - "scripts/ci-auth-no-lap-import.sh"
+      - ".github/workflows/auth-service-openapi.yml"
+  pull_request:
+    paths:
+      - "auth-service/**"
+      - "scripts/ci-auth-no-lap-import.sh"
+      - ".github/workflows/auth-service-openapi.yml"
+
+concurrency:
+  group: auth-openapi-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  spectral:
+    name: spectral + openapi-diff + isolation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Install Spectral + oasdiff helpers
+        run: |
+          npm install --no-save @stoplight/spectral-cli@6.15.0 openapi-diff@0.24.1
+      - name: Spectral lint (zero errors)
+        run: npx spectral lint auth-service/openapi/v1.yaml --ruleset auth-service/.spectral.yaml --fail-severity error
+      - name: Breaking-change gate vs baseline
+        run: |
+          # openapi-diff exits non-zero on breaking changes
+          npx openapi-diff \
+            auth-service/openapi/v1.baseline.yaml \
+            auth-service/openapi/v1.yaml \
+            || {
+              echo "Breaking OpenAPI change vs baseline. Update baseline only after Architecture + Security review." >&2
+              exit 1
+            }
+      - name: Auth isolation (no Learn & Play imports)
+        run: bash scripts/ci-auth-no-lap-import.sh

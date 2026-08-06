@@ -1,0 +1,12 @@
+{
+  "description": "Time-boxed allowlist for mockSnapshotsForChild imports (Phase 0). Shrink in Phase 2.",
+  "allowedImportsOf": "mockSnapshotsForChild",
+  "paths": [
+    "client/src/pages/dashboard/CaregiverLearnPlay.tsx",
+    "client/src/pages/dashboard/LearnPlayTherapistPanel.tsx",
+    "client/src/pages/dashboard/RoutineEditorPage.tsx",
+    "client/src/pages/learn-and-play/ActivityPlay.tsx",
+    "client/src/pages/learn-and-play/DomainPlay.tsx",
+    "server/routes/registerLearnAndPlayRoutes.ts"
+  ]
+}
