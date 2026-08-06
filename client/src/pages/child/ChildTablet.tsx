@@ -13,6 +13,7 @@ import { useTabletEvents } from "@/hooks/use-tablet-events";
 import { useChildSafetySignal } from "@/hooks/use-child-safety-signal";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { AvatarPicker } from "@/components/child/AvatarPicker";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import {
   normalizeCommunicationBoard,
 } from "@shared/communicationBoard";
@@ -698,31 +699,41 @@ export default function ChildTablet() {
           )}
 
           {activeMode === "prompts" && (
-            <LearnModePanel
-              reduceMotion={reduceMotion}
-              hasAssessment={hasAssessment}
-              lessonActive={lessonActive}
-              activePrompt={activePrompt}
-              lessonPrompts={lessonPrompts}
-              lessonIndex={lessonIndex}
-              lessonFeedback={lessonFeedback}
-              isBusy={isBusy}
-              canStartPrompts={allowedActions.has("startPrompts")}
-              onStartLesson={() => void startLesson()}
-              onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}
-              onAdvance={() => void advanceLesson()}
-            />
+            <ErrorBoundary
+              fallbackTitle="Learn paused"
+              fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
+            >
+              <LearnModePanel
+                reduceMotion={reduceMotion}
+                hasAssessment={hasAssessment}
+                lessonActive={lessonActive}
+                activePrompt={activePrompt}
+                lessonPrompts={lessonPrompts}
+                lessonIndex={lessonIndex}
+                lessonFeedback={lessonFeedback}
+                isBusy={isBusy}
+                canStartPrompts={allowedActions.has("startPrompts")}
+                onStartLesson={() => void startLesson()}
+                onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}
+                onAdvance={() => void advanceLesson()}
+              />
+            </ErrorBoundary>
           )}
 
           {activeMode === "games" && childId != null && (
-            <PlayModePanel
-              reduceMotion={reduceMotion}
-              childId={childId}
-              canStartGames={allowedActions.has("startGames")}
-              domainScores={domainScores ?? null}
-              profileComplexity={effectiveComplexity}
-              onDomainSelect={handleGalaxyDomainSelect}
-            />
+            <ErrorBoundary
+              fallbackTitle="Play paused"
+              fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
+            >
+              <PlayModePanel
+                reduceMotion={reduceMotion}
+                childId={childId}
+                canStartGames={allowedActions.has("startGames")}
+                domainScores={domainScores ?? null}
+                profileComplexity={effectiveComplexity}
+                onDomainSelect={handleGalaxyDomainSelect}
+              />
+            </ErrorBoundary>
           )}
         </AnimatePresence>
       </main>
