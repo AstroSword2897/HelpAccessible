@@ -57,7 +57,7 @@ describe("redisConsumeRateLimit", () => {
     expect(redis.pexpire).toHaveBeenCalled();
   });
 
-  it("falls back to in-process when Redis throws", async () => {
+  it("falls back to in-process when Redis throws and requireRedis is false", async () => {
     const redis = {
       incr: vi.fn(async () => {
         throw new Error("redis down");
@@ -83,6 +83,33 @@ describe("redisConsumeRateLimit", () => {
     next.mockClear();
     await limiter(req, res, next);
     expect(res.status).toHaveBeenCalledWith(429);
+  });
+
+  it("returns 503 when Redis is down and requireRedis is true", async () => {
+    setRateLimitRedisForTests(null);
+    const limiter = rateLimit({
+      windowMs: 60_000,
+      max: 10,
+      keyPrefix: "auth-strict",
+      requireRedis: true,
+    });
+    const next = vi.fn() as NextFunction;
+    const res = {
+      status: vi.fn().mockReturnThis(),
+      set: vi.fn().mockReturnThis(),
+      json: vi.fn().mockReturnThis(),
+    } as unknown as Response;
+    const req = {
+      headers: {},
+      socket: { remoteAddress: "10.0.0.2" },
+    } as Request;
+
+    await limiter(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(res.status).toHaveBeenCalledWith(503);
+    expect(res.json).toHaveBeenCalledWith(
+      expect.objectContaining({ code: "rate_limit_unavailable" }),
+    );
   });
 
   it("shares OTP send limits through Redis", async () => {
