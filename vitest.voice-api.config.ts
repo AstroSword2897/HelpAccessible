@@ -7,6 +7,7 @@ export default defineConfig({
     include: [
       "voice-api/src/voiceApi.integration.test.ts",
       "voice-api/src/internalRoutes.integration.test.ts",
+      "voice-api/src/voiceApiClient.integration.test.ts",
     ],
     exclude: ["**/node_modules/**", "**/dist/**"],
     fileParallelism: false,
