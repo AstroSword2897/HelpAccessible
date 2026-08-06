@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "NODE_ENV=development tsx --import ./server/instrumentation.ts --env-file=.env server/index.ts",
     "build": "tsx script/build.ts",
+    "build:voice-api": "esbuild voice-api/src/main.ts --platform=node --bundle --format=cjs --outfile=dist/voice-api.cjs",
     "prestart": "npm run build",
     "start": "NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs",
     "verify:routes": "vitest run server/routing.test.ts",
