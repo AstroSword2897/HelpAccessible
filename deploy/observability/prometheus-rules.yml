@@ -159,3 +159,27 @@ groups:
         annotations:
           summary: Voice model operations are failing
           description: Conditioning or synthesis model operations have failed continuously for 5 minutes.
+
+      - alert: VoiceDatabaseDualWriteFailure
+        expr: sum(increase(auxel_voice_dual_write_attempts_total{status="failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Voice database dual-write failed
+          description: At least one voice-schema shadow mutation failed. Keep public reads authoritative and investigate before cutover.
+
+      - alert: VoiceObjectDualWriteFailure
+        expr: sum(increase(auxel_voice_object_dual_write_attempts_total{status="failure"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Voice sample object dual-write failed
+          description: A reference-audio store or delete required compensation. Check object-store health and consistency before cutover.
+
+      - alert: VoiceObjectReadFallback
+        expr: sum(increase(auxel_voice_object_read_fallbacks_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Voice sample used the shadow-key fallback
+          description: A legacy reference object was missing while its namespaced copy existed; run the object consistency check.

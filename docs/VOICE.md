@@ -113,10 +113,33 @@ Multi-clip **`POST /enroll`** averages speaker latents once and stores them unde
 
 | Topic | Behavior |
 |-------|----------|
-| Storage | Object store key `voice-samples/{childId}.{ext}` (local `uploads/object-store/` if no bucket) |
+| Storage | Legacy key `voice-samples/{childId}.{ext}` remains authoritative during migration; the voice-owned copy is `voice/voice-samples/{childId}.{ext}` |
 | Delete | Configuration “Remove enrollment” deletes sample + clears `enrollmentId` |
 | Consent | Required before upload/enroll/speak; revoking consent blocks new synthesis |
 | Encryption at rest | Depends on object-store / disk configuration (not app-layer encrypted today) |
+
+### Voice schema migration runbook
+
+The migration is intentionally reversible. Do not switch reads or remove public
+tables as part of this rollout.
+
+1. Deploy with `VOICE_SCHEMA_DUAL_WRITE` and `VOICE_OBJECT_DUAL_WRITE` unset.
+2. Apply `migrations/035_service_schemas_and_roles.sql`, then
+   `migrations/040_voice_schema_dual_write.sql` as the database owner.
+3. Enable `VOICE_SCHEMA_DUAL_WRITE=true`, restart the Node service, and reapply
+   migration 040 for the final database delta.
+4. Enable `VOICE_OBJECT_DUAL_WRITE=true` and restart the Node service.
+5. Run `npm run backfill:voice-sample-objects` once, then use the read-only
+   `npm run check:voice-object-consistency` for subsequent checks.
+6. Run `npm run check:voice-dual-write-consistency` and confirm the Grafana
+   migration panels show zero failures.
+7. Keep both flags enabled for at least seven days. Require zero database
+   divergence, missing objects, dual-write failures, and fallback reads for 48
+   continuous hours before proposing read cutover.
+
+Rollback is immediate: unset both flags and restart the Node service. Public
+tables and legacy object keys remain the read source, so shadow data should be
+kept for investigation rather than deleted.
 
 ## Performance (illustrative)
 
