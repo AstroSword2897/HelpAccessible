@@ -8,8 +8,61 @@ import { getVoiceSample } from "./voiceSamples";
 import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
+import { getVoiceApiClient, isVoiceApiEnabled } from "./voiceApi";
+import { VoiceApiError } from "@shared/voiceApiClient";
+import { VoiceServiceError, type VoiceReferenceClip, type VoiceSynthesisInput } from "@shared/voiceServiceClient";
 
 const MAX_TEXT = 500;
+
+function extForMime(mime: string): string {
+  if (mime.includes("webm")) return "webm";
+  if (mime.includes("wav")) return "wav";
+  if (mime.includes("ogg")) return "ogg";
+  return "m4a";
+}
+
+function voiceApiErrorToResult(error: unknown): { error: string; status: number } {
+  if (error instanceof VoiceServiceError || error instanceof VoiceApiError) {
+    return { error: error.message, status: error.status };
+  }
+  return { error: error instanceof Error ? error.message : "voice-api request failed", status: 502 };
+}
+
+async function buildVoiceApiSynthesisInput(
+  childId: number,
+  input: VoiceSpeakInput,
+  enrollmentId?: string | null,
+): Promise<VoiceSynthesisInput | { error: string; status: number }> {
+  const text = input.text.trim();
+  if (!text || text.length > MAX_TEXT) {
+    return { error: "Invalid text.", status: 400 };
+  }
+  const prosody = {
+    speed: input.speed,
+    temperature: input.temperature,
+    lengthPenalty: input.lengthPenalty,
+    repetitionPenalty: input.repetitionPenalty,
+    topK: input.topK,
+    topP: input.topP,
+    emotion: input.emotion,
+  };
+  if (enrollmentId) {
+    return { text, enrollmentId, prosody };
+  }
+  const sample = await getVoiceSample(childId);
+  if (!sample) {
+    return {
+      error: "No voice sample enrolled. Use the Voice Enrollment wizard in Configuration.",
+      status: 400,
+    };
+  }
+  return {
+    text,
+    speakerWav: new Blob([sample.buffer], { type: sample.mime }),
+    speakerFilename: `speaker.${extForMime(sample.mime)}`,
+    prosody,
+  };
+}
 
 function appendProsodyFields(form: FormData, input: VoiceSpeakInput): void {
   if (input.speed != null) form.append("speed", String(input.speed));
@@ -56,6 +109,25 @@ async function buildSynthesisForm(
 export async function proxyVoiceEnroll(
   args: { childId: number } & VoiceEnrollInput,
 ): Promise<{ enrollmentId: string; clipCount: number } | { error: string; status: number }> {
+  if (isVoiceApiEnabled()) {
+    const clips: VoiceReferenceClip[] = args.clips.map((clip) => ({
+      audio: new Blob([Buffer.from(clip.audioBase64, "base64")], { type: clip.mimeType }),
+      filename: `clip.${extForMime(clip.mimeType)}`,
+    }));
+    try {
+      const result = await getVoiceApiClient().enroll(clips);
+      return { enrollmentId: result.enrollment_id, clipCount: args.clips.length };
+    } catch (error) {
+      await recordSystemVoiceEvent(storage, {
+        component: "node_proxy",
+        eventType: "upstream_failed",
+        provider: "server",
+        failureCode: "enroll_fetch_failed",
+      });
+      return voiceApiErrorToResult(error);
+    }
+  }
+
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
@@ -100,6 +172,31 @@ export async function proxyVoiceEnroll(
 export async function proxyVoiceSynthesis(
   args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
 ): Promise<{ buffer: Buffer; contentType: string } | { error: string; status: number }> {
+  if (isVoiceApiEnabled()) {
+    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId);
+    if ("error" in built) return built;
+    const startedAt = Date.now();
+    try {
+      const audio = await getVoiceApiClient().synthesize(built);
+      await recordSystemVoiceEvent(storage, {
+        component: "node_proxy",
+        eventType: "request_completed",
+        provider: "server",
+        latencyMs: Date.now() - startedAt,
+        statusCode: 200,
+      });
+      return { buffer: Buffer.from(audio.bytes), contentType: audio.contentType };
+    } catch (error) {
+      await recordSystemVoiceEvent(storage, {
+        component: "node_proxy",
+        eventType: "upstream_failed",
+        provider: "server",
+        failureCode: "fetch_failed",
+      });
+      return voiceApiErrorToResult(error);
+    }
+  }
+
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
     await recordSystemVoiceEvent(storage, {
@@ -162,6 +259,34 @@ export async function proxyVoiceSynthesis(
 export async function proxyVoiceSynthesisStream(
   args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
 ): Promise<{ stream: Readable; contentType: string } | { error: string; status: number }> {
+  if (isVoiceApiEnabled()) {
+    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId);
+    if ("error" in built) return built;
+    const startedAt = Date.now();
+    try {
+      const audio = await getVoiceApiClient().synthesizeStream(built);
+      await recordSystemVoiceEvent(storage, {
+        component: "node_proxy",
+        eventType: "request_completed",
+        provider: "server",
+        latencyMs: Date.now() - startedAt,
+        statusCode: 200,
+      });
+      return {
+        stream: Readable.fromWeb(audio.body as import("stream/web").ReadableStream<Uint8Array>),
+        contentType: audio.contentType,
+      };
+    } catch (error) {
+      await recordSystemVoiceEvent(storage, {
+        component: "node_proxy",
+        eventType: "stream_failed",
+        provider: "server",
+        failureCode: "stream_fetch_failed",
+      });
+      return voiceApiErrorToResult(error);
+    }
+  }
+
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
     await recordSystemVoiceEvent(storage, {
@@ -240,6 +365,26 @@ export async function probeVoiceServiceHealth(): Promise<{
   version?: string;
   message?: string;
 }> {
+  if (isVoiceApiEnabled()) {
+    try {
+      const health = await getVoiceApiClient().health();
+      return {
+        configured: true,
+        reachable: health.ok !== false,
+        cuda: health.cuda,
+        mps: health.mps,
+        device: health.device,
+        version: health.version,
+      };
+    } catch (error) {
+      return {
+        configured: true,
+        reachable: false,
+        message: error instanceof Error ? error.message : "voice-api unreachable.",
+      };
+    }
+  }
+
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
     return {
@@ -291,6 +436,15 @@ export async function warmVoiceService(): Promise<{
   device?: string;
   message?: string;
 }> {
+  if (isVoiceApiEnabled()) {
+    try {
+      const warmup = await getVoiceApiClient().warmup();
+      return { ok: warmup.ok !== false, modelLoaded: warmup.model_loaded === true, device: warmup.device };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : "voice-api warmup failed." };
+    }
+  }
+
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
     return { ok: false, message: "VOICE_TTS_SERVICE_URL is not set." };
