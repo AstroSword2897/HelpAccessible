@@ -18,13 +18,17 @@
     "test:watch": "vitest",
     "test:system": "vitest run --config vitest.system.config.ts",
     "test:auth-dual-write-integration": "vitest run --config vitest.auth-dual-write.config.ts",
+    "test:voice-dual-write-integration": "vitest run --config vitest.voice-dual-write.config.ts",
     "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push",
     "contracts:generate": "tsx scripts/generate-contracts.ts",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "privilege-guard": "bash scripts/ci-privilege-guard.sh",
     "privilege-guard:negative": "bash scripts/ci-privilege-guard-negative.sh",
     "check:auth-schema-drift": "tsx scripts/check-auth-schema-drift.ts",
-    "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts"
+    "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts",
+    "check:voice-dual-write-consistency": "tsx scripts/check-voice-dual-write-consistency.ts",
+    "check:voice-object-consistency": "tsx scripts/reconcile-voice-sample-objects.ts",
+    "backfill:voice-sample-objects": "tsx scripts/reconcile-voice-sample-objects.ts --write"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1054.0",
