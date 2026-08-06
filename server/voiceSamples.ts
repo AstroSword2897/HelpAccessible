@@ -3,8 +3,17 @@
  * Uses the shared object-store abstraction for durability; tests keep an in-memory fallback.
  */
 import { getObjectStore } from "./objectStore";
+import type { ObjectStore, ObjectStoreObject } from "./objectStore";
+import { logger } from "./log";
+import {
+  recordVoiceObjectDualWriteAttempt,
+  recordVoiceObjectReadFallback,
+} from "./observability/metrics";
+import { isVoiceObjectDualWriteEnabled } from "./storage/db/voiceDualWrite";
+import { setVoiceEnrollmentObjectKey } from "./storage/db/voiceEnrollment";
 
 const MEMORY = new Map<number, { buffer: Buffer; mime: string }>();
+const AUDIO_EXTENSIONS = ["webm", "m4a", "wav", "ogg"] as const;
 
 function extForMime(mime: string): string {
   if (mime.includes("webm")) return "webm";
@@ -13,8 +22,12 @@ function extForMime(mime: string): string {
   return "m4a";
 }
 
-function objectKey(childId: number, ext: string): string {
+function legacyObjectKey(childId: number, ext: string): string {
   return `voice-samples/${childId}.${ext}`;
+}
+
+function namespacedObjectKey(childId: number, ext: string): string {
+  return `voice/voice-samples/${childId}.${ext}`;
 }
 
 function useMemoryFallback(): boolean {
@@ -31,12 +44,93 @@ export async function storeVoiceSample(childId: number, buffer: Buffer, mime: st
   }
   const objectStore = getObjectStore();
   const ext = extForMime(mime);
-  await objectStore.putObject({
-    key: objectKey(childId, ext),
+  const legacyKey = legacyObjectKey(childId, ext);
+  const voiceKey = namespacedObjectKey(childId, ext);
+  const object = {
     body: buffer,
     contentType: mime,
     metadata: { childId: String(childId), kind: "voice-sample" },
+  };
+
+  if (!isVoiceObjectDualWriteEnabled()) {
+    await objectStore.putObject({ key: legacyKey, ...object });
+    return;
+  }
+
+  const allKeys = [
+    ...AUDIO_EXTENSIONS.map((candidate) => namespacedObjectKey(childId, candidate)),
+    ...AUDIO_EXTENSIONS.map((candidate) => legacyObjectKey(childId, candidate)),
+  ];
+  const previous = await Promise.all(allKeys.map((key) => objectStore.getObject(key)));
+  try {
+    await objectStore.putObject({ key: legacyKey, ...object });
+    await objectStore.putObject({ key: voiceKey, ...object });
+    for (const key of allKeys) {
+      if (key !== legacyKey && key !== voiceKey) await objectStore.deleteObject(key);
+    }
+    await setVoiceEnrollmentObjectKey(childId, voiceKey);
+    recordVoiceObjectDualWriteAttempt({ operation: "store", status: "success" });
+  } catch (error) {
+    const compensation = await Promise.allSettled(
+      allKeys.map((key, index) => restoreObject(objectStore, key, previous[index] ?? null)),
+    );
+    recordVoiceObjectDualWriteAttempt({ operation: "store", status: "failure" });
+    logger.error(
+      {
+        event_type: "voice_object_dual_write",
+        operation: "store",
+        status: "failure",
+        child_id: childId,
+        compensation_failed: compensation.some((result) => result.status === "rejected"),
+      },
+      "voice object dual-write failed",
+    );
+    throw error;
+  }
+}
+
+async function restoreObject(
+  objectStore: ObjectStore,
+  key: string,
+  previous: ObjectStoreObject | null,
+): Promise<void> {
+  if (!previous) {
+    await objectStore.deleteObject(key);
+    return;
+  }
+  await objectStore.putObject({
+    key,
+    body: previous.body,
+    contentType: previous.contentType,
+    metadata: previous.metadata ?? undefined,
   });
+}
+
+function mimeForExtension(ext: string): string {
+  return ext === "webm"
+    ? "audio/webm"
+    : ext === "wav"
+      ? "audio/wav"
+      : ext === "ogg"
+        ? "audio/ogg"
+        : "audio/mp4";
+}
+
+async function readFromPrefix(
+  childId: number,
+  prefix: "voice-samples" | "voice/voice-samples",
+): Promise<{ buffer: Buffer; mime: string } | undefined> {
+  const objectStore = getObjectStore();
+  for (const ext of AUDIO_EXTENSIONS) {
+    const object = await objectStore.getObject(`${prefix}/${childId}.${ext}`);
+    if (object) {
+      return {
+        buffer: object.body,
+        mime: object.contentType ?? mimeForExtension(ext),
+      };
+    }
+  }
+  return undefined;
 }
 
 export async function getVoiceSample(childId: number): Promise<{ buffer: Buffer; mime: string } | undefined> {
@@ -44,25 +138,12 @@ export async function getVoiceSample(childId: number): Promise<{ buffer: Buffer;
     return MEMORY.get(childId);
   }
 
-  const objectStore = getObjectStore();
-  for (const ext of ["webm", "m4a", "wav", "ogg"]) {
-    const object = await objectStore.getObject(objectKey(childId, ext));
-    if (object) {
-      return {
-        buffer: object.body,
-        mime:
-          object.contentType ??
-          (ext === "webm"
-            ? "audio/webm"
-            : ext === "wav"
-              ? "audio/wav"
-              : ext === "ogg"
-                ? "audio/ogg"
-                : "audio/mp4"),
-      };
-    }
-  }
-  return undefined;
+  const legacy = await readFromPrefix(childId, "voice-samples");
+  if (legacy || !isVoiceObjectDualWriteEnabled()) return legacy;
+
+  const fallback = await readFromPrefix(childId, "voice/voice-samples");
+  if (fallback) recordVoiceObjectReadFallback();
+  return fallback;
 }
 
 
@@ -72,7 +153,38 @@ export async function deleteVoiceSample(childId: number): Promise<void> {
     return;
   }
   const objectStore = getObjectStore();
-  await Promise.all(
-    ["webm", "m4a", "wav", "ogg"].map((ext) => objectStore.deleteObject(objectKey(childId, ext))),
+  const legacyKeys = AUDIO_EXTENSIONS.map((ext) =>
+    legacyObjectKey(childId, ext),
   );
+  if (!isVoiceObjectDualWriteEnabled()) {
+    await Promise.all(legacyKeys.map((key) => objectStore.deleteObject(key)));
+    return;
+  }
+
+  const voiceKeys = AUDIO_EXTENSIONS.map((ext) =>
+    namespacedObjectKey(childId, ext),
+  );
+  const keys = [...voiceKeys, ...legacyKeys];
+  const previous = await Promise.all(keys.map((key) => objectStore.getObject(key)));
+  try {
+    for (const key of keys) await objectStore.deleteObject(key);
+    await setVoiceEnrollmentObjectKey(childId, null);
+    recordVoiceObjectDualWriteAttempt({ operation: "delete", status: "success" });
+  } catch (error) {
+    const compensation = await Promise.allSettled(
+      keys.map((key, index) => restoreObject(objectStore, key, previous[index] ?? null)),
+    );
+    recordVoiceObjectDualWriteAttempt({ operation: "delete", status: "failure" });
+    logger.error(
+      {
+        event_type: "voice_object_dual_write",
+        operation: "delete",
+        status: "failure",
+        child_id: childId,
+        compensation_failed: compensation.some((result) => result.status === "rejected"),
+      },
+      "voice object dual-delete failed",
+    );
+    throw error;
+  }
 }
