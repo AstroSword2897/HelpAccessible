@@ -14,6 +14,7 @@ import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoute
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
+import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   app.get("/health", (_req, res) => {
@@ -33,6 +34,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerBehaviorRoutes(app);
   registerAssessmentRoutes(app);
   registerMailRoutes(app);
+  registerLearnAndPlayRoutes(app);
 
   registerPhase4Routes(app, storage);
 

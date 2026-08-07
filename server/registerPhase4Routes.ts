@@ -11,6 +11,7 @@ import {
   sessionRole,
 } from "./phase4Middleware";
 import { assertOwnsChild } from "./security/authMiddleware";
+import { authRateLimit } from "./security/rateLimit";
 import {
   acceptInviteBodySchema,
   acceptInviteResponseSchema,
@@ -212,7 +213,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   const sessionStore = getRuntimeSessionStore();
 
   // ── Caregiver: invites ─────────────────────────────────────────────────────
-  app.post("/api/therapist/invites", async (req, res) => {
+  app.post("/api/therapist/invites", authRateLimit, async (req, res) => {
     if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
     const parsed = sendInviteBodySchema.safeParse(req.body);
     if (!parsed.success) {
