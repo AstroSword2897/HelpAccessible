@@ -1,7 +1,7 @@
 /**
  * Limits how often a given email can trigger a password-reset OTP send (abuse / cost control).
  * Keyed by normalized email; applies even when no account exists (anti-enumeration friendly).
- * Uses Redis when available (shared across replicas); otherwise in-process. Redis errors fall back locally.
+ * Requires Redis outside automated tests — no in-process fallback in real runtimes.
  */
 import { redisConsumeRateLimit } from "./rateLimitRedis";
 
@@ -10,6 +10,10 @@ const windows = new Map<string, { count: number; resetAt: number }>();
 const WINDOW_MS = 10 * 60 * 1000; // 10 minutes
 const MAX_SENDS = 3;
 const KEY_PREFIX = "otp-send";
+
+function isAutomatedTestRuntime(): boolean {
+  return process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+}
 
 function consumeInProcess(emailKey: string): { ok: true } | { ok: false; retryAfterSec: number } {
   const now = Date.now();
@@ -25,9 +29,12 @@ function consumeInProcess(emailKey: string): { ok: true } | { ok: false; retryAf
   return { ok: true };
 }
 
-export async function checkOtpSendRateLimit(
-  email: string,
-): Promise<{ ok: true } | { ok: false; retryAfterSec: number }> {
+export type OtpSendRateLimitResult =
+  | { ok: true }
+  | { ok: false; retryAfterSec: number }
+  | { ok: false; unavailable: true };
+
+export async function checkOtpSendRateLimit(email: string): Promise<OtpSendRateLimitResult> {
   const emailKey = email.toLowerCase().trim();
   const redisKey = `${KEY_PREFIX}:${emailKey}`;
   const redisResult = await redisConsumeRateLimit({
@@ -40,7 +47,10 @@ export async function checkOtpSendRateLimit(
       ? { ok: true }
       : { ok: false, retryAfterSec: redisResult.retryAfterSec };
   }
-  return consumeInProcess(emailKey);
+  if (isAutomatedTestRuntime()) {
+    return consumeInProcess(emailKey);
+  }
+  return { ok: false, unavailable: true };
 }
 
 /** Tests only */

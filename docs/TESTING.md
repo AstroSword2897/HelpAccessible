@@ -111,12 +111,25 @@ Do **not** equate loop count with load testing; use the table above.
 
 Files matching `**/*.functional.test.tsx` use React Testing Library + MSW.
 
-- **`client/src/pages/child/ChildTablet.functional.test.tsx`** — profile load, AAC tap → `POST /api/session-logs`, Learn lock, assessment copy.
+- **`client/src/pages/child/ChildTablet.functional.test.tsx`** — profile load, AAC tap → `POST /api/session-logs`, Learn lock, assessment copy, crisis-before-TTS, mode URL sync.
+- **`server/routes/registerLearnAndPlayRoutes.test.ts`** — Learn & Play HTTP auth/ownership/idempotency/telemetry gates.
+- **`client/src/lib/learn-and-play/offlineQueue.test.ts`** — IndexedDB outbox enqueue / fail-retain / replay / dedupe.
+- **`client/src/services/learn-and-play/completeActivityTrial.test.ts`** — mismatch gate, help step-down, stars / high-water.
 
 Artifacts (gitignored):
 
 - `test-results/frontend-functional-flow.jsonl`
 - `test-results/frontend-functional-summary.json`
+
+- **`scripts/ci-no-lap-mock-imports.sh`** — CI guard: `mockSnapshotsForChild` only from allowlisted runtime files (`scripts/mock-import-allowlist.json`).
+
+### Learn & Play E2E backlog (Playwright/Cypress — not implemented yet)
+
+1. Caregiver login → Learn & Play → consent → Why This  
+2. Tablet Play → domain → activity → stars / level-up  
+3. Routine editor → `/play/routine` complete  
+4. Therapist mismatch override happy path  
+5. Shared device: two children, consent isolation  
 
 ---
 
@@ -130,3 +143,4 @@ Tab buttons on the child tablet use **`aria-label`** and **`aria-pressed`** for 
 
 - **[test/load/README.md](../test/load/README.md)** — k6 session-logs script
 - **[README.md](../README.md)** — quick testing commands
+- **[docs/LEARN_AND_PLAY_PRIVACY.md](./LEARN_AND_PLAY_PRIVACY.md)** — LAP data boundaries + consent keys

@@ -31,6 +31,13 @@ import { ProtectedRoute } from "@/components/ProtectedRoute";
 import VisitPacket from "./pages/dashboard/VisitPacket";
 import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
 import TherapistAccept from "./pages/dashboard/TherapistAccept";
+import PlayHome from "./pages/learn-and-play/PlayHome";
+import DomainPlay from "./pages/learn-and-play/DomainPlay";
+import ActivityPlay from "./pages/learn-and-play/ActivityPlay";
+import RoutineRuntimePage from "./pages/learn-and-play/RoutineRuntimePage";
+import CaregiverLearnPlay from "./pages/dashboard/CaregiverLearnPlay";
+import LearnPlayTherapistPanel from "./pages/dashboard/LearnPlayTherapistPanel";
+import RoutineEditorPage from "./pages/dashboard/RoutineEditorPage";
 
 function Router() {
   return (
@@ -48,6 +55,26 @@ function Router() {
       <Route path="/child">
         <ProtectedRoute>
           <ChildTablet />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/play/domain/:domainId/activity/:subdomainId">
+        <ProtectedRoute>
+          <ActivityPlay />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/play/domain/:domainId">
+        <ProtectedRoute>
+          <DomainPlay />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/play/routine">
+        <ProtectedRoute>
+          <RoutineRuntimePage />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/play">
+        <ProtectedRoute>
+          <PlayHome />
         </ProtectedRoute>
       </Route>
       <Route path="/assessment">
@@ -110,6 +137,21 @@ function Router() {
         </ProtectedRoute>
       </Route>
 
+      <Route path="/dashboard/learn-and-play/routines">
+        <ProtectedRoute>
+          <RoutineEditorPage />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/learn-and-play/therapist">
+        <ProtectedRoute>
+          <LearnPlayTherapistPanel />
+        </ProtectedRoute>
+      </Route>
+      <Route path="/dashboard/learn-and-play">
+        <ProtectedRoute>
+          <CaregiverLearnPlay />
+        </ProtectedRoute>
+      </Route>
       <Route path="/dashboard/therapist/accept" component={TherapistAccept} />
       <Route path="/dashboard/therapist">
         <ProtectedRoute>

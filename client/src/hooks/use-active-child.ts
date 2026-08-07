@@ -15,44 +15,62 @@ function readStoredChildId(): number | null {
   }
 }
 
+function writeStoredChildId(next: number | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (next == null) {
+      window.localStorage.removeItem(ACTIVE_CHILD_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(ACTIVE_CHILD_STORAGE_KEY, String(next));
+    }
+  } catch {
+    // localStorage unavailable in restricted browsers (e.g. Safari private mode)
+  }
+}
+
+function resolveChildId(
+  preferred: number | null,
+  children: { id: number }[],
+  defaultChildId: number | null,
+): number | null {
+  const validIds = new Set(children.map((child) => child.id));
+  if (preferred != null && validIds.has(preferred)) return preferred;
+  const stored = readStoredChildId();
+  if (stored && validIds.has(stored)) return stored;
+  if (children.length === 0) return null;
+  return defaultChildId ?? children[0]?.id ?? null;
+}
+
 export function useActiveChild() {
   const { children, defaultChildId } = useAuth();
   const [activeChildId, setActiveChildIdState] = useState<number | null>(() => readStoredChildId());
 
+  // Resolve synchronously once auth children are known so remounts (e.g. /play)
+  // do not briefly see null and bounce to onboarding.
+  const resolvedChildId = useMemo(
+    () => resolveChildId(activeChildId, children, defaultChildId),
+    [activeChildId, children, defaultChildId],
+  );
+
   useEffect(() => {
-    const validIds = new Set(children.map((child) => child.id));
-    if (activeChildId != null && validIds.has(activeChildId)) {
-      return;
-    }
-    const stored = readStoredChildId();
-    const next = stored && validIds.has(stored)
-      ? stored
-      : defaultChildId ?? children[0]?.id ?? null;
-    setActiveChildIdState(next);
-  }, [activeChildId, children, defaultChildId]);
+    if (resolvedChildId === activeChildId) return;
+    setActiveChildIdState(resolvedChildId);
+    writeStoredChildId(resolvedChildId);
+  }, [activeChildId, resolvedChildId]);
 
   const setActiveChildId = (next: number | null) => {
     setActiveChildIdState(next);
-    if (typeof window === "undefined") return;
-    try {
-      if (next == null) {
-        window.localStorage.removeItem(ACTIVE_CHILD_STORAGE_KEY);
-      } else {
-        window.localStorage.setItem(ACTIVE_CHILD_STORAGE_KEY, String(next));
-      }
-    } catch {
-      // localStorage unavailable in restricted browsers (e.g. Safari private mode)
-    }
+    writeStoredChildId(next);
   };
 
   const activeChild = useMemo(
-    () => children.find((child) => child.id === activeChildId) ?? null,
-    [activeChildId, children],
+    () => children.find((child) => child.id === resolvedChildId) ?? null,
+    [resolvedChildId, children],
   );
 
   return {
     children,
-    activeChildId,
+    activeChildId: resolvedChildId,
     activeChild,
     setActiveChildId,
   };

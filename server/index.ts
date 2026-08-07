@@ -4,7 +4,7 @@ import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
-import { storage } from "./storage";
+import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
@@ -190,6 +190,7 @@ app.get("/health", (_req, res) => {
 
   try {
     assertTransportPolicy();
+    assertStoragePolicy();
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
