@@ -75,9 +75,9 @@ Fails the build if migrations contain:
    - `GRANT … ON ALL SEQUENCES IN SCHEMA <reserved>`
    - `GRANT … ON [TABLE|SEQUENCE] <reserved>.<object>` (e.g. `auth.users`)
 
-**Exception (ADR 002):** Migrations that cite `docs/adr/002-auth-schema-dual-write.md` may grant on schema `auth` (and table/sequence DML) to the dual-write grantee (owner of `public.users`). Other reserved schemas remain strict.
+**Dual-write exceptions:** Migrations that cite `docs/adr/002-auth-schema-dual-write.md` may grant on schema `auth` to the owner of `public.users`. Migrations that cite `docs/adr/003-voice-schema-dual-write.md` may grant on schema `voice` to the monolith role during the voice cutover. Each exception is schema-specific and expires when its ADR's dual-write window closes; all other reserved schemas remain strict.
 
-**Negative CI:** `scripts/ci-privilege-guard-negative.sh` runs the guard against [`scripts/fixtures/privilege-guard-bad-grant.sql`](../scripts/fixtures/privilege-guard-bad-grant.sql) and expects rejection.
+**Negative CI:** `scripts/ci-privilege-guard-negative.sh` runs the guard against uncited auth and voice grant fixtures and expects both reserved-schema grants to be rejected.
 
 Exact patterns live in the script; keep GOVERNANCE G2/G4 and this doc in sync when changing them.
 
