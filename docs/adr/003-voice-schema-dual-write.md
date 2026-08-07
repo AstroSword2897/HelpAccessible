@@ -1,7 +1,7 @@
 # ADR 003: Voice schema and object-key dual-write
 
-**Status:** Accepted  
-**Date:** 2026-08-05  
+**Status:** Accepted
+**Date:** 2026-08-05
 **Deciders:** Architecture / Security
 
 ## Context
