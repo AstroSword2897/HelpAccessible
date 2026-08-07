@@ -127,8 +127,9 @@ ALTER TABLE voice.pronunciation_overrides OWNER TO auxel_voice;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA voice TO auxel_voice;
 GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA voice TO auxel_voice;
 
--- Temporary monolith permissions for the dual-write window. ADR 003 requires
--- removing these grants after voice-api becomes the sole writer.
+-- Temporary monolith permissions authorized by
+-- docs/adr/003-voice-schema-dual-write.md. Remove these grants after voice-api
+-- becomes the sole writer.
 DO $$
 DECLARE
   app_role name;

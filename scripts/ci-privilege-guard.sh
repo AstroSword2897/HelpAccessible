@@ -9,11 +9,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIG="${PRIVILEGE_GUARD_MIG_DIR:-$ROOT/migrations}"
 RESERVED='auth|aac|voice|assessment|personalization|analytics|crisis|mlplatform'
 ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
+ADR003_MARKER='docs/adr/003-voice-schema-dual-write.md'
 FAILED=0
 
 fail() {
   echo "privilege-guard FAIL: $*" >&2
-  echo "  → add ${ADR002_MARKER} citation in that migration (auth dual-write only) or remove the grant." >&2
+  echo "  → cite the schema's approved dual-write ADR (${ADR002_MARKER} or ${ADR003_MARKER}) or remove the grant." >&2
   FAILED=1
 }
 
@@ -21,6 +22,12 @@ has_adr002() {
   local file="$1"
   # Fixed-string match — do not treat dots in the ADR path as regex wildcards.
   rg -F -q "$ADR002_MARKER" "$file"
+}
+
+has_adr003() {
+  local file="$1"
+  # Voice grants are temporary and valid only when the migration cites ADR-003.
+  rg -F -q "$ADR003_MARKER" "$file"
 }
 
 if ! command -v rg >/dev/null 2>&1; then
@@ -46,7 +53,7 @@ while IFS= read -r file; do
   fi
 done < <(rg -l --ignore-case 'CREATE[[:space:]]+ROLE' "$MIG" --glob '*.sql' || true)
 
-# Helper: allow grant to auxel_<schema>, or ADR-002 exception for auth only.
+# Helper: allow grants to auxel_<schema> plus the two reviewed dual-write windows.
 check_grant_target() {
   local file="$1" line="$2" form="$3" schema="$4" role="$5"
   schema=$(echo "$schema" | tr '[:upper:]' '[:lower:]')
@@ -59,7 +66,11 @@ check_grant_target() {
     echo "privilege-guard: allowing ADR-002 dual-write $form on auth to '$role' in $file:$line"
     return 0
   fi
-  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or ADR-002 citation for auth)"
+  if [ "$schema" = "voice" ] && has_adr003 "$file"; then
+    echo "privilege-guard: allowing ADR-003 dual-write $form on voice to '$role' in $file:$line"
+    return 0
+  fi
+  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' or an approved schema-specific dual-write ADR)"
 }
 
 # 3a) GRANT … ON SCHEMA <reserved>

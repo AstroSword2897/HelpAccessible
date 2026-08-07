@@ -101,7 +101,7 @@ Until then: monolith is system of record; empty schemas are **reservations only*
 
 - [ ] Change class: Routine / RFC / Security-sensitive  
 - [ ] Contracts regenerated if Zod wire schemas changed  
-- [ ] No `SET SCHEMA` / no app-role grants onto reserved schemas (privilege-guard green), except ADR-002 dual-write grants on `auth` ([ADR 002](./adr/002-auth-schema-dual-write.md))  
+- [ ] No `SET SCHEMA` / no app-role grants onto reserved schemas (privilege-guard green), except the time-bounded grants authorized for `auth` by [ADR 002](./adr/002-auth-schema-dual-write.md) and `voice` by [ADR 003](./adr/003-voice-schema-dual-write.md)
 - [ ] Samples anonymized  
 - [ ] Role creates use DO-block idempotency if migrations touched  
 - [ ] Trace/log/metric attribute changes reviewed against G6  
