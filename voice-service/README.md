@@ -78,6 +78,7 @@ If the Node app also runs in Compose, set `VOICE_TTS_SERVICE_URL=http://voice:80
 | `VOICE_DEVICE` | `auto` | `auto` (CUDA → MPS → CPU), or force `cuda` / `mps` / `cpu` |
 | `VOICE_EMBED_CACHE` | `1` | Set `0` to disable on-disk speaker latent cache |
 | `VOICE_EMBED_CACHE_DIR` | `cache/embeddings` | Cache directory (under `voice-service/`) |
+| `VOICE_POSTPROCESS_AUDIO` | `1` | Set `0` to disable output peak normalization and buffered edge-silence trimming |
 | `VOICE_BIND_HOST` | `127.0.0.1` | Uvicorn bind address used by the start script |
 | `VOICE_PORT` | `8080` | Uvicorn port used by the start script |
 | `VOICE_SKIP_INSTALL` | `0` | Set `1` only in an immutable image to skip the startup dependency check |

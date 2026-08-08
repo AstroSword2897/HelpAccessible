@@ -27,6 +27,7 @@ services:
       TTS_LANGUAGE: ${TTS_LANGUAGE:-en}
       VOICE_EMBED_CACHE: ${VOICE_EMBED_CACHE:-1}
       VOICE_EMBED_CACHE_DIR: /var/lib/auxel-voice/embeddings
+      VOICE_POSTPROCESS_AUDIO: ${VOICE_POSTPROCESS_AUDIO:-1}
       COQUI_TOS_AGREED: "1"
     volumes:
       - auxel_voice_cache:/var/lib/auxel-voice
