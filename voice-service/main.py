@@ -369,6 +369,46 @@ def _audio_duration_seconds(tts, wav_arr) -> float:
     return max(0.0, float(len(wav_arr)) / float(sample_rate))
 
 
+def _postprocess_enabled() -> bool:
+    return os.environ.get("VOICE_POSTPROCESS_AUDIO", "1").strip().lower() not in (
+        "0",
+        "false",
+        "no",
+    )
+
+
+def _postprocess_waveform(wav_arr, sample_rate: int, *, trim_silence: bool = True):
+    """Normalize output level and optionally trim silent edge padding.
+
+    Buffered clips trim leading and trailing near-silence while retaining a
+    short cushion. Streaming chunks keep their padding so sentence pauses
+    remain natural. VOICE_POSTPROCESS_AUDIO can disable both operations
+    immediately if production audio reveals an unexpected regression.
+    """
+    if not _postprocess_enabled():
+        return wav_arr
+
+    arr = np.asarray(wav_arr, dtype=np.float32)
+    if arr.size == 0:
+        return wav_arr
+
+    if trim_silence:
+        silence_threshold = 0.01  # Approximately -40 dBFS.
+        audible = np.where(np.abs(arr) > silence_threshold)[0]
+        if audible.size > 0:
+            pad_samples = int(0.05 * sample_rate)
+            start = max(0, int(audible[0]) - pad_samples)
+            end = min(arr.size, int(audible[-1]) + pad_samples + 1)
+            arr = arr[start:end]
+
+    peak = float(np.max(np.abs(arr))) if arr.size else 0.0
+    target_peak = 10 ** (-1 / 20)  # -1 dBFS.
+    if peak > 1e-6:
+        arr = arr * (target_peak / peak)
+
+    return arr
+
+
 def _unlink_quiet(path: str) -> None:
     with suppress(OSError):
         os.unlink(path)
@@ -408,14 +448,16 @@ def _synthesize_xtts(
                 **infer_kw,
             ),
         )
-        audio_seconds = _audio_duration_seconds(tts, out["wav"])
+        sample_rate = getattr(tts.synthesizer, "output_sample_rate", None) or 24_000
+        processed_wav = _postprocess_waveform(out["wav"], sample_rate)
+        audio_seconds = _audio_duration_seconds(tts, processed_wav)
         metrics.record_generated_audio(
             mode="buffered",
             input_characters=len(text.strip()),
             audio_seconds=audio_seconds,
             inference_seconds=inference_seconds,
         )
-        return _wav_bytes_from_numpy(tts, out["wav"])
+        return _wav_bytes_from_numpy(tts, processed_wav)
 
     sens = tts.synthesizer.split_into_sentences(text)
     sens = [s.strip() for s in sens if s.strip()][:MAX_STREAM_SENTENCES]
@@ -438,14 +480,18 @@ def _synthesize_xtts(
                     **infer_kw,
                 ),
             )
-            audio_seconds = _audio_duration_seconds(tts, out["wav"])
+            sample_rate = getattr(tts.synthesizer, "output_sample_rate", None) or 24_000
+            processed_wav = _postprocess_waveform(
+                out["wav"], sample_rate, trim_silence=False
+            )
+            audio_seconds = _audio_duration_seconds(tts, processed_wav)
             metrics.record_generated_audio(
                 mode="stream",
                 input_characters=len(sentence),
                 audio_seconds=audio_seconds,
                 inference_seconds=inference_seconds,
             )
-            chunk = _wav_bytes_from_numpy(tts, out["wav"])
+            chunk = _wav_bytes_from_numpy(tts, processed_wav)
             if index == 0 and request_started_at is not None:
                 metrics.time_to_first_audio_seconds.labels(mode="stream").observe(
                     time.perf_counter() - request_started_at

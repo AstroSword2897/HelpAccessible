@@ -1,6 +1,7 @@
 import unittest
 from unittest.mock import patch
 
+import numpy as np
 from fastapi.testclient import TestClient
 
 import main
@@ -25,6 +26,24 @@ class VoiceObservabilityEndpointTest(unittest.TestCase):
         self.assertIn("text/plain", metrics.headers["content-type"])
         self.assertIn("voice_tts_model_loaded 0.0", metrics.text)
         self.assertIn("voice_tts_process_resident_memory_bytes", metrics.text)
+
+    def test_postprocess_normalizes_and_trims_buffered_audio(self) -> None:
+        waveform = np.array([0.0, 0.0, 0.2, -0.4, 0.0, 0.0], dtype=np.float32)
+
+        processed = main._postprocess_waveform(waveform, sample_rate=20)
+
+        self.assertEqual(processed.shape, (4,))
+        self.assertAlmostEqual(float(np.max(np.abs(processed))), 10 ** (-1 / 20), places=6)
+
+    def test_postprocess_keeps_stream_padding_and_supports_kill_switch(self) -> None:
+        waveform = np.array([0.0, 0.2, -0.4, 0.0], dtype=np.float32)
+
+        streamed = main._postprocess_waveform(waveform, 24_000, trim_silence=False)
+        self.assertEqual(streamed.shape, waveform.shape)
+
+        with patch.dict("os.environ", {"VOICE_POSTPROCESS_AUDIO": "false"}):
+            disabled = main._postprocess_waveform(waveform, 24_000)
+        self.assertIs(disabled, waveform)
 
     @patch("main._finish_request")
     def test_stream_is_completed_only_after_all_bytes_are_consumed(self, finish_request) -> None:
