@@ -12,18 +12,24 @@ Env:
   VOICE_EMBED_CACHE_DIR — default cache/embeddings
   VOICE_DEVICE          — auto | cuda | mps | cpu (default auto)
   XTTS_MODEL, TTS_LANGUAGE — unchanged from v0.1
+  VOICE_FINETUNE_JOBS_DIR    — default training_jobs (scratch space, deleted per job on completion)
+  VOICE_FINETUNE_EPOCHS      — default 3 (experimental; Coqui's own demo default is 10)
+  VOICE_FINETUNE_BATCH_SIZE  — default 2
 """
 
 from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import struct
 import tempfile
 import threading
 import time
+import uuid
 from collections.abc import Callable
 from contextlib import suppress
+from copy import deepcopy
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
@@ -43,11 +49,20 @@ app = FastAPI(title="AuXel Voice TTS", version=SERVICE_VERSION)
 
 STREAM_MAGIC = b"AUX1"
 MAX_STREAM_SENTENCES = 24
+FINETUNE_MIN_TOTAL_SECONDS = 120.0
+FINETUNE_JOBS_ROOT = Path(os.environ.get("VOICE_FINETUNE_JOBS_DIR", "training_jobs")).resolve()
+FINETUNE_NUM_EPOCHS = int(os.environ.get("VOICE_FINETUNE_EPOCHS", "3"))
+FINETUNE_BATCH_SIZE = int(os.environ.get("VOICE_FINETUNE_BATCH_SIZE", "2"))
 
 _tts = None
 _device_name: str = "cpu"
 _model_load_lock = threading.Lock()
 _model_operation_lock = threading.Lock()
+_gpt_swap_lock = threading.Lock()
+_base_gpt_state: dict[str, torch.Tensor] | None = None
+_current_finetune_id: str | None = None
+_finetune_jobs: dict[str, dict[str, Any]] = {}
+_finetune_jobs_lock = threading.Lock()
 _Result = TypeVar("_Result")
 
 
@@ -139,6 +154,21 @@ def _patch_xtts_audio_loader() -> None:
     xtts_mod.load_audio = _load_audio_soundfile  # type: ignore[assignment]
 
 
+def _patch_torchaudio_load() -> None:
+    """The GPT fine-tuning dataset loader (TTS.tts.layers.xtts.trainer.dataset) imports XTTS's
+    load_audio directly at import time, so patching only the xtts module's attribute above doesn't
+    reach it — that copy still calls torchaudio.load() -> TorchCodec -> ModuleNotFoundError (no
+    system FFmpeg/torchcodec here). Patch torchaudio.load itself, which every caller ultimately
+    goes through, so training data loading works too.
+    """
+
+    def _load_compat(path, *_args, **_kwargs):
+        data, sr = sf.read(path, dtype="float32", always_2d=True)
+        return torch.from_numpy(np.ascontiguousarray(data.T)), sr
+
+    torchaudio.load = _load_compat  # type: ignore[assignment]
+
+
 def _ensure_wav_path(src_path: str, suffix: str) -> str:
     """Return a WAV path that Coqui can load through soundfile."""
     if suffix.lower() == ".wav":
@@ -189,6 +219,7 @@ def get_tts():
             from TTS.api import TTS
 
             _patch_xtts_audio_loader()
+            _patch_torchaudio_load()
 
             # Helpful on Apple Silicon when an op lacks an MPS kernel.
             os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
@@ -199,6 +230,11 @@ def get_tts():
             _tts = TTS(model_name=model, progress_bar=False, gpu=False)
             if device != "cpu":
                 _tts.to(device)
+
+            if is_xtts(_tts):
+                global _base_gpt_state
+                _base_gpt_state = deepcopy(_tts.synthesizer.tts_model.gpt.state_dict())
+
             try:
                 engine_version = version("TTS")
             except PackageNotFoundError:
@@ -259,7 +295,7 @@ def _emotion_temperature(emotion: str | None) -> float | None:
     return {
         "happy": 0.82,
         "serious": 0.55,
-        "neutral": 0.75,
+        "neutral": 0.8,
         "calm": 0.62,
         "excited": 0.9,
         "whisper": 0.5,
@@ -296,6 +332,27 @@ def build_inference_kwargs(
     return kw
 
 
+def _trim_silence_inplace(path: str, top_db: float = 40.0) -> None:
+    """Trim leading/trailing near-silence from a WAV file in place, on CPU.
+
+    XTTS's own `librosa_trim_db` conditioning-latent parameter runs the trim
+    *after* moving the audio tensor to the inference device, which crashes on
+    MPS (and would on CUDA too — librosa/numpy need a CPU array). Longer
+    reference clips make leading/trailing dead air (a pause before/after
+    speaking) more likely, and left untrimmed it gets baked into the
+    conditioning latents — surfacing as mid-utterance gaps or a trailing tail
+    of noise at synthesis time. Trimming ourselves on CPU before handing files
+    to get_conditioning_latents avoids the device crash entirely.
+    """
+    import librosa
+
+    y, sr = librosa.load(path, sr=None, mono=True)
+    trimmed, _ = librosa.effects.trim(y, top_db=top_db)
+    if trimmed.size == 0:
+        return
+    sf.write(path, trimmed, sr)
+
+
 def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
     path = _cache_path(cache_key)
     device = next(model.parameters()).device
@@ -314,10 +371,11 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
             metrics.embedding_cache_total.labels(cache="reference", result="error").inc()
 
     metrics.embedding_cache_total.labels(cache="reference", result="miss").inc()
+    _trim_silence_inplace(wav_path)
     (gpt, spk), _ = _run_model_operation(
         "conditioning",
         "reference",
-        lambda: model.get_conditioning_latents(audio_path=wav_path),
+        lambda: model.get_conditioning_latents(audio_path=wav_path, sound_norm_refs=True),
     )
 
     if _embed_cache_enabled():
@@ -606,8 +664,6 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
         device = next(model.parameters()).device
 
         clip_hashes: list[str] = []
-        all_gpt: list = []
-        all_spk: list = []
         tmp_paths: list[str] = []
 
         try:
@@ -616,13 +672,37 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
                     _, path, h = await _read_speaker_file(clip)
                     tmp_paths.append(path)
                     clip_hashes.append(h)
-                    (gpt, spk), _ = _run_model_operation(
-                        "conditioning",
-                        "enroll",
-                        partial(model.get_conditioning_latents, audio_path=path),
-                    )
-                    all_gpt.append(gpt.to(device))
-                    all_spk.append(spk.to(device))
+
+                # Pass every clip to XTTS in one call so it conditions on the full
+                # concatenated reference (chunked + averaged natively) instead of
+                # averaging independently-encoded per-clip latents, which dilutes
+                # pitch/timbre identity when each clip is only a few seconds long.
+                for p in tmp_paths:
+                    _trim_silence_inplace(p)
+
+                (gpt_avg, spk_avg), _ = _run_model_operation(
+                    "conditioning",
+                    "enroll",
+                    partial(
+                        model.get_conditioning_latents,
+                        audio_path=tmp_paths,
+                        max_ref_length=30,
+                        gpt_cond_len=30,
+                        gpt_cond_chunk_len=6,
+                        sound_norm_refs=True,
+                    ),
+                )
+                gpt_avg = gpt_avg.to(device)
+                spk_avg = spk_avg.to(device)
+                # get_conditioning_latents() L2-normalizes each per-clip speaker embedding
+                # (l2_norm=True) then mean-pools them, but never renormalizes the result —
+                # averaging multiple unit vectors yields a shrunken (<1 norm) vector, diluting
+                # how strongly this speaker's timbre is expressed to the vocoder relative to
+                # its own learned bias. Restore unit norm to match what the speaker encoder
+                # actually produces per-clip.
+                spk_norm = torch.norm(spk_avg)
+                if spk_norm > 0:
+                    spk_avg = spk_avg / spk_norm
             except HTTPException:
                 raise
             except Exception as e:
@@ -634,9 +714,6 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
             for p in tmp_paths:
                 with suppress(OSError):
                     os.unlink(p)
-
-        gpt_avg = torch.stack(all_gpt).mean(dim=0)
-        spk_avg = torch.stack(all_spk).mean(dim=0)
 
         combined = "".join(sorted(clip_hashes))
         enrollment_id = hashlib.sha256(combined.encode()).hexdigest()
@@ -661,11 +738,233 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
         raise
 
 
+# --- Per-user fine-tuning (experimental) -----------------------------------
+#
+# Zero-shot XTTS cloning (above) has a real accuracy ceiling for voices/accents
+# underrepresented in the base checkpoint's training data. This section adds an
+# opt-in path that fine-tunes the GPT decoder on a user's own recordings, using
+# Coqui's own bundled single-speaker trainer (TTS.demos.xtts_ft_demo). Training
+# runs in a background thread; the client polls /finetune/status/{job_id}.
+#
+# Only the GPT submodule's weights are extracted from the trainer's checkpoint
+# and swapped into the shared, already-loaded Xtts model at synthesis time —
+# the DVAE/HiFiGAN/tokenizer and the zero-shot conditioning latents are reused
+# unchanged. This keeps memory bounded to one loaded model plus small per-user
+# GPT deltas instead of one full model per user.
+
+
+def _finetune_cache_dir() -> Path:
+    d = _cache_dir() / "finetunes"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _finetune_cache_path(finetune_id: str) -> Path:
+    return _finetune_cache_dir() / f"{finetune_id}.pt"
+
+
+def _set_job(job_id: str, **fields: Any) -> None:
+    with _finetune_jobs_lock:
+        _finetune_jobs.setdefault(job_id, {})
+        _finetune_jobs[job_id].update(fields)
+
+
+def _get_job(job_id: str) -> dict[str, Any] | None:
+    with _finetune_jobs_lock:
+        job = _finetune_jobs.get(job_id)
+        return dict(job) if job is not None else None
+
+
+def _ensure_gpt_weights(model: Any, finetune_id: str | None) -> None:
+    """Swap the shared model's GPT decoder to the requested user's fine-tuned
+    weights (or back to the pristine base weights when finetune_id is None).
+    A no-op if the requested weights are already loaded. Serialized separately
+    from _model_operation_lock (which guards conditioning/inference) since a
+    state_dict swap is fast and this must not deadlock with that lock.
+    """
+    global _current_finetune_id
+    with _gpt_swap_lock:
+        if finetune_id == _current_finetune_id:
+            return
+        # strict=False: the checkpoint only has the trainable GPT decoder's own keys, not the
+        # gpt_inference.* mirror init_gpt_for_inference() builds on top of it (same underlying
+        # tensors, referenced not copied — see TTS.tts.layers.xtts.gpt_inference.GPT2InferenceModel
+        # storing `self.transformer = gpt` by reference) nor gpt.wte, which gets aliased to
+        # mel_embedding during inference prep and so is already updated via that key instead.
+        if finetune_id is None:
+            if _base_gpt_state is not None:
+                model.gpt.load_state_dict(_base_gpt_state, strict=False)
+            _current_finetune_id = None
+            return
+        path = _finetune_cache_path(finetune_id)
+        if not path.is_file():
+            raise HTTPException(
+                status_code=404,
+                detail="Fine-tuned voice not found — it may still be training, or training failed.",
+            )
+        device = next(model.parameters()).device
+        state = torch.load(path, map_location=device, weights_only=True)
+        model.gpt.load_state_dict(state, strict=False)
+        _current_finetune_id = finetune_id
+
+
+def _extract_gpt_state(checkpoint_path: Path) -> dict[str, torch.Tensor]:
+    """GPTTrainer.state_dict() keys are prefixed `xtts.gpt.<...>` (GPTTrainer.xtts.gpt is the
+    Xtts model's own GPT wrapper, which itself has a nested `.gpt` HF GPT2Model submodule plus
+    siblings like conditioning_encoder/text_embedding/mel_embedding). Xtts.gpt.load_state_dict()
+    expects keys relative to that wrapper, e.g. "gpt.h.0.ln_1.weight" — so strip only the anchored
+    "xtts.gpt." prefix, not every "gpt." substring (a blanket replace also eats the inner HF
+    submodule's own "gpt." token and produces keys the model rejects).
+    """
+    blob = torch.load(checkpoint_path, map_location="cpu", weights_only=False)
+    state = blob["model"] if isinstance(blob, dict) and "model" in blob else blob
+    prefix = "xtts.gpt."
+    gpt_state = {key[len(prefix):]: value for key, value in state.items() if key.startswith(prefix)}
+    if not gpt_state:
+        raise RuntimeError("No GPT weights found in fine-tuned checkpoint")
+    return gpt_state
+
+
+def _find_best_checkpoint(exp_path: Path) -> Path | None:
+    best = exp_path / "best_model.pth"
+    if best.is_file():
+        return best
+    candidates = sorted(exp_path.glob("checkpoint_*.pth"), key=lambda p: p.stat().st_mtime)
+    return candidates[-1] if candidates else None
+
+
+def _run_finetune_job(job_id: str, train_csv: str, eval_csv: str, job_dir: str) -> None:
+    _set_job(job_id, status="running")
+    exp_path: str | None = None
+    try:
+        # Imported lazily: pulls in the `trainer` package and downloads base
+        # checkpoint files on first use, which we want to defer until a
+        # fine-tune is actually requested.
+        from finetune_trainer import train_gpt_in_process
+
+        # Shared, persistent output root (NOT job_dir): training downloads
+        # ~2GB of base XTTS/DVAE checkpoint files into output_path and skips
+        # re-downloading if they're already there. Reusing one shared root
+        # across jobs means only the first fine-tune ever pays that cost.
+        # Each job still lands in its own timestamped subfolder (Trainer's own
+        # naming), returned as exp_path below, which we delete individually.
+        shared_root = FINETUNE_JOBS_ROOT / "_shared"
+
+        exp_path = train_gpt_in_process(
+            language=os.environ.get("TTS_LANGUAGE", "en"),
+            num_epochs=FINETUNE_NUM_EPOCHS,
+            batch_size=FINETUNE_BATCH_SIZE,
+            grad_acumm=1,
+            train_csv=train_csv,
+            eval_csv=eval_csv,
+            output_path=str(shared_root),
+        )
+
+        best_model_path = _find_best_checkpoint(Path(exp_path))
+        if best_model_path is None:
+            raise RuntimeError("Training finished but no checkpoint was produced")
+
+        gpt_state = _extract_gpt_state(best_model_path)
+        torch.save(gpt_state, _finetune_cache_path(job_id))
+        _set_job(job_id, status="ready", finetune_id=job_id, error=None)
+    except Exception as e:
+        _set_job(job_id, status="failed", error=str(e))
+    finally:
+        with suppress(Exception):
+            shutil.rmtree(job_dir, ignore_errors=True)
+        if exp_path:
+            with suppress(Exception):
+                shutil.rmtree(exp_path, ignore_errors=True)
+
+
+@app.post("/finetune/start")
+async def finetune_start(
+    speaker_wav: list[UploadFile] = File(...),
+    texts: list[str] = Form(...),
+):
+    if not speaker_wav:
+        raise HTTPException(status_code=400, detail="At least one clip is required")
+    if len(speaker_wav) != len(texts):
+        raise HTTPException(status_code=400, detail="texts must have one entry per speaker_wav clip")
+
+    tts = get_tts()
+    if not is_xtts(tts):
+        raise HTTPException(status_code=422, detail="Fine-tuning requires XTTS model")
+
+    job_id = uuid.uuid4().hex
+    job_dir = FINETUNE_JOBS_ROOT / job_id
+    wavs_dir = job_dir / "wavs"
+    wavs_dir.mkdir(parents=True, exist_ok=True)
+
+    tmp_paths: list[str] = []
+    rows: list[tuple[str, str, str]] = []
+    try:
+        total_seconds = 0.0
+        for i, (clip, text) in enumerate(zip(speaker_wav, texts)):
+            _, path, _h = await _read_speaker_file(clip)
+            tmp_paths.append(path)
+            total_seconds += float(sf.info(path).duration)
+
+            dest_name = f"clip_{i:04d}.wav"
+            shutil.copyfile(path, wavs_dir / dest_name)
+            clean_text = " ".join(text.strip().split()).replace("|", " ")
+            rows.append((f"wavs/{dest_name}", clean_text, "user"))
+    finally:
+        for p in tmp_paths:
+            _unlink_quiet(p)
+
+    if total_seconds < FINETUNE_MIN_TOTAL_SECONDS:
+        shutil.rmtree(job_dir, ignore_errors=True)
+        raise HTTPException(
+            status_code=400,
+            detail=(
+                f"Need at least {FINETUNE_MIN_TOTAL_SECONDS:.0f}s of recorded audio to fine-tune "
+                f"(got {total_seconds:.1f}s). Record a few more phrases and try again."
+            ),
+        )
+
+    split = max(1, int(len(rows) * 0.85))
+    train_rows, eval_rows = rows[:split], (rows[split:] or rows[-1:])
+    train_csv = job_dir / "metadata_train.csv"
+    eval_csv = job_dir / "metadata_eval.csv"
+    for csv_path, subset in ((train_csv, train_rows), (eval_csv, eval_rows)):
+        with open(csv_path, "w", encoding="utf-8") as f:
+            f.write("audio_file|text|speaker_name\n")
+            for audio_file, text, speaker in subset:
+                f.write(f"{audio_file}|{text}|{speaker}\n")
+
+    _set_job(
+        job_id,
+        status="queued",
+        error=None,
+        finetune_id=None,
+        total_seconds=round(total_seconds, 1),
+    )
+
+    thread = threading.Thread(
+        target=_run_finetune_job,
+        args=(job_id, str(train_csv), str(eval_csv), str(job_dir)),
+        daemon=True,
+    )
+    thread.start()
+
+    return JSONResponse({"job_id": job_id, "status": "queued", "total_seconds": round(total_seconds, 1)})
+
+
+@app.get("/finetune/status/{job_id}")
+def finetune_status(job_id: str):
+    job = _get_job(job_id)
+    if job is None:
+        raise HTTPException(status_code=404, detail="Unknown job_id")
+    return JSONResponse(job)
+
+
 @app.post("/synthesize")
 async def synthesize(
     text: str = Form(..., min_length=1, max_length=500),
     speaker_wav: UploadFile | None = File(None),
     enrollment_id: str | None = Form(None),
+    finetune_id: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -691,6 +990,7 @@ async def synthesize(
         tts = get_tts()
         if is_xtts(tts):
             model = tts.synthesizer.tts_model
+            _ensure_gpt_weights(model, finetune_id)
             device = next(model.parameters()).device
             gpt_lat, spk_emb = None, None
             spk_hash: str | None = None
@@ -849,6 +1149,7 @@ async def synthesize_stream(
     text: str = Form(..., min_length=1, max_length=500),
     speaker_wav: UploadFile | None = File(None),
     enrollment_id: str | None = Form(None),
+    finetune_id: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -882,6 +1183,7 @@ async def synthesize_stream(
             _, spk_path, _ = await _read_speaker_file(speaker_wav)
             source = _build_single_wav_stream(tts, text, lang, spk_path, started_at)
         else:
+            _ensure_gpt_weights(tts.synthesizer.tts_model, finetune_id)
             gpt_lat, spk_emb, spk_path, spk_hash = await _resolve_xtts_speaker(
                 tts,
                 enrollment_id,
