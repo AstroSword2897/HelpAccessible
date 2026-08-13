@@ -277,10 +277,16 @@ export function registerAdaptiveRoutes(app: Express): void {
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const enrollmentId = board.voice?.enrollmentId ?? null;
+      // Fine-tuned GPT decoder intentionally not used at synthesis time: zero-shot cloning
+      // (with the enrollment-side fixes — multi-clip conditioning, silence trim, renormalized
+      // speaker embedding) sounded more natural in practice. Training still runs in the
+      // background and finetuneId is still persisted, in case this gets revisited later.
+      const finetuneId = null;
       const prepared = await prepareSpeakableForChild(input.text, childId);
       const result = await proxyVoiceSynthesis({
         childId,
         enrollmentId,
+        finetuneId,
         ...input,
         text: prepared.speakable || input.text,
       });
@@ -318,10 +324,13 @@ export function registerAdaptiveRoutes(app: Express): void {
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
       const enrollmentIdStream = board.voice?.enrollmentId ?? null;
+      // See comment on finetuneId above — intentionally not applying the fine-tuned decoder.
+      const finetuneIdStream = null;
       const preparedStream = await prepareSpeakableForChild(input.text, childId);
       const result = await proxyVoiceSynthesisStream({
         childId,
         enrollmentId: enrollmentIdStream,
+        finetuneId: finetuneIdStream,
         ...input,
         text: preparedStream.speakable || input.text,
       });

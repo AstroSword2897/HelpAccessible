@@ -68,6 +68,16 @@ export type CommunicationBoardVoiceSettings = {
   enrollmentClipCount?: number;
   /** Active tone preset for server TTS */
   defaultTone?: VoiceTone;
+  /** Background per-user GPT fine-tune status (experimental — see docs/VOICE.md) */
+  finetuneStatus?: "none" | "training" | "ready" | "failed";
+  /** Fine-tuned GPT weights id once training completes; preferred over zero-shot cloning when set */
+  finetuneId?: string | null;
+  /**
+   * Job id to resume status polling against while finetuneStatus is "training" — persisted
+   * (not just kept in page-local React state) so leaving/reloading Configuration before
+   * training finishes doesn't strand the result server-side forever.
+   */
+  finetuneJobId?: string | null;
 };
 
 /**

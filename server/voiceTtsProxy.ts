@@ -33,6 +33,7 @@ async function buildVoiceApiSynthesisInput(
   childId: number,
   input: VoiceSpeakInput,
   enrollmentId?: string | null,
+  finetuneId?: string | null,
 ): Promise<VoiceSynthesisInput | { error: string; status: number }> {
   const text = input.text.trim();
   if (!text || text.length > MAX_TEXT) {
@@ -48,7 +49,7 @@ async function buildVoiceApiSynthesisInput(
     emotion: input.emotion,
   };
   if (enrollmentId) {
-    return { text, enrollmentId, prosody };
+    return { text, enrollmentId, prosody, ...(finetuneId ? { finetuneId } : {}) };
   }
   const sample = await getVoiceSample(childId);
   if (!sample) {
@@ -62,6 +63,7 @@ async function buildVoiceApiSynthesisInput(
     speakerWav: new Blob([sample.buffer], { type: sample.mime }),
     speakerFilename: `speaker.${extForMime(sample.mime)}`,
     prosody,
+    ...(finetuneId ? { finetuneId } : {}),
   };
 }
 
@@ -79,6 +81,7 @@ async function buildSynthesisForm(
   childId: number,
   input: VoiceSpeakInput,
   enrollmentId?: string | null,
+  finetuneId?: string | null,
 ): Promise<FormData | { error: string; status: number }> {
   const text = input.text.trim();
   if (!text || text.length > MAX_TEXT) {
@@ -88,6 +91,7 @@ async function buildSynthesisForm(
   const form = new FormData();
   form.append("text", text);
   appendProsodyFields(form, input);
+  if (finetuneId) form.append("finetune_id", finetuneId);
 
   if (enrollmentId) {
     form.append("enrollment_id", enrollmentId);
@@ -107,9 +111,34 @@ async function buildSynthesisForm(
   return form;
 }
 
+/**
+ * Best-effort: kick off a background per-user GPT fine-tune using the same clips
+ * (now with transcripts) just used for zero-shot enrollment. Never throws — a
+ * missing job id just means the tablet keeps using zero-shot cloning.
+ */
+async function startFinetuneJob(base: string, clips: VoiceEnrollInput["clips"]): Promise<string | null> {
+  try {
+    const form = new FormData();
+    for (const clip of clips) {
+      const buf = Buffer.from(clip.audioBase64, "base64");
+      const ext = extForMime(clip.mimeType);
+      form.append("speaker_wav", new Blob([buf], { type: clip.mimeType }), `clip.${ext}`);
+      form.append("texts", clip.text);
+    }
+    const res = await fetch(`${base.replace(/\/$/, "")}/finetune/start`, { method: "POST", body: form });
+    if (!res.ok) return null;
+    const parsed = z.object({ job_id: z.string().min(1) }).safeParse(await res.json());
+    return parsed.success ? parsed.data.job_id : null;
+  } catch {
+    return null;
+  }
+}
+
 export async function proxyVoiceEnroll(
   args: { childId: number } & VoiceEnrollInput,
-): Promise<{ enrollmentId: string; clipCount: number } | { error: string; status: number }> {
+): Promise<
+  { enrollmentId: string; clipCount: number; finetuneJobId: string | null } | { error: string; status: number }
+> {
   if (isVoiceApiEnabled()) {
     const clips: VoiceReferenceClip[] = args.clips.map((clip) => ({
       audio: new Blob([Buffer.from(clip.audioBase64, "base64")], { type: clip.mimeType }),
@@ -118,7 +147,9 @@ export async function proxyVoiceEnroll(
     try {
       const result = await getVoiceApiClient().enroll(clips);
       recordVoiceEnrollmentAttempt("success");
-      return { enrollmentId: result.enrollment_id, clipCount: args.clips.length };
+      // Fine-tuning isn't wired through the standalone voice-api boundary yet —
+      // zero-shot cloning still works, it just won't get the background upgrade.
+      return { enrollmentId: result.enrollment_id, clipCount: args.clips.length, finetuneJobId: null };
     } catch (error) {
       await recordSystemVoiceEvent(storage, {
         component: "node_proxy",
@@ -174,14 +205,61 @@ export async function proxyVoiceEnroll(
     return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
   }
   recordVoiceEnrollmentAttempt("success");
-  return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length };
+  const finetuneJobId = await startFinetuneJob(base, args.clips);
+  return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length, finetuneJobId };
+}
+
+export async function proxyVoiceTrainStatus(
+  jobId: string,
+): Promise<
+  | {
+      status: "queued" | "running" | "ready" | "failed";
+      finetuneId: string | null;
+      totalSeconds?: number;
+      trainingError?: string | null;
+    }
+  | { error: string; status: number }
+> {
+  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  if (!base) {
+    return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
+  }
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${base.replace(/\/$/, "")}/finetune/status/${encodeURIComponent(jobId)}`);
+  } catch (e) {
+    return { error: e instanceof Error ? e.message : "Status fetch failed", status: 502 };
+  }
+  if (!upstream.ok) {
+    return {
+      error: upstream.status === 404 ? "Unknown training job." : `Voice service returned ${upstream.status}`,
+      status: upstream.status >= 400 && upstream.status < 600 ? upstream.status : 502,
+    };
+  }
+  const parsed = z
+    .object({
+      status: z.enum(["queued", "running", "ready", "failed"]),
+      finetune_id: z.string().nullable().optional(),
+      total_seconds: z.number().optional(),
+      error: z.string().nullable().optional(),
+    })
+    .safeParse(await upstream.json());
+  if (!parsed.success) {
+    return { error: "Voice service returned an unexpected status response.", status: 502 };
+  }
+  return {
+    status: parsed.data.status,
+    finetuneId: parsed.data.finetune_id ?? null,
+    totalSeconds: parsed.data.total_seconds,
+    trainingError: parsed.data.error,
+  };
 }
 
 export async function proxyVoiceSynthesis(
-  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
+  args: { childId: number; enrollmentId?: string | null; finetuneId?: string | null } & VoiceSpeakInput,
 ): Promise<{ buffer: Buffer; contentType: string } | { error: string; status: number }> {
   if (isVoiceApiEnabled()) {
-    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId);
+    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId, args.finetuneId);
     if ("error" in built) return built;
     const startedAt = Date.now();
     try {
@@ -216,7 +294,7 @@ export async function proxyVoiceSynthesis(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
+  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId, args.finetuneId);
   if ("error" in built) return built;
   const form = built;
 
@@ -265,10 +343,10 @@ export async function proxyVoiceSynthesis(
 
 /** Pipe-through stream from `POST /synthesize/stream` (AUX1-framed WAV chunks). */
 export async function proxyVoiceSynthesisStream(
-  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
+  args: { childId: number; enrollmentId?: string | null; finetuneId?: string | null } & VoiceSpeakInput,
 ): Promise<{ stream: Readable; contentType: string } | { error: string; status: number }> {
   if (isVoiceApiEnabled()) {
-    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId);
+    const built = await buildVoiceApiSynthesisInput(args.childId, args, args.enrollmentId, args.finetuneId);
     if ("error" in built) return built;
     const startedAt = Date.now();
     try {
@@ -306,7 +384,7 @@ export async function proxyVoiceSynthesisStream(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
+  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId, args.finetuneId);
   if ("error" in built) return built;
   const form = built;
 

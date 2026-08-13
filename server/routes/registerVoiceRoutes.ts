@@ -28,7 +28,7 @@ import {
   serializeVoiceSystemSummary,
   serializeVoiceUsageSummary,
 } from "../voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
+import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, proxyVoiceTrainStatus, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
 import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
 import {
   deletePronunciationOverride,
@@ -245,6 +245,9 @@ export function registerVoiceRoutes(app: Express): void {
         enrollmentClipCount: result.clipCount,
         referenceAudioUrl: api.communicationVoice.get.path,
         ttsMode: "server" as const,
+        finetuneStatus: result.finetuneJobId ? ("training" as const) : ("none" as const),
+        finetuneId: null,
+        finetuneJobId: result.finetuneJobId,
         ...(input.defaultTone ? { defaultTone: input.defaultTone } : {}),
       };
       const profile = await storage.updateChildProfile(childId, {
@@ -258,11 +261,32 @@ export function registerVoiceRoutes(app: Express): void {
         provider: "server",
         uiActionId: "voiceEnrollmentWizard",
       });
-      res.json({ enrollmentId: result.enrollmentId, clipCount: result.clipCount });
+      res.json({ enrollmentId: result.enrollmentId, clipCount: result.clipCount, finetuneJobId: result.finetuneJobId });
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input", field: err.errors[0]?.path.join(".") });
       }
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  // —— Background per-user fine-tune status (experimental; see docs/VOICE.md) ——
+  app.get(api.voiceTrainStatus.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const jobId = req.params.jobId;
+      if (!jobId) return res.status(400).json({ message: "Missing jobId" });
+      const result = await proxyVoiceTrainStatus(jobId);
+      if ("error" in result) {
+        return res.status(result.status).json({ message: result.error });
+      }
+      res.json({
+        status: result.status,
+        finetuneId: result.finetuneId,
+        totalSeconds: result.totalSeconds,
+        error: result.trainingError ?? null,
+      });
+    } catch {
       res.status(500).json({ message: "Internal Server Error" });
     }
   });

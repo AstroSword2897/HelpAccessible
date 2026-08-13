@@ -64,6 +64,8 @@ export type VoiceSynthesisInput = {
   text: string;
   language?: string;
   prosody?: VoiceProsody;
+  /** Background per-user GPT fine-tune id, when available — preferred over zero-shot cloning. */
+  finetuneId?: string;
 } & (EnrollmentReference | AudioReference);
 
 export type VoiceAudio = {
@@ -139,6 +141,7 @@ function synthesisForm(input: VoiceSynthesisInput): FormData {
   } else {
     form.append("speaker_wav", input.speakerWav, input.speakerFilename);
   }
+  if (input.finetuneId) form.append("finetune_id", input.finetuneId);
   appendProsody(form, input.prosody);
   return form;
 }

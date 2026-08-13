@@ -196,6 +196,26 @@ export function normalizeCommunicationBoard(raw: unknown): CommunicationBoardSet
     if (tm === "off" || tm === "browser" || tm === "server") {
       vv.ttsMode = tm as VoiceCloneTtsMode;
     }
+    if (
+      vi.finetuneStatus === "none" ||
+      vi.finetuneStatus === "training" ||
+      vi.finetuneStatus === "ready" ||
+      vi.finetuneStatus === "failed"
+    ) {
+      vv.finetuneStatus = vi.finetuneStatus;
+    }
+    if (vi.finetuneId === null) {
+      vv.finetuneId = null;
+    } else if (typeof vi.finetuneId === "string") {
+      const id = vi.finetuneId.trim().slice(0, 128);
+      if (id.length > 0) vv.finetuneId = id;
+    }
+    if (vi.finetuneJobId === null) {
+      vv.finetuneJobId = null;
+    } else if (typeof vi.finetuneJobId === "string") {
+      const id = vi.finetuneJobId.trim().slice(0, 128);
+      if (id.length > 0) vv.finetuneJobId = id;
+    }
     if (vi.referenceAudioUrl === null) {
       vv.referenceAudioUrl = null;
     } else if (typeof vi.referenceAudioUrl === "string") {

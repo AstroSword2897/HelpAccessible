@@ -69,6 +69,9 @@ export const voiceSpeakBodySchema = z.object({
   topP: z.number().min(0.05).max(1).optional(),
   /** Tone preset — maps to temperature + speed on the Python side. */
   emotion: z.enum(['neutral', 'happy', 'calm', 'serious', 'excited', 'whisper', 'warm', 'playful']).optional(),
+  // Note: finetuneId is intentionally NOT a client-supplied field here, for the same reason
+  // enrollmentId isn't — the server derives it from the caller's own child profile, so a
+  // client can't specify another child's fine-tune/enrollment id and hear their cloned voice.
 });
 
 export const VOICE_CLIP_MAX_BYTES = 6 * 1024 * 1024;
@@ -82,11 +85,20 @@ export const voiceEnrollBodySchema = z.object({
     z.object({
       audioBase64: z.string().max(VOICE_CLIP_BASE64_MAX_CHARS),
       mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
+      /** Exact phrase text read for this clip — used as the transcript for background fine-tuning. */
+      text: z.string().min(1).max(300),
     }),
   ).min(1).max(12),
   defaultTone: z
     .enum(['neutral', 'happy', 'calm', 'serious', 'excited', 'whisper', 'warm', 'playful'])
     .optional(),
+});
+
+export const voiceTrainStatusSchema = z.object({
+  status: z.enum(['queued', 'running', 'ready', 'failed']),
+  finetuneId: z.string().nullable().optional(),
+  totalSeconds: z.number().nonnegative().optional(),
+  error: z.string().nullable().optional(),
 });
 
 export const voiceTelemetryProviderSchema = z.enum(['browser', 'server', 'unknown']);
@@ -491,9 +503,23 @@ export const api = {
     path: '/api/communication/voice-enroll' as const,
     input: voiceEnrollBodySchema,
     responses: {
-      200: z.object({ enrollmentId: z.string(), clipCount: z.number() }),
+      200: z.object({
+        enrollmentId: z.string(),
+        clipCount: z.number(),
+        /** Background fine-tune job id, when enough audio was recorded to attempt it. */
+        finetuneJobId: z.string().nullable().optional(),
+      }),
       400: z.object({ message: z.string() }),
       403: z.object({ message: z.string() }),
+    },
+  },
+  /** Poll status of a background per-user fine-tune job started alongside voiceEnroll. */
+  voiceTrainStatus: {
+    method: 'GET' as const,
+    path: '/api/communication/voice-train/status/:jobId' as const,
+    responses: {
+      200: voiceTrainStatusSchema,
+      404: z.object({ message: z.string() }),
     },
   },
   communicationVoice: {

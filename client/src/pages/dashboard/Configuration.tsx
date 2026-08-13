@@ -8,7 +8,7 @@ import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
 import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle } from "lucide-react";
-import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
+import { VoiceEnrollmentWizard, TONE_PRESETS, PHRASES } from "@/components/voice/VoiceEnrollmentWizard";
 import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
 import type { VoiceTone } from "@shared/schema";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
@@ -59,6 +59,11 @@ export default function Configuration() {
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
   const [showEnrollWizard, setShowEnrollWizard] = useState(false);
+  const [finetuneJobId, setFinetuneJobId] = useState<string | null>(null);
+  const [finetunePolling, setFinetunePolling] = useState<{
+    status: "queued" | "running" | "ready" | "failed";
+    error?: string | null;
+  } | null>(null);
   const [voiceHealth, setVoiceHealth] = useState<{
     configured: boolean;
     reachable: boolean;
@@ -108,8 +113,21 @@ export default function Configuration() {
         voiceConsentChecked: Boolean(board.voice?.caregiverConsentAt),
         communicationBoard: board,
       });
+
+      // Resume status polling if a background fine-tune was left in-progress from a
+      // previous visit (e.g. the caregiver navigated away from this page before it
+      // finished) — without this, a completed job's result would never make it back
+      // onto the profile, and the tablet would silently keep using zero-shot cloning.
+      if (
+        board.voice?.finetuneStatus === "training" &&
+        board.voice?.finetuneJobId &&
+        finetuneJobId !== board.voice.finetuneJobId
+      ) {
+        setFinetuneJobId(board.voice.finetuneJobId);
+        setFinetunePolling({ status: "running" });
+      }
     }
-  }, [profile]);
+  }, [profile, finetuneJobId]);
 
   // Instant preview of theme choice (without needing to Save).
   // On exit, restore the saved profile theme.
@@ -300,19 +318,30 @@ export default function Configuration() {
     }));
   }
 
-  function handleWizardEnrolled(enrollmentId: string, clipCount: number, defaultTone?: VoiceTone) {
+  function handleWizardEnrolled(
+    enrollmentId: string,
+    clipCount: number,
+    defaultTone?: VoiceTone,
+    finetuneJobIdFromEnroll?: string | null,
+  ) {
     const nextVoice = {
       ...formData.communicationBoard.voice,
       enrollmentStatus: "uploaded" as const,
       enrollmentId,
       enrollmentClipCount: clipCount,
       ttsMode: "server" as VoiceCloneTtsMode,
+      finetuneStatus: finetuneJobIdFromEnroll ? ("training" as const) : ("none" as const),
+      finetuneId: null,
       ...(defaultTone ? { defaultTone } : {}),
       caregiverConsentAt:
         formData.communicationBoard.voice?.caregiverConsentAt ??
         profile?.communicationBoard?.voice?.caregiverConsentAt ??
         new Date().toISOString(),
     };
+    if (finetuneJobIdFromEnroll) {
+      setFinetuneJobId(finetuneJobIdFromEnroll);
+      setFinetunePolling({ status: "queued" });
+    }
     setFormData((prev) => ({
       ...prev,
       voiceConsentChecked: true,
@@ -353,6 +382,69 @@ export default function Configuration() {
       });
     }
   }
+
+  // Poll the background per-user fine-tune (experimental) kicked off alongside enrollment,
+  // and persist the result once it finishes so future Speak calls prefer it automatically —
+  // the tablet-side speak routes already resolve finetuneId server-side once this is "ready".
+  useEffect(() => {
+    if (!finetuneJobId || profile?.id == null) return;
+    let cancelled = false;
+    const profileId = profile.id;
+
+    const poll = async () => {
+      try {
+        const url = api.voiceTrainStatus.path.replace(":jobId", finetuneJobId);
+        const res = await fetch(url, { credentials: "include" });
+        if (!res.ok || cancelled) return;
+        const body = (await res.json()) as {
+          status: "queued" | "running" | "ready" | "failed";
+          finetuneId: string | null;
+          error?: string | null;
+        };
+        if (cancelled) return;
+        setFinetunePolling({ status: body.status, error: body.error });
+        if (body.status !== "ready" && body.status !== "failed") return;
+
+        setFinetuneJobId(null);
+        const board = normalizeCommunicationBoard(profile.communicationBoard);
+        updateProfile(
+          {
+            childId: profileId,
+            communicationBoard: normalizeCommunicationBoard({
+              ...board,
+              voice: {
+                ...board.voice,
+                finetuneStatus: body.status,
+                finetuneId: body.status === "ready" ? body.finetuneId : null,
+                finetuneJobId: null,
+              },
+            }),
+          },
+          {
+            onSuccess: () => {
+              toast({
+                title: body.status === "ready" ? "Voice accuracy improved" : "Voice fine-tune didn't finish",
+                description:
+                  body.status === "ready"
+                    ? "The tablet will now use the more accurate, fine-tuned cloned voice."
+                    : (body.error ?? "Still using the standard cloned voice."),
+                variant: body.status === "ready" ? undefined : "destructive",
+              });
+            },
+          },
+        );
+      } catch {
+        /* transient network error — keep polling */
+      }
+    };
+
+    void poll();
+    const interval = setInterval(poll, 10_000);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [finetuneJobId, profile?.id, profile?.communicationBoard, toast, updateProfile]);
 
   if (isLoading) return <DashboardLayout><div className="animate-spin w-8 h-8 border-2 border-primary rounded-full mx-auto mt-20"></div></DashboardLayout>;
 
@@ -638,6 +730,18 @@ export default function Configuration() {
                 {voiceHealth?.message && !voiceHealth.reachable ? (
                   <p className="text-xs text-amber-800 dark:text-amber-200">{voiceHealth.message}</p>
                 ) : null}
+                {finetunePolling && (finetunePolling.status === "queued" || finetunePolling.status === "running") ? (
+                  <p className="text-xs text-muted-foreground flex items-center gap-1.5">
+                    <span className="inline-block w-2 h-2 rounded-full bg-primary animate-pulse" />
+                    Improving voice accuracy in the background (experimental) — this can take a while;
+                    the standard cloned voice keeps working meanwhile.
+                  </p>
+                ) : null}
+                {!finetunePolling && formData.communicationBoard.voice?.finetuneStatus === "ready" ? (
+                  <p className="text-xs text-green-700 dark:text-green-400">
+                    Using an accuracy-improved, fine-tuned voice (experimental).
+                  </p>
+                ) : null}
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
                     type="checkbox"
@@ -777,7 +881,7 @@ export default function Configuration() {
                       <Wand2 className="w-4 h-4" />
                       Start voice enrollment wizard
                     </button>
-                    <p className="text-xs text-muted-foreground">8 guided phrases · 2–3 minutes</p>
+                    <p className="text-xs text-muted-foreground">{PHRASES.length} guided phrases · ~3 minutes</p>
                   </div>
                 )}
 

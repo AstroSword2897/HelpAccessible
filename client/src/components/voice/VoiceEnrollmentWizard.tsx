@@ -6,25 +6,42 @@ import { assessEnrollmentClip } from "@/lib/enrollmentClipQuality";
 import { api } from "@shared/routes";
 import type { VoiceTone } from "@shared/schema";
 
+/**
+ * Longer passages than a single short line — this recording doubles as training data for a
+ * background voice fine-tune (see docs/VOICE.md), which needs at least ~120s of audio total.
+ * ~12 passages of natural speech at a normal pace land comfortably above that floor.
+ */
 const PHRASES = [
-  "The quick brown fox jumps over the lazy dog.",
-  "Hello there — it's wonderful to hear your voice.",
-  "I would like some help please, can you come over here?",
-  "One, two, three, four, five, six, seven, eight, nine, ten.",
-  "The sun is bright and the sky is very blue today.",
-  "I feel happy when I hear a kind and friendly voice.",
-  "Good morning, good afternoon, and good evening to you.",
-  "Please and thank you are the kindest words to say.",
+  "The quick brown fox jumps over the lazy dog while the sun sets behind the hills. It was a calm and quiet evening in the countryside.",
+  "Hello there, it's wonderful to hear your voice today. I hope you are having a good morning and that everything is going well for you.",
+  "I would like some help please, could you come over here for a moment. There is something I want to show you and talk about.",
+  "One, two, three, four, five, six, seven, eight, nine, ten. Counting slowly and clearly helps the voice model learn how numbers sound.",
+  "The sun is bright and the sky is very blue today, with just a few clouds drifting slowly across the horizon in the distance.",
+  "I feel happy when I hear a kind and friendly voice, especially after a long and busy day full of many small tasks.",
+  "Good morning, good afternoon, and good evening to you, whenever you happen to be listening to this recording of my voice.",
+  "Please and thank you are the kindest words to say, and they make every conversation feel warmer and more welcoming to everyone involved.",
+  "Sometimes I like to take a walk outside and enjoy the fresh air, especially when the weather is calm and pleasant like this.",
+  "Reading out loud for a little while helps capture how my voice naturally sounds when I am speaking normally and comfortably.",
+  "Every person has a voice that sounds a little different, with its own rhythm, pitch, and way of saying things clearly.",
+  "Thank you for listening all the way to the end of this recording, your patience really does help make this work better.",
 ] as const;
 
-const MAX_RECORDING_MS = 15_000;
+const MAX_RECORDING_MS = 20_000;
+/** Coqui's fine-tuning trainer refuses to start below ~120s total; this is our comfortable margin. */
+const FINETUNE_TARGET_SECONDS = 150;
 
-/** Prefer clean mono capture; all fields are ideal so the browser can ignore unsupported ones. */
+/**
+ * Prefer clean mono capture. Echo cancellation, noise suppression, and AGC are WebRTC
+ * call-quality filters — they compress dynamics and strip the timbre/formant detail XTTS
+ * needs for cloning, which is what makes enrollments come out sounding processed/robotic
+ * rather than like the speaker. No audio plays back during recording, so AEC has nothing
+ * to cancel here; disable all three for the rawest possible reference signal.
+ */
 const ENROLL_AUDIO_CONSTRAINTS: MediaTrackConstraints = {
   channelCount: { ideal: 1 },
-  echoCancellation: { ideal: true },
-  noiseSuppression: { ideal: true },
-  autoGainControl: { ideal: true },
+  echoCancellation: false,
+  noiseSuppression: false,
+  autoGainControl: false,
 };
 
 function pickRecorderMimeType(): string | undefined {
@@ -68,7 +85,7 @@ export const TONE_PRESETS: TonePreset[] = [
   { id: "playful", label: "Playful", description: "Light, fun-sounding speech", emoji: "🎈" },
 ];
 
-type ClipState = { blob: Blob | null; url: string | null; done: boolean };
+type ClipState = { blob: Blob | null; url: string | null; done: boolean; durationSec: number };
 
 type Props = {
   childId: number;
@@ -76,7 +93,12 @@ type Props = {
   currentEnrollmentClipCount?: number;
   currentEnrollmentId?: string | null;
   initialTone?: VoiceTone;
-  onEnrolled: (enrollmentId: string, clipCount: number, defaultTone?: VoiceTone) => void;
+  onEnrolled: (
+    enrollmentId: string,
+    clipCount: number,
+    defaultTone?: VoiceTone,
+    finetuneJobId?: string | null,
+  ) => void;
   onClose: (chosenTone: VoiceTone) => void;
 };
 
@@ -93,7 +115,7 @@ export function VoiceEnrollmentWizard({
   const [step, setStep] = useState<"phrases" | "tone">("phrases");
   const [selectedTone, setSelectedTone] = useState<VoiceTone>(initialTone);
   const [clips, setClips] = useState<ClipState[]>(
-    PHRASES.map(() => ({ blob: null, url: null, done: false })),
+    PHRASES.map(() => ({ blob: null, url: null, done: false, durationSec: 0 })),
   );
   const [activeIdx, setActiveIdx] = useState(0);
   const [recording, setRecording] = useState(false);
@@ -113,6 +135,7 @@ export function VoiceEnrollmentWizard({
 
   const doneCount = clips.filter((c) => c.done).length;
   const allDone = doneCount === PHRASES.length;
+  const totalRecordedSec = clips.reduce((sum, c) => sum + c.durationSec, 0);
 
   const clearRecordingTimers = useCallback(() => {
     if (maxTimerRef.current) {
@@ -142,12 +165,12 @@ export function VoiceEnrollmentWizard({
   }, [clearRecordingTimers]);
 
   const acceptClip = useCallback(
-    (blob: Blob, idx: number) => {
+    (blob: Blob, idx: number, durationSec: number) => {
       const url = URL.createObjectURL(blob);
       setClips((prev) => {
         const next = [...prev];
         if (next[idx]?.url) URL.revokeObjectURL(next[idx]!.url!);
-        next[idx] = { blob, url, done: true };
+        next[idx] = { blob, url, done: true, durationSec };
         return next;
       });
       setStatusMessage(`Phrase ${idx + 1} of ${PHRASES.length} recorded`);
@@ -225,7 +248,7 @@ export function VoiceEnrollmentWizard({
               setStatusMessage(quality.reason);
               return;
             }
-            acceptClip(blob, idxAtStart);
+            acceptClip(blob, idxAtStart, quality.durationSec);
           } finally {
             setValidating(false);
           }
@@ -268,7 +291,7 @@ export function VoiceEnrollmentWizard({
     setClips((prev) => {
       const next = [...prev];
       if (next[idx]?.url) URL.revokeObjectURL(next[idx]!.url!);
-      next[idx] = { blob: null, url: null, done: false };
+      next[idx] = { blob: null, url: null, done: false, durationSec: 0 };
       return next;
     });
     setActiveIdx(idx);
@@ -310,10 +333,10 @@ export function VoiceEnrollmentWizard({
       // Convert browser recordings (usually webm) to WAV — voice-service loads via soundfile,
       // not torchcodec/FFmpeg, so non-WAV uploads fail enrollment.
       const clipPayloads = await Promise.all(
-        clips.map(async (c) => {
+        clips.map(async (c, i) => {
           const wav = await blobToWav(c.blob!);
           const b64 = await blobToBase64(wav);
-          return { audioBase64: b64, mimeType: "audio/wav" as const };
+          return { audioBase64: b64, mimeType: "audio/wav" as const, text: PHRASES[i] };
         }),
       );
 
@@ -332,14 +355,18 @@ export function VoiceEnrollmentWizard({
         const err = (await res.json().catch(() => ({}))) as { message?: string };
         if (res.status === 413) {
           throw new Error(
-            "Recordings are too large for the server. Re-record shorter clips (under ~15s each), then try Save again.",
+            "Recordings are too large for the server. Re-record shorter clips (under ~20s each), then try Save again.",
           );
         }
         throw new Error(err.message ?? `Enrollment failed (${res.status})`);
       }
 
-      const data = (await res.json()) as { enrollmentId: string; clipCount: number };
-      onEnrolled(data.enrollmentId, data.clipCount, selectedTone);
+      const data = (await res.json()) as {
+        enrollmentId: string;
+        clipCount: number;
+        finetuneJobId?: string | null;
+      };
+      onEnrolled(data.enrollmentId, data.clipCount, selectedTone, data.finetuneJobId ?? null);
       setStep("tone");
       setStatusMessage("Voice enrolled. Choose a speaking tone.");
     } catch (err) {
@@ -419,7 +446,8 @@ export function VoiceEnrollmentWizard({
               </p>
               {step === "phrases" ? (
                 <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Tip: use headphones and a quiet room so speakers don’t echo into the mic.
+                  Tip: record in a quiet room close to the mic — background noise is no
+                  longer filtered out, so a clean room gives a much better voice match.
                 </p>
               ) : null}
             </div>
@@ -463,6 +491,10 @@ export function VoiceEnrollmentWizard({
                     style={{ width: `${(doneCount / PHRASES.length) * 100}%` }}
                   />
                 </div>
+                <p className="text-xs text-muted-foreground">
+                  {totalRecordedSec.toFixed(0)}s of ~{FINETUNE_TARGET_SECONDS}s recorded — enough audio also
+                  starts a background upgrade to a more accurate cloned voice.
+                </p>
               </div>
 
               <div className="space-y-3" role="list">
