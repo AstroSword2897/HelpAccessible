@@ -26,10 +26,16 @@ describe("voiceTtsProxy with VOICE_API_ENABLED", () => {
 
     const result = await proxyVoiceEnroll({
       childId: 1,
-      clips: [{ audioBase64: Buffer.from("clip-bytes").toString("base64"), mimeType: "audio/webm" }],
+      clips: [
+        {
+          audioBase64: Buffer.from("clip-bytes").toString("base64"),
+          mimeType: "audio/webm",
+          text: "The quick brown fox jumps over the lazy dog.",
+        },
+      ],
     });
 
-    expect(result).toEqual({ enrollmentId: "enrollment-99", clipCount: 1 });
+    expect(result).toEqual({ enrollmentId: "enrollment-99", clipCount: 1, finetuneJobId: null });
     expect(enroll).toHaveBeenCalledTimes(1);
     const clips = enroll.mock.calls[0]?.[0] as Array<{ audio: Blob; filename: string }>;
     expect(clips[0]?.filename).toBe("clip.webm");
@@ -49,7 +55,13 @@ describe("voiceTtsProxy with VOICE_API_ENABLED", () => {
     await expect(
       proxyVoiceEnroll({
         childId: 1,
-        clips: [{ audioBase64: Buffer.from("x").toString("base64"), mimeType: "audio/wav" }],
+        clips: [
+          {
+            audioBase64: Buffer.from("x").toString("base64"),
+            mimeType: "audio/wav",
+            text: "Test enrollment phrase.",
+          },
+        ],
       }),
     ).resolves.toEqual({ error: "model unavailable", status: 503 });
   });
