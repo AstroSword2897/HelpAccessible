@@ -15,6 +15,10 @@ Related: [BEHAVIORAL_LEARNING.md](./BEHAVIORAL_LEARNING.md), [OBSERVABILITY.md](
 | `redis.publisher_up` | gauge | Outbox Redis PING |
 | `crisis.evaluations` / `fired` / `suppressed` / `outcomes` | counters | Crisis path |
 | `adaptive.snapshot_conflict_count` | counter | Adaptive unique conflicts |
+| `adaptive.events_inserted` | counter | V2 narrow adaptive_events inserts |
+| `adaptive.snapshots_written` | counter | Legacy snapshot writes |
+| `session_logs.creates` / `session_logs.payload_filled` | counters | Payload fill ratio = filled/creates |
+| `voice.tts_failed` / `voice.tts_fallback_used` | counters | TTS ops alerts (see [runbooks/tts-failure-alerts.md](./runbooks/tts-failure-alerts.md)) |
 | HTTP + Node runtime | auto-instrumentation | API / process health |
 
 Manual spans: `crisis.evaluate*` (attribute `"child.id"` — see GOVERNANCE G6), `outbox.relay.tick`.

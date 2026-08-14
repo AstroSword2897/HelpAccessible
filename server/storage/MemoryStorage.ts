@@ -62,6 +62,8 @@ import type {
   SkillSessionLogRow,
   AdaptiveAuditEventRow,
   AdaptiveStateSnapshotRow,
+  AdaptiveEventRow,
+  AdaptiveStateCurrentRow,
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
@@ -81,6 +83,8 @@ export class MemoryStorage implements IStorage {
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
+  adaptiveEvents: AdaptiveEventRow[] = [];
+  adaptiveStateCurrent: Map<number, AdaptiveStateCurrentRow> = new Map();
   voiceUsageEvents: VoiceUsageEvent[] = [];
   voiceSystemEvents: VoiceSystemEvent[] = [];
   emailDeliveries = new Map<number, EmailDelivery>();
@@ -98,6 +102,7 @@ export class MemoryStorage implements IStorage {
   nextSessionLogId = 1;
   nextAdaptiveStateSnapshotId = 1;
   nextAdaptiveAuditEventId = 1;
+  nextAdaptiveEventId = 1;
   nextVoiceUsageEventId = 1;
   nextVoiceSystemEventId = 1;
   nextEmailDeliveryId = 1;
@@ -471,6 +476,13 @@ export class MemoryStorage implements IStorage {
     options?: { limit?: number; offset?: number },
   ): Promise<AdaptiveAuditEntry[]> {
     return adaptive.listAdaptiveAuditEvents(this, childId, options);
+  }
+
+  async listAdaptiveHistoryEntries(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ) {
+    return adaptive.listAdaptiveHistoryEntries(this, childId, options);
   }
 
   async createAdaptiveStateTransition(args: {

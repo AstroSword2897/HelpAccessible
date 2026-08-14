@@ -70,9 +70,15 @@ import {
 import type { IStorage } from "../types";
 import { outboxClaimLeaseMs, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents } from "../helpers";
 import type { MemoryStorage } from "../MemoryStorage";
+import { recordSessionLogCreate } from "../../observability/metrics";
 
 // Domain: sessionLogs (MemoryStorage)
 export async function createSessionLog(store: MemoryStorage, log: InsertSessionLog): Promise<SessionLog> {
+  const now = new Date();
+  const payload =
+    log.payload && typeof log.payload === "object" && !Array.isArray(log.payload)
+      ? (log.payload as Record<string, unknown>)
+      : null;
   const newLog: SessionLog = {
     id: store.nextSessionLogId++,
     childId: log.childId,
@@ -80,10 +86,14 @@ export async function createSessionLog(store: MemoryStorage, log: InsertSessionL
     details: log.details,
     isCorrect: log.isCorrect ?? null,
     responseTimeMs: log.responseTimeMs ?? null,
-    createdAt: new Date(),
+    payload,
+    payloadSchemaVersion: log.payloadSchemaVersion ?? 1,
+    createdAt: now,
+    createdAtTz: log.createdAtTz ?? now,
   };
 
   store.sessionLogs.unshift(newLog);
+  recordSessionLogCreate(Boolean(payload));
   return newLog;
 }
 

@@ -7,6 +7,13 @@ import type {
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import { adaptiveAuditEntrySchema, adaptiveStateSnapshotSchema } from "@shared/adaptive/snapshots";
 import type { MemoryStorage } from "../MemoryStorage";
+import {
+  isAdaptiveStorageV2ReadEnabled,
+  isAdaptiveStorageV2WriteEnabled,
+} from "../adaptiveStorageFlags";
+import type { AdaptiveEventRow } from "@shared/schema";
+import type { AdaptiveEventRecord } from "@shared/adaptive/events";
+import { adaptiveEventRecordSchema } from "@shared/adaptive/events";
 
 // Domain: adaptive (MemoryStorage)
 
@@ -59,7 +66,81 @@ export async function getLatestAdaptiveStateSnapshot(
   store: MemoryStorage,
   childId: number,
 ): Promise<AdaptiveStateSnapshot | undefined> {
+  if (isAdaptiveStorageV2ReadEnabled()) {
+    const current = store.adaptiveStateCurrent.get(childId);
+    if (current) {
+      return adaptiveStateSnapshotSchema.parse({
+        childId: current.childId,
+        schemaVersion: current.schemaVersion,
+        sequenceNumber: current.sequenceNumber,
+        state: current.state,
+        lastEventId: current.lastEventId,
+        lastEventType: current.lastEventType,
+        createdAtMs: current.updatedAt.getTime(),
+      });
+    }
+  }
   return store.adaptiveStateSnapshots.find((snapshot) => snapshot.childId === childId);
+}
+
+export async function listAdaptiveEvents(
+  store: MemoryStorage,
+  childId: number,
+  options?: { limit?: number; offset?: number },
+): Promise<AdaptiveEventRow[]> {
+  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+  const offset = Math.max(0, options?.offset ?? 0);
+  return store.adaptiveEvents
+    .filter((event) => event.childId === childId)
+    .sort((a, b) => b.sequenceNumber - a.sequenceNumber || b.id - a.id)
+    .slice(offset, offset + limit);
+}
+
+/** Dual-read history: V2 uses narrow events + legacy snapshots to keep `{ snapshot, event }` stable. */
+export async function listAdaptiveHistoryEntries(
+  store: MemoryStorage,
+  childId: number,
+  options?: { limit?: number; offset?: number },
+): Promise<Array<{ snapshot: AdaptiveStateSnapshot; event: AdaptiveEventRecord }>> {
+  if (!isAdaptiveStorageV2ReadEnabled()) {
+    const [snapshots, audits] = await Promise.all([
+      listAdaptiveStateSnapshots(store, childId, options),
+      listAdaptiveAuditEvents(store, childId, options),
+    ]);
+    const snapshotBySequence = new Map(snapshots.map((s) => [s.sequenceNumber, s]));
+    return audits
+      .map((audit) => {
+        const snapshot = snapshotBySequence.get(audit.sequenceNumber);
+        if (!snapshot) return null;
+        return { snapshot, event: audit.event };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+  }
+
+  const events = await listAdaptiveEvents(store, childId, options);
+  const snapshots = await listAdaptiveStateSnapshots(store, childId, {
+    limit: Math.max(200, options?.limit ?? 50),
+    offset: 0,
+  });
+  const snapshotBySequence = new Map(snapshots.map((s) => [s.sequenceNumber, s]));
+  return events
+    .map((row) => {
+      const snapshot = snapshotBySequence.get(row.sequenceNumber);
+      if (!snapshot) return null;
+      const parsed = adaptiveEventRecordSchema.safeParse({
+        eventId: row.eventId,
+        childId: row.childId,
+        schemaVersion: row.schemaVersion,
+        origin: row.origin,
+        eventType: row.eventType,
+        payload: row.payload,
+        sequenceNumber: row.sequenceNumber,
+        serverTimestampMs: row.serverTimestampMs,
+      });
+      if (!parsed.success) return null;
+      return { snapshot, event: parsed.data };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
 }
 
 export async function listAdaptiveStateSnapshots(
@@ -161,6 +242,47 @@ export async function createAdaptiveStateTransition(
       eventType: built.eventType,
       audit: built.audit,
     });
+
+    if (isAdaptiveStorageV2WriteEnabled()) {
+      const eventPayload =
+        built.audit.event && typeof built.audit.event === "object" && "payload" in built.audit.event
+          ? ((built.audit.event as { payload?: Record<string, unknown> }).payload ?? {})
+          : {};
+      const origin =
+        built.audit.event && typeof built.audit.event === "object" && "origin" in built.audit.event
+          ? String((built.audit.event as { origin?: string }).origin ?? "system")
+          : "system";
+      const serverTimestampMs =
+        built.audit.event && typeof built.audit.event === "object" && "serverTimestampMs" in built.audit.event
+          ? Number((built.audit.event as { serverTimestampMs?: number }).serverTimestampMs ?? Date.now())
+          : Date.now();
+
+      store.adaptiveEvents = store.adaptiveEvents.filter((e) => e.eventId !== args.eventId);
+      store.adaptiveEvents.unshift({
+        id: store.nextAdaptiveEventId++,
+        childId: args.childId,
+        sequenceNumber: nextSequenceNumber,
+        eventId: args.eventId,
+        eventType: built.eventType,
+        schemaVersion: built.schemaVersion,
+        origin,
+        payload: eventPayload,
+        serverTimestampMs,
+        createdAt: new Date(),
+      });
+
+      store.adaptiveStateCurrent.set(args.childId, {
+        childId: args.childId,
+        sequenceNumber: nextSequenceNumber,
+        schemaVersion: built.schemaVersion,
+        lastEventId: args.eventId,
+        lastEventType: built.eventType,
+        state: built.snapshot.state as unknown as Record<string, unknown>,
+        landscapeId: built.audit.landscapeId ?? null,
+        uiContract: (built.audit.uiContract as unknown as Record<string, unknown>) ?? null,
+        updatedAt: new Date(),
+      });
+    }
 
     return { applied: true, snapshot: built.snapshot, audit: built.audit };
   });

@@ -94,7 +94,7 @@ export function GalaxyMap({ domains, onSelect }: GalaxyMapProps) {
         viewBox={`0 0 ${MAP_SIZE} ${MAP_SIZE}`}
         className="lap-galaxy-map__svg"
         role="group"
-        aria-label="My World skill galaxies"
+        aria-label="Playtime skill galaxies"
         onPointerDown={(e) => {
           // Domain nodes own the gesture so clicks navigate instead of panning.
           if (isDomainNodeTarget(e.target)) return;

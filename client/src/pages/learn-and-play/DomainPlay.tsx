@@ -81,7 +81,7 @@ export default function DomainPlay() {
   return (
     <PlayLayout currentStars={readStars(activeChildId)} nextMilestone={150}>
       <Link href="/child?mode=games" className="text-sm underline">
-        ← My World
+        ← Playtime
       </Link>
       <h1 className="mt-2 text-2xl font-semibold">{DOMAINS[domainId].label}</h1>
       <p className="mb-4 text-sm text-slate-300">Level-Up Path — rubric criteria make each level observable.</p>

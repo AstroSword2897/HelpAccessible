@@ -69,6 +69,7 @@ export class DatabaseStorage implements IStorage {
   listAdaptiveStateSnapshots = adaptive.listAdaptiveStateSnapshots;
   createAdaptiveAuditEvent = adaptive.createAdaptiveAuditEvent;
   listAdaptiveAuditEvents = adaptive.listAdaptiveAuditEvents;
+  listAdaptiveHistoryEntries = adaptive.listAdaptiveHistoryEntries;
   createAdaptiveStateTransition = adaptive.createAdaptiveStateTransition;
   getLatestSkillAssessment = assessment.getLatestSkillAssessment;
   updateLatestSkillAssessmentAiSummary = assessment.updateLatestSkillAssessmentAiSummary;

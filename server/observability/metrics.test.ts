@@ -6,6 +6,11 @@ import type { AuxelEvent } from "@shared/events/schemas";
 import {
   isAdaptiveSnapshotConflictError,
   recordAdaptiveSnapshotConflict,
+  recordAdaptiveEventInsert,
+  recordAdaptiveSnapshotWrite,
+  recordSessionLogCreate,
+  recordVoiceTtsFailure,
+  recordVoiceTtsFallback,
   recordAuthDualWriteAttempt,
   setOutboxStuckCount,
   setOutboxQueueDepth,
@@ -40,6 +45,12 @@ describe("observability metrics helpers", () => {
   it("no-ops when recording without SDK", () => {
     expect(() => {
       recordAdaptiveSnapshotConflict();
+      recordAdaptiveEventInsert();
+      recordAdaptiveSnapshotWrite();
+      recordSessionLogCreate(true);
+      recordSessionLogCreate(false);
+      recordVoiceTtsFailure("browser_tts_failed");
+      recordVoiceTtsFallback();
       recordAuthDualWriteAttempt({
         table: "users",
         operation: "insert",

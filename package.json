@@ -26,6 +26,10 @@
     "check:lap-mock-imports": "bash scripts/ci-no-lap-mock-imports.sh",
     "check:auth-schema-drift": "tsx scripts/check-auth-schema-drift.ts",
     "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts",
+    "check:behavior-recs-sot": "bash scripts/ci-no-behavior-recommendations-sot.sh",
+    "backfill:adaptive-current": "tsx scripts/backfill-adaptive-current.ts",
+    "backfill:session-log-payloads": "tsx scripts/backfill-session-log-payloads.ts",
+    "retention:dry-run": "tsx scripts/retention-dry-run.ts",
     "auth:openapi:lint": "npx --yes @stoplight/spectral-cli@6.15.0 lint auth-service/openapi/v1.yaml --ruleset auth-service/.spectral.yaml --fail-severity error",
     "auth:openapi:diff": "npx --yes openapi-diff@0.24.1 auth-service/openapi/v1.baseline.yaml auth-service/openapi/v1.yaml",
     "auth:isolation": "bash scripts/ci-auth-no-lap-import.sh"

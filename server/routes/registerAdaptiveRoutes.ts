@@ -110,18 +110,10 @@ export function registerAdaptiveRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-      const [snapshots, audits] = await Promise.all([
-        storage.listAdaptiveStateSnapshots(childId, { limit: parsed.data.limit, offset: parsed.data.offset }),
-        storage.listAdaptiveAuditEvents(childId, { limit: parsed.data.limit, offset: parsed.data.offset }),
-      ]);
-      const snapshotBySequence = new Map(snapshots.map((snapshot) => [snapshot.sequenceNumber, snapshot]));
-      const history = audits
-        .map((audit) => {
-          const snapshot = snapshotBySequence.get(audit.sequenceNumber);
-          if (!snapshot) return null;
-          return { snapshot, event: audit.event };
-        })
-        .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+      const history = await storage.listAdaptiveHistoryEntries(childId, {
+        limit: parsed.data.limit,
+        offset: parsed.data.offset,
+      });
       res.json(history);
     } catch {
       res.status(500).json({ message: "Internal Server Error" });

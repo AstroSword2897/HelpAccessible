@@ -131,7 +131,7 @@ export function PlayGalaxyView({
           <StarJarWidget currentStars={stars} nextMilestone={nextMilestone} />
         </div>
       ) : null}
-      <h1 className={`mb-2 font-semibold ${isTablet ? "pr-16 text-3xl" : "text-2xl"}`}>My World</h1>
+      <h1 className={`mb-2 font-semibold ${isTablet ? "pr-16 text-3xl" : "text-2xl"}`}>Playtime</h1>
       <p className={`mb-4 ${isTablet ? "text-base text-slate-300" : "text-sm text-slate-300"}`}>
         Eight skill galaxies. Your badge shows the highest rank you have earned.
       </p>

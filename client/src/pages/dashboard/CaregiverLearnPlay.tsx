@@ -89,8 +89,8 @@ export default function CaregiverLearnPlay() {
   const whyConfidence =
     primaryMission && primaryMission.target > primaryMission.ind ? 0.85 : 0.55;
   const whyAiText = primaryMission
-    ? `Suggested next level for ${DOMAINS[primaryMission.domainId].label} is L${primaryMission.target} (one step above independence L${primaryMission.ind}, capped by support).`
-    : "Suggested next level is one step above independence, capped by support.";
+    ? `For ${DOMAINS[primaryMission.domainId].label}, we suggest Level ${primaryMission.target} — one step above what they can do alone (Level ${primaryMission.ind}), and not above what they can do with help.`
+    : "We suggest the next level — one step above what they can do alone, and not above what they can do with help.";
 
   return (
     <DashboardLayout>
@@ -151,13 +151,16 @@ export default function CaregiverLearnPlay() {
           open={whyOpen}
           onClose={() => setWhyOpen(false)}
           dataUsed={[
-            "independentLevel rollup (min)",
-            `nextTargetLevel → L${primaryMission?.target ?? "?"}`,
-            "interest theme",
+            "What they can do by themselves (we use the weakest skill in this area so we don’t jump ahead)",
+            `Suggested practice level: Level ${primaryMission?.target ?? "?"}`,
+            "Their interest theme",
           ]}
-          pattern="growth_step"
+          pattern="Next small step"
           confidence={whyConfidence}
-          alternatives={["Stay at current level for fluency", "Practice with visual help"]}
+          alternatives={[
+            "Keep practicing the current level until it’s fluent",
+            "Practice with more visual help",
+          ]}
           rationaleId={`lap-rationale-${primaryMission?.domainId ?? "demo"}-L${primaryMission?.ind ?? 0}-L${primaryMission?.target ?? 0}`}
           aiText={whyAiText}
         />
