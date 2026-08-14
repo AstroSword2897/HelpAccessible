@@ -19,3 +19,5 @@ mlplatform/**/__pycache__/
 mlplatform/**/*.pyc
 .venv-mlplatform/
 voice-service/cache/
+# XTTS fine-tuning downloads multi-gigabyte checkpoints and creates per-job scratch data here.
+voice-service/training_jobs/
