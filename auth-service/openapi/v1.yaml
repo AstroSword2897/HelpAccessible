@@ -1,0 +1,625 @@
+openapi: 3.0.3
+info:
+  title: AuXel Auth Service API
+  version: 1.0.0-draft
+  description: |
+    OpenAPI contract for the future auth-service. Compatible with the monolith
+    session model (HTTP-only session cookie and optional Bearer for service calls).
+
+    **Isolation:** This service must never import Learn & Play modules or register
+    Learn & Play routes.
+
+    **Idempotency:** Endpoints that mutate auth state require `Idempotency-Key`
+    unless marked otherwise. Replays with the same key return the original outcome.
+  contact:
+    name: AuXel Platform
+  license:
+    name: Proprietary
+
+servers:
+  - url: https://localhost/v1
+    description: Local / edge-terminated HTTPS (dev)
+  - url: https://api.auxel.app/v1
+    description: Production (placeholder)
+
+tags:
+  - name: Session
+    description: Login, logout, and session verification
+  - name: PasswordReset
+    description: Password reset request and confirm
+  - name: TherapistInvites
+    description: Therapist invite lifecycle
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+paths:
+  /login:
+    post:
+      tags: [Session]
+      operationId: login
+      summary: Sign in with email and password
+      description: |
+        Creates an authenticated session. Requires `Idempotency-Key`.
+        Rate-limited; see response headers `X-RateLimit-*`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+            examples:
+              valid:
+                value:
+                  email: caregiver@example.com
+                  password: "********"
+      responses:
+        "200":
+          description: Authenticated
+          headers:
+            Set-Cookie:
+              description: HTTP-only session cookie (monolith-compatible)
+              schema:
+                type: string
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/LoginResponse"
+              examples:
+                ok:
+                  value:
+                    user:
+                      id: 1
+                      email: caregiver@example.com
+                      name: Caregiver
+                      role: caregiver
+                    requestId: "019fd4a0-0000-7000-8000-000000000001"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /logout:
+    post:
+      tags: [Session]
+      operationId: logout
+      summary: End the current session
+      description: |
+        Idempotent — calling logout when already signed out returns 204.
+      responses:
+        "204":
+          description: Session cleared (or already absent)
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /session/verify:
+    post:
+      tags: [Session]
+      operationId: verifySession
+      summary: Verify session and return claims
+      description: Validates the session cookie or Bearer token and returns identity claims.
+      responses:
+        "200":
+          description: Session valid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SessionClaims"
+              examples:
+                ok:
+                  value:
+                    userId: 1
+                    email: caregiver@example.com
+                    role: caregiver
+                    sessionId: "sess_abc"
+                    requestId: "019fd4a0-0000-7000-8000-000000000002"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /password-reset/request:
+    post:
+      tags: [PasswordReset]
+      operationId: requestPasswordReset
+      summary: Request a password reset email
+      description: |
+        Always returns 200 with a generic message when the request is well-formed
+        (does not reveal whether the email exists). Requires `Idempotency-Key`.
+      security: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetRequest"
+            examples:
+              valid:
+                value:
+                  email: caregiver@example.com
+      responses:
+        "200":
+          description: Accepted
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PasswordResetRequestResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /password-reset/confirm:
+    post:
+      tags: [PasswordReset]
+      operationId: confirmPasswordReset
+      summary: Confirm password reset with token
+      description: |
+        Exchanges a one-time reset token for a new password. Invalid or expired
+        tokens return 401. Rate-limited.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PasswordResetConfirm"
+            examples:
+              valid:
+                value:
+                  token: "reset_token_opaque"
+                  newPassword: "********"
+      responses:
+        "200":
+          description: Password updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OkMessage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /invites:
+    get:
+      tags: [TherapistInvites]
+      operationId: listTherapistInvites
+      summary: List therapist invites for the current caregiver
+      description: Requires authenticated caregiver. Authorization notes — only invites owned by the session user.
+      responses:
+        "200":
+          description: Invite list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/InviteListResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "500":
+          $ref: "#/components/responses/InternalError"
+    post:
+      tags: [TherapistInvites]
+      operationId: createTherapistInvite
+      summary: Create a therapist invite
+      description: Requires `Idempotency-Key`. Caregiver-only.
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInviteRequest"
+            examples:
+              valid:
+                value:
+                  email: therapist@example.com
+                  childId: 12
+      responses:
+        "201":
+          description: Invite created
+          headers:
+            X-RateLimit-Limit:
+              $ref: "#/components/headers/X-RateLimit-Limit"
+            X-RateLimit-Remaining:
+              $ref: "#/components/headers/X-RateLimit-Remaining"
+            X-RateLimit-Reset:
+              $ref: "#/components/headers/X-RateLimit-Reset"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /invites/{inviteId}/accept:
+    post:
+      tags: [TherapistInvites]
+      operationId: acceptTherapistInvite
+      summary: Accept a therapist invite
+      description: Authenticated therapist accepts invite by id. Authz — invite email must match session user.
+      parameters:
+        - $ref: "#/components/parameters/InviteId"
+      responses:
+        "200":
+          description: Invite accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /invites/{inviteId}/revoke:
+    post:
+      tags: [TherapistInvites]
+      operationId: revokeTherapistInvite
+      summary: Revoke a therapist invite
+      description: Caregiver who created the invite may revoke pending invites.
+      parameters:
+        - $ref: "#/components/parameters/InviteId"
+      responses:
+        "200":
+          description: Invite revoked
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Invite"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: connect.sid
+      description: |
+        Monolith-compatible HTTP-only session cookie. Prefer this for browser clients.
+        Cookie name may be configured; document any rename in release notes.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: Service-to-service or mobile Bearer token (optional path alongside cookie).
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-generated unique key for safe retries (UUID recommended).
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+      example: "019fd4a0-1111-7000-8000-0000000000aa"
+    InviteId:
+      name: inviteId
+      in: path
+      required: true
+      schema:
+        type: string
+        minLength: 8
+        maxLength: 128
+
+  headers:
+    X-RateLimit-Limit:
+      description: Request quota window size
+      schema:
+        type: integer
+    X-RateLimit-Remaining:
+      description: Remaining requests in the current window
+      schema:
+        type: integer
+    X-RateLimit-Reset:
+      description: Unix epoch seconds when the window resets
+      schema:
+        type: integer
+
+  schemas:
+    Error:
+      type: object
+      required: [code, message, requestId]
+      additionalProperties: false
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable error code
+          example: unauthorized
+        message:
+          type: string
+          description: Safe human-readable message (no secrets)
+        requestId:
+          type: string
+          description: Correlation id for support / logs
+
+    LoginRequest:
+      type: object
+      required: [email, password]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        password:
+          type: string
+          format: password
+          minLength: 8
+
+    UserSummary:
+      type: object
+      required: [id, email, name, role]
+      additionalProperties: false
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        email:
+          type: string
+          format: email
+        name:
+          type: string
+        role:
+          type: string
+          enum: [caregiver, therapist]
+
+    LoginResponse:
+      type: object
+      required: [user, requestId]
+      additionalProperties: false
+      properties:
+        user:
+          $ref: "#/components/schemas/UserSummary"
+        requestId:
+          type: string
+
+    SessionClaims:
+      type: object
+      required: [userId, email, role, sessionId, requestId]
+      additionalProperties: false
+      properties:
+        userId:
+          type: integer
+          minimum: 1
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum: [caregiver, therapist]
+        sessionId:
+          type: string
+        requestId:
+          type: string
+
+    PasswordResetRequest:
+      type: object
+      required: [email]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+
+    PasswordResetRequestResponse:
+      type: object
+      required: [message, requestId]
+      additionalProperties: false
+      properties:
+        message:
+          type: string
+          example: "If an account exists, reset instructions were sent."
+        requestId:
+          type: string
+
+    PasswordResetConfirm:
+      type: object
+      required: [token, newPassword]
+      additionalProperties: false
+      properties:
+        token:
+          type: string
+          minLength: 8
+        newPassword:
+          type: string
+          format: password
+          minLength: 8
+
+    OkMessage:
+      type: object
+      required: [ok, requestId]
+      additionalProperties: false
+      properties:
+        ok:
+          type: boolean
+          enum: [true]
+        requestId:
+          type: string
+
+    CreateInviteRequest:
+      type: object
+      required: [email, childId]
+      additionalProperties: false
+      properties:
+        email:
+          type: string
+          format: email
+        childId:
+          type: integer
+          minimum: 1
+
+    Invite:
+      type: object
+      required: [id, email, childId, status, createdAt]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+          format: email
+        childId:
+          type: integer
+          minimum: 1
+        status:
+          type: string
+          enum: [pending, accepted, revoked, expired]
+        createdAt:
+          type: string
+          format: date-time
+        acceptedAt:
+          type: string
+          format: date-time
+          nullable: true
+
+    InviteListResponse:
+      type: object
+      required: [invites, requestId]
+      additionalProperties: false
+      properties:
+        invites:
+          type: array
+          items:
+            $ref: "#/components/schemas/Invite"
+        requestId:
+          type: string
+
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            validation:
+              value:
+                code: validation_error
+                message: Invalid request body
+                requestId: "019fd4a0-0000-7000-8000-000000000010"
+    Unauthorized:
+      description: Not authenticated or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            unauthorized:
+              value:
+                code: unauthorized
+                message: Not signed in
+                requestId: "019fd4a0-0000-7000-8000-000000000011"
+    Forbidden:
+      description: Authenticated but not authorized
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            forbidden:
+              value:
+                code: forbidden
+                message: Access denied
+                requestId: "019fd4a0-0000-7000-8000-000000000012"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            not_found:
+              value:
+                code: not_found
+                message: Invite not found
+                requestId: "019fd4a0-0000-7000-8000-000000000013"
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        X-RateLimit-Limit:
+          $ref: "#/components/headers/X-RateLimit-Limit"
+        X-RateLimit-Remaining:
+          $ref: "#/components/headers/X-RateLimit-Remaining"
+        X-RateLimit-Reset:
+          $ref: "#/components/headers/X-RateLimit-Reset"
+        Retry-After:
+          description: Seconds to wait before retrying
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            rate_limited:
+              value:
+                code: rate_limited
+                message: Too many requests. Try again later.
+                requestId: "019fd4a0-0000-7000-8000-000000000014"
+    InternalError:
+      description: Unexpected server error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/Error"
+          examples:
+            internal:
+              value:
+                code: internal_error
+                message: Internal Server Error
+                requestId: "019fd4a0-0000-7000-8000-000000000015"

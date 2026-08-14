@@ -249,7 +249,13 @@ export function registerAuthRoutes(app: Express): void {
       const mailService = getPasswordResetMailServiceStatus();
       const sendLimit = await checkOtpSendRateLimit(email);
       if (!sendLimit.ok) {
-        const mins = Math.max(1, Math.ceil(sendLimit.retryAfterSec / 60));
+        if ("unavailable" in sendLimit && sendLimit.unavailable) {
+          return res.status(503).json({
+            code: "rate_limit_unavailable",
+            message: "Password reset rate limiting is temporarily unavailable. Please try again shortly.",
+          });
+        }
+        const mins = Math.max(1, Math.ceil(("retryAfterSec" in sendLimit ? sendLimit.retryAfterSec : 60) / 60));
         return res.status(429).json({
           message: `Too many reset requests for this email. Try again in about ${mins} minute(s).`,
         });

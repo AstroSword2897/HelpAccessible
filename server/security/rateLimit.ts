@@ -1,7 +1,7 @@
 /**
  * Rate limiter (fixed window, by IP).
- * Uses Redis when REDIS_URL is set (shared across replicas); otherwise in-process.
- * On Redis errors, falls back to in-process so a Redis outage does not block the API.
+ * Uses Redis when REDIS_URL is set (shared across replicas); otherwise in-process
+ * unless `requireRedis: true` (auth-sensitive paths) — then Redis outage → 503.
  */
 import type { Request, Response, NextFunction } from "express";
 import { redisConsumeRateLimit } from "./rateLimitRedis";
@@ -62,9 +62,14 @@ async function consumeRateLimit(
   key: string,
   windowMs: number,
   max: number,
-): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  requireRedis: boolean,
+): Promise<
+  | { allowed: boolean; retryAfterSec: number }
+  | { unavailable: true }
+> {
   const redisResult = await redisConsumeRateLimit({ key, windowMs, max });
   if (redisResult) return redisResult;
+  if (requireRedis) return { unavailable: true };
   return consumeInProcess(key, windowMs, max);
 }
 
@@ -73,11 +78,20 @@ export function rateLimit(opts: {
   max: number;
   message?: string;
   keyPrefix?: string;
+  /** When true, Redis missing/errors → 503 (no in-process fallback). */
+  requireRedis?: boolean;
 }) {
   return async (req: Request, res: Response, next: NextFunction) => {
     const ip = getIP(req);
     const key = `${opts.keyPrefix ?? "rl"}:${ip}`;
-    const result = await consumeRateLimit(key, opts.windowMs, opts.max);
+    const result = await consumeRateLimit(key, opts.windowMs, opts.max, Boolean(opts.requireRedis));
+
+    if ("unavailable" in result) {
+      return res.status(503).json({
+        code: "rate_limit_unavailable",
+        message: "Authentication rate limiting is temporarily unavailable. Please try again shortly.",
+      });
+    }
 
     if (!result.allowed) {
       res.set("Retry-After", String(result.retryAfterSec));
@@ -90,15 +104,16 @@ export function rateLimit(opts: {
   };
 }
 
-/** Strict limiter for auth endpoints: 10 attempts per 15 min per IP. */
+/** Strict limiter for auth endpoints: 10 attempts per 15 min per IP. Requires Redis outside tests. */
 export const authRateLimit = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
   keyPrefix: "auth",
   message: "Too many authentication attempts. Please wait 15 minutes.",
+  requireRedis: process.env.NODE_ENV !== "test" && !process.env.VITEST,
 });
 
-/** General API limiter: 300 req per minute per IP. */
+/** General API limiter: 300 req per minute per IP (soft Redis fallback OK). */
 export const apiRateLimit = rateLimit({
   windowMs: 60 * 1000,
   max: 300,

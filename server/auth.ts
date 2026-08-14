@@ -11,6 +11,13 @@ export {
 
 const RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 
+/** Captcha may be skipped only when secrets are unset and REQUIRE_CAPTCHA is not forced. */
+function captchaMaySkipWhenUnset(): boolean {
+  const require =
+    process.env.REQUIRE_CAPTCHA === "1" || process.env.REQUIRE_CAPTCHA?.trim().toLowerCase() === "true";
+  return !require;
+}
+
 async function verifyRecaptcha(secret: string, response: string, action?: string) {
   const res = await fetch(RECAPTCHA_VERIFY_URL, {
     method: "POST",
@@ -25,7 +32,10 @@ export async function verifyRecaptchaV3(
   action?: string
 ): Promise<{ success: boolean; score?: number; error?: string }> {
   const secret = process.env.RECAPTCHA_SECRET_KEY;
-  if (!secret) return { success: true };
+  if (!secret) {
+    if (captchaMaySkipWhenUnset()) return { success: true };
+    return { success: false, error: "captcha_not_configured" };
+  }
   try {
     const data = await verifyRecaptcha(secret, token, action);
     if (!data.success) return { success: false, error: data["error-codes"]?.[0] };
@@ -38,7 +48,10 @@ export async function verifyRecaptchaV3(
 
 export async function verifyRecaptchaV2(token: string): Promise<{ success: boolean; error?: string }> {
   const secret = process.env.RECAPTCHA_V2_SECRET_KEY;
-  if (!secret) return { success: true };
+  if (!secret) {
+    if (captchaMaySkipWhenUnset()) return { success: true };
+    return { success: false, error: "captcha_not_configured" };
+  }
   try {
     const data = await verifyRecaptcha(secret, token);
     return { success: !!data.success, error: data["error-codes"]?.[0] };
