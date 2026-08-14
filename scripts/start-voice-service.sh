@@ -25,10 +25,15 @@ if [[ ! -d "$VENV_DIR" ]]; then
   # shellcheck disable=SC1091
   source "$VENV_DIR/bin/activate"
   pip install -U pip setuptools wheel
-  pip install -r "$ROOT/voice-service/requirements.txt"
 else
   # shellcheck disable=SC1091
   source "$VENV_DIR/bin/activate"
+fi
+
+# A pre-existing venv may be incomplete after a cancelled install. Keep startup
+# self-healing; set VOICE_SKIP_INSTALL=1 only in immutable production images.
+if [[ "${VOICE_SKIP_INSTALL:-0}" != "1" ]]; then
+  pip install -r "$ROOT/voice-service/requirements.txt"
 fi
 
 # Apple Silicon: allow CPU fallback for rare ops without MPS kernels
@@ -39,8 +44,10 @@ export VOICE_DEVICE="${VOICE_DEVICE:-auto}"
 export COQUI_TOS_AGREED="${COQUI_TOS_AGREED:-1}"
 
 export VOICE_TTS_SERVICE_URL="${VOICE_TTS_SERVICE_URL:-http://127.0.0.1:8080}"
-echo "Starting voice service on http://127.0.0.1:8080"
+VOICE_BIND_HOST="${VOICE_BIND_HOST:-127.0.0.1}"
+VOICE_PORT="${VOICE_PORT:-8080}"
+echo "Starting voice service on http://$VOICE_BIND_HOST:$VOICE_PORT"
 echo "  VOICE_DEVICE=$VOICE_DEVICE  (M3 Pro → expect device=mps)"
 echo "  Set VOICE_TTS_SERVICE_URL=$VOICE_TTS_SERVICE_URL on the Node app"
 cd "$ROOT/voice-service"
-exec uvicorn main:app --host 127.0.0.1 --port 8080
+exec uvicorn main:app --host "$VOICE_BIND_HOST" --port "$VOICE_PORT"

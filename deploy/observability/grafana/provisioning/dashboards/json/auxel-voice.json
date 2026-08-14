@@ -1,0 +1,204 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Scrape health",
+      "description": "Prometheus can reach at least one configured voice worker target.",
+      "gridPos": { "h": 5, "w": 4, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "max(up{job=\"voice-service\"})", "legendFormat": "up", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "Model loaded",
+      "gridPos": { "h": 5, "w": 4, "x": 4, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "max(voice_tts_model_loaded)", "legendFormat": "loaded", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [{ "type": "value", "options": { "0": { "text": "COLD", "color": "orange" }, "1": { "text": "READY", "color": "green" } } }],
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "orange", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": { "colorMode": "background", "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "Requests / min",
+      "gridPos": { "h": 5, "w": 4, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(rate(voice_tts_requests_total[$__rate_interval])) * 60", "legendFormat": "requests", "refId": "A" }],
+      "fieldConfig": { "defaults": { "decimals": 1 }, "overrides": [] },
+      "options": { "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "Error rate",
+      "gridPos": { "h": 5, "w": 4, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "100 * sum(rate(voice_tts_requests_total{outcome=\"error\"}[$__rate_interval])) / clamp_min(sum(rate(voice_tts_requests_total[$__rate_interval])), 1e-9)", "legendFormat": "errors", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent", "decimals": 1, "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 2 }, { "color": "red", "value": 5 }] } }, "overrides": [] },
+      "options": { "colorMode": "value", "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "Request p95",
+      "gridPos": { "h": 5, "w": 4, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(voice_tts_request_duration_seconds_bucket[$__rate_interval])) by (le))", "legendFormat": "p95", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 2 }, "overrides": [] },
+      "options": { "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "stat",
+      "title": "First audio p95",
+      "gridPos": { "h": 5, "w": 4, "x": 20, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(voice_tts_time_to_first_audio_seconds_bucket[$__rate_interval])) by (le))", "legendFormat": "p95", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s", "decimals": 2 }, "overrides": [] },
+      "options": { "graphMode": "area", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "timeseries",
+      "title": "End-to-end request latency",
+      "description": "Streaming latency ends only after generation/transfer completes or the client disconnects.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(voice_tts_request_duration_seconds_bucket[$__rate_interval])) by (endpoint, le))", "legendFormat": "{{endpoint}} p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(voice_tts_request_duration_seconds_bucket[$__rate_interval])) by (endpoint, le))", "legendFormat": "{{endpoint}} p95", "refId": "B" },
+        { "expr": "histogram_quantile(0.99, sum(rate(voice_tts_request_duration_seconds_bucket[$__rate_interval])) by (endpoint, le))", "legendFormat": "{{endpoint}} p99", "refId": "C" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Model operation p95 latency",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(voice_tts_inference_duration_seconds_bucket{outcome=\"success\"}[$__rate_interval])) by (operation, mode, le))", "legendFormat": "{{operation}} / {{mode}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Inference queue wait",
+      "description": "Growth means requests are contending for the single model instance.",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(voice_tts_inference_queue_wait_seconds_bucket[$__rate_interval])) by (operation, mode, le))", "legendFormat": "{{operation}} / {{mode}} p95", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Real-time factor",
+      "description": "Inference time / audio duration. Values below 1 mean faster-than-real-time generation.",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(voice_tts_real_time_factor_bucket[$__rate_interval])) by (mode, le))", "legendFormat": "{{mode}} p50", "refId": "A" },
+        { "expr": "histogram_quantile(0.95, sum(rate(voice_tts_real_time_factor_bucket[$__rate_interval])) by (mode, le))", "legendFormat": "{{mode}} p95", "refId": "B" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Request outcomes",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(rate(voice_tts_requests_total[$__rate_interval])) by (endpoint, outcome, status_code)", "legendFormat": "{{endpoint}} / {{outcome}} / {{status_code}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "reqps" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Embedding cache hit ratio",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "100 * sum(rate(voice_tts_embedding_cache_total{result=\"hit\"}[$__rate_interval])) by (cache) / clamp_min(sum(rate(voice_tts_embedding_cache_total[$__rate_interval])) by (cache), 1e-9)", "legendFormat": "{{cache}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "percent", "min": 0, "max": 100 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Generated audio and input volume",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(rate(voice_tts_generated_audio_seconds_total[$__rate_interval])) by (mode)", "legendFormat": "audio seconds/s {{mode}}", "refId": "A" },
+        { "expr": "sum(rate(voice_tts_input_characters_total[$__rate_interval])) by (mode)", "legendFormat": "characters/s {{mode}}", "refId": "B" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Active requests",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 21 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "sum(voice_tts_active_requests) by (endpoint)", "legendFormat": "{{endpoint}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "decimals": 0, "min": 0 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Cold model load duration",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 29 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "histogram_quantile(0.95, sum(rate(voice_tts_model_load_duration_seconds_bucket[$__rate_interval])) by (outcome, le))", "legendFormat": "{{outcome}} p95", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Worker process resources",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 29 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "voice_tts_process_resident_memory_bytes", "legendFormat": "RSS {{instance}}", "refId": "A" },
+        { "expr": "rate(voice_tts_process_cpu_seconds[$__rate_interval])", "legendFormat": "CPU cores {{instance}}", "refId": "B" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Accelerator memory",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 29 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "voice_tts_device_memory_bytes", "legendFormat": "{{device}} / {{kind}}", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "bytes" }, "overrides": [] }
+    },
+    {
+      "type": "table",
+      "title": "Loaded model identity",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "voice_tts_model_info", "format": "table", "instant": true, "legendFormat": "model", "refId": "A" }],
+      "options": { "showHeader": true }
+    },
+    {
+      "type": "stat",
+      "title": "Model parameters",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 37 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [{ "expr": "max(voice_tts_model_parameters)", "legendFormat": "parameters", "refId": "A" }],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
+      "options": { "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    }
+  ],
+  "refresh": "15s",
+  "schemaVersion": 39,
+  "tags": ["auxel", "voice", "ml", "production"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "AuXel Voice Service",
+  "uid": "auxel-voice",
+  "version": 2
+}

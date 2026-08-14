@@ -4,3 +4,4 @@ mypy>=1.8
 pylint>=3.0
 radon>=6.0
 xenon>=0.9
+types-psutil>=5.9
