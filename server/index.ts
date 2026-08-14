@@ -204,7 +204,7 @@ app.get("/health", (_req, res) => {
   await logStartupDiagnostics();
 
   httpServer.listen(
-    { port, host: listenHost, reusePort: true },
+    { port, host: listenHost },
     () => {
       const publicUrl = getAppUrl();
       log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
