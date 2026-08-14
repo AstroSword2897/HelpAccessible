@@ -35,25 +35,31 @@ export function WhyThisDrawer({
           ×
         </button>
       </div>
-      <p className="mt-2 text-xs text-slate-500">Rationale id: {rationaleId}</p>
+      {aiText ? (
+        <p className="mt-3 rounded bg-slate-50 p-2 text-sm text-slate-700">{sanitizeAiText(aiText)}</p>
+      ) : null}
       <p className="mt-3 text-sm">
-        Pattern: <strong>{pattern}</strong> (confidence {(confidence * 100).toFixed(0)}%)
+        Suggestion type: <strong>{pattern}</strong>
       </p>
-      <h3 className="mt-3 text-sm font-medium">Data used</h3>
+      <p className="mt-1 text-sm text-slate-600">
+        How sure we are: {(confidence * 100).toFixed(0)}%
+      </p>
+      <h3 className="mt-3 text-sm font-medium">What we looked at</h3>
       <ul className="list-disc pl-5 text-sm">
         {dataUsed.map((d) => (
           <li key={d}>{d}</li>
         ))}
       </ul>
-      <h3 className="mt-3 text-sm font-medium">Alternatives</h3>
+      <h3 className="mt-3 text-sm font-medium">Other options</h3>
       <ul className="list-disc pl-5 text-sm">
         {alternatives.map((a) => (
           <li key={a}>{a}</li>
         ))}
       </ul>
-      {aiText ? (
-        <p className="mt-3 rounded bg-slate-50 p-2 text-sm text-slate-700">{sanitizeAiText(aiText)}</p>
-      ) : null}
+      <details className="mt-4 text-xs text-slate-500">
+        <summary className="cursor-pointer">Technical details</summary>
+        <p className="mt-1">Rationale id: {rationaleId}</p>
+      </details>
     </aside>
   );
 }

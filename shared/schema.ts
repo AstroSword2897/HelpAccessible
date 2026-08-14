@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   pgTable,
   text,
   serial,
@@ -259,11 +260,17 @@ export const sessionLogs = pgTable(
     details: text("details").notNull(),
     isCorrect: boolean("is_correct"),
     responseTimeMs: integer("response_time_ms"),
+    /** Structured dual-write body; details remains for legacy clients. */
+    payload: jsonb("payload").$type<Record<string, unknown> | null>(),
+    payloadSchemaVersion: integer("payload_schema_version").notNull().default(1),
     createdAt: timestamp("created_at").defaultNow(),
+    /** Prefer this timestamptz companion for filters/serialization (migration 041). */
+    createdAtTz: timestamp("created_at_tz", { withTimezone: true, mode: "date" }),
   },
   (t) => ({
     sessionLogsChildIdIdx: index("idx_session_logs_child_id").on(t.childId),
     sessionLogsCreatedAtIdx: index("idx_session_logs_created_at").on(t.createdAt),
+    sessionLogsChildCreatedTzIdx: index("idx_session_logs_child_created_tz").on(t.childId, t.createdAtTz),
   }),
 );
 
@@ -621,6 +628,118 @@ export const adaptiveAuditEvents = pgTable(
   }),
 );
 
+/** Narrow append-only adaptive event log (dual-write with legacy audit/snapshots). */
+export const adaptiveEvents = pgTable(
+  "adaptive_events",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    sequenceNumber: integer("sequence_number").notNull(),
+    eventId: text("event_id").notNull(),
+    eventType: text("event_type").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    origin: text("origin").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    serverTimestampMs: bigint("server_timestamp_ms", { mode: "number" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    adaptiveEventsChildSeqUq: uniqueIndex("adaptive_events_child_sequence_unique").on(
+      t.childId,
+      t.sequenceNumber,
+    ),
+    adaptiveEventsEventIdUq: uniqueIndex("adaptive_events_event_id_unique").on(t.eventId),
+    adaptiveEventsChildIdIdx: index("idx_adaptive_events_child_id").on(t.childId),
+    adaptiveEventsCreatedAtIdx: index("idx_adaptive_events_created_at").on(t.createdAt),
+    adaptiveEventsChildCreatedIdx: index("idx_adaptive_events_child_created").on(t.childId, t.createdAt),
+    adaptiveEventsSchemaChk: check("adaptive_events_schema_version_check", sql`${t.schemaVersion} >= 1`),
+    adaptiveEventsSequenceChk: check("adaptive_events_sequence_number_check", sql`${t.sequenceNumber} >= 0`),
+    adaptiveEventsEventIdChk: check(
+      "adaptive_events_event_id_check",
+      sql`char_length(${t.eventId}) >= 8 AND char_length(${t.eventId}) <= 128`,
+    ),
+  }),
+);
+
+/** One row per child — latest adaptive state vector (dual-write with legacy snapshots). */
+export const adaptiveStateCurrent = pgTable(
+  "adaptive_state_current",
+  {
+    childId: integer("child_id").primaryKey(),
+    sequenceNumber: integer("sequence_number").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    lastEventId: text("last_event_id").notNull(),
+    lastEventType: text("last_event_type").notNull(),
+    state: jsonb("state").$type<Record<string, unknown>>().notNull(),
+    landscapeId: text("landscape_id"),
+    uiContract: jsonb("ui_contract").$type<Record<string, unknown> | null>(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    adaptiveStateCurrentUpdatedAtIdx: index("idx_adaptive_state_current_updated_at").on(t.updatedAt),
+    adaptiveStateCurrentSchemaChk: check(
+      "adaptive_state_current_schema_version_check",
+      sql`${t.schemaVersion} >= 1`,
+    ),
+    adaptiveStateCurrentSequenceChk: check(
+      "adaptive_state_current_sequence_number_check",
+      sql`${t.sequenceNumber} >= 0`,
+    ),
+    adaptiveStateCurrentEventIdChk: check(
+      "adaptive_state_current_event_id_check",
+      sql`char_length(${t.lastEventId}) >= 8 AND char_length(${t.lastEventId}) <= 128`,
+    ),
+  }),
+);
+
+export const adaptiveStateCheckpoints = pgTable(
+  "adaptive_state_checkpoints",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    schemaVersion: integer("schema_version").notNull(),
+    sequenceNumber: integer("sequence_number").notNull(),
+    snapshot: jsonb("snapshot").$type<AdaptiveStateSnapshot>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    adaptiveStateCheckpointsChildSeqUq: uniqueIndex("adaptive_state_checkpoints_child_sequence_unique").on(
+      t.childId,
+      t.sequenceNumber,
+    ),
+    adaptiveStateCheckpointsChildIdIdx: index("idx_adaptive_state_checkpoints_child_id").on(t.childId),
+    adaptiveStateCheckpointsSchemaChk: check(
+      "adaptive_state_checkpoints_schema_version_check",
+      sql`${t.schemaVersion} >= 1`,
+    ),
+    adaptiveStateCheckpointsSequenceChk: check(
+      "adaptive_state_checkpoints_sequence_number_check",
+      sql`${t.sequenceNumber} >= 0`,
+    ),
+  }),
+);
+
+export const dataRetentionPolicies = pgTable(
+  "data_retention_policies",
+  {
+    id: serial("id").primaryKey(),
+    domain: text("domain").notNull(),
+    privacyClass: text("privacy_class").notNull(),
+    retainDays: integer("retain_days").notNull(),
+    description: text("description"),
+    enabled: boolean("enabled").notNull().default(true),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    dataRetentionPoliciesDomainPrivacyUq: uniqueIndex("data_retention_policies_domain_privacy_unique").on(
+      t.domain,
+      t.privacyClass,
+    ),
+    dataRetentionPoliciesRetainChk: check("data_retention_policies_retain_days_check", sql`${t.retainDays} > 0`),
+  }),
+);
+
 export const prompts = pgTable("prompts", {
   id: serial("id").primaryKey(),
   skillCategory: text("skill_category").notNull(),
@@ -693,6 +812,13 @@ export type AdaptiveStateSnapshotRow = typeof adaptiveStateSnapshots.$inferSelec
 export type InsertAdaptiveStateSnapshotRow = typeof adaptiveStateSnapshots.$inferInsert;
 export type AdaptiveAuditEventRow = typeof adaptiveAuditEvents.$inferSelect;
 export type InsertAdaptiveAuditEventRow = typeof adaptiveAuditEvents.$inferInsert;
+export type AdaptiveEventRow = typeof adaptiveEvents.$inferSelect;
+export type InsertAdaptiveEventRow = typeof adaptiveEvents.$inferInsert;
+export type AdaptiveStateCurrentRow = typeof adaptiveStateCurrent.$inferSelect;
+export type InsertAdaptiveStateCurrentRow = typeof adaptiveStateCurrent.$inferInsert;
+export type AdaptiveStateCheckpointRow = typeof adaptiveStateCheckpoints.$inferSelect;
+export type InsertAdaptiveStateCheckpointRow = typeof adaptiveStateCheckpoints.$inferInsert;
+export type DataRetentionPolicyRow = typeof dataRetentionPolicies.$inferSelect;
 export type Prompt = typeof prompts.$inferSelect;
 export type InsertPrompt = z.infer<typeof insertPromptSchema>;
 

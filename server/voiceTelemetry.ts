@@ -9,6 +9,7 @@ import type {
 } from "@shared/schema";
 import { voiceAnalyticsEventIngestSchema, voiceTelemetryProviderSchema, voiceUsageEventTypeSchema } from "@shared/routes";
 import type { IStorage } from "./storage";
+import { recordVoiceTtsFailure, recordVoiceTtsFallback } from "./observability/metrics";
 
 const uiActionIdSchema = z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/);
 const failureCodeSchema = z.string().min(1).max(64).regex(/^[a-z0-9._-]+$/);
@@ -75,6 +76,12 @@ export async function recordBehavioralVoiceEvent(
   }
   const payload = sanitizeBehavioralInsert(args);
   await storage.createVoiceUsageEvent(payload);
+  if (payload.eventType === "tts_failed" && payload.failureCode) {
+    recordVoiceTtsFailure(payload.failureCode);
+  }
+  if (payload.eventType === "fallback_used") {
+    recordVoiceTtsFallback();
+  }
   return { ok: true };
 }
 
@@ -84,6 +91,9 @@ export async function recordSystemVoiceEvent(
 ): Promise<void> {
   const payload = sanitizeSystemInsert(args);
   await storage.createVoiceSystemEvent(payload);
+  if (payload.failureCode) {
+    recordVoiceTtsFailure(payload.failureCode);
+  }
 }
 
 export function serializeVoiceUsageSummary(summary: VoiceUsageSummary) {

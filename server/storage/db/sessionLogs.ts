@@ -103,10 +103,28 @@ import {
 } from "../../events/outboxEnvelopes";
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import { recordSessionLogCreate } from "../../observability/metrics";
 // Domain: sessionLogs (DatabaseStorage)
 export async function createSessionLog(log: InsertSessionLog): Promise<SessionLog> {
   const database = requireDatabase();
-  const [newLog] = await database.insert(sessionLogs).values(log).returning();
+  const payload =
+    log.payload && typeof log.payload === "object" && !Array.isArray(log.payload)
+      ? (log.payload as Record<string, unknown>)
+      : null;
+  const [newLog] = await database
+    .insert(sessionLogs)
+    .values({
+      childId: log.childId,
+      eventType: log.eventType,
+      details: log.details,
+      isCorrect: log.isCorrect,
+      responseTimeMs: log.responseTimeMs,
+      payload,
+      createdAtTz: log.createdAtTz ?? new Date(),
+      payloadSchemaVersion: log.payloadSchemaVersion ?? 1,
+    })
+    .returning();
+  recordSessionLogCreate(Boolean(payload));
   return newLog;
 }
 
@@ -126,14 +144,21 @@ export async function getSessionLogs(
   const eventType = options?.eventType?.trim() || null;
 
   const predicates = [eq(sessionLogs.childId, childId)];
-  if (since) predicates.push(gte(sessionLogs.createdAt, since));
+  if (since) {
+    predicates.push(
+      sql`COALESCE(${sessionLogs.createdAtTz}, ${sessionLogs.createdAt}) >= ${since}`,
+    );
+  }
   if (eventType) predicates.push(eq(sessionLogs.eventType, eventType));
 
   return await database
     .select()
     .from(sessionLogs)
     .where(and(...predicates))
-    .orderBy(desc(sessionLogs.createdAt), desc(sessionLogs.id))
+    .orderBy(
+      desc(sql`COALESCE(${sessionLogs.createdAtTz}, ${sessionLogs.createdAt})`),
+      desc(sessionLogs.id),
+    )
     .limit(limit)
     .offset(offset);
 }

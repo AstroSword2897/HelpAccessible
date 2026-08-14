@@ -65,6 +65,7 @@ import type {
   SkillSessionLogRow,
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
+import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 
 export interface IStorage {
@@ -176,6 +177,11 @@ export interface IStorage {
   listAdaptiveStateSnapshots(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveStateSnapshot[]>;
   createAdaptiveAuditEvent(row: InsertAdaptiveAuditEventRow): Promise<AdaptiveAuditEventRow>;
   listAdaptiveAuditEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveAuditEntry[]>;
+  /** History dual-read: legacy audits when V2 flag off; adaptive_events + snapshots when on. */
+  listAdaptiveHistoryEntries(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<Array<{ snapshot: AdaptiveStateSnapshot; event: AdaptiveEventRecord }>>;
   /**
    * Atomically allocate the next sequence for a child, insert snapshot + audit,
    * and dedupe on eventId. Holds a per-child advisory lock (Postgres) so

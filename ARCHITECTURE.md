@@ -26,14 +26,14 @@ This document describes the intended application architecture and how the app is
 | **Token/Reward Visualization** | Not yet implemented; planned for Reward UI and Reward Module. |
 | **Manual Routine Builder** | Not yet implemented; planned for Routine UI and Task Module. |
 | **Communication Module** | Session logs + `tablet_events` for communication events; API and storage for child profile, prompts, and per-child board-pack settings (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). |
-| **Behavior Tracking Module** | ABC log (`behavior_events`) + tablet events → deterministic pattern detection (10 IDs) → ranked interventions → care-plan apply + intervention completion + outcomes; Overview/AbcLog surface recommendations; skill assessment drives Learn/Play complexity. |
+| **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
 | **Reward System Module** | Planned; no DB tables yet. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability. |
 | **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** (multi-clip average → `enrollmentId`) on voice-service disk cache. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **ML platform (offline scaffold)** | Reserved `mlplatform` schema now holds event/feature/metadata tables (migrations `036`–`038`); optional Python package under [`mlplatform/`](mlplatform/) can consume `auxel:events` manually. Not wired into the Node runtime. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md) and [ADR 001](docs/adr/001-mlplatform-schema-objects.md). |
 | **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
-| **Adaptive UI contract** | Event-sourced snapshots + audits; `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
+| **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current` (flags `ADAPTIVE_STORAGE_V2_WRITE` / `ADAPTIVE_STORAGE_V2`); `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. |
 
 > **Note:** The mapping above is the product-facing sketch. The **as-built** system is layered L0–L8 and documented in [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd). The **Component Registry** below is the authoritative, module-by-module breakdown.
@@ -367,7 +367,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Server-side orchestration of the recommendations read path and engine-context assembly.
 - **Does not own:** Pattern detection / ranking (delegated to `shared/behavior`), persistence.
 - **Dependencies:** `storage`, `shared/behavior/recommendations`, `behaviorPipelineCache`.
-- **Files:** `server/behaviorPhase3.ts`
+- **Files:** `server/behaviorPhase3.ts`; HTTP surface `server/routes/registerBehaviorRoutes.ts`; persistence helpers `server/storage/{db,memory}/behavior.ts`
 
 #### Component: Behavior Pipeline Cache
 - **Purpose:** Optional Redis-keyed cache of pipeline results keyed by `(childId, max(occurredAt))`, with invalidation on new events.
@@ -530,7 +530,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 
 ### L4 · Behavior Intelligence Domain
 
-This is the domain the seed template ("Behavior Intelligence Engine") describes. In this codebase the engine is decomposed into focused, deterministic (no-LLM) modules under `shared/behavior/`.
+This is the domain the seed template ("Behavior Intelligence Engine") describes. In this codebase the engine is decomposed into focused, deterministic (no-LLM) modules under `shared/behavior/`, with server adapters under `server/behavior*.ts` / `journeyEngine.ts` / `crisis*.ts` and storage in `server/storage/{db,memory}/behavior.ts`. Product closed-loop map (events → patterns → care plan → outcomes → crisis/adaptive): [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md). Observability (infra metrics vs learning-effectiveness gap): [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). Evidence citations: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md).
 
 #### Component: Behavior Intelligence Engine (Pipeline)
 - **Purpose:** Analyzes historical events to identify behavioral patterns and produce ranked, evidence-tagged intervention recommendations. Orchestrates B1 windowing → B2 pattern matching → B3 scoring → B4 inference → B6 recommendations → B7 outcome/adverse feedback.
@@ -593,7 +593,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 - **Owns:** Adherence math, bucketing, trend thresholds, confidence boost/cap.
 - **Does not own:** Detection, ranking, care-plan writes.
 - **Dependencies:** `interventionRules`, `interventionCatalog`, `primitives`, `evidenceMeta`, `patternTaxonomy`.
-- **Files:** `shared/behavior/outcomes.ts`, `engine/outcomeCalibration.ts`, `engine/scorePatterns.ts`, `analytics/analytics.ts`
+- **Files:** `shared/behavior/outcomes.ts`, `engine/outcomeCalibration.ts`, `engine/scorePatterns.ts`, `analytics/analyze.ts`
 
 #### Component: Evidence Metadata & Conflict Resolution
 - **Purpose:** Maps every pattern/intervention to a citation + evidence level for BCBA transparency, and resolves mutually exclusive pattern pairs before results are returned.
@@ -727,8 +727,8 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 - **Owns:** Build config, stress/load configs, MSW setup.
 - **Does not own:** Runtime app behavior.
 - **Dependencies:** esbuild/Vite, Vitest, MSW, k6.
-- **Files:** `script/build.ts`, `scripts/behavior-outcome-dashboard.ts`, `test/*`, `vite.config.ts`, `vitest.config.ts`, `vitest.stress.config.ts`
-- **Relevant suites:** `server/adaptiveEngine.test.ts` (idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`.
+- **Files:** `script/build.ts`, `scripts/behavior-outcome-dashboard.ts`, `scripts/export-behavior-samples.ts`, `test/*`, `vite.config.ts`, `vitest.config.ts`, `vitest.stress.config.ts`
+- **Relevant suites:** `server/adaptiveEngine.test.ts` (idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`; `test/system/behavior-closed-loop.system.test.ts`; `shared/behavior/engine/pipeline*.test.ts`.
 
 ---
 
@@ -862,11 +862,11 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** On compute error the endpoint returns an error; empty event history yields empty patterns/recommendations, not a crash.
 
 #### Behavior Pipeline Cache — `server/behaviorPipelineCache.ts`
-1. **Why:** Avoid recomputing the pipeline when nothing changed, keyed by `(childId, max(occurredAt))`.
-2. **Called by:** `behaviorPhase3.ts`.
-3. **Calls:** `shared/behavior/engine/pipeline`, Redis (optional), `sessionStore`.
-4. **Owns:** Cache key derivation, TTL, invalidation on new events.
-5. **Fails:** Cache miss/Redis-down → recompute directly (cache is a pure optimization, never a correctness dependency).
+1. **Why:** Soft-cache `PipelineResult` in Redis by `(childId, maxOccurredAtMs)` to cut recomputation cost.
+2. **Called by:** `behaviorPhase3` recommendations read path.
+3. **Calls:** Redis (optional), `runBehaviorPipeline` on miss.
+4. **Owns:** TTL cache only — **not** source of truth. Recommendations are always derived from SoT inputs; see [docs/adr/003-behavior-recommendations-derived.md](docs/adr/003-behavior-recommendations-derived.md).
+5. **Fails:** Redis errors degrade to in-process recompute.
 
 #### Behavior Audit Service — `server/behaviorAuditService.ts`
 1. **Why:** Apply ranked recommendations to the care plan non-destructively, with idempotency + audit (Phase-3 write path).
@@ -983,6 +983,8 @@ The answers below are grouped by the same layers as the Component Registry above
 ---
 
 ### L4 · Behavior Intelligence Domain
+
+Canonical closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md). Component contracts above under Registry § L4.
 
 #### Behavior Intelligence Engine (Pipeline) — `shared/behavior/engine/pipeline.ts`, `recommendations.ts`, `shared/behaviorPatterns.ts`
 1. **Why:** Turn historical events into detected patterns + confidence + ranked recommendations, deterministically (no LLM).
@@ -1291,11 +1293,37 @@ ChildTablet / AbcLog
   → GET /api/behavior/recommendations
   → Overview / AbcLog ("what to do next")
   → POST /api/care-plan/apply-recommendations  (non-destructive patch + audit)
-  → POST intervention complete → adherence / cooldown on next recompute
+  → POST /api/behavior/interventions/complete → adherence / cooldown on next recompute
   → crisis eval (pattern threshold | recommendation neglect | SOS | child safety signal)
 ```
 
-Closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md). Evidence citations: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md). Product overview: [README — Behavioral learning & adaptive engine](./README.md#behavioral-learning--adaptive-engine).
+| Method | Path | Registrar |
+|--------|------|-----------|
+| GET/POST | `/api/behavior-events` | `registerBehaviorRoutes` |
+| GET | `/api/behavior-events/patterns` | same |
+| GET | `/api/behavior/recommendations` | same |
+| GET | `/api/behavior/journey` | same |
+| GET | `/api/behavior/outcomes` | same |
+| POST | `/api/care-plan/apply-recommendations` | same |
+| POST | `/api/behavior/interventions/complete` | same |
+| GET/POST | `/api/care-plan/items` | same |
+| POST/GET | `/api/tablet/events` | `registerSessionTabletRoutes` |
+| GET/POST | `/api/adaptive/*` | `registerAdaptiveRoutes` |
+| Crisis/therapist | `/api/crisis/*`, `/api/therapist/*` | `registerPhase4Routes` |
+
+| Domain | Tables (current home: `public`) |
+|--------|----------------------------------|
+| Learning core | `behavior_events`, `tablet_events`, `care_plan_items`, `intervention_completions`, `outcome_snapshots` |
+| Journey | `learner_profile`, `skill_targets`, `skill_session_logs` |
+| Adaptive | `adaptive_state_snapshots`, `adaptive_audit_events`, `adaptive_events`, `adaptive_state_current`, `adaptive_state_checkpoints` |
+| Crisis | `crisis_events`, `crisis_alert_deliveries`, `crisis_suppression_rules`, `crisis_signal_snapshots` |
+| Plumbing | `outbox_events` |
+
+Client hooks: `use-behavior-events`, `use-behavior-patterns`, `use-behavior-recommendations`, `use-behavior-phase3`, `use-learner-journey`, `use-crisis-events`, `use-adaptive-state`, `use-tablet-events`. Surfaces: AbcLog, Overview, AdaptiveExplainability, ChildTablet, CrisisBanner.
+
+Sanitized fixtures: [`docs/samples/behavioral-learning/`](docs/samples/behavioral-learning/); export helper `scripts/export-behavior-samples.ts`. Contracts: `contracts/http/behaviorRecommendations.schema.json`, `contracts/http/crisisEventListResponse.schema.json`.
+
+Closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md). Observability (infra vs learning-effectiveness): [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). Evidence citations: [`docs/behavior-evidence-map.md`](docs/behavior-evidence-map.md). Product overview: [README — Behavioral learning & adaptive engine](./README.md#behavioral-learning--adaptive-engine).
 
 #### 2. AAC tap ingest (registry-validated)
 
@@ -1383,7 +1411,8 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Doc | Contents |
 |-----|----------|
 | [README.md](./README.md) | Product hub, setup, commands; points to BEHAVIORAL_LEARNING for the loop |
-| [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) | Events → patterns → care plan → crisis map |
+| [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) | Behavioral Learning Module — events → patterns → care plan → outcomes → crisis/adaptive |
+| [docs/OBSERVABILITY_BEHAVIOR.md](docs/OBSERVABILITY_BEHAVIOR.md) | Behavior/crisis/outbox metrics vs learning-effectiveness gap |
 | [docs/auxel-architecture.mmd](docs/auxel-architecture.mmd) | L0–L8 Mermaid system diagram |
 | [docs/EVENTS.md](docs/EVENTS.md) | Outbox + Redis Streams contracts |
 | [docs/REDIS.md](docs/REDIS.md) | Redis hosting by stage: Docker (dev) → Upstash (beta) → ElastiCache (scale) |
@@ -1391,6 +1420,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/TESTING.md](docs/TESTING.md) | Vitest pyramid, stress, k6 |
 | [docs/SECURITY.md](docs/SECURITY.md) / [OPERATIONS.md](docs/OPERATIONS.md) | Security levels, host ops |
 | [docs/behavior-evidence-map.md](docs/behavior-evidence-map.md) | Pattern/intervention citations |
+| [docs/samples/behavioral-learning/](docs/samples/behavioral-learning/) | Sanitized ABC / recommendations / outcomes / crisis / outbox fixtures |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integration smoke checklist |
 
 ---
@@ -1405,6 +1435,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Load | k6 (`test/load/`) | HTTP against a running server |
 | Outbox | included in `npm test` | Co-commit + claim/publish (`storage.outbox*.test.ts`, `outboxRelay.test.ts`) |
 | Adaptive concurrency | included in `npm test` | Idempotent `eventId`, sequence match, Memory uniqueness, concurrent apply (`adaptiveEngine.test.ts`) |
+| Behavioral closed loop | included in `npm test` | System path events → recommendations → care plan (`test/system/behavior-closed-loop.system.test.ts`) |
 | Startup diagnostics | included in `npm test` | Redis/Mailgun/voice/object-store status helpers |
 | Storage / adaptive parity | **opt-in** (`DATABASE_URL` required) | `storageParity.test.ts`, `adaptiveStorageParity.test.ts` use `describe.skip` without Postgres — **not** proven in default CI |
 

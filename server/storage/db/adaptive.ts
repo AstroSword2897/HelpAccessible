@@ -12,6 +12,9 @@ import {
   sessionLogs,
   adaptiveAuditEvents,
   adaptiveStateSnapshots,
+  adaptiveEvents,
+  adaptiveStateCurrent,
+  adaptiveStateCheckpoints,
   voiceSystemEvents,
   voiceUsageEvents,
   prompts,
@@ -104,6 +107,17 @@ import {
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
 import { adaptiveAuditEntrySchema, adaptiveStateSnapshotSchema } from "@shared/adaptive/snapshots";
+import {
+  adaptiveCheckpointEvery,
+  isAdaptiveStorageV2ReadEnabled,
+  isAdaptiveStorageV2WriteEnabled,
+} from "../adaptiveStorageFlags";
+import type { AdaptiveEventRecord } from "@shared/adaptive/events";
+import { adaptiveEventRecordSchema } from "@shared/adaptive/events";
+import {
+  recordAdaptiveEventInsert,
+  recordAdaptiveSnapshotWrite,
+} from "../../observability/metrics";
 
 /** Namespace key for pg_advisory_xact_lock(int, int) — adaptive per-child serialization. */
 const ADAPTIVE_ADVISORY_NS = 872014;
@@ -119,6 +133,24 @@ export async function createAdaptiveStateSnapshot(
 
 export async function getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined> {
   const database = requireDatabase();
+  if (isAdaptiveStorageV2ReadEnabled()) {
+    const [current] = await database
+      .select()
+      .from(adaptiveStateCurrent)
+      .where(eq(adaptiveStateCurrent.childId, childId))
+      .limit(1);
+    if (current) {
+      return adaptiveStateSnapshotSchema.parse({
+        childId: current.childId,
+        schemaVersion: current.schemaVersion,
+        sequenceNumber: current.sequenceNumber,
+        state: current.state,
+        lastEventId: current.lastEventId,
+        lastEventType: current.lastEventType,
+        createdAtMs: current.updatedAt.getTime(),
+      });
+    }
+  }
   const [row] = await database
     .select({ snapshot: adaptiveStateSnapshots.snapshot })
     .from(adaptiveStateSnapshots)
@@ -143,6 +175,68 @@ export async function listAdaptiveStateSnapshots(
     .limit(limit)
     .offset(offset);
   return rows.map((row) => row.snapshot);
+}
+
+export async function listAdaptiveEvents(
+  childId: number,
+  options?: { limit?: number; offset?: number },
+): Promise<(typeof adaptiveEvents.$inferSelect)[]> {
+  const database = requireDatabase();
+  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
+  const offset = Math.max(0, options?.offset ?? 0);
+  return database
+    .select()
+    .from(adaptiveEvents)
+    .where(eq(adaptiveEvents.childId, childId))
+    .orderBy(desc(adaptiveEvents.sequenceNumber), desc(adaptiveEvents.id))
+    .limit(limit)
+    .offset(offset);
+}
+
+/** Dual-read history: V2 uses narrow events + legacy snapshots to keep `{ snapshot, event }` stable. */
+export async function listAdaptiveHistoryEntries(
+  childId: number,
+  options?: { limit?: number; offset?: number },
+): Promise<Array<{ snapshot: AdaptiveStateSnapshot; event: AdaptiveEventRecord }>> {
+  if (!isAdaptiveStorageV2ReadEnabled()) {
+    const [snapshots, audits] = await Promise.all([
+      listAdaptiveStateSnapshots(childId, options),
+      listAdaptiveAuditEvents(childId, options),
+    ]);
+    const snapshotBySequence = new Map(snapshots.map((s) => [s.sequenceNumber, s]));
+    return audits
+      .map((audit) => {
+        const snapshot = snapshotBySequence.get(audit.sequenceNumber);
+        if (!snapshot) return null;
+        return { snapshot, event: audit.event };
+      })
+      .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
+  }
+
+  const events = await listAdaptiveEvents(childId, options);
+  const snapshots = await listAdaptiveStateSnapshots(childId, {
+    limit: Math.max(200, options?.limit ?? 50),
+    offset: 0,
+  });
+  const snapshotBySequence = new Map(snapshots.map((s) => [s.sequenceNumber, s]));
+  return events
+    .map((row) => {
+      const snapshot = snapshotBySequence.get(row.sequenceNumber);
+      if (!snapshot) return null;
+      const parsed = adaptiveEventRecordSchema.safeParse({
+        eventId: row.eventId,
+        childId: row.childId,
+        schemaVersion: row.schemaVersion,
+        origin: row.origin,
+        eventType: row.eventType,
+        payload: row.payload,
+        sequenceNumber: row.sequenceNumber,
+        serverTimestampMs: row.serverTimestampMs,
+      });
+      if (!parsed.success) return null;
+      return { snapshot, event: parsed.data };
+    })
+    .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
 }
 
 export async function createAdaptiveAuditEvent(
@@ -245,6 +339,71 @@ export async function createAdaptiveStateTransition(args: {
       eventType: built.eventType,
       audit: built.audit,
     });
+    recordAdaptiveSnapshotWrite();
+
+    if (isAdaptiveStorageV2WriteEnabled()) {
+      const eventPayload =
+        built.audit.event && typeof built.audit.event === "object" && "payload" in built.audit.event
+          ? ((built.audit.event as { payload?: Record<string, unknown> }).payload ?? {})
+          : {};
+      const origin =
+        built.audit.event && typeof built.audit.event === "object" && "origin" in built.audit.event
+          ? String((built.audit.event as { origin?: string }).origin ?? "system")
+          : "system";
+      const serverTimestampMs =
+        built.audit.event && typeof built.audit.event === "object" && "serverTimestampMs" in built.audit.event
+          ? Number((built.audit.event as { serverTimestampMs?: number }).serverTimestampMs ?? Date.now())
+          : Date.now();
+
+      await tx.insert(adaptiveEvents).values({
+        childId: args.childId,
+        sequenceNumber: nextSequenceNumber,
+        eventId: args.eventId,
+        eventType: built.eventType,
+        schemaVersion: built.schemaVersion,
+        origin,
+        payload: eventPayload,
+        serverTimestampMs,
+      });
+      recordAdaptiveEventInsert();
+
+      await tx
+        .insert(adaptiveStateCurrent)
+        .values({
+          childId: args.childId,
+          sequenceNumber: nextSequenceNumber,
+          schemaVersion: built.schemaVersion,
+          lastEventId: args.eventId,
+          lastEventType: built.eventType,
+          state: built.snapshot.state as unknown as Record<string, unknown>,
+          landscapeId: built.audit.landscapeId ?? null,
+          uiContract: (built.audit.uiContract as unknown as Record<string, unknown>) ?? null,
+          updatedAt: new Date(),
+        })
+        .onConflictDoUpdate({
+          target: adaptiveStateCurrent.childId,
+          set: {
+            sequenceNumber: nextSequenceNumber,
+            schemaVersion: built.schemaVersion,
+            lastEventId: args.eventId,
+            lastEventType: built.eventType,
+            state: built.snapshot.state as unknown as Record<string, unknown>,
+            landscapeId: built.audit.landscapeId ?? null,
+            uiContract: (built.audit.uiContract as unknown as Record<string, unknown>) ?? null,
+            updatedAt: new Date(),
+          },
+        });
+
+      const every = adaptiveCheckpointEvery();
+      if (nextSequenceNumber === 1 || nextSequenceNumber % every === 0) {
+        await tx.insert(adaptiveStateCheckpoints).values({
+          childId: args.childId,
+          schemaVersion: built.schemaVersion,
+          sequenceNumber: nextSequenceNumber,
+          snapshot: built.snapshot,
+        });
+      }
+    }
 
     return { applied: true, snapshot: built.snapshot, audit: built.audit };
   });

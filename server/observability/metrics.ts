@@ -30,6 +30,12 @@ let crisisFired: Counter | null = null;
 let crisisSuppressed: Counter | null = null;
 let crisisOutcomes: Counter | null = null;
 let adaptiveSnapshotConflicts: Counter | null = null;
+let adaptiveEventInserts: Counter | null = null;
+let adaptiveSnapshotWrites: Counter | null = null;
+let sessionLogCreates: Counter | null = null;
+let sessionLogPayloadFilled: Counter | null = null;
+let voiceTtsFailures: Counter | null = null;
+let voiceTtsFallbacks: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
 
@@ -92,6 +98,24 @@ function ensureInstruments(): void {
   });
   adaptiveSnapshotConflicts = m.createCounter("adaptive.snapshot_conflict_count", {
     description: "Adaptive state transition unique/conflict failures",
+  });
+  adaptiveEventInserts = m.createCounter("adaptive.events_inserted", {
+    description: "Narrow adaptive_events rows inserted (V2 dual-write)",
+  });
+  adaptiveSnapshotWrites = m.createCounter("adaptive.snapshots_written", {
+    description: "Legacy adaptive_state_snapshots rows written",
+  });
+  sessionLogCreates = m.createCounter("session_logs.creates", {
+    description: "Session log rows created",
+  });
+  sessionLogPayloadFilled = m.createCounter("session_logs.payload_filled", {
+    description: "Session log creates that included a structured payload",
+  });
+  voiceTtsFailures = m.createCounter("voice.tts_failed", {
+    description: "TTS failure telemetry events (failure_code labeled)",
+  });
+  voiceTtsFallbacks = m.createCounter("voice.tts_fallback_used", {
+    description: "TTS fallback_used telemetry events",
   });
   redisPublishDuration = m.createHistogram("redis.publish_duration_ms", {
     description: "Redis Streams XADD latency for domain event publish",
@@ -180,6 +204,32 @@ export function recordCrisisOutcome(triggerType: string, outcome: "fired" | "sup
 export function recordAdaptiveSnapshotConflict(): void {
   ensureInstruments();
   adaptiveSnapshotConflicts!.add(1);
+}
+
+export function recordAdaptiveEventInsert(): void {
+  ensureInstruments();
+  adaptiveEventInserts!.add(1);
+}
+
+export function recordAdaptiveSnapshotWrite(): void {
+  ensureInstruments();
+  adaptiveSnapshotWrites!.add(1);
+}
+
+export function recordSessionLogCreate(hasPayload: boolean): void {
+  ensureInstruments();
+  sessionLogCreates!.add(1);
+  if (hasPayload) sessionLogPayloadFilled!.add(1);
+}
+
+export function recordVoiceTtsFailure(failureCode: string): void {
+  ensureInstruments();
+  voiceTtsFailures!.add(1, { failure_code: failureCode.slice(0, 64) });
+}
+
+export function recordVoiceTtsFallback(): void {
+  ensureInstruments();
+  voiceTtsFallbacks!.add(1);
 }
 
 export function recordAuthDualWriteAttempt(args: {

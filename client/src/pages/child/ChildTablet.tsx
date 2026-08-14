@@ -50,6 +50,8 @@ function modeQueryForTabletMode(mode: TabletMode): string {
 
 const CRISIS_SIGNAL_COOLDOWN_MS = 5000;
 const PENDING_MODE_SWITCH_TTL_MS = 3000;
+/** Per-tile lockout so the same AAC button cannot be mashed; other tiles stay usable. */
+const BOARD_TAP_COOLDOWN_MS = 500;
 
 export default function ChildTablet() {
   const reduceMotion = usePrefersReducedMotion();
@@ -75,6 +77,8 @@ export default function ChildTablet() {
   const serverFallbackNotified = useRef(false);
   const crisisSignalInFlight = useRef(false);
   const lastCrisisAtMs = useRef(0);
+  /** boardId:tileId → last accepted tap time (ms). */
+  const lastBoardTapByTileMs = useRef(new Map<string, number>());
   const pendingModeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [pronunciationReview, setPronunciationReview] = useState<{
     displayText: string;
@@ -212,7 +216,11 @@ export default function ChildTablet() {
   async function createLog(
     eventType: string,
     details: string,
-    options?: { isCorrect?: boolean; responseTimeMs?: number },
+    options?: {
+      isCorrect?: boolean;
+      responseTimeMs?: number;
+      payload?: Record<string, unknown>;
+    },
   ) {
     if (childId == null) {
       toast({
@@ -223,12 +231,18 @@ export default function ChildTablet() {
       return;
     }
     try {
+      const payload = {
+        v: 1 as const,
+        ...(options?.payload ?? {}),
+      };
       await logSession({
         childId,
         eventType,
         details,
         isCorrect: options?.isCorrect,
         responseTimeMs: options?.responseTimeMs,
+        payload,
+        payloadSchemaVersion: 1,
       });
     } catch {
       toast({
@@ -298,6 +312,12 @@ export default function ChildTablet() {
   async function handleBoardHotspot(hotspot: AacHotspot) {
     if (!activeBoard) return;
 
+    const tapKey = `${activeBoard.id}:${hotspot.tileId}`;
+    const nowMs = Date.now();
+    const lastTapMs = lastBoardTapByTileMs.current.get(tapKey) ?? 0;
+    if (nowMs - lastTapMs < BOARD_TAP_COOLDOWN_MS) return;
+    lastBoardTapByTileMs.current.set(tapKey, nowMs);
+
     const payload = {
       boardId: activeBoard.id,
       tileId: hotspot.tileId,
@@ -310,7 +330,14 @@ export default function ChildTablet() {
     };
 
     tabletEvents.enqueue("communication_tap", payload);
-    await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`);
+    await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
+      payload: {
+        boardId: activeBoard.id,
+        text: hotspot.speak,
+        kind: hotspot.kind,
+        label: activeBoard.title,
+      },
+    });
 
     if (hotspot.kind === "letter") {
       setMessageBuffer((prev) => `${prev}${hotspot.speak}`);
@@ -390,7 +417,9 @@ export default function ChildTablet() {
       kind: "scale-point",
       painComposition: parts,
     });
-    await createLog("communication", statement);
+    await createLog("communication", statement, {
+      payload: { text: statement, kind: "pain_scale" },
+    });
     await speakPhrase(statement, "painScaleCompose");
     await emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
@@ -448,7 +477,9 @@ export default function ChildTablet() {
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
     tabletEvents.enqueue("prompt_started", { promptText: lessonPrompts[0].promptText });
-    await createLog("prompt_started", `Lesson started: ${lessonPrompts[0].promptText}`);
+    await createLog("prompt_started", `Lesson started: ${lessonPrompts[0].promptText}`, {
+      payload: { promptText: lessonPrompts[0].promptText },
+    });
     await emitAdaptiveEvent({
       eventType: "PROMPT_STARTED",
       payload: { promptKind: "lesson" },
@@ -474,6 +505,11 @@ export default function ChildTablet() {
     await createLog("prompt_response", `${activePrompt.promptText} -> ${selectedAnswer}`, {
       isCorrect,
       responseTimeMs,
+      payload: {
+        promptText: activePrompt.promptText,
+        selectedAnswer,
+        correct: isCorrect,
+      },
     });
     await emitAdaptiveEvent({
       eventType: "PROMPT_COMPLETED",
@@ -497,7 +533,9 @@ export default function ChildTablet() {
       setLessonFeedback(null);
       setLessonStartedAt(null);
       tabletEvents.enqueue("prompt_completed", { count: lessonPrompts.length });
-      await createLog("prompt_completed", `Completed ${lessonPrompts.length} lesson prompts`);
+      await createLog("prompt_completed", `Completed ${lessonPrompts.length} lesson prompts`, {
+        payload: { completedCount: lessonPrompts.length },
+      });
       notify("Lesson complete", "Nice job finishing the lesson.");
       return;
     }
@@ -507,13 +545,17 @@ export default function ChildTablet() {
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
     tabletEvents.enqueue("prompt_started", { promptText: nextPrompt.promptText });
-    await createLog("prompt_started", `Next prompt: ${nextPrompt.promptText}`);
+    await createLog("prompt_started", `Next prompt: ${nextPrompt.promptText}`, {
+      payload: { promptText: nextPrompt.promptText },
+    });
   }
 
   function handleGalaxyDomainSelect(domainId: DomainId) {
     const label = DOMAINS[domainId].label;
     tabletEvents.enqueue("game_started", { surface: "galaxy", domainId, label });
-    void createLog("game_started", `Galaxy domain selected: ${label}`);
+    void createLog("game_started", `Galaxy domain selected: ${label}`, {
+      payload: { domainId, label },
+    });
     void emitAdaptiveEvent({ eventType: "GAME_STARTED", payload: {} });
     announce(label);
   }
@@ -682,7 +724,13 @@ export default function ChildTablet() {
                   text: messageBuffer.trim(),
                   kind: "phrase",
                 });
-                void createLog("communication", messageBuffer.trim());
+                void createLog("communication", messageBuffer.trim(), {
+                  payload: {
+                    boardId: activeBoard?.id ?? "alphabet",
+                    text: messageBuffer.trim(),
+                    kind: "phrase",
+                  },
+                });
                 notify("Message spoken", messageBuffer.trim());
               }}
               onAslOpened={(label, signPath) =>

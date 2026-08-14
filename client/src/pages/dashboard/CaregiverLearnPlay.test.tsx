@@ -47,8 +47,13 @@ describe("CaregiverLearnPlay", () => {
     useActiveChildMock.mockReturnValue({ activeChildId: 7 });
     render(<CaregiverLearnPlay />);
     fireEvent.click(screen.getByRole("button", { name: /Why this recommendation/i }));
-    expect(screen.getByText(/Suggested next level for/i)).toBeInTheDocument();
-    expect(screen.getByText(/one step above independence/i)).toBeInTheDocument();
-    expect(screen.getByText(/nextTargetLevel/i)).toBeInTheDocument();
+    expect(screen.getByText(/one step above what they can do alone/i)).toBeInTheDocument();
+    expect(screen.getByText(/Suggested practice level/i)).toBeInTheDocument();
+    expect(screen.getByText(/Next small step/i)).toBeInTheDocument();
+    expect(screen.queryByText(/nextTargetLevel/i)).not.toBeInTheDocument();
+    const technical = screen.getByText(/Technical details/i).closest("details");
+    expect(technical).toBeTruthy();
+    expect(technical).toHaveTextContent(/Rationale id:/i);
+    expect(technical).not.toHaveAttribute("open");
   });
 });

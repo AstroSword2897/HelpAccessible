@@ -1,3 +1,11 @@
+/**
+ * Soft cache only for behavior pipeline results.
+ *
+ * Recommendations are **derived** from SoT inputs (behavior_events, tablet_events,
+ * care-plan completions, etc.). Redis must never be treated as the system of record.
+ * See docs/adr/003-behavior-recommendations-derived.md.
+ * On cache miss, `runBehaviorPipeline` recomputes from inputs.
+ */
 import Redis from "ioredis";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineInput } from "@shared/behavior/engine/types";
