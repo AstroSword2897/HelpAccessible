@@ -41,6 +41,12 @@ import {
   outcomeResponseSchema,
 } from './behavior/phase3Schemas';
 import type { LearnerJourneyResult } from './behavior/journey/types';
+import {
+  instructionalDecisionRowSchema,
+  instructionalReviewQueueRowSchema,
+} from './instructional-safety/instructionalDecisions';
+import { instructionalSafetyCandidateSchema } from './instructional-safety/candidate';
+import { instructionalSafetyDecisionSchema } from './instructional-safety/decision';
 
 export const errorSchemas = {
   validation: z.object({
@@ -48,6 +54,9 @@ export const errorSchemas = {
     field: z.string().optional(),
   }),
   notFound: z.object({
+    message: z.string(),
+  }),
+  forbidden: z.object({
     message: z.string(),
   }),
   internal: z.object({
@@ -686,6 +695,60 @@ export const api = {
         suggestedDomainScores: z.record(z.string(), z.number()).optional(),
         suggestedSupportLevel: z.number().optional(),
       }),
+    },
+  },
+  instructional: {
+    decisions: {
+      method: "GET" as const,
+      path: "/api/instructional/decisions" as const,
+      query: z.object({
+        childId: z.coerce.number().int().positive().optional(),
+        limit: z.coerce.number().int().min(1).max(200).optional(),
+      }).optional(),
+      responses: {
+        200: z.array(instructionalDecisionRowSchema),
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    reviewQueue: {
+      method: "GET" as const,
+      path: "/api/instructional/review-queue" as const,
+      query: z.object({
+        childId: z.coerce.number().int().positive().optional(),
+      }).optional(),
+      responses: {
+        200: z.array(instructionalReviewQueueRowSchema),
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    decideReview: {
+      method: "POST" as const,
+      path: "/api/instructional/review-queue/:id/decide" as const,
+      input: z.object({
+        status: z.enum(["approved", "edited", "declined", "contact_professional"]),
+        note: z.string().max(500).optional(),
+      }),
+      responses: {
+        200: instructionalReviewQueueRowSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    candidates: {
+      method: "POST" as const,
+      path: "/api/instructional/candidates" as const,
+      input: z.object({
+        childId: z.number().int().positive().optional(),
+        candidate: instructionalSafetyCandidateSchema,
+        outcome: z.enum(["offered", "declined"]).optional(),
+      }),
+      responses: {
+        201: instructionalSafetyDecisionSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
     },
   },
   email: {
