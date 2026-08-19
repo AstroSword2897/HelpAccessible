@@ -50,6 +50,18 @@ afterAll(() => {
 });
 
 describe("API routing vs SPA fallback", () => {
+  it("GET /health returns JSON liveness, not HTML", async () => {
+    await withApp(async (request) => {
+      const res = await request("/health");
+      expect(res.status).toBe(200);
+      expect(res.headers["content-type"]).toMatch(/application\/json/);
+      expect(res.body).not.toMatch(/<!DOCTYPE/i);
+      const body = JSON.parse(res.body) as { status: string; checks?: unknown };
+      expect(body).toEqual({ status: "ok" });
+      expect(body).not.toHaveProperty("checks");
+    });
+  });
+
   it("GET /ready returns JSON, not HTML", async () => {
     await withApp(async (request) => {
       const res = await request("/ready");

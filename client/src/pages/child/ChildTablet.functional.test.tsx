@@ -370,6 +370,119 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
+  it("Talk tab and tiles stay when adaptive contract is MINIMAL_OVERLOAD", async () => {
+    server.use(
+      http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
+      http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+      http.post("/api/tablet/events", async () =>
+        HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
+      ),
+      http.get("/api/adaptive/state", () =>
+        HttpResponse.json(
+          {
+            snapshot: {
+              childId: 1,
+              schemaVersion: 2,
+              sequenceNumber: 1,
+              state: {
+                schemaVersion: 2,
+                communicationAccess: 0.3,
+                regulationStability: 0.15,
+                sensoryLoad: { sound: 0.95, visual: 0.2, haptic: 0.2 },
+                presentationPacePreset: 0.5,
+                executiveFunctionSupportNeed: 0.7,
+                interactionTolerance: 0.6,
+                transitionReadiness: 0.7,
+                sessionDemand: 0.2,
+                supports: {
+                  audioEnabled: true,
+                  vibrationEnabled: true,
+                  visualFeedbackEnabled: true,
+                  choiceLimitCap: 2,
+                },
+              },
+              lastEventId: "overload-1",
+              lastEventType: "SENSORY_OVERLOAD_DETECTED",
+              createdAtMs: 1_717_000_000_000,
+            },
+            uiContract: {
+              childId: 1,
+              schemaVersion: 2,
+              landscape: "MINIMAL_OVERLOAD",
+              interactionDensity: "low",
+              sensoryIntensity: "low",
+              allowedActions: ["communicate", "playVoice", "exitRegulationMode"],
+              forbiddenActions: ["startPrompts", "startGames", "openAsl"],
+              visibleModes: ["communicate"],
+              maxSimultaneousChoices: 2,
+              singleFocus: true,
+              transitionGate: true,
+              communicationAlwaysAvailable: true,
+              audioEnabled: true,
+              vibrationEnabled: true,
+              visualFeedbackEnabled: true,
+              metrics: {
+                sessionLoadScore: 0.9,
+                stabilityIndex: 0.2,
+                adaptationConsistencyScore: 0.6,
+                communicationSuccessRate: 0.3,
+                safetyViolationCount: 0,
+              },
+            },
+            audit: null,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.post("/api/session-logs", async ({ request }) => {
+        const body = await request.json();
+        const row = { body, at: new Date().toISOString() };
+        sessionLogRequests.push(row);
+        allSessionLogRequests.push({ ...row, test: "overload_talk_stays" });
+        const b = body as Record<string, unknown>;
+        return HttpResponse.json(
+          {
+            id: sessionLogRequests.length,
+            childId: b.childId,
+            eventType: b.eventType,
+            details: b.details,
+            isCorrect: b.isCorrect ?? null,
+            responseTimeMs: b.responseTimeMs ?? null,
+            createdAt: new Date().toISOString(),
+          },
+          { status: 201 },
+        );
+      }),
+    );
+
+    render(<ChildTablet />, { wrapper: createWrapper() });
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
+        /My child/i,
+      );
+    });
+
+    expect(screen.getByRole("button", { name: /^talk$/i })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^learn$/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^play$/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /help me please/i }));
+    await waitFor(() => expect(sessionLogRequests.length).toBeGreaterThan(0));
+    const last = sessionLogRequests[sessionLogRequests.length - 1]?.body as Record<string, unknown>;
+    expect(last?.eventType).toBe("communication");
+    expect(last?.childId).toBe(1);
+
+    logFlowEvent({
+      phase: "communicate",
+      action: "Talk stays under MINIMAL_OVERLOAD",
+      outcome: "pass",
+    });
+  });
+
   it("refresh with mode=games keeps Play tab active", async () => {
     installTabletHandlers({ withAssessment: true });
     window.history.replaceState(null, "", "/child?mode=games");

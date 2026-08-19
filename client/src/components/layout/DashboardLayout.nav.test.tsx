@@ -1,5 +1,27 @@
-import { describe, expect, it } from "vitest";
-import { isNavActive } from "./DashboardLayout";
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
+import { Router } from "wouter";
+
+const isLearnAndPlayUiEnabled = vi.hoisted(() => vi.fn(() => false));
+
+vi.mock("@/lib/learn-and-play/featureFlag", () => ({
+  isLearnAndPlayUiEnabled: () => isLearnAndPlayUiEnabled(),
+}));
+
+import { DashboardLayout, isNavActive } from "./DashboardLayout";
+
+function renderLayout() {
+  return render(
+    <Router>
+      <DashboardLayout>
+        <div>Dashboard content</div>
+      </DashboardLayout>
+    </Router>,
+  );
+}
+
+const hidden = { hidden: true } as const;
 
 describe("isNavActive", () => {
   it("highlights exact Learn & Play path", () => {
@@ -23,5 +45,30 @@ describe("isNavActive", () => {
   it("treats Overview as exact-only", () => {
     expect(isNavActive("/dashboard", "/dashboard")).toBe(true);
     expect(isNavActive("/dashboard/learn-and-play", "/dashboard")).toBe(false);
+  });
+});
+
+describe("DashboardLayout Learn & Play nav", () => {
+  beforeEach(() => {
+    isLearnAndPlayUiEnabled.mockReset();
+  });
+
+  it("hides the Learn & Play nav link when the UI flag is off", () => {
+    isLearnAndPlayUiEnabled.mockReturnValue(false);
+    renderLayout();
+
+    expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /^Learn & Play$/, ...hidden })).not.toBeInTheDocument();
+  });
+
+  it("shows the Learn & Play nav link when the UI flag is on", () => {
+    isLearnAndPlayUiEnabled.mockReturnValue(true);
+    renderLayout();
+
+    expect(screen.getByRole("link", { name: /^Learn & Play$/, ...hidden })).toHaveAttribute(
+      "href",
+      "/dashboard/learn-and-play",
+    );
+    expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
   });
 });

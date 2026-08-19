@@ -70,9 +70,14 @@ describe("adaptive engine", () => {
 
     expect(model.uiContract.landscape).toBe("MINIMAL_OVERLOAD");
     expect(model.uiContract.visibleModes).toEqual(["communicate"]);
+    expect(model.uiContract.visibleModes).toContain("communicate");
+    expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
     expect(model.uiContract.forbiddenActions).toContain("startPrompts");
     expect(model.uiContract.forbiddenActions).toContain("startGames");
     expect(model.uiContract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+
+    const decisions = await storage.listInstructionalDecisions(child.id);
+    expect(decisions.length).toBeGreaterThan(0);
   });
 
   it("replays the same event stream to the same state and UI contract", async () => {
