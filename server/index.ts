@@ -13,7 +13,7 @@ import { requestContextMiddleware } from "./requestContext";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
-import { VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
+import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 
 export { log };
 
@@ -63,23 +63,18 @@ declare module "http" {
   }
 }
 
-/** Default Express JSON limit is 100kb — too small for multi-clip voice enrollment (base64). */
-const JSON_BODY_LIMIT =
-  process.env.JSON_BODY_LIMIT ??
-  `${Math.ceil((VOICE_CLIPS_MAX_TOTAL_BYTES * 4) / 3 / (1024 * 1024)) + 8}mb`;
-
 app.use(requestContextMiddleware);
 
-app.use(
+app.use((req, res, next) => {
   express.json({
-    limit: JSON_BODY_LIMIT,
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
+    limit: jsonBodyLimitForPath(req.path),
+    verify: (reqInner, _res, buf) => {
+      reqInner.rawBody = buf;
     },
-  }),
-);
+  })(req, res, next);
+});
 
-app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
+app.use(express.urlencoded({ extended: false, limit: urlencodedBodyLimit() }));
 
 app.use((req, res, next) => {
   const start = Date.now();
