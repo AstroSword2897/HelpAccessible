@@ -1,3 +1,4 @@
+import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs, useSessionLogDailyCounts } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
@@ -6,6 +7,10 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
 import { useLearnerJourney } from "@/hooks/use-learner-journey";
+import {
+  useDecideInstructionalReview,
+  useInstructionalReviewQueue,
+} from "@/hooks/use-instructional-safety";
 import {
   useApplyCarePlanRecommendations,
   useBehaviorOutcomes,
@@ -54,6 +59,8 @@ export default function Overview() {
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
   const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
+  const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
+  const decideReview = useDecideInstructionalReview(activeChildId);
   const { data: outcomes } = useBehaviorOutcomes(activeChildId);
   const applyRecommendations = useApplyCarePlanRecommendations();
   const completeIntervention = useCompleteIntervention();
@@ -348,12 +355,99 @@ export default function Overview() {
         </div>
       )}
 
-      {journey?.feedback.nextStepRecommendations && journey.feedback.nextStepRecommendations.length > 0 && (
+      {reviewQueue.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-6">
+          <h2 className="text-lg font-semibold text-foreground">Instructional review queue</h2>
+          <p className="mt-1 text-sm text-muted-foreground">
+            Goal changes and emerging strategies wait here. Approving a row does not write skill targets by itself.
+          </p>
+          <ul className="mt-4 space-y-3">
+            {reviewQueue.map((item) => (
+              <li key={item.id} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <div className="font-medium text-foreground">{item.kind.replaceAll("_", " ")}</div>
+                    <p className="text-sm text-muted-foreground">Status: {item.status}</p>
+                  </div>
+                  {item.status === "open" ? (
+                    <div className="flex flex-wrap gap-2">
+                      {(["approved", "edited", "declined", "contact_professional"] as const).map((status) => (
+                        <button
+                          key={status}
+                          type="button"
+                          className="rounded-lg border px-3 py-1 text-sm font-medium"
+                          disabled={decideReview.isPending}
+                          onClick={() => decideReview.mutate({ id: item.id, status })}
+                        >
+                          {status.replaceAll("_", " ")}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {(journey?.feedback.nextStepRecommendations?.length ||
+        journey?.feedback.skillFeedback?.length ||
+        journey?.feedback.journeyStats) && (
         <div className="mb-8 rounded-2xl border border-sky-200/80 bg-sky-50/50 p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
           <h2 className="text-lg font-semibold text-foreground">Learner journey</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{journey.feedback.windowSummary}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{journey?.feedback.windowSummary}</p>
+          {journey?.feedback.journeyStats ? (
+            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+              <div>
+                <dt className="text-muted-foreground">Independent correct</dt>
+                <dd className="font-semibold">
+                  {journey.feedback.journeyStats.independentCorrectRate == null
+                    ? "—"
+                    : `${Math.round(journey.feedback.journeyStats.independentCorrectRate * 100)}%`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Prompt rate</dt>
+                <dd className="font-semibold">
+                  {journey.feedback.journeyStats.promptRate == null
+                    ? "—"
+                    : `${Math.round(journey.feedback.journeyStats.promptRate * 100)}%`}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Sessions</dt>
+                <dd className="font-semibold">{journey.feedback.journeyStats.sessionCount}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Novel settings</dt>
+                <dd className="font-semibold">{journey.feedback.journeyStats.novelSettingCount}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Novel people</dt>
+                <dd className="font-semibold">{journey.feedback.journeyStats.novelPersonCount}</dd>
+              </div>
+              <div>
+                <dt className="text-muted-foreground">Incorrect trials</dt>
+                <dd className="font-semibold">{journey.feedback.journeyStats.incorrectTrialCount}</dd>
+              </div>
+            </dl>
+          ) : null}
+          {journey?.feedback.skillFeedback && journey.feedback.skillFeedback.length > 0 ? (
+            <ul className="mt-4 space-y-2">
+              {journey.feedback.skillFeedback.slice(0, 6).map((skill) => (
+                <li key={skill.targetId} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
+                  <div className="font-medium text-foreground">{skill.label}</div>
+                  <p className="text-sm text-muted-foreground">
+                    {(skill.displayStatus ?? skill.phase).replaceAll("_", " ")}
+                    {skill.phaseIsProposal ? " (proposal)" : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          ) : null}
           <ul className="mt-4 space-y-3">
-            {journey.feedback.nextStepRecommendations.slice(0, 2).map((step) => (
+            {(journey?.feedback.nextStepRecommendations ?? []).slice(0, 2).map((step) => (
               <li
                 key={step.stepId}
                 className="rounded-xl border border-border/60 bg-card/80 px-4 py-3"
@@ -421,7 +515,7 @@ export default function Overview() {
                 What to do next
               </h2>
               <p className="text-sm text-muted-foreground mt-1">
-                From ABC logs and tablet activity in the last 28 days.
+                {RECOMMENDATION_DISCLOSURE}
               </p>
               {outcomes && (
                 <p className="text-sm text-muted-foreground mt-2">

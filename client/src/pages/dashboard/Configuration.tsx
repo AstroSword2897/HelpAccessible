@@ -7,6 +7,8 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
+import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle } from "lucide-react";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
 import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
@@ -80,6 +82,8 @@ export default function Configuration() {
     },
     voiceConsentChecked: false,
     communicationBoard: normalizeCommunicationBoard({}) as CommunicationBoardSettings,
+    instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
+    instructionalPilotOptIn: false,
   });
 
   const [assessmentForm, setAssessmentForm] = useState<{
@@ -107,6 +111,8 @@ export default function Configuration() {
         },
         voiceConsentChecked: Boolean(board.voice?.caregiverConsentAt),
         communicationBoard: board,
+        instructionalSupport: profile.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT,
+        instructionalPilotOptIn: profile.instructionalPilotOptIn ?? false,
       });
     }
   }, [profile]);
@@ -471,6 +477,136 @@ export default function Configuration() {
                   </span>
                   <span>Level 3: advanced</span>
                 </div>
+                <p className="mt-2 text-sm text-muted-foreground">{COMPLEXITY_COUPLING_DISCLOSURE}</p>
+              </div>
+
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-3">
+                <h3 className="font-semibold">Learning supports</h3>
+                <label className="block text-sm">
+                  Wait before a hint (ms)
+                  <input
+                    type="number"
+                    min={0}
+                    max={60000}
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={formData.instructionalSupport.waitTimeMsBeforePrompt}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          waitTimeMsBeforePrompt: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="block text-sm">
+                  Max prompts per item
+                  <input
+                    type="number"
+                    min={0}
+                    max={8}
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={formData.instructionalSupport.maxPromptsPerItem}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          maxPromptsPerItem: Number(e.target.value),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={formData.instructionalSupport.workedExamplesAllowed}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          workedExamplesAllowed: e.target.checked,
+                        },
+                      })
+                    }
+                  />
+                  Worked examples allowed
+                </label>
+                <label className="block text-sm">
+                  Prompt fade target
+                  <select
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={formData.instructionalSupport.promptFadeTarget}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          promptFadeTarget: e.target.value as "independent" | "gesture" | "partial",
+                        },
+                      })
+                    }
+                  >
+                    <option value="independent">Independent</option>
+                    <option value="gesture">Gesture</option>
+                    <option value="partial">Partial</option>
+                  </select>
+                </label>
+                <label className="block text-sm">
+                  Prompt modalities (comma-separated)
+                  <input
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={formData.instructionalSupport.promptModalities.join(", ")}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          promptModalities: e.target.value
+                            .split(",")
+                            .map((item) => item.trim())
+                            .filter(Boolean) as typeof formData.instructionalSupport.promptModalities,
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="block text-sm">
+                  Prompts to avoid
+                  <input
+                    className="mt-1 w-full rounded-lg border px-3 py-2"
+                    value={formData.instructionalSupport.promptsToAvoid.join(", ")}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalSupport: {
+                          ...formData.instructionalSupport,
+                          promptsToAvoid: e.target.value
+                            .split(",")
+                            .map((item) => item.trim())
+                            .filter(Boolean),
+                        },
+                      })
+                    }
+                  />
+                </label>
+                <label className="flex items-center gap-2 text-sm">
+                  <input
+                    type="checkbox"
+                    checked={formData.instructionalPilotOptIn}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        instructionalPilotOptIn: e.target.checked,
+                      })
+                    }
+                  />
+                  Opt this child into the instructional auto-landscape pilot
+                </label>
               </div>
 
               <div>
@@ -950,9 +1086,9 @@ export default function Configuration() {
                         </span>
                       </div>
                       <div>
-                        Cognitive load:{" "}
+                        Session load:{" "}
                         <span className="text-foreground">
-                          {adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)}
+                          {adaptiveState.uiContract.metrics.sessionLoadScore.toFixed(2)}
                         </span>
                       </div>
                     </div>

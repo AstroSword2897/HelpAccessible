@@ -32,6 +32,14 @@ import { TalkModePanel } from "./tablet/TalkModePanel";
 import { LearnModePanel } from "./tablet/LearnModePanel";
 import { PlayModePanel } from "./tablet/PlayModePanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
+import {
+  latencyActionIfSlower,
+  latencySupportCandidate,
+  learnLadderCandidate,
+  type LearnLadderStep,
+} from "@shared/instructional-safety/learnLadder";
+import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { DOMAINS, type DomainId } from "@shared/learn-and-play";
 
 function initialTabletModeFromSearch(search: string): TabletMode {
@@ -46,6 +54,13 @@ function modeQueryForTabletMode(mode: TabletMode): string {
   if (mode === "games") return "games";
   if (mode === "prompts") return "learn";
   return "talk";
+}
+
+function medianMs(values: number[]): number | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const mid = Math.floor(sorted.length / 2);
+  return sorted.length % 2 === 0 ? ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2 : (sorted[mid] ?? 0);
 }
 
 const CRISIS_SIGNAL_COOLDOWN_MS = 5000;
@@ -84,6 +99,7 @@ export default function ChildTablet() {
     displayText: string;
     g2pTokens: string[];
   } | null>(null);
+  const responseTimesMs = useRef<number[]>([]);
   const childId = profile?.id ?? activeChildId ?? null;
   const tabletEvents = useTabletEvents(childId);
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
@@ -193,6 +209,8 @@ export default function ChildTablet() {
       | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: TabletMode } }
       | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
       | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} }
+      | { eventType: "BREAK_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
+      | { eventType: "STOP_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
       | {
           eventType: "SENSORY_OVERLOAD_DETECTED";
           payload: { channel: "sound" | "visual" | "haptic"; intensity: number };
@@ -487,6 +505,39 @@ export default function ChildTablet() {
     announce("Lesson started");
   }
 
+  async function onLearnerSupport(action: LearnerSupportAction, source: "talk" | "learn" | "play" | "routine") {
+    tabletEvents.enqueue(action, { source });
+    await createLog(action, `Learner ${action} from ${source}`, {
+      payload: { source },
+    });
+    if (action === "break_requested" || action === "stop_requested") {
+      await emitAdaptiveEvent({
+        eventType: action === "break_requested" ? "BREAK_REQUESTED" : "STOP_REQUESTED",
+        payload: { source },
+      });
+    }
+    if (action === "stop_requested" && lessonActive) {
+      setLessonActive(false);
+      setLessonFeedback(null);
+      setLessonStartedAt(null);
+    }
+    announce(action === "break_requested" ? "Break" : action === "stop_requested" ? "Stopped" : "Help");
+  }
+
+  async function onLadderSkip(step: LearnLadderStep) {
+    const candidate = learnLadderCandidate(step, { outcome: "declined" });
+    try {
+      await fetch("/api/instructional/candidates", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ childId, candidate, outcome: "declined" }),
+      });
+    } catch {
+      /* skip still must not score the item */
+    }
+  }
+
   async function submitPromptAnswer(selectedAnswer: string) {
     if (!activePrompt || lessonFeedback) return;
 
@@ -515,6 +566,24 @@ export default function ChildTablet() {
       eventType: "PROMPT_COMPLETED",
       payload: { correct: isCorrect, responseTimeMs: responseTimeMs ?? 0 },
     });
+
+    if (typeof responseTimeMs === "number") {
+      const median = medianMs(responseTimesMs.current);
+      responseTimesMs.current = [...responseTimesMs.current, responseTimeMs].slice(-20);
+      const latencyAction = latencyActionIfSlower(responseTimeMs, median ?? 0);
+      if (latencyAction) {
+        const candidate = latencySupportCandidate(latencyAction, {
+          trialMs: responseTimeMs,
+          medianMs: median ?? 0,
+        });
+        void fetch("/api/instructional/candidates", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          credentials: "include",
+          body: JSON.stringify({ childId, candidate }),
+        }).catch(() => undefined);
+      }
+    }
 
     notify(
       isCorrect ? "Great work" : "Try again next time",
@@ -655,6 +724,24 @@ export default function ChildTablet() {
         </div>
 
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            data-testid="learner-break"
+            disabled={isBusy}
+            onClick={() => void onLearnerSupport("break_requested", activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk")}
+            className="px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
+          >
+            Break
+          </button>
+          <button
+            type="button"
+            data-testid="learner-stop"
+            disabled={isBusy}
+            onClick={() => void onLearnerSupport("stop_requested", activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk")}
+            className="px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
+          >
+            Stop
+          </button>
           {allowedActions.has("exitRegulationMode") && (
             <button
               type="button"
@@ -761,9 +848,12 @@ export default function ChildTablet() {
                 lessonFeedback={lessonFeedback}
                 isBusy={isBusy}
                 canStartPrompts={allowedActions.has("startPrompts")}
+                instructionalSupport={profile?.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT}
                 onStartLesson={() => void startLesson()}
                 onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}
                 onAdvance={() => void advanceLesson()}
+                onLearnerSupport={(action) => void onLearnerSupport(action, "learn")}
+                onLadderSkip={(step) => void onLadderSkip(step)}
               />
             </ErrorBoundary>
           )}
@@ -780,6 +870,7 @@ export default function ChildTablet() {
                 domainScores={domainScores ?? null}
                 profileComplexity={effectiveComplexity}
                 onDomainSelect={handleGalaxyDomainSelect}
+                onLearnerSupport={(action) => void onLearnerSupport(action, "play")}
               />
             </ErrorBoundary>
           )}
