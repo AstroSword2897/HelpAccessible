@@ -315,12 +315,12 @@ HelpAccessible/
 
 | Symptom | What to check |
 |---------|---------------|
-| **`/health` or `/api` returns HTML** | Stale bundle or wrong process. `npx kill-port 3000 && npm run build && npm start`, then `curl -i http://localhost:3000/health` — expect `application/json`. |
+| **`/health` or `/api` returns HTML** | Stale bundle or wrong process. `npx kill-port 3000 && npm run build && npm start`, then `curl -i http://localhost:3000/health` — expect `application/json`. `GET /ready` is the dependency probe (Postgres / Redis). |
 | **“Failed to fetch”** | Dev server running; correct origin; mixed-content. |
 | **Port in use** | `PORT=5001 npm run dev`. |
 | **localhost refused** | Start `npm run dev` / `npm start` and keep the terminal open. |
 | **DB errors** | `DATABASE_URL`; reachability; `npm run db:push`. |
-| **Voice enroll “entity too large”** | Restart Node after pull (JSON body limit for base64 clips). |
+| **Voice enroll “entity too large”** | Only voice enroll/sample paths allow a large JSON body. Restart Node after pull. Ordinary `/api` routes are capped at 100kb (`JSON_BODY_LIMIT`). |
 | **Cloned voice slow/silent** | Start voice service, set `VOICE_TTS_SERVICE_URL`, warmup via Configuration; `curl :8080/health` → `model_loaded: true`. |
 | **Redirect to `/login`** | Session expired or cookie blocked. |
 | **Password reset email missing** | `EMAIL_FROM` + Mailgun/SMTP/Resend. In development without mail, OTP may print in the server console. |

@@ -1,12 +1,19 @@
 global:
   resolve_timeout: 5m
 
+# Default route pages ops. Replace the webhook URL with PagerDuty / Slack / email
+# before a real environment. Do not set route.receiver back to "null" in production.
 route:
-  receiver: "null"
+  receiver: ops-webhook
   group_by: ["alertname"]
   group_wait: 10s
   group_interval: 30s
   repeat_interval: 4h
 
 receivers:
+  - name: ops-webhook
+    webhook_configs:
+      - url: "http://127.0.0.1:9097/alert-sink"
+        send_resolved: true
+  # Local mute only — unused unless you change route.receiver.
   - name: "null"

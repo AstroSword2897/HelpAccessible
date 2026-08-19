@@ -24,6 +24,8 @@ export const adaptiveEventTypeSchema = z.enum([
   "MODE_SWITCH_REQUESTED",
   "REGULATION_ENTER_REQUESTED",
   "REGULATION_EXIT_REQUESTED",
+  "BREAK_REQUESTED",
+  "STOP_REQUESTED",
   "SENSORY_OVERLOAD_DETECTED",
   "STABILITY_SIGNAL_RECORDED",
 ]);
@@ -105,6 +107,20 @@ export const adaptiveEventEnvelopeSchema = z.discriminatedUnion("eventType", [
     ...commonAdaptiveEventFields,
     eventType: z.literal("REGULATION_EXIT_REQUESTED"),
     payload: z.object({}),
+  }),
+  z.object({
+    ...commonAdaptiveEventFields,
+    eventType: z.literal("BREAK_REQUESTED"),
+    payload: z.object({
+      source: z.enum(["talk", "learn", "play", "routine"]),
+    }),
+  }),
+  z.object({
+    ...commonAdaptiveEventFields,
+    eventType: z.literal("STOP_REQUESTED"),
+    payload: z.object({
+      source: z.enum(["talk", "learn", "play", "routine"]),
+    }),
   }),
   z.object({
     ...commonAdaptiveEventFields,

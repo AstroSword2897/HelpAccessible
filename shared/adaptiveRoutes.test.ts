@@ -22,10 +22,10 @@ describe("adaptive route contracts", () => {
     const parsed = api.adaptive.getState.responses[200].parse({
       snapshot: {
         childId: 12,
-        schemaVersion: 1,
+        schemaVersion: 2,
         sequenceNumber: 0,
         state: {
-          schemaVersion: 1,
+          schemaVersion: 2,
           communicationAccess: 0.3,
           regulationStability: 0.8,
           sensoryLoad: {
@@ -33,7 +33,7 @@ describe("adaptive route contracts", () => {
             visual: 0.2,
             haptic: 0.2,
           },
-          cognitiveProcessingSpeed: 0.5,
+          presentationPacePreset: 0.5,
           executiveFunctionSupportNeed: 0.7,
           interactionTolerance: 0.6,
           transitionReadiness: 0.7,
@@ -51,7 +51,7 @@ describe("adaptive route contracts", () => {
       },
       uiContract: {
         childId: 12,
-        schemaVersion: 1,
+        schemaVersion: 2,
         landscape: "ADAPTIVE_DEFAULT",
         interactionDensity: "medium",
         sensoryIntensity: "medium",
@@ -66,7 +66,7 @@ describe("adaptive route contracts", () => {
         vibrationEnabled: true,
         visualFeedbackEnabled: true,
         metrics: {
-          cognitiveLoadScore: 0.4,
+          sessionLoadScore: 0.4,
           stabilityIndex: 0.7,
           adaptationConsistencyScore: 0.6,
           communicationSuccessRate: 0.3,

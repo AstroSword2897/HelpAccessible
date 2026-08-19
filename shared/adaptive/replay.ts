@@ -1,15 +1,16 @@
 import { adaptiveEventRecordSchema, type AdaptiveEventRecord } from "./events";
 import { adaptiveStateSnapshotSchema, type AdaptiveStateSnapshot } from "./snapshots";
-import { mapStateToLandscape } from "./landscapes";
 import {
   evaluateCompiledPolicies,
   type AdaptivePolicyEvaluation,
   type CompiledAdaptivePolicyEngine,
 } from "./policies";
 import { reduceAdaptiveState } from "./reducer";
-import { deriveUiContract, type DerivedUiContract } from "./uiContract";
+import { type DerivedUiContract } from "./uiContract";
 import { type AdaptiveLandscapeId, type AdaptiveStateVector } from "./model";
 import { freezeAdaptiveValue } from "./guards";
+import { defaultInstructionalSafetyFlags } from "@shared/instructional-safety/evaluate";
+import { resolveGatedAdaptiveView } from "@shared/instructional-safety/gate";
 
 export type ReplayResult = {
   finalSnapshot: AdaptiveStateSnapshot;
@@ -39,19 +40,23 @@ export function replayAdaptiveEventStream(args: {
     });
   }
 
-  const evaluation = evaluateCompiledPolicies(args.compiledPolicyEngine, snapshot.state);
-  const landscape = mapStateToLandscape(snapshot.state, evaluation);
-  const uiContract = deriveUiContract({
+  const rawEvaluation = evaluateCompiledPolicies(args.compiledPolicyEngine, snapshot.state);
+  const gated = resolveGatedAdaptiveView({
     childId: snapshot.childId,
     state: snapshot.state,
-    landscape,
-    evaluation,
+    evaluation: rawEvaluation,
+    ctx: {
+      childId: snapshot.childId,
+      flags: defaultInstructionalSafetyFlags(),
+      choiceLimitCap: snapshot.state.supports.choiceLimitCap,
+      learnerOptIn: false,
+    },
   });
 
   return freezeAdaptiveValue({
     finalSnapshot: snapshot,
-    evaluation,
-    landscapeId: landscape.id,
-    uiContract,
+    evaluation: gated.evaluation,
+    landscapeId: gated.landscape.id,
+    uiContract: gated.uiContract,
   });
 }

@@ -6,6 +6,7 @@ import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
 import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
 import { format } from "date-fns";
 import { AlertCircle, ClipboardPlus, History, TrendingUp } from "lucide-react";
+import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
 
 const QUICK_TAGS = ["transition", "noise", "demand", "denied", "fatigue", "hunger", "sensory", "social"] as const;
 
@@ -202,6 +203,7 @@ export default function AbcLog() {
         {(recommendations?.recommendations.length ?? 0) > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
             <h2 className="font-display font-semibold text-lg mb-2">Recommended next steps</h2>
+            <p className="text-sm text-muted-foreground mb-4">{RECOMMENDATION_DISCLOSURE}</p>
             <ul className="space-y-3">
               {recommendations!.recommendations.slice(0, 3).map((rec) => (
                 <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">

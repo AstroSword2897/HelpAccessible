@@ -82,6 +82,9 @@ export type SkillState = {
   generalizationTrialCount: number;
   allKnownSettings: boolean;
   notes: string[];
+  proposedPhase: SkillPhase;
+  phaseIsProposal: boolean;
+  displayStatus?: import("../../instructional-safety/masteryPolicy").InstructionalDisplayStatus;
 };
 
 export type SkillStateMap = Map<number, SkillState>;
@@ -123,10 +126,21 @@ export type SkillFeedbackItem = {
   targetId: number;
   label: string;
   phase: SkillPhase;
+  displayStatus?: import("../../instructional-safety/masteryPolicy").InstructionalDisplayStatus;
+  phaseIsProposal?: boolean;
   progressSummary: string;
   promptingNote: string | null;
   nextStep: NextStep | null;
   gatesBlocking: ProgressionGate[];
+};
+
+export type JourneySessionStats = {
+  sessionCount: number;
+  independentCorrectRate: number | null;
+  promptRate: number | null;
+  novelSettingCount: number;
+  novelPersonCount: number;
+  incorrectTrialCount: number;
 };
 
 export type BehaviorFeedbackItem = {
@@ -145,6 +159,7 @@ export type PersonalizedFeedback = {
   behaviorFeedback: BehaviorFeedbackItem[];
   nextStepRecommendations: NextStep[];
   journeyMilestones: Milestone[];
+  journeyStats?: JourneySessionStats;
 };
 
 export type LearnerJourneyResult = {

@@ -56,8 +56,6 @@ export function reduceAdaptiveState(
       next.executiveFunctionSupportNeed = withDelta(next.executiveFunctionSupportNeed, 0.04);
       break;
     case "PROMPT_COMPLETED": {
-      const speedBoost = event.payload.responseTimeMs <= 15_000 ? 0.05 : -0.03;
-      next.cognitiveProcessingSpeed = withDelta(next.cognitiveProcessingSpeed, speedBoost);
       next.sessionDemand = withDelta(next.sessionDemand, -0.05);
       next.regulationStability = withDelta(next.regulationStability, event.payload.correct ? 0.04 : -0.04);
       next.communicationAccess = withDelta(next.communicationAccess, event.payload.correct ? 0.02 : -0.01);
@@ -70,7 +68,6 @@ export function reduceAdaptiveState(
     case "GAME_COMPLETED":
       next.sessionDemand = withDelta(next.sessionDemand, -0.04);
       next.regulationStability = withDelta(next.regulationStability, event.payload.correct ? 0.03 : -0.03);
-      next.interactionTolerance = withDelta(next.interactionTolerance, event.payload.correct ? 0.02 : -0.02);
       break;
     case "MODE_SWITCH_REQUESTED":
       // Light cost only — a -0.06 hit per switch was trapping caregivers in CALM_REGULATION
@@ -81,6 +78,10 @@ export function reduceAdaptiveState(
       next.regulationStability = withDelta(next.regulationStability, 0.05);
       next.sessionDemand = withDelta(next.sessionDemand, -0.05);
       next.transitionReadiness = withDelta(next.transitionReadiness, 0.08);
+      break;
+    case "BREAK_REQUESTED":
+    case "STOP_REQUESTED":
+      next.sessionDemand = withDelta(next.sessionDemand, -0.05);
       break;
     case "REGULATION_EXIT_REQUESTED":
       next.transitionReadiness = withDelta(next.transitionReadiness, 0.14);

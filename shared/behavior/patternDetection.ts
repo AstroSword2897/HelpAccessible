@@ -554,15 +554,15 @@ export function detectBehaviorPatterns(
     const nearMiss = metrics.nearMissCommunicationTaps > 0;
     patterns.push(
       detectedPatternSchema.parse({
-        patternId: "ENGAGEMENT_GAP",
-        severity: "watch",
+        patternId: "INTERACTION_DATA_GAP",
+        severity: "info",
         confidence: nearMiss ? 0.375 : 0.75,
-        title: nearMiss
-          ? "ABC logged without recent tablet communication"
-          : "ABC logged without tablet communication",
-        summary: nearMiss
-          ? "Behavior entries were logged but no communication taps in this window; older taps exist outside the window."
-          : "Behavior entries were logged but no tablet communication taps were recorded in this window.",
+      title: nearMiss
+        ? "Tablet and ABC logs do not overlap in this window"
+        : "Tablet and ABC logs do not overlap in this window",
+      summary: nearMiss
+        ? "Behavior logs and tablet taps do not overlap in this window. Older taps exist outside the window. Check whether the learner used speech, paper, or another device."
+        : "Behavior logs and tablet taps do not overlap in this window. Check whether the learner used speech, paper, or another device.",
         evidence: {
           count: metrics.abcEventCount,
           threshold: 3,
@@ -614,7 +614,7 @@ export function detectBehaviorPatterns(
 /** Backward-compatible insight shape keyed by stable pattern IDs. */
 export function patternsToLegacyInsights(patterns: DetectedPattern[]): Array<{
   id: string;
-  category: "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context";
+  category: "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality";
   title: string;
   summary: string;
   severity: BehaviorPatternSeverity;
@@ -623,7 +623,7 @@ export function patternsToLegacyInsights(patterns: DetectedPattern[]): Array<{
 }> {
   const categoryByPattern: Record<
     DetectedPattern["patternId"],
-    "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context"
+    "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality"
   > = {
     A_B_HIGH_CORRELATION: "trigger_loop",
     A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
@@ -632,7 +632,8 @@ export function patternsToLegacyInsights(patterns: DetectedPattern[]): Array<{
     HIGH_CONTEXT_TAG_LOAD: "context",
     LOW_RECOVERY_RATE: "regulation",
     HIGH_PROMPT_DEPENDENCY: "engagement",
-    ENGAGEMENT_GAP: "engagement",
+    ENGAGEMENT_GAP: "data_quality",
+    INTERACTION_DATA_GAP: "data_quality",
     ENGAGEMENT_STEADY: "engagement",
     REGULATION_REQUESTS_FREQUENT: "regulation",
   };

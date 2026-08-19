@@ -11,11 +11,25 @@ export {
 
 const RECAPTCHA_VERIFY_URL = "https://www.google.com/recaptcha/api/siteverify";
 
-/** Captcha may be skipped only when secrets are unset and REQUIRE_CAPTCHA is not forced. */
+/** Captcha is required in production, or whenever REQUIRE_CAPTCHA is forced. */
+function captchaIsRequired(): boolean {
+  if (process.env.NODE_ENV === "production") return true;
+  return process.env.REQUIRE_CAPTCHA === "1" || process.env.REQUIRE_CAPTCHA?.trim().toLowerCase() === "true";
+}
+
+/** Captcha may be skipped only when secrets are unset and captcha is not required. */
 function captchaMaySkipWhenUnset(): boolean {
-  const require =
-    process.env.REQUIRE_CAPTCHA === "1" || process.env.REQUIRE_CAPTCHA?.trim().toLowerCase() === "true";
-  return !require;
+  return !captchaIsRequired();
+}
+
+/** Production (and REQUIRE_CAPTCHA) must have a verify secret configured. */
+export function assertCaptchaPolicy(): void {
+  if (!captchaIsRequired()) return;
+  if (!process.env.RECAPTCHA_SECRET_KEY?.trim()) {
+    throw new Error(
+      "Production requires RECAPTCHA_SECRET_KEY (set REQUIRE_CAPTCHA=0 is ignored in production). Signup/login fail-closed without it.",
+    );
+  }
 }
 
 async function verifyRecaptcha(secret: string, response: string, action?: string) {

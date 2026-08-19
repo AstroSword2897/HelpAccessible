@@ -1,9 +1,9 @@
+import { displayStatusFromPhase } from "../../instructional-safety/masteryPolicy";
 import type {
-  LearnerProfile,
   MasteryCriteria,
   PromptLevel,
+  SkillPhase,
   SkillSessionLog,
-  SkillState,
   SkillStateMap,
   SkillTarget,
 } from "./types";
@@ -57,7 +57,7 @@ function resolvePhase(
   },
   criteria: MasteryCriteria,
   now: Date,
-): SkillState["phase"] {
+): SkillPhase {
   const daysSinceLast =
     state.lastSessionDate != null
       ? (now.getTime() - state.lastSessionDate.getTime()) / (24 * 60 * 60 * 1000)
@@ -86,6 +86,7 @@ export function computeSkillStateMap(
   targets: SkillTarget[],
   sessions: SkillSessionLog[],
   now: Date = new Date(),
+  options?: { autoProgression?: boolean; generalizationApproved?: boolean },
 ): SkillStateMap {
   const map: SkillStateMap = new Map();
 
@@ -119,7 +120,8 @@ export function computeSkillStateMap(
       promptLevelMeetsCriteria(promptDependencyLevel, target.masteryCriteria.promptLevel);
 
     let maintainedSince = target.maintainedSince;
-    if (masteryMet && maintainedSince == null) {
+    const autoProgression = options?.autoProgression ?? false;
+    if (masteryMet && maintainedSince == null && autoProgression) {
       maintainedSince = lastSessionDate;
     }
 
@@ -127,6 +129,18 @@ export function computeSkillStateMap(
       {
         masteryMet,
         maintainedSince,
+        lastSessionDate,
+        generalizationTrialCount,
+        accuracyLast5,
+        promptLevel: promptDependencyLevel,
+      },
+      target.masteryCriteria,
+      now,
+    );
+    const proposedPhase = resolvePhase(
+      {
+        masteryMet,
+        maintainedSince: masteryMet && target.maintainedSince == null ? lastSessionDate : maintainedSince,
         lastSessionDate,
         generalizationTrialCount,
         accuracyLast5,
@@ -151,6 +165,12 @@ export function computeSkillStateMap(
       generalizationTrialCount,
       allKnownSettings,
       notes: [],
+      proposedPhase,
+      phaseIsProposal: proposedPhase !== phase || (masteryMet && target.maintainedSince == null && !autoProgression),
+      displayStatus: displayStatusFromPhase(proposedPhase, {
+        generalizationTrialCount,
+        generalizationApproved: options?.generalizationApproved ?? false,
+      }),
     });
   }
 

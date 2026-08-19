@@ -4,6 +4,7 @@ import type { PatternDetectionMetrics } from "../patternDetection";
 import { deriveFunctionHypothesis } from "./functionHypothesis";
 import type {
   BehaviorFeedbackItem,
+  JourneySessionStats,
   LearnerProfile,
   Milestone,
   NextStep,
@@ -11,9 +12,24 @@ import type {
   ProgressionGate,
   SkillDomain,
   SkillFeedbackItem,
+  SkillSessionLog,
   SkillStateMap,
 } from "./types";
 import { evaluateAllProgressionGates } from "./progression";
+
+export function computeJourneyStats(sessions: SkillSessionLog[]): JourneySessionStats {
+  const sessionCount = sessions.length;
+  const independentCorrect = sessions.filter((s) => s.promptLevel === "independent" && s.responseCorrect).length;
+  const prompted = sessions.filter((s) => s.promptLevel !== "independent").length;
+  return {
+    sessionCount,
+    independentCorrectRate: sessionCount === 0 ? null : independentCorrect / sessionCount,
+    promptRate: sessionCount === 0 ? null : prompted / sessionCount,
+    novelSettingCount: sessions.filter((s) => s.settingFamiliarity === "novel").length,
+    novelPersonCount: sessions.filter((s) => s.personFamiliarity === "novel").length,
+    incorrectTrialCount: sessions.filter((s) => s.responseCorrect === false).length,
+  };
+}
 
 function pickReinforcerForFunction(
   profile: LearnerProfile,
@@ -125,8 +141,10 @@ export function generatePersonalizedFeedback(input: {
   learnerProfile: LearnerProfile | null;
   gates: ProgressionGate[];
   config: AnalyticsConfig;
+  sessions?: SkillSessionLog[];
 }): PersonalizedFeedback {
   const { analysisResult, skillStateMap, learnerProfile, gates, config } = input;
+  const journeyStats = computeJourneyStats(input.sessions ?? []);
 
   if (learnerProfile == null) {
     return {
@@ -138,10 +156,21 @@ export function generatePersonalizedFeedback(input: {
         warnings: analysisResult.meta.warnings,
         windowDays: analysisResult.meta.windowDays,
       }),
-      skillFeedback: [],
+      skillFeedback: Array.from(skillStateMap.values()).map((state) => ({
+        targetId: state.targetId,
+        label: state.label,
+        phase: state.phase,
+        displayStatus: state.displayStatus,
+        phaseIsProposal: state.phaseIsProposal,
+        progressSummary: state.phase,
+        promptingNote: null,
+        nextStep: null,
+        gatesBlocking: [],
+      })),
       behaviorFeedback: [],
       nextStepRecommendations: [],
       journeyMilestones: [],
+      journeyStats,
     };
   }
 
@@ -225,6 +254,8 @@ export function generatePersonalizedFeedback(input: {
       targetId: state.targetId,
       label: state.label,
       phase: state.phase,
+      displayStatus: state.displayStatus,
+      phaseIsProposal: state.phaseIsProposal,
       progressSummary,
       promptingNote,
       nextStep,
@@ -270,5 +301,6 @@ export function generatePersonalizedFeedback(input: {
     behaviorFeedback,
     nextStepRecommendations: selectNextSteps(nextStepCandidates),
     journeyMilestones: [],
+    journeyStats,
   };
 }

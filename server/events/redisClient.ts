@@ -42,3 +42,27 @@ export function resetOutboxRelayRedisForTests(): void {
   }
   relayRedis = undefined;
 }
+
+/** Short PING for /ready. Does not reuse the outbox relay client. */
+export async function pingRedis(url: string, timeoutMs = 1500): Promise<boolean> {
+  const client = new Redis(url, {
+    maxRetriesPerRequest: 1,
+    connectTimeout: timeoutMs,
+    commandTimeout: timeoutMs,
+    lazyConnect: true,
+    enableOfflineQueue: false,
+  });
+  try {
+    await client.connect();
+    const pong = await client.ping();
+    return pong === "PONG";
+  } catch {
+    return false;
+  } finally {
+    try {
+      client.disconnect();
+    } catch {
+      /* ignore */
+    }
+  }
+}

@@ -114,6 +114,7 @@ import {
 } from "../adaptiveStorageFlags";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import { adaptiveEventRecordSchema } from "@shared/adaptive/events";
+import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
 import {
   recordAdaptiveEventInsert,
   recordAdaptiveSnapshotWrite,
@@ -360,7 +361,7 @@ export async function createAdaptiveStateTransition(args: {
         sequenceNumber: nextSequenceNumber,
         eventId: args.eventId,
         eventType: built.eventType,
-        schemaVersion: built.schemaVersion,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
         origin,
         payload: eventPayload,
         serverTimestampMs,

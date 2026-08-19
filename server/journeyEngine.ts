@@ -1,4 +1,5 @@
 import type { IStorage } from "./storage";
+import { isInstructionalAutoProgressionEnabled } from "./storage/instructionalSafetyFlags";
 import { buildLearnerJourneyResult } from "@shared/behavior/journey";
 import type { LearnerProfile, SkillSessionLog, SkillTarget } from "@shared/behavior/journey/types";
 
@@ -10,12 +11,13 @@ export async function assessLearnerJourney(
   const windowDays = options?.windowDays ?? 28;
   const now = options?.now ?? new Date();
 
-  const [behaviorEvents, tabletEvents, sessions, targets, profileRow] = await Promise.all([
+  const [behaviorEvents, tabletEvents, sessions, targets, profileRow, reviewQueue] = await Promise.all([
     storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
     storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
     storage.listSkillSessionLogs(childId, { limit: 200 }),
     storage.listSkillTargets(childId),
     storage.getLearnerProfile(childId),
+    storage.listInstructionalReviewQueue(childId),
   ]);
 
   const learnerProfile: LearnerProfile | null = profileRow
@@ -64,5 +66,7 @@ export async function assessLearnerJourney(
     windowDays,
     now,
     inferencePhase4b: learnerProfile != null,
+    autoProgression: isInstructionalAutoProgressionEnabled(),
+    generalizationApproved: reviewQueue.some((row) => row.kind === "goal_change" && row.status === "approved"),
   });
 }

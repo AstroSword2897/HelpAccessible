@@ -59,6 +59,7 @@ import type {
   SkillSessionLogRow,
   CommunicationBoardSettings,
 } from "@shared/schema";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import { hashToken } from "../../security/token";
@@ -94,6 +95,9 @@ export async function updateChildProfile(store: MemoryStorage,
     communicationBoard: (updates.communicationBoard !== undefined
       ? updates.communicationBoard
       : (existing.communicationBoard ?? { icons: {} })) as CommunicationBoardSettings,
+    instructionalSupport: (updates.instructionalSupport ??
+      existing.instructionalSupport ??
+      DEFAULT_INSTRUCTIONAL_SUPPORT) as InstructionalSupport,
   };
 
   store.childProfiles.set(id, updated);
@@ -116,6 +120,8 @@ export async function createChildProfile(store: MemoryStorage, profile: InsertCh
         visualFeedback: true,
       },
     communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
+    instructionalSupport: (profile.instructionalSupport as InstructionalSupport | undefined) ?? DEFAULT_INSTRUCTIONAL_SUPPORT,
+    instructionalPilotOptIn: profile.instructionalPilotOptIn ?? false,
   };
   store.childProfiles.set(newProfile.id, newProfile);
   return newProfile;

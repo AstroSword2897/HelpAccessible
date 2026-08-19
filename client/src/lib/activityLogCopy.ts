@@ -107,6 +107,13 @@ const TABLET_EVENT_LABELS: Record<TabletEventType, string> = {
   regulation_enter_requested: "Entered calm mode",
   regulation_exit_requested: "Left calm mode",
   asl_opened: "Opened ASL",
+  break_requested: "Asked for a break",
+  stop_requested: "Asked to stop",
+  help_requested: "Asked for help",
+  simpler_activity_requested: "Asked for simpler",
+  different_activity_requested: "Asked for something different",
+  repeat_requested: "Asked to repeat",
+  more_time_requested: "Asked for more time",
 };
 
 export function labelForTabletEventType(eventType: TabletEventType | string): string {

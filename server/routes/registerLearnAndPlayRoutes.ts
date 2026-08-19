@@ -5,14 +5,12 @@ import {
   DOMAIN_IDS,
   STAR_ECONOMY,
   SUBDOMAIN_IDS,
+  asComplexityLevel,
   computeDCS,
   computeGR,
   computeLPI,
   computeSDI,
-  mockSnapshotsForChild,
   projectGameState,
-  rollupDomainIndependentLevel,
-  rollupDomainSupportedLevel,
   type ComplexityLevel,
   type DomainId,
   type GameStateProjection,
@@ -24,6 +22,7 @@ import {
 import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import type { Request, Response } from "express";
 
 /**
@@ -104,6 +103,50 @@ function growthRateForChild(_childId: number): IndexResult {
   return computeGR(null, null);
 }
 
+/** Honest ranks from persisted (in-memory) trials only — never fixture snapshots. */
+function snapshotsFromTrials(childId: number): Array<{
+  domainId: DomainId;
+  independentLevel: ComplexityLevel;
+  supportedLevel: ComplexityLevel;
+  currentPromptLevel: HelpLevel;
+}> {
+  const trials = trialsByChild.get(childId) ?? [];
+  const acc = new Map<DomainId, { independent: number; supported: number; prompt: HelpLevel }>();
+  for (const trial of trials) {
+    const cur = acc.get(trial.domainId) ?? {
+      independent: 0,
+      supported: 0,
+      prompt: "INDEPENDENT" as HelpLevel,
+    };
+    if (trial.correct) {
+      cur.supported = Math.max(cur.supported, trial.plannedLevel);
+      if (trial.finalHelpLevel === "INDEPENDENT") {
+        cur.independent = Math.max(cur.independent, trial.plannedLevel);
+      }
+    }
+    cur.prompt = trial.finalHelpLevel;
+    acc.set(trial.domainId, cur);
+  }
+  const out: Array<{
+    domainId: DomainId;
+    independentLevel: ComplexityLevel;
+    supportedLevel: ComplexityLevel;
+    currentPromptLevel: HelpLevel;
+  }> = [];
+  for (const [domainId, v] of acc) {
+    if (v.independent < 1 && v.supported < 1) continue;
+    const independent = asComplexityLevel(Math.max(1, v.independent));
+    const supported = asComplexityLevel(Math.max(independent, v.supported));
+    out.push({
+      domainId,
+      independentLevel: independent,
+      supportedLevel: supported,
+      currentPromptLevel: latestHelpForDomain(childId, domainId, v.prompt),
+    });
+  }
+  return out;
+}
+
 async function resolveOwnedChildId(
   req: Request,
   res: Response,
@@ -130,6 +173,15 @@ async function resolveOwnedChildId(
 }
 
 export function registerLearnAndPlayRoutes(app: Express): void {
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/learn-and-play", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Learn & Play is not enabled" },
+      });
+    });
+    return;
+  }
+
   app.get("/api/learn-and-play/config", async (req, res) => {
     if (!requireAuth(req, res)) return;
     res.json({
@@ -149,26 +201,20 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     if (childId == null) return;
 
     try {
-      const snaps = mockSnapshotsForChild(childId);
+      const snaps = snapshotsFromTrials(childId);
       const projections: GameStateProjection[] = [];
       const highWaterByDomain: Record<string, ComplexityLevel> = {};
 
-      for (const domainId of DOMAIN_IDS) {
-        const levels = snaps.filter((s) => s.domainId === domainId);
-        if (levels.length === 0) continue;
-        const independent = rollupDomainIndependentLevel(levels.map((s) => s.independentLevel));
-        const supported = rollupDomainSupportedLevel(levels.map((s) => s.supportedLevel));
-        const snapPrompt = levels[0]?.currentPromptLevel ?? "INDEPENDENT";
-        const currentPromptLevel = latestHelpForDomain(childId, domainId, snapPrompt);
+      for (const snap of snaps) {
         projections.push(
           projectGameState({
-            domainId,
-            independentLevel: independent,
-            supportedLevel: supported,
-            currentPromptLevel,
+            domainId: snap.domainId,
+            independentLevel: snap.independentLevel,
+            supportedLevel: snap.supportedLevel,
+            currentPromptLevel: snap.currentPromptLevel,
           }),
         );
-        highWaterByDomain[domainId] = independent;
+        highWaterByDomain[snap.domainId] = snap.independentLevel;
       }
 
       res.json({

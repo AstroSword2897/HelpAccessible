@@ -15,11 +15,14 @@ import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
+import { registerInstructionalSafetyRoutes } from "./routes/registerInstructionalSafetyRoutes";
+import { readinessHandler } from "./readiness";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   app.get("/health", (_req, res) => {
     res.json({ status: "ok" });
   });
+  app.get("/ready", readinessHandler);
 
   getRuntimeSessionStore();
   createMailgunReceivingAdapter();
@@ -35,6 +38,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerAssessmentRoutes(app);
   registerMailRoutes(app);
   registerLearnAndPlayRoutes(app);
+  registerInstructionalSafetyRoutes(app);
 
   registerPhase4Routes(app, storage);
 

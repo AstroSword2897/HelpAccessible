@@ -33,6 +33,7 @@
                   "LOW_RECOVERY_RATE",
                   "HIGH_PROMPT_DEPENDENCY",
                   "ENGAGEMENT_GAP",
+                  "INTERACTION_DATA_GAP",
                   "ENGAGEMENT_STEADY",
                   "REGULATION_REQUESTS_FREQUENT"
                 ]
@@ -229,6 +230,31 @@
                   ],
                   "additionalProperties": false
                 }
+              },
+              "strategyId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "evidenceTier": {
+                "type": "string"
+              },
+              "reviewState": {
+                "type": "string"
+              },
+              "eligible": {
+                "type": "boolean"
+              },
+              "applied": {
+                "type": "boolean",
+                "const": false
+              },
+              "requiresHumanReview": {
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
               }
             },
             "required": [

@@ -1,8 +1,8 @@
-export const ADAPTIVE_STATE_SCHEMA_VERSION = 1 as const;
+export const ADAPTIVE_STATE_SCHEMA_VERSION = 2 as const;
 export const ADAPTIVE_EVENT_SCHEMA_VERSION = 1 as const;
 export const ADAPTIVE_POLICY_SCHEMA_VERSION = 1 as const;
 export const ADAPTIVE_LANDSCAPE_SCHEMA_VERSION = 1 as const;
-export const ADAPTIVE_UI_CONTRACT_SCHEMA_VERSION = 1 as const;
+export const ADAPTIVE_UI_CONTRACT_SCHEMA_VERSION = 2 as const;
 
 export const ADAPTIVE_VECTOR_MIN = 0;
 export const ADAPTIVE_VECTOR_MAX = 1;

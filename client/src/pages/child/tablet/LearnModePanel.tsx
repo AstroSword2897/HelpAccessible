@@ -1,7 +1,17 @@
+import { useEffect, useState } from "react";
 import { Link } from "wouter";
 import { motion } from "framer-motion";
 import { Star, CheckCircle2 } from "lucide-react";
 import type { Prompt } from "@shared/schema";
+import {
+  DEFAULT_INSTRUCTIONAL_SUPPORT,
+  type InstructionalSupport,
+} from "@shared/instructional-safety/instructionalSupport";
+import {
+  nextLearnLadderStep,
+  type LearnLadderStep,
+} from "@shared/instructional-safety/learnLadder";
+import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { getPromptOptions } from "./constants";
 import { modePanelMotion } from "./modeMotion";
 import type { PromptFeedback } from "./types";
@@ -16,9 +26,12 @@ type Props = {
   lessonFeedback: PromptFeedback | null;
   isBusy: boolean;
   canStartPrompts: boolean;
+  instructionalSupport?: InstructionalSupport;
   onStartLesson: () => void;
   onSubmitAnswer: (answer: string) => void;
   onAdvance: () => void;
+  onLearnerSupport?: (action: LearnerSupportAction) => void;
+  onLadderSkip?: (step: LearnLadderStep) => void;
 };
 
 export function LearnModePanel({
@@ -31,10 +44,53 @@ export function LearnModePanel({
   lessonFeedback,
   isBusy,
   canStartPrompts,
+  instructionalSupport = DEFAULT_INSTRUCTIONAL_SUPPORT,
   onStartLesson,
   onSubmitAnswer,
   onAdvance,
+  onLearnerSupport,
+  onLadderSkip,
 }: Props) {
+  const [ladderStep, setLadderStep] = useState<LearnLadderStep>("wait");
+  const [promptCount, setPromptCount] = useState(0);
+
+  useEffect(() => {
+    setLadderStep("wait");
+    setPromptCount(0);
+  }, [activePrompt?.id, lessonIndex, lessonActive]);
+
+  useEffect(() => {
+    if (!lessonActive || !activePrompt || lessonFeedback || ladderStep !== "wait") return;
+    const waitMs = instructionalSupport.waitTimeMsBeforePrompt;
+    const timer = window.setTimeout(() => {
+      advanceLadder("wait");
+    }, waitMs);
+    return () => window.clearTimeout(timer);
+    // advanceLadder is stable enough via current step closure below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lessonActive, activePrompt?.id, lessonFeedback, ladderStep, instructionalSupport.waitTimeMsBeforePrompt]);
+
+  function advanceLadder(from: LearnLadderStep) {
+    const nextCount = promptCount + 1;
+    setPromptCount(nextCount);
+    setLadderStep(nextLearnLadderStep(from, instructionalSupport, nextCount));
+  }
+
+  function skipStep() {
+    onLadderSkip?.(ladderStep);
+    advanceLadder(ladderStep);
+  }
+
+  function requestHelp() {
+    onLearnerSupport?.("help_requested");
+    if (ladderStep === "wait") {
+      advanceLadder("wait");
+    }
+  }
+
+  const showWorkedExample =
+    ladderStep === "show_worked_example" && instructionalSupport.workedExamplesAllowed;
+
   return (
     <motion.div
       key="prompts"
@@ -91,6 +147,113 @@ export function LearnModePanel({
                 </span>
                 <span className="capitalize">{activePrompt.skillCategory}</span>
               </div>
+              {onLearnerSupport ? (
+                <div className="flex flex-wrap gap-3 mb-4">
+                  <button
+                    type="button"
+                    onClick={() => onLearnerSupport("break_requested")}
+                    disabled={isBusy}
+                    className="px-4 py-2 rounded-xl bg-sky-100 text-sky-950 font-semibold"
+                  >
+                    Break
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onLearnerSupport("stop_requested")}
+                    disabled={isBusy}
+                    className="px-4 py-2 rounded-xl bg-rose-100 text-rose-950 font-semibold"
+                  >
+                    Stop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={requestHelp}
+                    disabled={isBusy || Boolean(lessonFeedback)}
+                    className="px-4 py-2 rounded-xl bg-amber-100 text-amber-950 font-semibold"
+                  >
+                    Help
+                  </button>
+                </div>
+              ) : null}
+
+              {ladderStep === "offer_hint" && !lessonFeedback ? (
+                <div className="mb-4 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3">
+                  <p className="font-semibold text-sky-950">Hint</p>
+                  <p className="text-sm text-sky-900 mt-1">Look at the choices. One of them matches the prompt.</p>
+                  <button type="button" className="mt-3 text-sm font-semibold underline" onClick={skipStep}>
+                    Skip hint
+                  </button>
+                </div>
+              ) : null}
+
+              {showWorkedExample && !lessonFeedback ? (
+                <div className="mb-4 rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-3">
+                  <p className="font-semibold text-emerald-950">Example</p>
+                  <p className="text-sm text-emerald-900 mt-1">One matching answer is: {activePrompt.expectedResponse}</p>
+                  <button type="button" className="mt-3 text-sm font-semibold underline" onClick={skipStep}>
+                    Skip example
+                  </button>
+                </div>
+              ) : null}
+
+              {ladderStep === "independent_retry" && !lessonFeedback ? (
+                <p className="mb-4 text-sm font-medium text-muted-foreground">Try this one on your own.</p>
+              ) : null}
+
+              {ladderStep === "reduce_complexity" && !lessonFeedback ? (
+                <div className="mb-4 rounded-2xl border px-4 py-3">
+                  <p className="font-semibold">Want a simpler activity?</p>
+                  <div className="mt-3 flex gap-3">
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl bg-muted font-semibold"
+                      onClick={() => onLearnerSupport?.("simpler_activity_requested")}
+                    >
+                      Simpler
+                    </button>
+                    <button type="button" className="px-4 py-2 rounded-xl font-semibold underline" onClick={skipStep}>
+                      Skip
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
+              {ladderStep === "learner_choice" && !lessonFeedback ? (
+                <div className="mb-4 rounded-2xl border px-4 py-3">
+                  <p className="font-semibold">What would help next?</p>
+                  <div className="mt-3 flex flex-wrap gap-3">
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl bg-sky-100 font-semibold"
+                      onClick={() => onLearnerSupport?.("break_requested")}
+                    >
+                      Break
+                    </button>
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl bg-muted font-semibold"
+                      onClick={() => onLearnerSupport?.("different_activity_requested")}
+                    >
+                      Different
+                    </button>
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl bg-muted font-semibold"
+                      onClick={() => onLearnerSupport?.("simpler_activity_requested")}
+                    >
+                      Simpler
+                    </button>
+                    <button
+                      type="button"
+                      className="px-4 py-2 rounded-xl bg-rose-100 font-semibold"
+                      onClick={() => onLearnerSupport?.("stop_requested")}
+                    >
+                      Stop
+                    </button>
+                  </div>
+                </div>
+              ) : null}
+
               <p className="text-3xl font-display font-bold text-foreground mb-8 text-center">
                 {activePrompt.promptText}
               </p>

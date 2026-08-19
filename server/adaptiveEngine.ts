@@ -9,15 +9,11 @@ import {
   compileAdaptivePolicies,
   evaluateCompiledPolicies,
 } from "@shared/adaptive/policies";
-import {
-  type AdaptiveBaselineInput,
-} from "@shared/adaptive/model";
+import { type AdaptiveBaselineInput } from "@shared/adaptive/model";
 import {
   adaptiveEventEnvelopeSchema,
   type AdaptiveEventEnvelope,
 } from "@shared/adaptive/events";
-import { mapStateToLandscape } from "@shared/adaptive/landscapes";
-import { deriveUiContract } from "@shared/adaptive/uiContract";
 import {
   adaptiveAuditEntrySchema,
   adaptiveStateSnapshotSchema,
@@ -25,10 +21,15 @@ import {
   type AdaptiveStateSnapshot,
 } from "@shared/adaptive/snapshots";
 import { createAdaptiveStateVector, reduceAdaptiveState } from "@shared/adaptive/reducer";
+import { commit } from "@shared/instructional-safety/commit";
+import type { InstructionalSafetyContext } from "@shared/instructional-safety/context";
+import { resolveGatedAdaptiveView } from "@shared/instructional-safety/gate";
 import {
   isAdaptiveSnapshotConflictError,
   recordAdaptiveSnapshotConflict,
+  recordInstructionalDecisionMetrics,
 } from "./observability/metrics";
+import { readInstructionalSafetyFlags } from "./storage/instructionalSafetyFlags";
 
 const compiledAdaptivePolicyEngine = compileAdaptivePolicies(ADAPTIVE_POLICY_RULES);
 
@@ -53,25 +54,61 @@ function buildAdaptiveBaselineInput(args: {
   };
 }
 
-async function loadBaselineInput(storage: IStorage, childId: number): Promise<AdaptiveBaselineInput> {
+async function loadChildAndBaseline(
+  storage: IStorage,
+  childId: number,
+): Promise<{ childProfile: ChildProfile; baseline: AdaptiveBaselineInput }> {
   const childProfile = await storage.getChildProfile(childId);
   if (!childProfile) throw new Error("Child profile not found");
   const assessment = await storage.getLatestSkillAssessment(childId);
-  return buildAdaptiveBaselineInput({ childProfile, assessment });
+  return {
+    childProfile,
+    baseline: buildAdaptiveBaselineInput({ childProfile, assessment }),
+  };
 }
 
-function uiContractFromSnapshot(
+function safetyContextFor(
   childId: number,
-  parsedSnapshot: AdaptiveStateSnapshot,
-): AdaptiveAuditEntry["uiContract"] {
-  const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, parsedSnapshot.state);
-  const landscape = mapStateToLandscape(parsedSnapshot.state, evaluation);
-  return deriveUiContract({
+  choiceLimitCap: number,
+  learnerOptIn: boolean,
+): InstructionalSafetyContext {
+  return {
     childId,
-    state: parsedSnapshot.state,
-    landscape,
+    flags: readInstructionalSafetyFlags(),
+    choiceLimitCap,
+    learnerOptIn,
+  };
+}
+
+function gatedView(
+  childId: number,
+  snapshot: AdaptiveStateSnapshot,
+  ctx: InstructionalSafetyContext,
+) {
+  const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, snapshot.state);
+  return resolveGatedAdaptiveView({
+    childId,
+    state: snapshot.state,
     evaluation,
+    ctx,
   });
+}
+
+async function persistInstructionalDecisions(
+  storage: IStorage,
+  childId: number,
+  decisions: ReturnType<typeof resolveGatedAdaptiveView>["decisions"],
+): Promise<void> {
+  for (const decision of decisions) {
+    await commit(
+      { ...decision, applied: false },
+      {
+        childId,
+        storage,
+        onCommitted: recordInstructionalDecisionMetrics,
+      },
+    );
+  }
 }
 
 export async function getAdaptiveReadModel(storage: IStorage, childId: number): Promise<{
@@ -79,48 +116,56 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
   uiContract: AdaptiveAuditEntry["uiContract"];
   audit: AdaptiveAuditEntry | null;
 }> {
+  const { childProfile, baseline } = await loadChildAndBaseline(storage, childId);
   const latestSnapshot = await storage.getLatestAdaptiveStateSnapshot(childId);
   const latestAudit = (await storage.listAdaptiveAuditEvents(childId, { limit: 1, offset: 0 }))[0] ?? null;
+  const ctx = safetyContextFor(
+    childId,
+    (latestSnapshot?.state.supports.choiceLimitCap ?? createAdaptiveStateVector(baseline).supports.choiceLimitCap),
+    childProfile.instructionalPilotOptIn ?? false,
+  );
+
   if (latestSnapshot) {
     const parsedSnapshot = adaptiveStateSnapshotSchema.parse(latestSnapshot);
+    const gated = gatedView(childId, parsedSnapshot, ctx);
     if (latestAudit && latestAudit.sequenceNumber === parsedSnapshot.sequenceNumber) {
-      const parsedAudit = adaptiveAuditEntrySchema.parse(latestAudit);
+      const parsedAudit = adaptiveAuditEntrySchema.parse({
+        ...latestAudit,
+        evaluation: gated.evaluation,
+        landscapeId: gated.landscape.id,
+        uiContract: gated.uiContract,
+      });
       return {
         snapshot: parsedSnapshot,
-        uiContract: parsedAudit.uiContract,
+        uiContract: gated.uiContract,
         audit: parsedAudit,
       };
     }
-    // Snapshot without a matching-sequence audit (or any audit): recompute UI from state.
     return {
       snapshot: parsedSnapshot,
-      uiContract: uiContractFromSnapshot(childId, parsedSnapshot),
+      uiContract: gated.uiContract,
       audit: null,
     };
   }
 
-  const baseline = await loadBaselineInput(storage, childId);
   const state = createAdaptiveStateVector(baseline);
-  const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, state);
-  const landscape = mapStateToLandscape(state, evaluation);
-  const uiContract = deriveUiContract({
-    childId,
-    state,
-    landscape,
-    evaluation,
-  });
   const now = Date.now();
+  const snapshot = adaptiveStateSnapshotSchema.parse({
+    childId,
+    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+    sequenceNumber: 0,
+    state,
+    lastEventId: `baseline-${childId}`,
+    lastEventType: "BASELINE_INITIALIZED",
+    createdAtMs: now,
+  });
+  const gated = gatedView(childId, snapshot, {
+    ...ctx,
+    choiceLimitCap: state.supports.choiceLimitCap,
+  });
   return {
-    snapshot: adaptiveStateSnapshotSchema.parse({
-      childId,
-      schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-      sequenceNumber: 0,
-      state,
-      lastEventId: `baseline-${childId}`,
-      lastEventType: "BASELINE_INITIALIZED",
-      createdAtMs: now,
-    }),
-    uiContract,
+    snapshot,
+    uiContract: gated.uiContract,
     audit: adaptiveAuditEntrySchema.parse({
       childId,
       schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
@@ -135,9 +180,9 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
         sequenceNumber: 0,
         serverTimestampMs: now,
       },
-      evaluation,
-      landscapeId: landscape.id,
-      uiContract,
+      evaluation: gated.evaluation,
+      landscapeId: gated.landscape.id,
+      uiContract: gated.uiContract,
       createdAtMs: now,
     }),
   };
@@ -165,9 +210,9 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
   audit: AdaptiveAuditEntry;
 }> {
   const event = adaptiveEventEnvelopeSchema.parse(eventInput);
-  // Precompute baseline outside the lock so the locked section only does storage I/O + reduce.
-  const baselineInput = await loadBaselineInput(storage, event.childId);
-  const baselineSnapshot = synthesizeBaselineSnapshot(event.childId, baselineInput);
+  const { childProfile, baseline } = await loadChildAndBaseline(storage, event.childId);
+  const baselineSnapshot = synthesizeBaselineSnapshot(event.childId, baseline);
+  const learnerOptIn = childProfile.instructionalPilotOptIn ?? false;
 
   try {
     const result = await storage.createAdaptiveStateTransition({
@@ -183,13 +228,13 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
         };
 
         const nextState = reduceAdaptiveState(previous.state, eventRecord);
-        const evaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
-        const landscape = mapStateToLandscape(nextState, evaluation);
-        const uiContract = deriveUiContract({
+        const ctx = safetyContextFor(event.childId, nextState.supports.choiceLimitCap, learnerOptIn);
+        const rawEvaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
+        const gated = resolveGatedAdaptiveView({
           childId: event.childId,
           state: nextState,
-          landscape,
-          evaluation,
+          evaluation: rawEvaluation,
+          ctx,
         });
 
         const snapshot = adaptiveStateSnapshotSchema.parse({
@@ -206,9 +251,9 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
           schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
           sequenceNumber: nextSequenceNumber,
           event: eventRecord,
-          evaluation,
-          landscapeId: landscape.id,
-          uiContract,
+          evaluation: gated.evaluation,
+          landscapeId: gated.landscape.id,
+          uiContract: gated.uiContract,
           createdAtMs: serverTimestampMs,
         });
 
@@ -220,6 +265,20 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
         };
       },
     });
+
+    const ctx = safetyContextFor(
+      event.childId,
+      result.snapshot.state.supports.choiceLimitCap,
+      learnerOptIn,
+    );
+    const rawEvaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, result.snapshot.state);
+    const gated = resolveGatedAdaptiveView({
+      childId: event.childId,
+      state: result.snapshot.state,
+      evaluation: rawEvaluation,
+      ctx,
+    });
+    await persistInstructionalDecisions(storage, event.childId, gated.decisions);
 
     return { snapshot: result.snapshot, audit: result.audit };
   } catch (err) {

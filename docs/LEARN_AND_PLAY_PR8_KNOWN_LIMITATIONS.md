@@ -1,10 +1,10 @@
 ## Known Limitations
 
-1. **In-memory trial storage** — `storageBackend: "memory"`. Trials and mismatch audits reset on process restart and are not multi-replica safe. Persistence milestone: `server/storage/db/learnAndPlay.ts` + SQL migration (explicit follow-up; not this PR).
+1. **In-memory trial storage** — `storageBackend: "memory"`. Trials and mismatch audits reset on process restart and are not multi-replica safe. Persistence milestone: `server/storage/db/learnAndPlay.ts` + SQL migration (explicit follow-up). **Production default:** Learn & Play APIs and nav are **off** unless `ENABLE_LEARN_AND_PLAY=1` and `VITE_ENABLE_LEARN_AND_PLAY=true`.
 
-2. **Mock CCF snapshots** — Domain/caregiver/therapist UIs still use `mockSnapshotsForChild`. Assessment-driven galaxy ranks on tablet may diverge from mock skill trees. Ownership/API bugs can be masked until live snapshots replace fixtures. **Phase 0:** new imports are CI-blocked via `scripts/ci-no-lap-mock-imports.sh` + `scripts/mock-import-allowlist.json` (six time-boxed paths). Allowlist shrinks in Phase 2.
+2. **Mock CCF snapshots are test/fixture only** — `mockSnapshotsForChild` must not be imported from app or server route files (`scripts/mock-import-allowlist.json` paths is empty). Projection uses in-memory trials only (honest empty when none exist). Tablet galaxy ranks still come from skill-assessment scores, not fixtures.
 
-3. **Therapist scoring** — Panel may compute indices client-side from mocks/empty trials rather than solely `GET /telemetry`. Migration: therapist UI must consume shared scoring via telemetry API only (follow-up).
+3. **Therapist scoring** — Panel may compute indices client-side from empty trials rather than solely `GET /telemetry`. Migration: therapist UI must consume shared scoring via telemetry API only (follow-up).
 
 4. **Therapist ownership model** — `assertOwnsChild` is caregiver-owner (`child.userId === sessionUserId`). Linked therapists can receive 403 despite role gate allowing `therapist` on telemetry. Security follow-up: Phase-4 therapist-link authorization path.
 

@@ -2,12 +2,14 @@ import { useMemo } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useAdaptiveHistory, useAdaptiveState } from "@/hooks/use-adaptive-state";
+import { useInstructionalDecisions } from "@/hooks/use-instructional-safety";
 import { Link } from "wouter";
 
 export default function AdaptiveExplainability() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { data: adaptiveState, isLoading } = useAdaptiveState(activeChildId);
   const { data: history = [] } = useAdaptiveHistory(activeChildId, { limit: 10, offset: 0 });
+  const { data: instructionalDecisions = [] } = useInstructionalDecisions(activeChildId, 12);
 
   const childOptions = children;
   const metrics = adaptiveState?.uiContract.metrics;
@@ -52,7 +54,7 @@ export default function AdaptiveExplainability() {
           <>
             <div className="grid gap-4 md:grid-cols-3">
               <MetricCard label="Landscape" value={adaptiveState.uiContract.landscape.replaceAll("_", " ")} />
-              <MetricCard label="Cognitive Load" value={adaptiveState.uiContract.metrics.cognitiveLoadScore.toFixed(2)} />
+              <MetricCard label="Session load" value={adaptiveState.uiContract.metrics.sessionLoadScore.toFixed(2)} />
               <MetricCard label="Choices" value={String(adaptiveState.uiContract.maxSimultaneousChoices)} />
             </div>
 
@@ -101,6 +103,31 @@ export default function AdaptiveExplainability() {
                 </div>
               </section>
             </div>
+
+            <section className="rounded-3xl border bg-card p-6 shadow-sm">
+              <h2 className="text-xl font-display font-bold">Why this changed</h2>
+              <p className="mt-1 text-sm text-muted-foreground">
+                Committed instructional decisions, not raw vectors.
+              </p>
+              <div className="mt-4 space-y-3">
+                {instructionalDecisions.length ? instructionalDecisions.map((row) => (
+                  <div key={row.id} className="rounded-2xl border px-4 py-3 text-sm">
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="font-semibold text-foreground">{row.decision.explanation ?? row.decision.actionId}</span>
+                      <span className="text-xs uppercase tracking-wide text-muted-foreground">{row.decision.reason}</span>
+                    </div>
+                    <p className="mt-1 text-muted-foreground">
+                      Strategy {row.decision.strategyId ?? "none"} · Evidence {row.decision.evidenceTier} ·{" "}
+                      {row.decision.applied ? "Applied" : "Not applied"}
+                    </p>
+                  </div>
+                )) : (
+                  <div className="rounded-2xl border border-dashed px-4 py-4 text-sm text-muted-foreground">
+                    No instructional decisions have been committed yet.
+                  </div>
+                )}
+              </div>
+            </section>
 
             <section className="rounded-3xl border bg-card p-6 shadow-sm">
               <h2 className="text-xl font-display font-bold">Recent Adaptive History</h2>

@@ -32,7 +32,7 @@ export async function setupVite(server: Server, app: Express) {
   app.use(vite.middlewares);
 
   app.get("/{*path}", async (req, res, next) => {
-    if (req.path === "/health" || req.path.startsWith("/api")) {
+    if (req.path === "/health" || req.path === "/ready" || req.path.startsWith("/api")) {
       return next();
     }
 

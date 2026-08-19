@@ -4,7 +4,6 @@ import {
   DOMAINS,
   isDomainId,
   isMismatch,
-  mockSnapshotsForChild,
   nextTargetLevel,
   projectGameState,
   rubricCell,
@@ -39,8 +38,11 @@ export default function DomainPlay() {
     else if (!domainId || !isDomainId(domainId)) setLocation("/play");
   }, [activeChildId, domainId, setLocation]);
 
-  const childId = activeChildId ?? 0;
-  const snaps = useMemo(() => mockSnapshotsForChild(childId), [childId]);
+  const snaps: Array<{
+    subdomainId: SubdomainId;
+    independentLevel: ComplexityLevel;
+    supportedLevel: ComplexityLevel;
+  }> = [];
 
   const subdomainViews = useMemo(() => {
     if (!domainId || !isDomainId(domainId)) return [];

@@ -5,8 +5,17 @@ import { adaptiveLandscapeIdSchema } from "./model";
 import { adaptivePolicyEvaluationSchema } from "./policies";
 import { derivedUiContractSchema } from "./uiContract";
 import { adaptiveStateVectorSchema } from "./model";
+import { migrateV1AdaptiveState } from "@shared/instructional-safety/compat/v1State";
 
-export const adaptiveStateSnapshotSchema = z.object({
+export const adaptiveStateSnapshotSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  return {
+    ...obj,
+    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+    state: migrateV1AdaptiveState(obj.state),
+  };
+}, z.object({
   childId: z.number().int().positive(),
   schemaVersion: z.literal(ADAPTIVE_STATE_SCHEMA_VERSION),
   sequenceNumber: z.number().int().min(ADAPTIVE_MIN_SEQUENCE),
@@ -14,7 +23,7 @@ export const adaptiveStateSnapshotSchema = z.object({
   lastEventId: z.string().min(8).max(128),
   lastEventType: adaptiveEventTypeSchema,
   createdAtMs: z.number().int().min(0),
-});
+}));
 export type AdaptiveStateSnapshot = z.infer<typeof adaptiveStateSnapshotSchema>;
 
 export const adaptiveHistoryEntrySchema = z.object({

@@ -206,7 +206,7 @@ describe("matchEngagementGap", () => {
       }),
       config,
     );
-    expect(result?.patternId).toBe("ENGAGEMENT_GAP");
+    expect(result?.patternId).toBe("INTERACTION_DATA_GAP");
     expect(result?.confidence).toBe(0.75);
     expect(result?.evidence.nearMissLookback).toBe(false);
   });
@@ -221,7 +221,7 @@ describe("matchEngagementGap", () => {
     );
     expect(result?.confidence).toBe(0.375);
     expect(result?.evidence.nearMissLookback).toBe(true);
-    expect(result?.title).toContain("without recent");
+    expect(result?.title).toContain("do not overlap");
   });
 
   it("returns null when abc count is below 3 or taps exist", () => {

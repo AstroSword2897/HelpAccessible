@@ -21,7 +21,7 @@ export const REGISTRY_PATTERN_IDS = new Set<BehaviorPatternId>([
   "A_B_HIGH_CORRELATION",
   "A_B_HIGH_CORRELATION_ESCALATING",
   "LOW_RECOVERY_RATE",
-  "ENGAGEMENT_GAP",
+  "INTERACTION_DATA_GAP",
 ]);
 
 export function getPatternMatcherRegistry(): Map<BehaviorPatternId, PatternMatcher> {

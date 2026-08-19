@@ -15,6 +15,7 @@ import {
   Gamepad2,
 } from "lucide-react";
 import { AppLogoWordmark } from "@/components/AppLogo";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 
 interface DashboardLayoutProps {
   children: ReactNode;
@@ -34,7 +35,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    { name: "Learn & Play", path: "/dashboard/learn-and-play", icon: Gamepad2 },
+    ...(isLearnAndPlayUiEnabled()
+      ? [{ name: "Learn & Play", path: "/dashboard/learn-and-play", icon: Gamepad2 }]
+      : []),
     { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
     { name: "Voice Analytics", path: "/dashboard/voice-analytics", icon: AudioLines },
     { name: "Adaptive Engine", path: "/dashboard/adaptive", icon: LayoutDashboard },

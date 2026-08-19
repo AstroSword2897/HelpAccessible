@@ -13,7 +13,10 @@ import { requestContextMiddleware } from "./requestContext";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
-import { VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
+import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { clientErrorMessage } from "./security/clientErrorMessage";
+import { readinessHandler } from "./readiness";
+import { assertCaptchaPolicy } from "./auth";
 
 export { log };
 
@@ -63,23 +66,18 @@ declare module "http" {
   }
 }
 
-/** Default Express JSON limit is 100kb — too small for multi-clip voice enrollment (base64). */
-const JSON_BODY_LIMIT =
-  process.env.JSON_BODY_LIMIT ??
-  `${Math.ceil((VOICE_CLIPS_MAX_TOTAL_BYTES * 4) / 3 / (1024 * 1024)) + 8}mb`;
-
 app.use(requestContextMiddleware);
 
-app.use(
+app.use((req, res, next) => {
   express.json({
-    limit: JSON_BODY_LIMIT,
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
+    limit: jsonBodyLimitForPath(req.path),
+    verify: (reqInner, _res, buf) => {
+      reqInner.rawBody = buf;
     },
-  }),
-);
+  })(req, res, next);
+});
 
-app.use(express.urlencoded({ extended: false, limit: JSON_BODY_LIMIT }));
+app.use(express.urlencoded({ extended: false, limit: urlencodedBodyLimit() }));
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -147,13 +145,14 @@ function redactForLog(value: unknown): unknown {
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
+app.get("/ready", readinessHandler);
 
 (async () => {
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
+    const message = clientErrorMessage(status, err);
 
     console.error("Internal Server Error:", err);
 
@@ -168,6 +167,9 @@ app.get("/health", (_req, res) => {
   app.use((req, res, next) => {
     if (req.path === "/health") {
       return res.json({ status: "ok" });
+    }
+    if (req.path === "/ready") {
+      return readinessHandler(req, res);
     }
     if (req.path.startsWith("/api")) {
       return res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
@@ -191,6 +193,7 @@ app.get("/health", (_req, res) => {
   try {
     assertTransportPolicy();
     assertStoragePolicy();
+    assertCaptchaPolicy();
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
@@ -209,7 +212,8 @@ app.get("/health", (_req, res) => {
       const publicUrl = getAppUrl();
       log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
       log(`public origin ${publicUrl} (TLS at edge / Caddy — open this URL)`);
-      log("Probe GET /health -> application/json");
+      log("Probe GET /health -> application/json (liveness)");
+      log("Probe GET /ready -> application/json (Postgres + optional Redis)");
     },
   );
 

@@ -20,6 +20,9 @@ import type {
   AdaptiveAuditEntry,
   AdaptiveStateSnapshot,
 } from "./adaptive/snapshots";
+import type { InstructionalSafetyDecision } from "./instructional-safety/decision";
+import type { InstructionalSupport } from "./instructional-safety/instructionalSupport";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "./instructional-safety/instructionalSupport";
 import {
   buildSessionsColumns,
   buildTherapistChildLinksColumns,
@@ -225,6 +228,10 @@ export const childProfiles = pgTable(
     communicationBoard: jsonb("communication_board")
       .$type<CommunicationBoardSettings>()
       .default({ icons: {} }),
+    instructionalSupport: jsonb("instructional_support")
+      .$type<InstructionalSupport>()
+      .default(DEFAULT_INSTRUCTIONAL_SUPPORT),
+    instructionalPilotOptIn: boolean("instructional_pilot_opt_in").notNull().default(false),
   },
   (t) => ({
     childProfilesUserIdIdx: index("idx_child_profiles_user_id").on(t.userId),
@@ -740,6 +747,52 @@ export const dataRetentionPolicies = pgTable(
   }),
 );
 
+export const instructionalDecisions = pgTable(
+  "instructional_decisions",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    decision: jsonb("decision").$type<InstructionalSafetyDecision>().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    instructionalDecisionsChildCreatedIdx: index("idx_instructional_decisions_child_created").on(
+      t.childId,
+      t.createdAt,
+    ),
+  }),
+);
+
+export const instructionalReviewQueue = pgTable(
+  "instructional_review_queue",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    kind: text("kind").notNull(),
+    payload: jsonb("payload").$type<Record<string, unknown>>().notNull(),
+    status: text("status").notNull().default("open"),
+    decidedBy: text("decided_by"),
+    decidedAt: timestamp("decided_at", { withTimezone: true, mode: "date" }),
+    note: text("note"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    instructionalReviewQueueChildStatusIdx: index("idx_instructional_review_queue_child_status").on(
+      t.childId,
+      t.status,
+    ),
+  }),
+);
+
+export type InstructionalDecisionDbRow = typeof instructionalDecisions.$inferSelect;
+export type InsertInstructionalDecisionDbRow = typeof instructionalDecisions.$inferInsert;
+export type InstructionalReviewQueueDbRow = typeof instructionalReviewQueue.$inferSelect;
+export type InsertInstructionalReviewQueueDbRow = typeof instructionalReviewQueue.$inferInsert;
+
 export const prompts = pgTable("prompts", {
   id: serial("id").primaryKey(),
   skillCategory: text("skill_category").notNull(),
@@ -1054,6 +1107,13 @@ export const tabletEventTypeSchema = z.enum([
   "regulation_enter_requested",
   "regulation_exit_requested",
   "asl_opened",
+  "break_requested",
+  "stop_requested",
+  "help_requested",
+  "simpler_activity_requested",
+  "different_activity_requested",
+  "repeat_requested",
+  "more_time_requested",
 ]);
 export type TabletEventType = z.infer<typeof tabletEventTypeSchema>;
 

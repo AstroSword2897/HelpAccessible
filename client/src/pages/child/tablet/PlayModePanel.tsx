@@ -4,6 +4,7 @@ import { Gamepad2 } from "lucide-react";
 import type { DomainId } from "@shared/learn-and-play";
 import type { AssessmentDomainScores } from "@shared/schema";
 import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { modePanelMotion } from "./modeMotion";
 
 type Props = {
@@ -13,6 +14,7 @@ type Props = {
   domainScores?: AssessmentDomainScores | null;
   profileComplexity?: number | null;
   onDomainSelect?: (domainId: DomainId) => void;
+  onLearnerSupport?: (action: "break_requested" | "stop_requested") => void;
 };
 
 /**
@@ -26,20 +28,22 @@ export function PlayModePanel({
   domainScores = null,
   profileComplexity = null,
   onDomainSelect,
+  onLearnerSupport,
 }: Props) {
   const [, setLocation] = useLocation();
 
   function handleSelect(domainId: DomainId) {
     onDomainSelect?.(domainId);
-    // Open DomainPlay skill tree (PR3).
-    setLocation(`/play/domain/${domainId}`);
+    if (isLearnAndPlayUiEnabled()) {
+      setLocation(`/play/domain/${domainId}`);
+    }
   }
 
   return (
     <motion.div
       key="games"
       {...modePanelMotion(reduceMotion, "slide")}
-      className="h-full flex items-center justify-center"
+      className="h-full flex items-center justify-center relative"
     >
       {!canStartGames ? (
         <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full border-2 border-amber-200 bg-amber-50/50">
@@ -50,14 +54,34 @@ export function PlayModePanel({
           </p>
         </div>
       ) : (
-        <PlayGalaxyView
-          childId={childId}
-          variant="tablet"
-          showStarJar
-          domainScores={domainScores}
-          profileComplexity={profileComplexity}
-          onSelectDomain={handleSelect}
-        />
+        <>
+          <PlayGalaxyView
+            childId={childId}
+            variant="tablet"
+            showStarJar
+            domainScores={domainScores}
+            profileComplexity={profileComplexity}
+            onSelectDomain={handleSelect}
+          />
+          {onLearnerSupport ? (
+            <div className="absolute bottom-6 right-6 flex gap-3">
+              <button
+                type="button"
+                onClick={() => onLearnerSupport("break_requested")}
+                className="px-4 py-2 rounded-xl bg-sky-100 text-sky-950 font-semibold"
+              >
+                Break
+              </button>
+              <button
+                type="button"
+                onClick={() => onLearnerSupport("stop_requested")}
+                className="px-4 py-2 rounded-xl bg-rose-100 text-rose-950 font-semibold"
+              >
+                Stop
+              </button>
+            </div>
+          ) : null}
+        </>
       )}
     </motion.div>
   );

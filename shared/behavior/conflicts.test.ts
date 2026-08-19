@@ -39,6 +39,11 @@ describe("CONFLICTING_INSIGHT_PAIRS", () => {
       }),
       expect.objectContaining({
         a: "ENGAGEMENT_STEADY",
+        b: "INTERACTION_DATA_GAP",
+        winner: "INTERACTION_DATA_GAP",
+      }),
+      expect.objectContaining({
+        a: "ENGAGEMENT_STEADY",
         b: "ENGAGEMENT_GAP",
         winner: "ENGAGEMENT_GAP",
       }),

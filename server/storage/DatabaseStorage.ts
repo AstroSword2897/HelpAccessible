@@ -8,6 +8,7 @@ import * as adaptive from "./db/adaptive";
 import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
 import * as outbox from "./db/outbox";
+import * as instructionalSafety from "./db/instructionalSafety";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -71,6 +72,12 @@ export class DatabaseStorage implements IStorage {
   listAdaptiveAuditEvents = adaptive.listAdaptiveAuditEvents;
   listAdaptiveHistoryEntries = adaptive.listAdaptiveHistoryEntries;
   createAdaptiveStateTransition = adaptive.createAdaptiveStateTransition;
+  insertInstructionalDecision = instructionalSafety.insertInstructionalDecision;
+  listInstructionalDecisions = instructionalSafety.listInstructionalDecisions;
+  insertInstructionalReviewQueueItem = instructionalSafety.insertInstructionalReviewQueueItem;
+  listInstructionalReviewQueue = instructionalSafety.listInstructionalReviewQueue;
+  getInstructionalReviewQueueItem = instructionalSafety.getInstructionalReviewQueueItem;
+  decideInstructionalReviewQueueItem = instructionalSafety.decideInstructionalReviewQueueItem;
   getLatestSkillAssessment = assessment.getLatestSkillAssessment;
   updateLatestSkillAssessmentAiSummary = assessment.updateLatestSkillAssessmentAiSummary;
   createSkillAssessment = assessment.createSkillAssessment;

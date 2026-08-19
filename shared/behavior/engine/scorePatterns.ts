@@ -59,6 +59,12 @@ export function scorePatterns(
       ...instance,
       engineConfidence,
       instanceKey: pattern.evidence.instanceKey ?? pattern.patternId,
+      severity:
+        pattern.patternId === "INTERACTION_DATA_GAP" || pattern.patternId === "ENGAGEMENT_GAP"
+          ? pattern.severity === "action"
+            ? "watch"
+            : pattern.severity
+          : instance.severity,
     });
   }
 
