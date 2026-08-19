@@ -116,7 +116,7 @@ npx vitest run server/routing.test.ts server/adaptiveEngine.test.ts server/route
   client/src/lib/learn-and-play/featureFlag.test.ts client/src/components/layout/DashboardLayout.nav.test.tsx \
   client/src/pages/learn-and-play/LearnAndPlayUnavailable.test.tsx client/src/pages/child/ChildTablet.functional.test.tsx
 npm run verify:routes
-npm run check:instructional-all
+npm run check:instructional-all   # needs `rg` on PATH (`brew install ripgrep`)
 ```
 
 | Gate | Contract | Functional |

@@ -27,7 +27,9 @@ jobs:
         with:
           node-version: "20"
       - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
       - name: Install Spectral + oasdiff helpers
         run: |
           npm install --no-save @stoplight/spectral-cli@6.15.0 openapi-diff@0.24.1

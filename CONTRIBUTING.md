@@ -68,6 +68,8 @@ Minimum expectations:
 
 Tests should verify expected behavior, not implementation details.
 
+Local instructional-safety and privilege-guard scripts need **ripgrep** (`rg`): `brew install ripgrep` on macOS. CI installs it with `taiki-e/install-action` (not `apt-get update`, which can time out).
+
 ---
 
 ## 5. Review

@@ -63,11 +63,13 @@ jobs:
   privilege-guard:
     name: privilege-guard (ADR-002 / reserved schemas)
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
       - name: Privilege guard (positive)
         run: bash scripts/ci-privilege-guard.sh
       - name: Privilege guard (negative — expect reject unauthorized auth GRANT)
@@ -84,7 +86,9 @@ jobs:
           node-version: "20"
           cache: npm
       - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
       - name: Install dependencies
         run: npm ci
       - name: Instructional-safety invariants
@@ -97,7 +101,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Install ripgrep
-        run: sudo apt-get update && sudo apt-get install -y ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
       - name: Ban new mockSnapshotsForChild imports (allowlist)
         run: bash scripts/ci-no-lap-mock-imports.sh
 
