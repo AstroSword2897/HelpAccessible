@@ -2,6 +2,8 @@ import { z } from "zod";
 import type { BehaviorPatternId } from "./patternTaxonomy";
 import { interventionIdSchema, type InterventionId, INTERVENTION_CATALOG } from "./interventionCatalog";
 import type { DetectedPattern } from "./patternTaxonomy";
+import { defaultInstructionalSafetyFlags, evaluate } from "@shared/instructional-safety/evaluate";
+import { INTERVENTION_STRATEGY_MAP } from "@shared/instructional-safety/strategyMaps";
 
 export const interventionRuleSchema = z.object({
   interventionId: interventionIdSchema,
@@ -129,14 +131,8 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
       blockedWhenPatterns: [],
     },
   ],
-  ENGAGEMENT_GAP: [
-    {
-      interventionId: "PRACTICE_COMMUNICATION_PHRASES",
-      basePriority: 75,
-      cooldownHours: 12,
-      contraindications: [],
-    },
-  ],
+  ENGAGEMENT_GAP: [],
+  INTERACTION_DATA_GAP: [],
   ENGAGEMENT_STEADY: [
     {
       interventionId: "CELEBRATE_STEADY_COMMUNICATION",
@@ -177,6 +173,13 @@ export const rankedInterventionSchema = z.object({
   href: z.string(),
   triggeredByPatterns: z.array(z.string()),
   trace: z.array(recommendationTraceStepSchema),
+  strategyId: z.string().nullable().optional(),
+  evidenceTier: z.string().optional(),
+  reviewState: z.string().optional(),
+  eligible: z.boolean().optional(),
+  applied: z.literal(false).optional(),
+  requiresHumanReview: z.boolean().optional(),
+  reason: z.string().optional(),
 });
 
 export const suppressionEntrySchema = z.object({
@@ -344,6 +347,21 @@ export function evaluateInterventionRecommendations(input: {
 
     const catalog = INTERVENTION_CATALOG[candidate.interventionId];
     selectedIds.add(candidate.interventionId);
+    const strategyId = INTERVENTION_STRATEGY_MAP[candidate.interventionId];
+    const decision = evaluate(
+      {
+        source: "behavior_intervention",
+        actionId: candidate.interventionId,
+        strategyId: strategyId ?? undefined,
+        payload: { interventionId: candidate.interventionId },
+      },
+      {
+        childId: 0,
+        flags: defaultInstructionalSafetyFlags(),
+        choiceLimitCap: 4,
+        learnerOptIn: false,
+      },
+    );
     recommendations.push({
       interventionId: candidate.interventionId,
       rank: recommendations.length + 1,
@@ -353,6 +371,13 @@ export function evaluateInterventionRecommendations(input: {
       href: catalog.href,
       triggeredByPatterns: Array.from(candidate.triggeredByPatterns),
       trace: candidate.trace,
+      strategyId: decision.strategyId,
+      evidenceTier: decision.evidenceTier,
+      reviewState: decision.reviewState,
+      eligible: decision.eligible,
+      applied: false,
+      requiresHumanReview: true,
+      reason: decision.reason,
     });
   }
 

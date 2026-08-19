@@ -159,7 +159,7 @@ describe("evaluateInterventionRecommendations dedup merge", () => {
 describe("evaluateInterventionRecommendations cooldown", () => {
   it("suppresses interventions still within cooldown", () => {
     const { recommendations, suppressed } = evaluateInterventionRecommendations({
-      patterns: [pattern("ENGAGEMENT_GAP")],
+      patterns: [pattern("INTERACTION_DATA_GAP")],
       context: {
         now: NOW,
         lastCompletedAtByIntervention: {
@@ -167,13 +167,7 @@ describe("evaluateInterventionRecommendations cooldown", () => {
         },
       },
     });
-    expect(recommendations.some((r) => r.interventionId === "PRACTICE_COMMUNICATION_PHRASES")).toBe(
-      false,
-    );
-    expect(
-      suppressed.some(
-        (s) => s.interventionId === "PRACTICE_COMMUNICATION_PHRASES" && s.reason === "cooldown",
-      ),
-    ).toBe(true);
+    expect(recommendations).toEqual([]);
+    expect(suppressed).toEqual([]);
   });
 });

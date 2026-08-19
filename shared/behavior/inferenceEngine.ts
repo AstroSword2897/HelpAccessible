@@ -151,7 +151,7 @@ const ruleR2: InferenceRule = {
 /** R3 — engagement gap */
 const ruleR3: InferenceRule = {
   id: "R3",
-  enabled: true,
+  enabled: false,
   when: (ctx) => {
     const gap = findInsight(ctx, "ENGAGEMENT_GAP");
     return gap != null && gap.evidence.nearMissLookback !== true;

@@ -32,9 +32,15 @@ export const CONFLICTING_INSIGHT_PAIRS: ConflictPair[] = [
   },
   {
     a: "ENGAGEMENT_STEADY",
+    b: "INTERACTION_DATA_GAP",
+    winner: "INTERACTION_DATA_GAP",
+    rationale: "Missing overlap between ABC logs and tablet taps is a data-quality signal, not an engagement practice.",
+  },
+  {
+    a: "ENGAGEMENT_STEADY",
     b: "ENGAGEMENT_GAP",
     winner: "ENGAGEMENT_GAP",
-    rationale: "Missing communication during logged ABC episodes is more actionable than steady average.",
+    rationale: "Legacy alias: missing overlap is a data-quality signal, not an engagement practice.",
   },
 ];
 

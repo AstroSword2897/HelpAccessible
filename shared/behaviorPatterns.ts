@@ -10,7 +10,7 @@ import { normalizeLabel, displayLabel, toMs } from "./behavior/normalize";
 export const behaviorPatternInsightSchema = z.object({
   id: behaviorPatternIdSchema,
   patternId: behaviorPatternIdSchema,
-  category: z.enum(["trigger_loop", "severity_trend", "regulation", "engagement", "context"]),
+  category: z.enum(["trigger_loop", "severity_trend", "regulation", "engagement", "context", "data_quality"]),
   title: z.string(),
   summary: z.string(),
   severity: z.enum(["info", "watch", "action"]),
@@ -126,7 +126,8 @@ function legacyInsightsFromPatterns(
     HIGH_CONTEXT_TAG_LOAD: "context",
     LOW_RECOVERY_RATE: "regulation",
     HIGH_PROMPT_DEPENDENCY: "engagement",
-    ENGAGEMENT_GAP: "engagement",
+    ENGAGEMENT_GAP: "data_quality",
+    INTERACTION_DATA_GAP: "data_quality",
     ENGAGEMENT_STEADY: "engagement",
     REGULATION_REQUESTS_FREQUENT: "regulation",
   };

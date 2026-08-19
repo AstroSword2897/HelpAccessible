@@ -370,10 +370,10 @@ describe("journey functionHypothesis attention", () => {
 });
 
 describe("journey functionHypothesis engagement unknown", () => {
-  it("returns unknown for ENGAGEMENT_GAP via engagement_or_recovery_unknown rule", () => {
+  it("returns unknown for INTERACTION_DATA_GAP because it is not a function hypothesis", () => {
     const result = deriveFunctionHypothesis(
       {
-        patternId: "ENGAGEMENT_GAP",
+        patternId: "INTERACTION_DATA_GAP",
         severity: "watch",
         confidence: 0.7,
         title: "t",
@@ -384,6 +384,6 @@ describe("journey functionHypothesis engagement unknown", () => {
       DEFAULT_ANALYTICS_CONFIG,
     );
     expect(result.hypothesis).toBe("unknown");
-    expect(result.ruleId).toBe("engagement_or_recovery_unknown");
+    expect(result.ruleId).toBe(null);
   });
 });

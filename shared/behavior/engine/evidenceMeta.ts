@@ -14,7 +14,8 @@ export const PATTERN_EVIDENCE_META: Record<
   HIGH_CONTEXT_TAG_LOAD: { citationKey: "sensory_assessment", evidenceLevel: "emerging" },
   LOW_RECOVERY_RATE: { citationKey: "recovery_regulation", evidenceLevel: "moderate" },
   HIGH_PROMPT_DEPENDENCY: { citationKey: "prompt_fading", evidenceLevel: "moderate" },
-  ENGAGEMENT_GAP: { citationKey: "mand_training", evidenceLevel: "moderate" },
+  ENGAGEMENT_GAP: { citationKey: "data_quality_mismatch", evidenceLevel: "emerging" },
+  INTERACTION_DATA_GAP: { citationKey: "data_quality_mismatch", evidenceLevel: "emerging" },
   ENGAGEMENT_STEADY: { citationKey: "reinforcement_differential", evidenceLevel: "moderate" },
   REGULATION_REQUESTS_FREQUENT: { citationKey: "self_regulation", evidenceLevel: "moderate" },
 };

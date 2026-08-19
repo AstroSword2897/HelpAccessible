@@ -77,7 +77,7 @@ describe("scorePatterns", () => {
 
   it("applies neglect_cap without boost when recommended ≥3× with 0 completions", () => {
     const { scored, outcomeImpacts } = scorePatterns(
-      [pattern("ENGAGEMENT_GAP", { confidence: 0.9 })],
+      [pattern("INTERACTION_DATA_GAP", { confidence: 0.9 })],
       {
         recommendationCountsSince28d: { START_SHORT_LEARN_LESSON: 3 },
         completionCountsSince28d: {},

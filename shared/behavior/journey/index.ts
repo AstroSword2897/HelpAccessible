@@ -23,12 +23,17 @@ export type BuildLearnerJourneyInput = {
   config?: Parameters<typeof mergeAnalyticsConfig>[0];
   alreadyAchievedMilestones?: Set<string>;
   inferencePhase4b?: boolean;
+  autoProgression?: boolean;
+  generalizationApproved?: boolean;
 };
 
 export function buildLearnerJourneyResult(input: BuildLearnerJourneyInput): LearnerJourneyResult {
   const now = input.now ?? new Date();
   const config = mergeAnalyticsConfig({ windowDays: input.windowDays ?? 28, ...input.config });
-  const skillStateMap = computeSkillStateMap(input.targets, input.sessions, now);
+  const skillStateMap = computeSkillStateMap(input.targets, input.sessions, now, {
+    autoProgression: input.autoProgression ?? false,
+    generalizationApproved: input.generalizationApproved ?? false,
+  });
 
   const analysis = analyzeChild({
     childId: input.childId,
@@ -55,6 +60,7 @@ export function buildLearnerJourneyResult(input: BuildLearnerJourneyInput): Lear
     learnerProfile: input.learnerProfile,
     gates,
     config,
+    sessions: input.sessions,
   });
 
   return {

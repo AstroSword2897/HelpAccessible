@@ -1,4 +1,4 @@
-// Evidence: mand_training — see docs/behavior-evidence-map.md
+// Evidence: data_quality_mismatch — see docs/behavior-evidence-map.md
 import type { AnalyticsConfig } from "../../analytics/config";
 import type { PatternDetectionMetrics } from "../../patternDetection";
 import { detectedPatternSchema } from "../../patternTaxonomy";
@@ -10,15 +10,13 @@ export function matchEngagementGap(metrics: PatternDetectionMetrics, _config: An
   if (metrics.abcEventCount >= 3 && metrics.tabletEngagement.communicationTaps === 0) {
     const nearMiss = metrics.nearMissCommunicationTaps > 0;
     return detectedPatternSchema.parse({
-      patternId: "ENGAGEMENT_GAP",
-      severity: "watch",
+      patternId: "INTERACTION_DATA_GAP",
+      severity: "info",
       confidence: nearMiss ? 0.375 : 0.75,
-      title: nearMiss
-        ? "ABC logged without recent tablet communication"
-        : "ABC logged without tablet communication",
+      title: "Tablet and ABC logs do not overlap in this window",
       summary: nearMiss
-        ? "Behavior entries were logged but no communication taps in this window; older taps exist outside the window."
-        : "Behavior entries were logged but no tablet communication taps were recorded in this window.",
+        ? "Behavior logs and tablet taps do not overlap in this window. Older taps exist outside the window. Check whether the learner used speech, paper, or another device."
+        : "Behavior logs and tablet taps do not overlap in this window. Check whether the learner used speech, paper, or another device.",
       evidence: {
         count: metrics.abcEventCount,
         threshold: 3,
@@ -31,7 +29,7 @@ export function matchEngagementGap(metrics: PatternDetectionMetrics, _config: An
 }
 
 export const engagementGapMatcher: PatternMatcher = {
-  id: "ENGAGEMENT_GAP",
+  id: "INTERACTION_DATA_GAP",
   kind: "threshold",
   match: (metrics, config) => matchEngagementGap(metrics, config),
   fixture: () => ({

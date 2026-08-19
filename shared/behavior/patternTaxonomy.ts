@@ -10,6 +10,7 @@ export const behaviorPatternIdSchema = z.enum([
   "LOW_RECOVERY_RATE",
   "HIGH_PROMPT_DEPENDENCY",
   "ENGAGEMENT_GAP",
+  "INTERACTION_DATA_GAP",
   "ENGAGEMENT_STEADY",
   "REGULATION_REQUESTS_FREQUENT",
 ]);
@@ -54,7 +55,7 @@ export type DetectedPattern = z.infer<typeof detectedPatternSchema>;
 
 export const PATTERN_TAXONOMY_META: Record<
   BehaviorPatternId,
-  { category: "trigger" | "severity" | "regulation" | "engagement" | "learning"; label: string }
+  { category: "trigger" | "severity" | "regulation" | "engagement" | "learning" | "data_quality"; label: string }
 > = {
   A_B_HIGH_CORRELATION: { category: "trigger", label: "Recurring antecedent → behavior correlation" },
   A_B_HIGH_CORRELATION_ESCALATING: {
@@ -66,7 +67,8 @@ export const PATTERN_TAXONOMY_META: Record<
   HIGH_CONTEXT_TAG_LOAD: { category: "trigger", label: "Context tag linked to intensity" },
   LOW_RECOVERY_RATE: { category: "regulation", label: "Slow return to communication after intensity" },
   HIGH_PROMPT_DEPENDENCY: { category: "learning", label: "Lessons started more than completed" },
-  ENGAGEMENT_GAP: { category: "engagement", label: "ABC logged without tablet communication" },
+  ENGAGEMENT_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
+  INTERACTION_DATA_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
   ENGAGEMENT_STEADY: { category: "engagement", label: "Steady tablet communication" },
   REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Frequent regulation mode use" },
 };

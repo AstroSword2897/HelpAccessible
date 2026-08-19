@@ -196,27 +196,9 @@ describe("inference R2", () => {
 });
 
 describe("inference R3", () => {
-  it("fires on ENGAGEMENT_GAP without nearMissLookback", () => {
+  it("is disabled so missing tablet overlap is not inferred as a communication gap", () => {
     const r3 = INFERENCE_RULES.find((r) => r.id === "R3")!;
-    const ctx = {
-      insights: [
-        {
-          patternId: "ENGAGEMENT_GAP" as const,
-          severity: "watch" as const,
-          confidence: 0.75,
-          title: "gap",
-          summary: "gap",
-          evidence: { windowDays: 28, count: 4, nearMissLookback: false },
-        },
-      ],
-      metrics: {} as ReturnType<typeof computePatternMetrics>,
-      config: DEFAULT_ANALYTICS_CONFIG,
-      learnerProfile: null,
-      skillState: new Map(),
-    };
-    expect(r3.when(ctx)).toBe(true);
-    expect(r3.build(ctx).ruleId).toBe("R3");
-    expect(r3.build(ctx).summary).toMatch(/without tablet communication/i);
+    expect(r3.enabled).toBe(false);
   });
 
   it("does not fire when nearMissLookback is true", () => {

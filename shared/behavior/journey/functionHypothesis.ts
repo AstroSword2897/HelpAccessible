@@ -31,7 +31,7 @@ export const FUNCTION_HYPOTHESIS_RULES: FunctionHypothesisRule[] = [
   },
   {
     id: "engagement_or_recovery_unknown",
-    when: (p) => p.patternId === "ENGAGEMENT_GAP" || p.patternId === "LOW_RECOVERY_RATE",
+    when: (p) => p.patternId === "LOW_RECOVERY_RATE",
     result: "unknown",
   },
 ];
