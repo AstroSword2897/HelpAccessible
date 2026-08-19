@@ -1,8 +1,10 @@
-# AuXel – Architecture & Spectrum-Wide Display
+# AuXel – Architecture & Spectrum-Wide DisplAy
 
 This document describes the intended application architecture and how the app is designed to support **people all over the autism spectrum**—different support levels, sensory needs, and communication abilities.
 
-**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with an optional Coqui XTTS voice microservice. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, and a read-only therapist view.
+**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with an optional Coqui XTTS voice microservice. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, and a **partial** therapist view (linked therapists are 403 on most caregiver child-scoped APIs — see Phase 4 access rules).
+
+**Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
 
 ## Table of contents
 
@@ -22,19 +24,20 @@ This document describes the intended application architecture and how the app is
 | **Voice cloning (XTTS)** | Caregiver Configuration → consent → multi-clip enrollment wizard → Coqui XTTS latents on the voice microservice; tablet Speak uses **server** TTS when enrolled (`enrollmentId`), else **browser** Web Speech, with browser fallback if the service is down. |
 | **Pronunciation** | Layered prepare pipeline (normalize → Postgres exceptions → G2P → TTS). Server prepares on speak/stream; tablet may show Yes/Fix feedback; Configuration hosts overrides CRUD. |
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
-| **Task/Activity Interface** | Child Tablet → **Learn** (prompts) and **Play** (game); driven by skill assessment complexity and domain focus. |
-| **Token/Reward Visualization** | Not yet implemented; planned for Reward UI and Reward Module. |
-| **Manual Routine Builder** | Not yet implemented; planned for Routine UI and Task Module. |
+| **Task/Activity Interface** | Child Tablet → **Learn** (`LearnModePanel`, instructional learn-ladder candidates) and **Play** (galaxy from **skill-assessment** scores). Distinct from the Learn & Play skill-tree product (`/play/*`, `/dashboard/learn-and-play`), which is **off in production** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`. |
+| **Token/Reward Visualization** | Not implemented as a durable module; Learn & Play star economy is localStorage + in-memory trials when the flag is on. |
+| **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
 | **Communication Module** | Session logs + `tablet_events` for communication events; API and storage for child profile, prompts, and per-child board-pack settings (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). |
 | **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
-| **Reward System Module** | Planned; no DB tables yet. |
-| **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability. |
-| **Data Layer** | PostgreSQL (or in-memory fallback); ~34 tables including `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** (multi-clip average → `enrollmentId`) on voice-service disk cache. |
+| **Reward System Module** | Still no dedicated reward tables. |
+| **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` (always `applied: false`) then `commit` (only writer of `instructional_decisions`). Talk cannot be hidden; choice floor; registry rows are `draft` until dual reviewers. CI: `npm run check:instructional-all`. ADR 004. |
+| **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability (“why this changed”); instructional review-queue card on Overview. |
+| **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); ~40 tables including `child_profiles` (+ `instructional_support` JSONB), `session_logs`, `tablet_events`, `behavior_events`, `care_plan_items`, `crisis_*`, `adaptive_*`, `instructional_decisions`, `instructional_review_queue`, `therapist_*`, `outbox_events`, `pronunciation_overrides`, `voice_*`, `data_retention_policies`. Optional **object-store reference sample** (≤1 per child); XTTS **enrollment latents** on voice-service disk. Retention worker is **dry-run only**. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **ML platform (offline scaffold)** | Reserved `mlplatform` schema now holds event/feature/metadata tables (migrations `036`–`038`); optional Python package under [`mlplatform/`](mlplatform/) can consume `auxel:events` manually. Not wired into the Node runtime. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md) and [ADR 001](docs/adr/001-mlplatform-schema-objects.md). |
-| **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
-| **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current` (flags `ADAPTIVE_STORAGE_V2_WRITE` / `ADAPTIVE_STORAGE_V2`); `applyAdaptiveEvent` uses atomic `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`; Memory per-child queue). Unique `eventId` on audits (idempotent retries). Read model only pairs audit when `sequenceNumber` matches the latest snapshot. |
-| **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. |
+| **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge. **`GET /health`** = liveness (no I/O). **`GET /ready`** = Postgres (if `DATABASE_URL`) + Redis PING (if `REDIS_URL`). Alertmanager default receiver is `ops-webhook` → placeholder `http://127.0.0.1:9097/alert-sink` (does not page a human until replaced). ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
+| **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current`; `applyAdaptiveEvent` → instructional `commit` then `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`). State uses `presentationPacePreset` / `sessionLoadScore` (legacy `cognitiveProcessingSpeed` is compat-only). Unique `eventId` on audits. Read model pairs audit only when `sequenceNumber` matches. |
+| **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner + instructional review queue), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation + complexity→pace/choices disclosure), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. Learn & Play nav **hidden in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set. |
 
 > **Note:** The mapping above is the product-facing sketch. The **as-built** system is layered L0–L8 and documented in [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd). The **Component Registry** below is the authoritative, module-by-module breakdown.
 
@@ -51,13 +54,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Child Experience
 
 #### Component: Child Tablet
-- **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (lesson prompts), and Play (recognition game) modes; the primary producer of the tablet/session event stream.
-- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, and the adaptive UI contract.
+- **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (`LearnModePanel`: assessment prompts + instructional learn-ladder candidates), and Play (`PlayModePanel`: recognition game from **skill-assessment** scores) modes; the primary producer of the tablet/session event stream. Distinct from the Learn & Play skill-tree product below.
+- **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, the adaptive UI contract, and instructional-safety decisions (Talk must remain available).
 - **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
 - **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, and the file-local `TabButton` sub-component.
-- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage.
-- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
-- **Files:** `client/src/pages/child/ChildTablet.tsx`
+- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage.
+- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
+- **Files:** `client/src/pages/child/ChildTablet.tsx`, `client/src/pages/child/tablet/LearnModePanel.tsx`, `client/src/pages/child/tablet/PlayModePanel.tsx`
 
 #### Component: Communication Intent Model (Learn/Play)
 - **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and shared board settings types (not the Talk tile packs).
@@ -110,21 +113,21 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Caregiver Dashboard
 
 #### Component: Dashboard Shell
-- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link).
-- **Inputs:** `children` prop (page body); auth/DEV flags for conditional nav.
+- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link). Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
+- **Inputs:** `children` prop (page body); auth/DEV flags for conditional nav; Learn & Play UI flag.
 - **Outputs:** Navigation chrome wrapping every `/dashboard/*` page.
-- **Owns:** Nav link set, sidebar/mobile menu behavior.
-- **Does not own:** Page content, auth guarding (delegated to `ProtectedRoute`).
-- **Dependencies:** Wouter routing, `AppLogo`.
+- **Owns:** Nav link set, sidebar/mobile menu behavior, Learn & Play link gating.
+- **Does not own:** Page content, auth guarding (delegated to `ProtectedRoute`), Learn & Play scoring.
+- **Dependencies:** Wouter routing, `AppLogo`, `client/src/lib/learn-and-play/featureFlag.ts`.
 - **Files:** `client/src/components/layout/DashboardLayout.tsx`
 
 #### Component: Overview Page
-- **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, and behavior recommendations with "Add to care plan"/"Done"/"Do this" actions.
-- **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state.
-- **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner.
+- **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, behavior recommendations with "Add to care plan"/"Done"/"Do this" actions, and an **instructional review-queue** card for human-gated apply rows.
+- **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state, instructional review queue.
+- **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner; review-queue display.
 - **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
-- **Does not own:** Recommendation ranking, crisis detection, durable analytics aggregates.
-- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `CrisisBanner`, Recharts.
+- **Does not own:** Recommendation ranking, crisis detection, instructional `commit`, durable analytics aggregates.
+- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `use-instructional-safety`, `CrisisBanner`, Recharts.
 - **Files:** `client/src/pages/dashboard/Overview.tsx`
 - **Chart behavior:** The 7-day Communication Frequency chart prefers SQL daily aggregates (`useSessionLogDailyCounts`). If aggregates are unavailable it falls back to bucketing the expanded 7-day log page (`limit: 200`, `since` = start of window) — not the default 50-row newest-only list. (Historical bug fixed in `a4c2d04`.)
 
@@ -138,21 +141,21 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/AbcLog.tsx`
 
 #### Component: Configuration Page
-- **Purpose:** Child-profile editor — theme, complexity, interface type, sensory prefs, communication **board-pack** enablement, voice consent/enrollment (wizard), TTS mode/tone, pronunciation overrides, and inline assessment editing with adaptive-engine preview.
-- **Inputs:** Active child profile, latest assessment, adaptive state, voice-service health.
+- **Purpose:** Child-profile editor — theme, complexity, interface type, sensory prefs, communication **board-pack** enablement, voice consent/enrollment (wizard), TTS mode/tone, pronunciation overrides, **instructional-support** fields (wait time, prompt fade, modalities to avoid) plus **pilot opt-in**, complexity→pace/choices disclosure, and inline assessment editing with adaptive-engine preview.
+- **Inputs:** Active child profile (incl. `instructionalSupport` JSONB / `instructionalPilotOptIn`), latest assessment, adaptive state, voice-service health.
 - **Outputs:** Profile updates, multi-clip voice enroll / sample delete, assessment submission, pronunciation override CRUD, voice-service warmup kick.
-- **Owns:** Form state, enroll-wizard open/close, consent checkbox flow.
-- **Does not own:** Adaptive computation, TTS synthesis, XTTS latent storage, MediaRecorder internals (wizard owns recording).
-- **Dependencies:** `use-child-profile`, `use-adaptive-state`, `use-voice-sample-delete`, `use-skill-assessment`, `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `@shared/communicationBoard`, `@shared/communicationBoards`.
+- **Owns:** Form state, enroll-wizard open/close, consent checkbox flow, instructional-support form fields.
+- **Does not own:** Adaptive computation, instructional `evaluate`/`commit`, TTS synthesis, XTTS latent storage, MediaRecorder internals (wizard owns recording).
+- **Dependencies:** `use-child-profile`, `use-adaptive-state`, `use-voice-sample-delete`, `use-skill-assessment`, `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `@shared/communicationBoard`, `@shared/communicationBoards`, `@shared/instructional-safety/instructionalSupport`.
 - **Files:** `client/src/pages/dashboard/Configuration.tsx`
 
 #### Component: Adaptive Explainability Page
-- **Purpose:** Transparency view into the adaptive engine — current landscape, cognitive load, UI contract, deterministic policy trace, and recent event history.
+- **Purpose:** Transparency view into the adaptive engine — current landscape, **session load** (`sessionLoadScore`), choice count, UI contract, deterministic policy trace, recent event history, and **committed instructional decisions** (not raw vectors). Does not name cognitive constructs (`presentationPacePreset` is the pace field; CI bans construct names).
 - **Inputs:** Active `childId`.
-- **Outputs:** Read-only metric cards, contract grid, policy trace, event history list.
+- **Outputs:** Read-only metric cards, contract grid, policy trace, event history list, instructional-decision list.
 - **Owns:** Local `MetricCard`/`InfoRow` sub-components.
-- **Does not own:** Adaptive state derivation (read-only).
-- **Dependencies:** `use-adaptive-state` (state + history), `use-active-child`.
+- **Does not own:** Adaptive state derivation, instructional `commit` (read-only).
+- **Dependencies:** `use-adaptive-state` (state + history), `use-instructional-safety`, `use-active-child`.
 - **Files:** `client/src/pages/dashboard/AdaptiveExplainability.tsx`
 
 #### Component: Diagnose Page
@@ -235,6 +238,15 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Crisis detection, delivery, event storage.
 - **Dependencies:** `use-crisis-events` (polling + transitions), `@shared/behavior/crisisDeliveryCopy`.
 - **Files:** `client/src/components/CrisisBanner.tsx`
+
+#### Component: Learn & Play UI (skill-tree product)
+- **Purpose:** Optional second product surface — caregiver Learn & Play dashboard, child `/play/*` galaxy, routine editor/runtime, and “why this” disclosure. **Off in production** unless `ENABLE_LEARN_AND_PLAY=1` (API) and `VITE_ENABLE_LEARN_AND_PLAY=true` (UI). Mock CCF snapshots (`mockSnapshotsForChild`) are **test-only**; app/server imports fail `check:lap-mock-imports`. Not a durable reward/routine module.
+- **Inputs:** Feature flags; child id; Learn & Play taxonomy/scoring from `shared/learn-and-play/` (empty L1 defaults when no real snapshots).
+- **Outputs:** Skill-tree / activity / routine UI; API 404 `{ code: "FEATURE_DISABLED" }` when the server flag is off.
+- **Owns:** Feature-gated routes and localStorage star economy when enabled.
+- **Does not own:** Tablet Learn/Play (`LearnModePanel` / `PlayModePanel`), instructional `commit`, Postgres skill-tree persistence.
+- **Dependencies:** `isLearnAndPlayUiEnabled`, `WhyThisDrawer`, `recommendationDisclosure`, `registerLearnAndPlayRoutes`.
+- **Files:** `client/src/pages/learn-and-play/*`, `client/src/pages/dashboard/CaregiverLearnPlay.tsx`, `client/src/components/learn-and-play/WhyThisDrawer.tsx`, `client/src/lib/recommendationDisclosure.ts`, `server/routes/registerLearnAndPlayRoutes.ts`
 
 ---
 
@@ -320,38 +332,38 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** TanStack Query hooks that bind React UI to the typed API — reads, mutations, query-key invalidation, polling, and offline queueing.
 - **Inputs:** `childId`, request params, mutation payloads.
 - **Outputs:** Query/mutation results keyed per resource (see table below).
-- **Owns:** Query keys, cache invalidation, optimistic updates (profile), 60s crisis polling, 2s tablet-event flush queue, active-child localStorage tracking.
+- **Owns:** Query keys, cache invalidation, optimistic updates (profile), 60s crisis polling, 2s tablet-event flush queue, active-child localStorage tracking, instructional decision/review-queue queries.
 - **Does not own:** Server business logic, API contract definitions.
 - **Dependencies:** `@shared/routes`, `apiFetch`/`queryClient`, `localStorage`.
-- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-email-inbox.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
+- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-email-inbox.ts`, `use-instructional-safety.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
 
 ---
 
 ### L2 · API Gateway — Express
 
 #### Component: Route Registrar (Core API)
-- **Purpose:** Orchestrates registration of all core HTTP handlers — auth, children, session logs, tablet/behavior events, patterns, recommendations, care plan, prompts, assessment, voice, adaptive, email/webhooks — with auth + ownership checks. Handlers live in domain registrars under `server/routes/`; `server/routes.ts` is the thin orchestrator.
+- **Purpose:** Orchestrates registration of all core HTTP handlers — auth, children, session logs, tablet/behavior events, patterns, recommendations, care plan, prompts, assessment, voice, adaptive, email/webhooks, **Learn & Play** (feature-gated), **instructional safety** — with auth + ownership checks. Handlers live in domain registrars under `server/routes/`; `server/routes.ts` is the thin orchestrator. Also registers **`GET /health`** (liveness, no I/O) and **`GET /ready`** (Postgres if `DATABASE_URL`, Redis PING if `REDIS_URL`).
 - **Inputs:** HTTP requests (validated via `@shared/routes` Zod contracts).
-- **Outputs:** JSON responses; side effects into storage, adaptive engine, and crisis evaluation on ingest.
-- **Owns:** Request routing composition, shared `sessionMiddleware` + `/api` rate limit, `/health`, `/api` JSON-404 fallback, wiring order of domain registrars + Phase 4.
-- **Does not own:** Business computation (delegated to services), contract definitions, board-pack data (registry), XTTS model.
-- **Dependencies:** `@shared/routes`, `@shared/communicationBoards` (ingest validation), `storage`, `auth`, `security/*`, `adaptiveEngine`, `behaviorPhase3`, `crisisEngine`, `registerPhase4Routes`, `voiceTtsProxy`, `voiceSamples`, `voiceTelemetry`, `pronunciation/*`, mail modules.
-- **Files:** `server/routes.ts` (orchestrator); `server/routes/httpContext.ts`; `server/routes/register{Auth,ChildProfile,Voice,Adaptive,SessionTablet,Behavior,Assessment,Mail}Routes.ts`; `server/registerPhase4Routes.ts` (therapist + crisis, incl. `POST /api/crisis/child-signal`)
+- **Outputs:** JSON responses; side effects into storage, adaptive engine, instructional `commit`, and crisis evaluation on ingest.
+- **Owns:** Request routing composition, shared `sessionMiddleware` + `/api` rate limit, `/health` + `/ready`, `/api` JSON-404 fallback, wiring order of domain registrars + Phase 4.
+- **Does not own:** Business computation (delegated to services), contract definitions, board-pack data (registry), XTTS model, readiness SQL (delegated to `readinessHandler`).
+- **Dependencies:** `@shared/routes`, `@shared/communicationBoards` (ingest validation), `storage`, `auth`, `security/*`, `adaptiveEngine`, `behaviorPhase3`, `crisisEngine`, `registerPhase4Routes`, `registerLearnAndPlayRoutes`, `registerInstructionalSafetyRoutes`, `voiceTtsProxy`, `voiceSamples`, `voiceTelemetry`, `pronunciation/*`, mail modules, `readiness`.
+- **Files:** `server/routes.ts` (orchestrator); `server/routes/httpContext.ts`; `server/readiness.ts`; `server/routes/register{Auth,ChildProfile,Voice,Adaptive,SessionTablet,Behavior,Assessment,Mail,LearnAndPlay,InstructionalSafety}Routes.ts`; `server/registerPhase4Routes.ts` (therapist + crisis, incl. `POST /api/crisis/child-signal`)
 
 #### Component: Server Bootstrap
-- **Purpose:** Constructs the Express app + HTTP server, wires Helmet + JSON body capture + request logging, registers routes/static/Vite, and starts crons (session cleanup, 6-hour crisis sweep, failed-email retry, outbox relay).
+- **Purpose:** Constructs the Express app + HTTP server, wires Helmet + JSON body capture + request logging, registers routes/static/Vite, and starts crons (session cleanup, 6-hour crisis sweep, failed-email retry, outbox relay). Production **exits** without `https://` `PUBLIC_APP_URL`, `DATABASE_URL` (`assertStoragePolicy`), and `RECAPTCHA_SECRET_KEY`.
 - **Inputs:** Env config, `NODE_ENV`, `PORT`, optional `JSON_BODY_LIMIT`, `REDIS_URL`, `VOICE_TTS_SERVICE_URL`.
-- **Outputs:** Running HTTP server (prod bind `127.0.0.1` by default); startup diagnostics (Database, Mailgun, Redis/event bus, outbox schema presence, Voice TTS URL, Object store, Observability, Transport, `PUBLIC_APP_URL`); scheduled crons + outbox relay handle. Production boot fails without `https://` `PUBLIC_APP_URL` / Secure cookies.
-- **Owns:** Middleware order, raised JSON/urlencoded body limit sized for multi-clip voice enrollment (base64), cron scheduling guard (`__auxelCronsStarted`).
+- **Outputs:** Running HTTP server (prod bind `127.0.0.1` by default); startup diagnostics (Database, Mailgun, Redis/event bus, outbox schema presence, Voice TTS URL, Object store, Observability, Transport, `PUBLIC_APP_URL`); scheduled crons + outbox relay handle.
+- **Owns:** Middleware order, path-aware JSON body limit (100kb default; raised only on `/api/communication/voice-enroll` and `/api/communication/voice-sample`), sanitized 5xx bodies (`clientErrorMessage` → `"Internal Server Error"`), cron scheduling guard (`__auxelCronsStarted`).
 - **Does not own:** Route handlers, storage, relay publish logic (delegated to `outboxRelay`).
-- **Dependencies:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts`, `events/outboxRelay`, `startupDiagnostics`, `@shared/routes` (`VOICE_CLIPS_MAX_TOTAL_BYTES`).
+- **Dependencies:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts`, `events/outboxRelay`, `startupDiagnostics`, `security/jsonBodyLimit`, `security/clientErrorMessage`.
 - **Files:** `server/index.ts`, `server/log.ts`, `server/startupDiagnostics.ts`
 
 #### Component: Static / Vite Serving
 - **Purpose:** Serves the built SPA in production and the Vite dev middleware (HMR) in development.
 - **Inputs:** Express app, HTTP server.
 - **Outputs:** Static asset + SPA fallback handling.
-- **Owns:** SPA fallback registration (after `/api` + `/health`).
+- **Owns:** SPA fallback registration (after `/api` + `/health` + `/ready`).
 - **Does not own:** API routing.
 - **Dependencies:** Express, Vite.
 - **Files:** `server/static.ts`, `server/vite.ts`
@@ -397,14 +409,23 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/journeyEngine.ts`
 
 #### Component: Adaptive Engine (server adapter)
-- **Purpose:** Loads/persists adaptive snapshots and applies events by replaying through the shared adaptive reducer/policy/landscape/uiContract chain.
-- **Inputs:** `storage`, `childId`, `AdaptiveEventEnvelope`.
-- **Outputs:** `getAdaptiveReadModel`, `applyAdaptiveEvent` (state + UI contract + audit).
-- **Owns:** Read-model assembly (only trusts an audit when its `sequenceNumber` matches the latest snapshot; otherwise recomputes `uiContract` from state); apply path that delegates sequence allocation + dual insert to `storage.createAdaptiveStateTransition`.
-- **Does not own:** Reducer/policy/landscape logic (`shared/adaptive`); lock/txn mechanics (storage).
-- **Dependencies:** `storage`, `shared/adaptive/*`.
+- **Purpose:** Loads/persists adaptive snapshots and applies events by replaying through the shared adaptive reducer/policy/landscape/uiContract chain, then **instructional-safety `commit`** for gated landscape/support decisions.
+- **Inputs:** `storage`, `childId`, `AdaptiveEventEnvelope`, child `instructionalPilotOptIn` / support caps.
+- **Outputs:** `getAdaptiveReadModel`, `applyAdaptiveEvent` (state + UI contract + audit); persisted `instructional_decisions` only via `commit`.
+- **Owns:** Read-model assembly (only trusts an audit when its `sequenceNumber` matches the latest snapshot; otherwise recomputes `uiContract` from state); apply path that delegates sequence allocation + dual insert to `storage.createAdaptiveStateTransition`; calling `commit` for gated adaptive views.
+- **Does not own:** Reducer/policy/landscape logic (`shared/adaptive`); lock/txn mechanics (storage); `evaluate` permission math (shared instructional-safety).
+- **Dependencies:** `storage`, `shared/adaptive/*`, `shared/instructional-safety` (`commit`).
 - **Files:** `server/adaptiveEngine.ts`
 - **Concurrency:** Same-child concurrent applies serialize via Postgres `pg_advisory_xact_lock` (or Memory per-child queue). Duplicate `eventId` → idempotent replay (`applied: false`). ABC ingest logs adaptive failures (`console.error`) without failing the ABC write.
+
+#### Component: Instructional Safety Adapter
+- **Purpose:** HTTP + storage adapter for instructional decisions and the human review queue. Engines **propose**; this adapter never writes `applied: true` except by calling shared `commit()`. Crisis/SOS stay **outside** `evaluate`.
+- **Inputs:** Authenticated `childId` (caregiver owner via `assertOwnsChild`); decision/review payloads from `@shared/routes`.
+- **Outputs:** List/get instructional decisions; review-queue rows; 403 for non-owners (therapists included).
+- **Owns:** Route wiring (`registerInstructionalSafetyRoutes`), storage CRUD in `server/storage/{db,memory}/instructionalSafety.ts`.
+- **Does not own:** `evaluate`/`commit` logic, strategy registry authorship, crisis firing.
+- **Dependencies:** `storage`, `shared/instructional-safety`, `assertOwnsChild`.
+- **Files:** `server/routes/registerInstructionalSafetyRoutes.ts`, `server/storage/db/instructionalSafety.ts`, `server/storage/memory/instructionalSafety.ts`, `server/storage/instructionalSafetyFlags.ts`
 
 #### Component: Crisis Engine
 - **Purpose:** Evaluates crisis triggers (pattern threshold, recommendation neglect, caregiver SOS, **child safety signal**), applies suppression cooldowns, and persists fired crisis events.
@@ -463,7 +484,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/pronunciation/{prepareForChild,store,g2p}.ts`, `shared/pronunciation/{prepareSpeakableText,seedExceptions,types}.ts`, `migrations/030_pronunciation_overrides.sql`
 
 #### Component: Auth & Session Services
-- **Purpose:** Password hashing + reCAPTCHA verification, and the runtime session store (Redis-backed when `REDIS_URL` set, else DB/hashed-token).
+- **Purpose:** Password hashing + reCAPTCHA verification, and the runtime session store (Redis-backed when `REDIS_URL` set, else DB/hashed-token). Production **requires** `RECAPTCHA_SECRET_KEY` (`REQUIRE_CAPTCHA=0` ignored).
 - **Inputs:** Passwords, recaptcha tokens, session snapshots.
 - **Outputs:** `hashPassword`/`verifyPassword`, `verifyRecaptchaV2/V3`, `getRuntimeSessionStore`.
 - **Owns:** argon2id hashing (`security/password.ts`), legacy scrypt verify + upgrade-on-login, session lifecycle abstraction.
@@ -475,8 +496,8 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** Auth/ownership middleware, rate limiting (global + auth + OTP), and token/OTP hashing utilities.
 - **Inputs:** Requests, tokens, email addresses.
 - **Outputs:** `requireAuth`/`assertOwnsChild`, `apiRateLimit`/`authRateLimit`/`rateLimit`, `checkOtpSendRateLimit`, `generateToken`/`hashToken`/`generatePasswordResetOtp`.
-- **Owns:** Rate-limit windows (300/min API, 10/15min auth, 3/10min OTP), IDOR ownership assertion, token hashing.
-- **Does not own:** Business logic, session storage.
+- **Owns:** Rate-limit windows (300/min API, 10/15min auth, 3/10min OTP), IDOR ownership assertion (**owner-only**: child’s `userId` must equal the session user), token hashing.
+- **Does not own:** Business logic, session storage, therapist-link checks (`assertTherapistAccessToChild` lives in Phase 4). Linked therapists are **403** on tablet, instructional, and most behavior routes that use `assertOwnsChild`.
 - **Dependencies:** Express, `crypto`.
 - **Files:** `server/security/authMiddleware.ts`, `rateLimit.ts`, `otpSendRateLimit.ts`, `token.ts`, `password.ts`
 
@@ -498,14 +519,9 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Dependencies:** AWS SDK / filesystem.
 - **Files:** `server/objectStore.ts`
 
-#### Component: Temporary Emergency Account (deprecated)
-- **Purpose:** Non-production seed account for local access; **marked `TODO(REMOVE)`** and guarded by `NODE_ENV !== "production"`.
-- **Inputs:** Env guard.
-- **Outputs:** `ensureTemporaryEmergencyAccount`, `TEMPORARY_EMERGENCY_ACCOUNT`.
-- **Owns:** Nothing durable; dev convenience only.
-- **Does not own:** Production auth.
-- **Dependencies:** `storage`, `auth`.
-- **Files:** `server/temporaryEmergencyAccount.ts`
+#### Component: Temporary Emergency Account (removed)
+- **Purpose:** Formerly a non-production seed account (`server/temporaryEmergencyAccount.ts`). **Deleted** — do not restore a backdoor user. Local access is signup/login (captcha skipped only when `NODE_ENV !== "production"` and keys are unset).
+- **Files:** none (removed)
 
 #### Component: Transactional Outbox & Domain Events
 - **Purpose:** Reliably publish domain-significant writes to Redis Streams without coupling API latency to stream consumers — producers insert `outbox_events` in the same Postgres transaction as the domain row; a background relay claims unpublished rows and `XADD`s JSON envelopes.
@@ -636,13 +652,29 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 ### L4 · Adaptive Domain (parallel track — not the recommendation audit)
 
 #### Component: Adaptive Engine (Event-Sourced UI Adaptation)
-- **Purpose:** Deterministically maps a child's event stream into a UI contract that shapes the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. **Not** reinforcement learning; **not** the behavior recommendation audit trail.
+- **Purpose:** Deterministically maps a child's event stream into a UI contract that shapes the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. State uses `presentationPacePreset` / `sessionLoadScore` (legacy `cognitiveProcessingSpeed` is compat-only; CI bans cognitive-construct names). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
 - **Inputs:** Baseline (from profile), adaptive event envelopes (13 types), compiled policy engine.
 - **Outputs:** `AdaptiveStateVector`, `AdaptivePolicyEvaluation`, landscape id, `DerivedUiContract`, snapshots + audit entries.
-- **Owns:** State delta mutations, 8 policy rules, 5 landscapes with safety overrides, UI contract derivation, deterministic replay, LLM advisory-only guard.
-- **Does not own:** Behavior patterns/recommendations, crisis decisions, persistence backend (server adapter owns that).
+- **Owns:** State delta mutations, 8 policy rules, 5 landscapes with safety overrides, UI contract derivation (`communicate` always available), deterministic replay, LLM advisory-only guard. Policies must not read `interactionTolerance` (CI grep).
+- **Does not own:** Behavior patterns/recommendations, crisis decisions, instructional permission (`evaluate`/`commit`), persistence backend (server adapter owns that).
 - **Dependencies:** `constants`, `model`, `guards`, `zod` (self-contained domain).
 - **Files:** `shared/adaptive/reducer.ts`, `policies.ts`, `landscapes.ts`, `uiContract.ts`, `model.ts`, `events.ts`, `constants.ts`, `snapshots.ts`, `guards.ts`, `replay.ts`, `llm.ts`
+
+---
+
+### L4 · Instructional Safety Domain (gate — not a third engine)
+
+Engines propose. `evaluate()` is the only permission check (always returns `applied: false`). `commit()` is the only writer of `applied: true`, UI apply, and `instructional_decisions`. Crisis/SOS stay outside `evaluate`. Do **not** name the permission log `adaptation_events`. ADR: [`docs/adr/004-instructional-safety-decision.md`](docs/adr/004-instructional-safety-decision.md). Registry rows remain `draft` until dual reviewers. Pilot/halt: [`docs/INSTRUCTIONAL_SAFETY_PILOT.md`](docs/INSTRUCTIONAL_SAFETY_PILOT.md), [`docs/runbooks/instructional-pilot-halt.md`](docs/runbooks/instructional-pilot-halt.md).
+
+#### Component: Instructional Safety Gate
+- **Purpose:** Shared permission + explanation layer so adaptive landscapes and learner-support actions cannot auto-apply without the gate. Talk cannot be hidden; choice floor is enforced; banned explanation strings and ML inner-state labels are denylisted.
+- **Inputs:** Candidate (`source`, `actionId`, evidence); child context (pilot opt-in, support caps); strategy registry.
+- **Outputs:** `evaluate` → ungated decision (`applied: false`); `commit` → persisted row + apply side effect; learn-ladder candidates for tablet Learn; review-queue items when human review is required.
+- **Owns:** Candidate schema, `evaluate`/`commit`, strategy IDs + draft registry, evidence tiers, banned explanations, ML target-label denylist, learn ladder, instructional-support JSON shape, safety-critical action IDs.
+- **Does not own:** HTTP, crisis evaluation, adaptive reducer, behavior ranking, durable writes except through the storage callbacks passed into `commit`.
+- **Dependencies:** `zod`; storage interface only at `commit` time.
+- **Files:** `shared/instructional-safety/{evaluate,commit,candidate,decision,gate,strategyRegistry,strategyIds,strategyMaps,learnLadder,explanations,bannedExplanation,mlTargetLabels,safetyCriticalIds,instructionalSupport,instructionalDecisions,learnerSupportActions,masteryPolicy,evidenceTiers,context,index}.ts`, `compat/v1State.ts`
+- **CI:** `npm run check:instructional-all` (decision-boundary writer, strategy registry, ML labels, no `adaptation_events` table name, no cognitive-construct names, no interaction-tolerance policies).
 
 ---
 
@@ -654,25 +686,25 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 - **Outputs:** `api` + `authApi` objects, inline voice/adaptive/email schemas, `buildUrl`, derived TS types.
 - **Owns:** Path strings, HTTP methods, request/response shapes.
 - **Does not own:** Handlers, DB queries, business logic.
-- **Dependencies:** `schema`, `adaptive/*`, `behaviorPatterns`, `behavior/recommendations`, `behavior/phase3Schemas`, `behavior/journey/types`.
+- **Dependencies:** `schema`, `adaptive/*`, `behaviorPatterns`, `behavior/recommendations`, `behavior/phase3Schemas`, `behavior/journey/types`, `instructional-safety` (decision/review shapes).
 - **Files:** `shared/routes.ts`
 
 #### Component: Database Schema (Drizzle + Zod)
-- **Purpose:** Defines all ~34 PostgreSQL tables, their constraints/indexes, insert schemas, enums, and inferred types.
+- **Purpose:** Defines all **~40** PostgreSQL tables, their constraints/indexes, insert schemas, enums, and inferred types. Count is approximate (mlplatform reserved schema + public app tables); this document is not a complete inventory.
 - **Inputs:** None (declarations).
-- **Outputs:** Drizzle tables (users, sessions, child_profiles, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, **outbox_events**, …); insert schemas; enum schemas; domain types.
-- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), privacy-safe voice telemetry event types, outbox payload shapes, unique `(childId, sequenceNumber)` on adaptive snapshots, and unique `eventId` on adaptive audits / outbox rows.
-- **Does not own:** Business logic, routing.
+- **Outputs:** Drizzle tables (users, sessions, child_profiles incl. `instructional_support` JSONB + `instructional_pilot_opt_in`, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit/`adaptive_events`/`adaptive_state_current`, **instructional_decisions**, **instructional_review_queue**, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, **outbox_events**, **data_retention_policies**, …); insert schemas; enum schemas; domain types.
+- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), privacy-safe voice telemetry event types, outbox payload shapes, unique `(childId, sequenceNumber)` on adaptive snapshots, unique `eventId` on adaptive audits / outbox rows, and the instructional permission log (**not** named `adaptation_events`).
+- **Does not own:** Business logic, routing, retention *execution* (worker is dry-run only).
 - **Dependencies:** `drizzle-orm`, `drizzle-zod`, `zod`, `adaptive/snapshots`.
 - **Files:** `shared/schema.ts`, `drizzle.config.ts`, `migrations/*.sql`
-- **Notable migrations:** `031_outbox_events.sql`, `032_outbox_claimed_at.sql`, `033_adaptive_audit_event_id_unique.sql` — apply on existing DBs that predate these tables/indexes.
+- **Notable migrations:** `031_outbox_events.sql`, `032_outbox_claimed_at.sql`, `033_adaptive_audit_event_id_unique.sql`, `043_instructional_decisions.sql`, `044_instructional_support.sql`, `045_instructional_review_queue.sql`, `046_instructional_pilot_opt_in.sql` — apply on existing DBs that predate these tables/indexes.
 
 #### Component: Storage Abstraction
-- **Purpose:** The `IStorage` interface with `DatabaseStorage` (Postgres/Drizzle) and `MemoryStorage` (in-memory, dev/CI) implementations at parity — the sole data-access boundary for services, including transactional outbox inserts co-committed with domain rows and atomic adaptive state transitions.
+- **Purpose:** The `IStorage` interface with `DatabaseStorage` (Postgres/Drizzle) and `MemoryStorage` (in-memory, **dev/CI only**) implementations at parity — the sole data-access boundary for services, including transactional outbox inserts co-committed with domain rows, atomic adaptive state transitions, and instructional decision/review-queue writes. **`assertStoragePolicy` refuses MemoryStorage when `NODE_ENV=production`.**
 - **Inputs:** Domain entities and query params.
-- **Outputs:** `IStorage`, `DatabaseStorage`, `MemoryStorage`, `createStorage`, `resetStorageForTests`; outbox claim/publish helpers; `createAdaptiveStateTransition`.
-- **Owns:** All CRUD + list/window queries, idempotent event ingest, care-plan replace/append, outbox write + `processUnpublishedOutboxBatch`, adaptive snapshot/audit uniqueness + locked transition.
-- **Does not own:** Business computation, HTTP, schema definitions, Redis `XADD` (relay owns publish).
+- **Outputs:** `IStorage`, `DatabaseStorage`, `MemoryStorage`, `createStorage`, `resetStorageForTests`, `assertStoragePolicy`; outbox claim/publish helpers; `createAdaptiveStateTransition`.
+- **Owns:** All CRUD + list/window queries, idempotent event ingest, care-plan replace/append, outbox write + `processUnpublishedOutboxBatch`, adaptive snapshot/audit uniqueness + locked transition, instructional-safety persistence.
+- **Does not own:** Business computation, HTTP, schema definitions, Redis `XADD` (relay owns publish), instructional `evaluate` (shared).
 - **Dependencies:** `db`, `shared/schema`, `phase4StorageCore`, `events/outboxEnvelopes`.
 - **Files:** `server/storage.ts` (re-export); `server/storage/{index,types,helpers,DatabaseStorage,MemoryStorage}.ts`; `server/storage/db/*`; `server/storage/memory/*`; `server/db.ts`
 - **Parity:** `server/storageParity.test.ts` and `server/adaptiveStorageParity.test.ts` (skipped without `DATABASE_URL`) keep Memory vs Postgres behavior aligned — including uniqueness that used to be Postgres-only.
@@ -728,7 +760,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 - **Does not own:** Runtime app behavior.
 - **Dependencies:** esbuild/Vite, Vitest, MSW, k6.
 - **Files:** `script/build.ts`, `scripts/behavior-outcome-dashboard.ts`, `scripts/export-behavior-samples.ts`, `test/*`, `vite.config.ts`, `vitest.config.ts`, `vitest.stress.config.ts`
-- **Relevant suites:** `server/adaptiveEngine.test.ts` (idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`; `test/system/behavior-closed-loop.system.test.ts`; `shared/behavior/engine/pipeline*.test.ts`.
+- **Relevant suites:** `server/adaptiveEngine.test.ts` (idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`; `test/system/behavior-closed-loop.system.test.ts`; `shared/behavior/engine/pipeline*.test.ts`; `shared/instructional-safety/*.test.ts`; `scripts/ci-instructional-all.sh`.
 
 ---
 
@@ -749,11 +781,18 @@ The answers below are grouped by the same layers as the Component Registry above
 ### L1 · Client Tier
 
 #### Child Tablet — `client/src/pages/child/ChildTablet.tsx`
-1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event.
+1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event. Learn/Play here are assessment-driven tablet modes, not the Learn & Play skill-tree product.
 2. **Called by:** Router at `/child` (behind `ProtectedRoute`).
-3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-child-safety-signal`, `voiceTts.ts` (incl. warmup), `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
+3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-child-safety-signal`, `voiceTts.ts` (incl. warmup), `@shared/communicationBoard`, `@shared/communicationBoards`, `LearnModePanel` / `PlayModePanel`, child board components, `PronunciationFeedback`.
 4. **Owns:** The child-facing interaction UI, active-board/message-buffer state, and its mode/lesson/game state machine.
-5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; server TTS failure falls back to browser speech; a missing adaptive contract renders safe defaults (communication always available).
+5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; server TTS failure falls back to browser speech; a missing adaptive contract renders safe defaults (communication always available; Talk cannot be hidden).
+
+#### Learn & Play UI (skill-tree) — `client/src/pages/learn-and-play/*`, `CaregiverLearnPlay.tsx`
+1. **Why:** Optional skill-tree / routine surface for pilots; must not ship as a production default.
+2. **Called by:** Router at `/play/*` and `/dashboard/learn-and-play` when `VITE_ENABLE_LEARN_AND_PLAY` is set; nav omitted otherwise.
+3. **Calls:** Learn & Play APIs (`registerLearnAndPlayRoutes`), `WhyThisDrawer`, `shared/learn-and-play` scoring (no `mockSnapshotsForChild` in app code).
+4. **Owns:** Feature-gated presentation and localStorage star economy when enabled.
+5. **Fails:** Production without flags → UI hidden + API 404 `FEATURE_DISABLED`; missing snapshots → empty L1 defaults, not mock trees.
 
 #### Communication Intent Model (Learn/Play) — `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
 1. **Why:** Provide one deterministic definition of the four communication intents, copy, icons, assessment-aware ordering, and enabled/active board normalization (used by Play + Configuration).
@@ -791,10 +830,10 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** API errors toast; speak still proceeds even if Fix is skipped.
 
 #### Caregiver Dashboard Pages — `client/src/pages/dashboard/*`
-1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview, ABC Log, Configuration, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist).
+1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview incl. instructional review queue, ABC Log, Configuration incl. instructional-support + pace/choices disclosure, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist). Learn & Play dashboard pages are production-hidden unless the UI flag is on.
 2. **Called by:** Router under `/dashboard/*` (behind `ProtectedRoute` + `DashboardLayout`).
-3. **Calls:** Their respective data hooks (`use-behavior-*`, `use-session-logs`, `use-child-profile`, `use-crisis-events`, `use-voice-analytics`, `use-learner-journey`, `use-adaptive-state`) and `CrisisBanner`.
-4. **Owns:** Presentation + local form/UI state only (no business rules).
+3. **Calls:** Their respective data hooks (`use-behavior-*`, `use-session-logs`, `use-child-profile`, `use-crisis-events`, `use-voice-analytics`, `use-learner-journey`, `use-adaptive-state`, `use-instructional-safety`) and `CrisisBanner`.
+4. **Owns:** Presentation + local form/UI state only (no business rules; `commit` stays on the server).
 5. **Fails:** Query errors surface as empty/error states; write mutations toast on failure and leave server state unchanged.
 
 #### Auth / Onboarding / Marketing Pages — `client/src/pages/{Home,Login,Signup,ForgotPassword,ResetPassword,Onboarding,not-found}.tsx`, `assessment/SkillAssessment.tsx`
@@ -802,7 +841,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** Router (public: auth/marketing; protected: onboarding, assessment).
 3. **Calls:** `use-auth`, `recaptcha.ts`/`RecaptchaV2`, `AuthShell`, `authApi`, `use-skill-assessment`.
 4. **Owns:** Their own form/step-machine state and the onboarding-complete flag.
-5. **Fails:** Validation/auth errors render inline; AI assessment analysis failure falls back to a deterministic summary; recaptcha absence degrades gracefully (dev-friendly).
+5. **Fails:** Validation/auth errors render inline; AI assessment analysis failure falls back to a deterministic summary; missing recaptcha in **non-production** allows requests; **production** boot exits without `RECAPTCHA_SECRET_KEY` and signup/login fail closed.
 
 #### Router, Guard & Presentational Layer — `client/src/App.tsx`, `components/ProtectedRoute.tsx`, `components/{AppLogo,AuthShell,PolkaBackground,RecaptchaV2}.tsx`, `components/ui/*`, `components/layout/DashboardLayout.tsx`
 1. **Why:** Compose routes/providers, guard access, and supply reusable chrome + the shadcn/ui primitive set.
@@ -816,13 +855,13 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** All hooks and pages; Child Tablet / Configuration for voice.
 3. **Calls:** `@shared/routes`, shared pronunciation helpers, TanStack Query, Web Speech API, `grecaptcha`, voice-speak/enroll/warmup endpoints.
 4. **Owns:** 401 redirect/throw policy, query defaults, server↔browser TTS routing, fire-and-forget telemetry, TTFA latency, clip quality checks.
-5. **Fails:** 401 → redirect or typed `ApiError`; server TTS failure → browser fallback with `fallback_used` telemetry; missing recaptcha key → token is `undefined` (request still allowed); enroll quality reject asks for re-record.
+5. **Fails:** 401 → redirect or typed `ApiError`; server TTS failure → browser fallback with `fallback_used` telemetry; missing recaptcha key → token is `undefined` (request still allowed **only** in non-production); enroll quality reject asks for re-record.
 
 #### Client Data-Access Hooks — `client/src/hooks/use-*.ts`
 1. **Why:** Bind React UI to the typed API with caching, invalidation, polling, and offline queueing.
 2. **Called by:** Pages/components listed in the registry.
 3. **Calls:** `@shared/routes`, `apiFetch`/`queryClient`, `localStorage`.
-4. **Owns:** Query keys, cache invalidation, optimistic profile updates, 60s crisis polling, 2s tablet-event flush, active-child tracking.
+4. **Owns:** Query keys, cache invalidation, optimistic profile updates, 60s crisis polling, 2s tablet-event flush, active-child tracking, instructional decision/review-queue reads.
 5. **Fails:** Read errors expose `error`/empty data; mutation errors roll back optimistic state; the tablet queue persists and retries on interval / `online` / `visibilitychange`.
 
 ---
@@ -830,11 +869,11 @@ The answers below are grouped by the same layers as the Component Registry above
 ### L2 · API Gateway
 
 #### Core Route Registrar — `server/routes.ts` + `server/routes/*`
-1. **Why:** Turn HTTP requests into validated, authorized calls into the services, and enforce the `/api` + `/health` routing contract.
+1. **Why:** Turn HTTP requests into validated, authorized calls into the services, and enforce the `/api` + `/health` + `/ready` routing contract.
 2. **Called by:** `server/index.ts` (`registerRoutes`).
-3. **Calls:** Domain registrars under `server/routes/` (auth, child profile, voice, adaptive, session/tablet, behavior, assessment, mail), then `registerPhase4Routes`; shared `httpContext` / rate limit / session middleware.
-4. **Owns:** Registrar composition, auth/ownership wiring entry points, `/health` + JSON-404 fallback.
-5. **Fails:** Zod validation → 400; auth/ownership failure → 401/403; unmatched `/api` → JSON 404 (never SPA HTML); handler errors → 500 with the request logged.
+3. **Calls:** Domain registrars under `server/routes/` (auth, child profile, voice, adaptive, session/tablet, behavior, assessment, mail, Learn & Play, instructional safety), then `registerPhase4Routes`; shared `httpContext` / rate limit / session middleware; `readinessHandler`.
+4. **Owns:** Registrar composition, auth/ownership wiring entry points, `/health` + `/ready` + JSON-404 fallback.
+5. **Fails:** Zod validation → 400; auth/ownership failure → 401/403; unmatched `/api` → JSON 404 (never SPA HTML); handler 5xx → generic `"Internal Server Error"` (no stack in the body).
 
 #### Phase 4 Route Registrar — `server/registerPhase4Routes.ts`
 1. **Why:** Register therapist + crisis endpoints and expose the crisis evaluation/sweep entry points.
@@ -848,7 +887,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** Process entry (`npm run dev` / `dist/index.cjs`).
 3. **Calls:** `routes`, `static`/`vite`, `sessionStore`, `storage`, `registerPhase4Routes` (`runCrisisSweep`), `crisisAlerts` (`retryFailedCrisisEmails`), `events/outboxRelay`, `startupDiagnostics`.
 4. **Owns:** Middleware order, SPA fallback, cron scheduling guard (`__auxelCronsStarted`), capability logging (DB / Mailgun / Redis / outbox schema / voice URL / object store).
-5. **Fails:** DB unreachable → in-memory boot status logged and `MemoryStorage` used; cron/relay errors are isolated and logged, not fatal; missing `outbox_events` is reported at boot so schema drift is visible.
+5. **Fails:** Production missing `PUBLIC_APP_URL` (https), `DATABASE_URL`, or `RECAPTCHA_SECRET_KEY` → process exits; production without `DATABASE_URL` never falls back to MemoryStorage (`assertStoragePolicy`); cron/relay errors are isolated and logged, not fatal; missing `outbox_events` is reported at boot so schema drift is visible. `/ready` returns non-200 when Postgres/Redis probes fail.
 
 ---
 
@@ -883,11 +922,18 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** Missing learner profile → journey computed without Phase-4b inferences (never throws).
 
 #### Adaptive Engine (server adapter) — `server/adaptiveEngine.ts`
-1. **Why:** Persist/replay adaptive snapshots and derive the UI contract from events.
+1. **Why:** Persist/replay adaptive snapshots and derive the UI contract from events, then persist gated instructional decisions via `commit`.
 2. **Called by:** `registerAdaptiveRoutes.ts` (`/api/adaptive/*`); ABC ingest in `registerBehaviorRoutes.ts`; Child Tablet indirectly via `use-adaptive-state`.
-3. **Calls:** `storage.createAdaptiveStateTransition`, `shared/adaptive/*`.
-4. **Owns:** Read-model pairing rules + apply orchestration (reduce/policy/landscape inside the storage-locked transition).
-5. **Fails:** ABC path logs adaptive errors and still returns 201 for the ABC write; duplicate `eventId` returns the prior snapshot/audit; concurrent same-child applies serialize under the advisory lock / Memory queue; mismatched audit/snapshot sequences recompute UI instead of serving a stale contract.
+3. **Calls:** `storage.createAdaptiveStateTransition`, `shared/adaptive/*`, `shared/instructional-safety` `commit`.
+4. **Owns:** Read-model pairing rules + apply orchestration (reduce/policy/landscape inside the storage-locked transition) + instructional persist of gated views.
+5. **Fails:** ABC path logs adaptive errors and still returns 201 for the ABC write; duplicate `eventId` returns the prior snapshot/audit; concurrent same-child applies serialize under the advisory lock / Memory queue; mismatched audit/snapshot sequences recompute UI instead of serving a stale contract; `commit` failures must not invent `applied: true` outside `commit.ts`.
+
+#### Instructional Safety Adapter — `server/routes/registerInstructionalSafetyRoutes.ts`
+1. **Why:** Expose caregiver-owned reads of instructional decisions and the review queue without a second apply path.
+2. **Called by:** `server/routes.ts`; Overview / Adaptive Explainability via `use-instructional-safety`.
+3. **Calls:** `storage` instructional helpers, `assertOwnsChild`.
+4. **Owns:** HTTP surface only.
+5. **Fails:** Non-owner (including linked therapist) → 403; missing child → 404.
 
 #### Crisis Engine — `server/crisisEngine.ts`
 1. **Why:** Decide *when* data crosses a safety threshold warranting a caregiver alert, deterministically and with suppression.
@@ -922,7 +968,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** `registerVoiceRoutes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
 3. **Calls:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy; profile `enrollmentId` after averaged multi-clip enroll.
-5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit for base64 clips).
+5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit **only** on voice enroll/sample paths, not globally).
 
 #### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`
 1. **Why:** Make spoken output consistent (medical/AAC terms) via exceptions + G2P without hard-coding a giant client dictionary.
@@ -936,14 +982,14 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** `registerAuthRoutes.ts` (auth endpoints), `index.ts` (session store bootstrap), `registerPhase4Routes.ts`.
 3. **Calls:** `crypto`, Redis (optional), `db`.
 4. **Owns:** argon2id hashing + legacy scrypt verify with upgrade-on-login + session lifecycle.
-5. **Fails:** Redis-down → DB-backed sessions; switching `REDIS_URL` on/off invalidates the prior session store (users re-login); recaptcha unset → verification skipped (dev-friendly); bad password → generic auth failure; rehash DB blip logs and still completes login.
+5. **Fails:** Redis-down → DB-backed sessions; switching `REDIS_URL` on/off invalidates the prior session store (users re-login); recaptcha unset is **dev-only** (production requires `RECAPTCHA_SECRET_KEY`; `REQUIRE_CAPTCHA=0` is ignored in production); bad password → generic auth failure; rehash DB blip logs and still completes login.
 
 #### Security Middleware — `server/security/{authMiddleware,rateLimit,otpSendRateLimit,token}.ts`
 1. **Why:** Guard auth/ownership, throttle abuse, and hash tokens/OTPs.
 2. **Called by:** Domain registrars under `server/routes/*`, `registerPhase4Routes.ts`.
 3. **Calls:** Express, `crypto`.
 4. **Owns:** Rate windows (300/min API, 10/15min auth, 3/10min OTP), IDOR assertion, token hashing.
-5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access.
+5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access. Therapists linked to a child still fail `assertOwnsChild` on tablet/instructional/most behavior routes.
 
 #### Email & Mail Ingestion — `server/passwordResetEmail.ts`, `server/mailgun.ts`, `server/mail/*`, `server/appUrl.ts`
 1. **Why:** Send transactional email with provider fallback and ingest inbound Mailgun mail.
@@ -964,7 +1010,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** Every service + route handler; outbox relay (`processUnpublishedOutboxBatch`); adaptive engine (`createAdaptiveStateTransition`).
 3. **Calls:** `db` (Drizzle/Postgres), `shared/schema`, `phase4StorageCore`, `events/outboxEnvelopes`.
 4. **Owns:** Persistence — all CRUD/window queries, idempotent ingest, care-plan replace/append, transactional outbox co-writes, locked adaptive transitions with `eventId` idempotency.
-5. **Fails:** No `DATABASE_URL` → `MemoryStorage` (no durability, CI/dev only); DB error → surfaced to the handler as 500; outbox insert failure rolls back the domain write (same transaction); duplicate adaptive `(childId, sequenceNumber)` or `eventId` rejects (Memory mirrors Postgres uniqueness).
+5. **Fails:** No `DATABASE_URL` → `MemoryStorage` in **non-production** only (`assertStoragePolicy` throws in production); DB error → surfaced to the handler as 500 with a generic body; outbox insert failure rolls back the domain write (same transaction); duplicate adaptive `(childId, sequenceNumber)` or `eventId` rejects (Memory mirrors Postgres uniqueness).
 
 #### Transactional Outbox & Domain Events — `server/events/*`, `shared/events/*`
 1. **Why:** Decouple durable domain writes from async stream consumers with at-least-once publish semantics.
@@ -973,12 +1019,12 @@ The answers below are grouped by the same layers as the Component Registry above
 4. **Owns:** Envelope schemas, outbox claim/publish/retry, stream key contract (`json`-only field).
 5. **Fails:** No `REDIS_URL` → relay no-ops, outbox accumulates, APIs unaffected; publish failure increments `attempt_count` and retries on the next tick; consumers must dedupe `eventId`.
 
-#### Deprecated / Not-yet-wired — `server/temporaryEmergencyAccount.ts`, `server/cache/promptCache.ts`, `server/queue/logBatcher.ts`
-1. **Why:** A dev-only seed account (marked `TODO(REMOVE)`) and two implemented-but-unwired optimizations (prompt cache, session-log batcher).
-2. **Called by:** `temporaryEmergencyAccount` — `registerAuthRoutes.ts` (non-prod only); cache/queue — **nothing yet**.
-3. **Calls:** `storage`, `auth`, `shared/schema`.
+#### Not-yet-wired — `server/cache/promptCache.ts`, `server/queue/logBatcher.ts`
+1. **Why:** Two implemented-but-unwired optimizations (prompt cache, session-log batcher). The former `temporaryEmergencyAccount.ts` seed user is **removed**.
+2. **Called by:** **nothing yet**.
+3. **Calls:** `storage`, `shared/schema`.
 4. **Owns:** Nothing durable / not on the live path.
-5. **Fails:** Emergency account is guarded by `NODE_ENV !== "production"`; the unwired helpers cannot fail because they are not invoked.
+5. **Fails:** The unwired helpers cannot fail because they are not invoked.
 
 ---
 
@@ -1068,11 +1114,22 @@ Canonical closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARN
 ### L4 · Adaptive Domain
 
 #### Adaptive Engine (event-sourced UI adaptation) — `shared/adaptive/*`
-1. **Why:** Deterministically map a child's event stream to a tablet UI contract (landscape, density, sensory intensity, allowed actions). Not RL; not the recommendation audit.
+1. **Why:** Deterministically map a child's event stream to a tablet UI contract (landscape, density, sensory intensity, allowed actions). Not RL; not the recommendation audit. Pace is `presentationPacePreset`; load is `sessionLoadScore`.
 2. **Called by:** `server/adaptiveEngine.ts` (apply/read/replay).
 3. **Calls:** `constants`, `model`, `guards`, `zod` (self-contained).
 4. **Owns:** State deltas, 8 policy rules, 5 landscapes with safety overrides, UI-contract derivation, replay, LLM advisory-only guard.
 5. **Fails:** Safety overrides always win over policy; frozen outputs prevent mutation; `communicationAlwaysAvailable` is an invariant even in the most restrictive landscape.
+
+---
+
+### L4 · Instructional Safety Domain
+
+#### Instructional Safety Gate — `shared/instructional-safety/*`
+1. **Why:** One permission check so engines cannot auto-apply landscapes or learner-support actions, and so ML cannot bypass the same gate later.
+2. **Called by:** `server/adaptiveEngine.ts` (`commit`); LearnModePanel candidates; instructional routes (reads); CI greps.
+3. **Calls:** Strategy registry, banned-explanation / ML-label denylists, storage only inside `commit`.
+4. **Owns:** `evaluate` (always `applied: false`), `commit` (only `applied: true` writer), draft strategy registry, learn ladder, instructional-support shape.
+5. **Fails:** Unknown/draft strategies do not auto-apply; Talk-hiding candidates are rejected; writes outside `commit.ts` fail `check:instructional-all`. Crisis/SOS never pass through `evaluate`.
 
 ---
 
@@ -1081,12 +1138,12 @@ Canonical closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARN
 #### API Contract Layer — `shared/routes.ts`
 1. **Why:** One typed source of truth for every endpoint, shared by client and server.
 2. **Called by:** All client hooks and all server route handlers.
-3. **Calls:** `schema`, `adaptive/*`, `behaviorPatterns`, `behavior/recommendations`, `behavior/phase3Schemas`, `behavior/journey/types`.
+3. **Calls:** `schema`, `adaptive/*`, `behaviorPatterns`, `behavior/recommendations`, `behavior/phase3Schemas`, `behavior/journey/types`, instructional-safety wire types.
 4. **Owns:** Paths, HTTP methods, request/response Zod shapes.
 5. **Fails:** Drift between client and server is caught at compile time (shared types) rather than at runtime.
 
 #### Database Schema — `shared/schema.ts`, `drizzle.config.ts`, `migrations/*.sql`
-1. **Why:** Declare every table, constraint, insert schema, enum, and inferred type once.
+1. **Why:** Declare every table, constraint, insert schema, enum, and inferred type once (~40 public tables plus reserved `mlplatform` schema — not a complete product).
 2. **Called by:** `storage`, `db`, `routes`, and most domain modules (types).
 3. **Calls:** `drizzle-orm`, `drizzle-zod`, `zod`, `adaptive/snapshots`.
 4. **Owns:** The relational schema + derived types.
@@ -1143,12 +1200,13 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - Learn/Play are optional and can be hidden (`interfaceType: 'simple'`) for a communication-only experience.
   - Copy and visuals avoid figurative language and keep language literal and predictable.
 
-- **Tasks and routines (planned)**
-  - Task/Activity and Routine Builder will support visual schedules and step-by-step flows.
-  - Display should scale: from single-step “one thing now” to multi-step routines, depending on profile/assessment.
+- **Tasks and routines (partial, not complete)**
+  - Tablet Learn/Play already exist as assessment-driven prompts/games.
+  - The Learn & Play skill-tree / `RoutineEditorPage` UI exists but is **production-off** (feature flags) and has **no durable routine/reward store**.
+  - Display should still scale: from single-step “one thing now” to multi-step routines, depending on profile/assessment — that durable module is not shipped.
 
-- **Rewards (planned)**
-  - Token/reward display must be simple and unambiguous (e.g. clear count, clear “done” state).
+- **Rewards (not a durable module)**
+  - Learn & Play may show a localStorage star economy when the flag is on; there are no reward tables.
   - Avoid flashing or automatic animation; prefer caregiver-controlled or low-motion feedback.
 
 ### 2. **Caregiver dashboard**
@@ -1174,10 +1232,11 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - Recommended complexity level used across the tablet until the caregiver changes it.
 
 - **Future: tasks, routines, rewards**  
-  When Task/Activity, Routine Builder, and Reward UI are implemented, they will:
+  Durable Task/Activity, Routine Builder, and Reward tables are **not implemented**. When they are, they should:
   - Read/write through the same data layer (DB).
   - Respect the same profile and assessment settings (complexity, sensory, interface type).
   - Expose only the level of structure (e.g. number of steps, tokens) appropriate to the child’s assessed level.
+  - Pass landscape/support changes through instructional `evaluate`/`commit`.
 
 ---
 
@@ -1193,7 +1252,8 @@ Browser (React 18 + Vite + TanStack Query + Wouter)
     │  cookie: auxel_session
     ▼
 Express API (server/index.ts → routes.ts orchestrator → server/routes/* + registerPhase4Routes.ts)
-    ├── IStorage → server/storage/* → Postgres (Drizzle)  or  MemoryStorage (dev/CI)
+    ├── IStorage → server/storage/* → Postgres (Drizzle); MemoryStorage **dev/CI only** (banned in production)
+    ├── GET /health (liveness) · GET /ready (Postgres + optional Redis)
     ├── Object store → S3/R2 or uploads/object-store/
     ├── Optional Redis (local: docker compose redis) → sessions + outbox → Streams
     ├── Optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS (voice-service/)
@@ -1218,7 +1278,7 @@ Your computer
 |-------|------------------|--------------|
 | **Child** | `/child` tablet (Talk / Learn / Play) | Uses caregiver session; produces `tablet_events` |
 | **Caregiver** | `/dashboard/*` | Owns `child_profiles`; full read/write |
-| **Therapist** | `/dashboard/therapist` | Invite-gated, **read-only**, linked children only |
+| **Therapist** | `/dashboard/therapist` | Invite-gated, **read-only** on Phase-4 summary/export; **403** on tablet, instructional, and most behavior APIs (`assertOwnsChild` is owner-only) |
 | **Clinician (export)** | Visit Packet / clinical-packet JSON | Caregiver print or therapist export — no separate login |
 
 **Layer map (L0–L8)** — see [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd):
@@ -1228,8 +1288,8 @@ Your computer
 | **L0** | Actors (child, caregiver, therapist, clinician export) |
 | **L1** | React client — tablet, dashboard, auth, assessment |
 | **L2** | Express API gateway — Zod-validated routes, auth/ownership |
-| **L3** | Application services — storage adapters, crisis, voice proxy, journey, audit |
-| **L4** | Domain compute in `shared/` — behavior pipeline + adaptive engine (deterministic, no LLM) |
+| **L3** | Application services — storage adapters, crisis, voice proxy, journey, audit, instructional HTTP adapter |
+| **L4** | Domain compute in `shared/` — behavior pipeline + adaptive engine + instructional-safety gate (deterministic, no LLM on recs) |
 | **L5–L6** | `IStorage` + PostgreSQL schema (`shared/schema.ts`, `migrations/`) |
 | **L7** | Externals — voice-service, Redis, email, object store, optional OpenAI |
 | **L8** | Closed loops — events → patterns → recs → care plan → outcomes; crisis triggers |
@@ -1242,7 +1302,7 @@ Your computer
 |-------|---------|
 | **UI** | React 18, Wouter, TanStack Query v5, Tailwind CSS, Radix/shadcn, Framer Motion, Recharts |
 | **API** | Express 5, Zod, typed contracts in `shared/routes.ts` |
-| **Data** | Drizzle ORM + PostgreSQL; modular `server/storage/*`; `MemoryStorage` parity for dev/CI; ~34 tables |
+| **Data** | Drizzle ORM + PostgreSQL; modular `server/storage/*`; `MemoryStorage` parity for **dev/CI** (banned in production); ~40 tables |
 | **Auth** | Passport local + HTTP-only `auxel_session`; Redis sessions when `REDIS_URL` set, else DB |
 | **Passwords** | Argon2id (`server/security/password.ts`); legacy scrypt still verifiable; upgrade-on-login after successful verify |
 | **Voice** | Optional Coqui XTTS v2 (`voice-service/`); browser Web Speech fallback |
@@ -1258,17 +1318,18 @@ Path aliases: `@/` → `client/src`, `@shared` → `shared/` (`vite.config.ts`).
 
 ### Runtime topology & graceful degradation
 
-Every external dependency is optional. The Node process should boot and serve core APIs even when companions are missing.
+**Production boot requires** `PUBLIC_APP_URL` (`https://…`), `DATABASE_URL`, and `RECAPTCHA_SECRET_KEY`. Redis, voice, email, object store, and OpenAI remain optional. The Node process should serve core APIs when those companions are missing.
 
 | Missing dependency | Behavior |
 |--------------------|----------|
-| `DATABASE_URL` | `MemoryStorage` — no durability; fine for CI / quick local |
-| `REDIS_URL` | DB-backed sessions; outbox rows still accumulate (if `outbox_events` exists); relay no-ops. Local: `docker compose up -d redis` then set `REDIS_URL=redis://localhost:6379` |
+| `DATABASE_URL` | **Non-production:** `MemoryStorage` — no durability; fine for CI / quick local. **Production:** process does not boot (`assertStoragePolicy`). |
+| `REDIS_URL` | DB-backed sessions; outbox rows still accumulate (if `outbox_events` exists); relay no-ops. `/ready` skips Redis when unset. Local: `docker compose up -d redis` then set `REDIS_URL=redis://localhost:6379` |
 | `VOICE_TTS_SERVICE_URL` | Client uses browser Web Speech; enroll/speak proxy returns error → UI fallback |
 | Email provider / `EMAIL_FROM` | Dev: OTP printed to console; crisis/invite delivery records failure + retry |
 | `OBJECT_STORE_BUCKET` | Local filesystem under `uploads/object-store/` |
 | `OPENAI_API_KEY` | Assessment analyze returns deterministic summary |
-| reCAPTCHA keys | Verification skipped (dev-friendly); requests still allowed |
+| reCAPTCHA keys | **Non-production:** verification skipped. **Production:** boot exits without `RECAPTCHA_SECRET_KEY`; `REQUIRE_CAPTCHA=0` is ignored |
+| `ENABLE_LEARN_AND_PLAY` / `VITE_ENABLE_LEARN_AND_PLAY` | Learn & Play APIs 404 `FEATURE_DISABLED`; dashboard nav hidden (production default) |
 
 **Background work** (started once via `globalThis.__auxelCronsStarted` in `server/index.ts`):
 
@@ -1309,6 +1370,8 @@ ChildTablet / AbcLog
 | GET/POST | `/api/care-plan/items` | same |
 | POST/GET | `/api/tablet/events` | `registerSessionTabletRoutes` |
 | GET/POST | `/api/adaptive/*` | `registerAdaptiveRoutes` |
+| GET | instructional decisions / review queue | `registerInstructionalSafetyRoutes` |
+| Learn & Play | `/api/learn-and-play/*` (404 unless flag) | `registerLearnAndPlayRoutes` |
 | Crisis/therapist | `/api/crisis/*`, `/api/therapist/*` | `registerPhase4Routes` |
 
 | Domain | Tables (current home: `public`) |
@@ -1316,8 +1379,9 @@ ChildTablet / AbcLog
 | Learning core | `behavior_events`, `tablet_events`, `care_plan_items`, `intervention_completions`, `outcome_snapshots` |
 | Journey | `learner_profile`, `skill_targets`, `skill_session_logs` |
 | Adaptive | `adaptive_state_snapshots`, `adaptive_audit_events`, `adaptive_events`, `adaptive_state_current`, `adaptive_state_checkpoints` |
+| Instructional safety | `instructional_decisions`, `instructional_review_queue`; `child_profiles.instructional_support` / `instructional_pilot_opt_in` |
 | Crisis | `crisis_events`, `crisis_alert_deliveries`, `crisis_suppression_rules`, `crisis_signal_snapshots` |
-| Plumbing | `outbox_events` |
+| Plumbing | `outbox_events`, `data_retention_policies` |
 
 Client hooks: `use-behavior-events`, `use-behavior-patterns`, `use-behavior-recommendations`, `use-behavior-phase3`, `use-learner-journey`, `use-crisis-events`, `use-adaptive-state`, `use-tablet-events`. Surfaces: AbcLog, Overview, AdaptiveExplainability, ChildTablet, CrisisBanner.
 
@@ -1358,7 +1422,7 @@ Producers write the domain row **and** an `outbox_events` row in one Postgres tr
 
 Consumers **must** dedupe on `envelope.eventId` (at-least-once publish).
 
-#### 5. Adaptive apply (per-child locked transition)
+#### 5. Adaptive apply (per-child locked transition + instructional gate)
 
 ```
 POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
@@ -1369,6 +1433,7 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
        ├─ nextSequence = latest.sequence + 1
        ├─ reduce → policies → landscape → uiContract
        └─ INSERT snapshot + audit in one transaction
+  → instructional evaluate (always applied: false) then commit (only applied: true writer)
   → getAdaptiveReadModel pairs audit only when sequences match
 ```
 
@@ -1381,10 +1446,11 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
 | **Session** | Passport local; cookie `auxel_session` (httpOnly, SameSite=lax, Secure in production) |
 | **Caregiver** | Default role; owns children via `child_profiles.userId` |
 | **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. No therapist **read** audit log yet. |
-| **IDOR** | `assertOwnsChild` on every caregiver child-scoped route before reads/writes |
+| **IDOR** | `assertOwnsChild` on caregiver child-scoped routes (owner-only; therapists 403 unless a Phase-4 helper is used) |
 | **Onboarding gate** | `ProtectedRoute` → `/welcome` until `auxel_onboarding_complete_v1` + ≥1 child |
 | **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
-| **reCAPTCHA** | Optional v3 on signup/login; v2 challenge fallback |
+| **JSON body** | 100kb default; large only on `/api/communication/voice-enroll` and `/api/communication/voice-sample` |
+| **reCAPTCHA** | v3 on signup/login with v2 challenge fallback; **required in production** |
 
 Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 
@@ -1392,17 +1458,18 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 
 ### Architectural principles
 
-1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay behaviorally aligned (`server/storage/*`). Default CI uses MemoryStorage; Postgres parity tests are opt-in via `DATABASE_URL`.
+1. **`IStorage` is the only data-access boundary** — services never import Drizzle tables directly; `DatabaseStorage` and `MemoryStorage` stay behaviorally aligned (`server/storage/*`). Default CI uses MemoryStorage; Postgres parity tests are opt-in via `DATABASE_URL`. Production refuses MemoryStorage.
 2. **Typed API contracts in `shared/routes.ts`** — path, method, and Zod shapes are shared by client hooks and server handlers; drift fails at compile time.
 3. **Deterministic domain engines** — behavior pipeline and adaptive engine are pure TypeScript (no LLM). OpenAI is limited to assessment narrative.
 4. **Board registry as ingest validator** — the same AAC pack data renders tiles and rejects forged `communication_tap` payloads.
 5. **Non-blocking side effects** — adaptive/crisis evaluation after ABC/tap ingest must not fail the primary write (adaptive failures are logged; crisis eval is best-effort).
 6. **Phase-gated + domain-split routes** — `server/routes.ts` orchestrates `server/routes/register*Routes.ts`; therapist + crisis remain in `server/registerPhase4Routes.ts` for independent audit.
-7. **Graceful degradation** — Redis, voice, email, object store, and OpenAI are optional; APIs keep working with reduced capability. Startup diagnostics make missing companions visible.
+7. **Graceful degradation** — Redis, voice, email, object store, and OpenAI are optional; APIs keep working with reduced capability. Startup diagnostics make missing companions visible. **Postgres, HTTPS `PUBLIC_APP_URL`, and captcha are not optional in production.**
 8. **Clinical guardrails** — learner-journey function hypotheses are never `confirmed: true`; Diagnose is prep-only, not diagnosis.
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
+12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; never name a table `adaptation_events`. Strategy registry stays `draft` until dual reviewers. See ADR 004.
 
 ---
 
@@ -1422,6 +1489,13 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/behavior-evidence-map.md](docs/behavior-evidence-map.md) | Pattern/intervention citations |
 | [docs/samples/behavioral-learning/](docs/samples/behavioral-learning/) | Sanitized ABC / recommendations / outcomes / crisis / outbox fixtures |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integration smoke checklist |
+| [docs/INSTRUCTIONAL_SAFETY_REGISTRY.md](docs/INSTRUCTIONAL_SAFETY_REGISTRY.md) | Draft strategy registry (dual-reviewer gate) |
+| [docs/INSTRUCTIONAL_SAFETY_PILOT.md](docs/INSTRUCTIONAL_SAFETY_PILOT.md) | Pilot opt-in scope |
+| [docs/INSTRUCTIONAL_SAFETY_DATA.md](docs/INSTRUCTIONAL_SAFETY_DATA.md) | Data classes; school/FERPA legal review placeholder |
+| [docs/adr/004-instructional-safety-decision.md](docs/adr/004-instructional-safety-decision.md) | Engines propose; `commit` is the only apply writer |
+| [docs/runbooks/instructional-pilot-halt.md](docs/runbooks/instructional-pilot-halt.md) | Pilot halt |
+| [docs/runbooks/instructional-safety-critical-halt.md](docs/runbooks/instructional-safety-critical-halt.md) | Safety-critical halt |
+| [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Folder-level inventory snapshot (not a second registry) |
 
 ---
 
@@ -1430,7 +1504,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Tier | Command | What it protects |
 |------|---------|------------------|
 | Unit + property | `npm test` | Behavior/adaptive engines, auth, schema, routes, pronunciation; `fast-check` |
-| Routing regression | `npm run verify:routes` | `/health` and `/api` never return SPA HTML |
+| Routing regression | `npm run verify:routes` | `/health`, `/ready`, and `/api` never return SPA HTML |
+| Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; no `adaptation_events` table; no cognitive-construct names; draft strategies; ML label denylist |
+| Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |
 | Load | k6 (`test/load/`) | HTTP against a running server |
 | Outbox | included in `npm test` | Co-commit + claim/publish (`storage.outbox*.test.ts`, `outboxRelay.test.ts`) |
@@ -1450,6 +1526,10 @@ Apply SQL under `migrations/` when upgrading a long-lived Postgres (Drizzle `db:
 | `031_outbox_events.sql` | Transactional outbox table |
 | `032_outbox_claimed_at.sql` | Soft-claim lease for relay |
 | `033_adaptive_audit_event_id_unique.sql` | Idempotent adaptive `eventId` |
+| `043_instructional_decisions.sql` | Append-only instructional permission log |
+| `044_instructional_support.sql` | `child_profiles.instructional_support` JSONB |
+| `045_instructional_review_queue.sql` | Human review queue |
+| `046_instructional_pilot_opt_in.sql` | Per-child instructional pilot flag |
 
 Without `031`, producers that co-commit outbox rows will fail against a missing table — startup diagnostics report outbox schema status when the DB is connected.
 
