@@ -5,12 +5,12 @@ import {
   defaultThemeFromInterests,
   isDomainId,
   isSubdomainId,
-  mockSnapshotsForChild,
   nextTargetLevel,
   resolveActivityDefinition,
   storageKeyForChild,
   type GrowthEvent,
   type LapThemeId,
+  type ComplexityLevel,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
 import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
@@ -63,22 +63,16 @@ export default function ActivityPlay() {
     setStars(readStars(activeChildId));
   }, [activeChildId, domainId, subdomainId, setLocation]);
 
-  const snapshots = useMemo(
-    () => (activeChildId ? mockSnapshotsForChild(activeChildId) : []),
-    [activeChildId],
-  );
-
   const snap = useMemo(() => {
     if (!subdomainId || !isSubdomainId(subdomainId)) return null;
-    return snapshots.find((s) => s.subdomainId === subdomainId) ?? null;
-  }, [snapshots, subdomainId]);
+    return {
+      subdomainId,
+      independentLevel: 1 as ComplexityLevel,
+      supportedLevel: 1 as ComplexityLevel,
+    };
+  }, [subdomainId]);
 
-  const theme = useMemo((): LapThemeId => {
-    const ia = snapshots
-      .filter((s) => s.domainId === "interests_affinities")
-      .map((s) => s.independentLevel);
-    return defaultThemeFromInterests(ia);
-  }, [snapshots]);
+  const theme = useMemo((): LapThemeId => defaultThemeFromInterests([]), []);
 
   const planned = snap ? nextTargetLevel(snap.independentLevel, snap.supportedLevel) : null;
 

@@ -6,7 +6,6 @@ import {
   computeSDI,
   exceedsMdc,
   isMismatch,
-  mockSnapshotsForChild,
   asComplexityLevel,
   demoGameOnlyTrial,
   type ComplexityLevel,
@@ -23,11 +22,7 @@ export default function LearnPlayTherapistPanel() {
   const { activeChildId } = useActiveChild();
   const [planned, setPlanned] = useState<ComplexityLevel>(4);
 
-  const snaps = useMemo(
-    () => (activeChildId ? mockSnapshotsForChild(activeChildId) : []),
-    [activeChildId],
-  );
-  const independent = snaps[0]?.independentLevel ?? (2 as ComplexityLevel);
+  const independent = 1 as ComplexityLevel;
   const suggestedAdjust = asComplexityLevel(Math.min(5, independent + 1));
 
   const indices = useMemo(() => {
@@ -38,7 +33,7 @@ export default function LearnPlayTherapistPanel() {
       lpi: computeLPI(emptyTrials),
       /** Demo: single game context → DCS insufficient_data (never invent a score). */
       dcs: computeDCS(demoTrials),
-      gr: computeGR(2, 3),
+      gr: computeGR(null, null),
     };
   }, [activeChildId]);
 

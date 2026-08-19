@@ -5,7 +5,6 @@ import {
   DOMAIN_IDS,
   computeGR,
   exceedsMdc,
-  mockSnapshotsForChild,
   nextTargetLevel,
   rollupDomainIndependentLevel,
   rollupDomainSupportedLevel,
@@ -23,10 +22,7 @@ export default function CaregiverLearnPlay() {
   const [, setLocation] = useLocation();
   const [whyOpen, setWhyOpen] = useState(false);
 
-  const snaps = useMemo(
-    () => (activeChildId ? mockSnapshotsForChild(activeChildId) : []),
-    [activeChildId],
-  );
+  const snaps = useMemo(() => [] as Array<{ domainId: (typeof DOMAIN_IDS)[number]; independentLevel: ComplexityLevel; supportedLevel: ComplexityLevel }>, []);
 
   const columns = useMemo(() => {
     const byMyself: string[] = [];
@@ -70,7 +66,7 @@ export default function CaregiverLearnPlay() {
   }, [snaps]);
 
   const primaryMission = missions[0];
-  const gr = computeGR(2, 3);
+  const gr = computeGR(null, null);
   const showBiggestWin = exceedsMdc(gr);
 
   if (activeChildId == null) {

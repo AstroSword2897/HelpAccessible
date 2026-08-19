@@ -1,0 +1,30 @@
+/** @vitest-environment node */
+import { afterEach, describe, expect, it } from "vitest";
+import { isLearnAndPlayEnabled } from "./learnAndPlayEnabled";
+
+describe("isLearnAndPlayEnabled", () => {
+  const prev = process.env.ENABLE_LEARN_AND_PLAY;
+  const prevNode = process.env.NODE_ENV;
+
+  afterEach(() => {
+    process.env.NODE_ENV = prevNode;
+    if (prev === undefined) delete process.env.ENABLE_LEARN_AND_PLAY;
+    else process.env.ENABLE_LEARN_AND_PLAY = prev;
+  });
+
+  it("is on in test/dev by default", () => {
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "test" })).toBe(true);
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "development" })).toBe(true);
+  });
+
+  it("is off in production unless ENABLE_LEARN_AND_PLAY=1", () => {
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "production" })).toBe(false);
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "production", ENABLE_LEARN_AND_PLAY: "1" })).toBe(
+      true,
+    );
+  });
+
+  it("can be forced off in test", () => {
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "test", ENABLE_LEARN_AND_PLAY: "0" })).toBe(false);
+  });
+});

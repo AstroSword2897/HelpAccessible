@@ -3,15 +3,11 @@ import { useLocation, useSearch } from "wouter";
 import {
   DOMAINS,
   isDomainId,
-  mockSnapshotsForChild,
   nextTargetLevel,
-  rollupDomainIndependentLevel,
-  rollupDomainSupportedLevel,
   type ComplexityLevel,
   type DomainId,
 } from "@shared/learn-and-play";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
-import { useActiveChild } from "@/hooks/use-active-child";
 import { trackLapEvent } from "@/lib/learn-and-play/analytics";
 
 export interface RoutineStep {
@@ -21,29 +17,12 @@ export interface RoutineStep {
 }
 
 export default function RoutineEditorPage() {
-  const { activeChildId } = useActiveChild();
   const search = useSearch();
   const [, setLocation] = useLocation();
   const domainParam = new URLSearchParams(search).get("domain");
   const domainId: DomainId = domainParam && isDomainId(domainParam) ? domainParam : "daily_living";
 
-  const snaps = useMemo(
-    () => (activeChildId ? mockSnapshotsForChild(activeChildId) : []),
-    [activeChildId],
-  );
-
-  const defaultTarget = useMemo(() => {
-    const levels = snaps.filter((s) => s.domainId === domainId);
-    const ind =
-      levels.length > 0
-        ? rollupDomainIndependentLevel(levels.map((s) => s.independentLevel))
-        : (1 as ComplexityLevel);
-    const sup =
-      levels.length > 0
-        ? rollupDomainSupportedLevel(levels.map((s) => s.supportedLevel))
-        : ind;
-    return nextTargetLevel(ind, sup);
-  }, [snaps, domainId]);
+  const defaultTarget = useMemo(() => nextTargetLevel(1 as ComplexityLevel, 1 as ComplexityLevel), []);
 
   const [name, setName] = useState(`${DOMAINS[domainId].label} routine`);
   const [targetComplexity, setTargetComplexity] = useState<ComplexityLevel>(defaultTarget);

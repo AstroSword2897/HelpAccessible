@@ -1,3 +1,5 @@
+import { AI_RESTATEMENT_PREFIX, RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
+
 interface WhyThisDrawerProps {
   open: boolean;
   onClose: () => void;
@@ -35,8 +37,12 @@ export function WhyThisDrawer({
           ×
         </button>
       </div>
+      <p className="mt-3 text-sm text-muted-foreground">{RECOMMENDATION_DISCLOSURE}</p>
       {aiText ? (
-        <p className="mt-3 rounded bg-slate-50 p-2 text-sm text-slate-700">{sanitizeAiText(aiText)}</p>
+        <p className="mt-3 rounded bg-slate-50 p-2 text-sm text-slate-700">
+          <span className="block font-medium mb-1">{AI_RESTATEMENT_PREFIX}</span>
+          {sanitizeAiText(aiText)}
+        </p>
       ) : null}
       <p className="mt-3 text-sm">
         Suggestion type: <strong>{pattern}</strong>

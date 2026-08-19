@@ -38,6 +38,21 @@ import RoutineRuntimePage from "./pages/learn-and-play/RoutineRuntimePage";
 import CaregiverLearnPlay from "./pages/dashboard/CaregiverLearnPlay";
 import LearnPlayTherapistPanel from "./pages/dashboard/LearnPlayTherapistPanel";
 import RoutineEditorPage from "./pages/dashboard/RoutineEditorPage";
+import { LearnAndPlayUnavailable } from "./pages/learn-and-play/LearnAndPlayUnavailable";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
+
+function LearnAndPlayGate({
+  children,
+  variant = "dashboard",
+}: {
+  children: React.ReactNode;
+  variant?: "dashboard" | "play";
+}) {
+  if (!isLearnAndPlayUiEnabled()) {
+    return <LearnAndPlayUnavailable variant={variant} />;
+  }
+  return <>{children}</>;
+}
 
 function Router() {
   return (
@@ -59,17 +74,23 @@ function Router() {
       </Route>
       <Route path="/play/domain/:domainId/activity/:subdomainId">
         <ProtectedRoute>
-          <ActivityPlay />
+          <LearnAndPlayGate variant="play">
+            <ActivityPlay />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/play/domain/:domainId">
         <ProtectedRoute>
-          <DomainPlay />
+          <LearnAndPlayGate variant="play">
+            <DomainPlay />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/play/routine">
         <ProtectedRoute>
-          <RoutineRuntimePage />
+          <LearnAndPlayGate variant="play">
+            <RoutineRuntimePage />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/play">
@@ -139,17 +160,23 @@ function Router() {
 
       <Route path="/dashboard/learn-and-play/routines">
         <ProtectedRoute>
-          <RoutineEditorPage />
+          <LearnAndPlayGate>
+            <RoutineEditorPage />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/dashboard/learn-and-play/therapist">
         <ProtectedRoute>
-          <LearnPlayTherapistPanel />
+          <LearnAndPlayGate>
+            <LearnPlayTherapistPanel />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/dashboard/learn-and-play">
         <ProtectedRoute>
-          <CaregiverLearnPlay />
+          <LearnAndPlayGate>
+            <CaregiverLearnPlay />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/dashboard/therapist/accept" component={TherapistAccept} />
