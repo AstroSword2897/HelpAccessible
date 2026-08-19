@@ -345,7 +345,7 @@ Wire into [`package.json`](package.json) beside `check:behavior-recs-sot`. Run t
 9. Candidate `{ safetyCritical: true }` (if the field is even parseable) **cannot** bypass: only `actionId` in `SAFETY_CRITICAL_ACTION_IDS` can. A spoofed `actionId: "default-focused-learning"` with any extra field still `pilot_disabled`.
 10. `source: "ml"` + target `engagement` → `banned_ml_target`.
 11. `bannedExplanation` rejects `noncompliance` and `cognitiveProcessingSpeed`.
-12. Overload still allows Talk ([`adaptiveEngine.test.ts`](server/adaptiveEngine.test.ts)).
+12. Overload still allows Talk: `applyAdaptiveEvent` writes `instructional_decisions` and `visibleModes` includes `"communicate"` ([`adaptiveEngine.test.ts`](server/adaptiveEngine.test.ts)); tablet Talk tab + AAC tiles remain and Learn/Play tabs are gone ([`ChildTablet.functional.test.tsx`](client/src/pages/child/ChildTablet.functional.test.tsx)).
 13. v1 snapshot `{ cognitiveProcessingSpeed: 0.5 }` loads as `{ presentationPacePreset: 0.5 }`.
 14. `EVALUATE_STEPS` snapshot test; `evaluate` bench < 5ms p99.
 15. `policies.ts` / `landscapes.ts` / `interventionRules.ts` do not import `insertInstructionalDecision`.

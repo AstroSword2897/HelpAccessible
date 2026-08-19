@@ -338,7 +338,7 @@ Export helper: `npx tsx scripts/export-behavior-samples.ts` (needs `DATABASE_URL
 Key automated coverage:
 
 - Unit / golden: `shared/behavior/engine/pipeline*.test.ts`, `matchers*.test.ts`, `phase3.test.ts`, `recommendations*.test.ts`
-- Server: `behaviorPhase3.helpers.test.ts`, `behaviorPipelineCache.test.ts`, `behaviorAuditService.test.ts`, `registerBehaviorRoutes.test.ts`, `crisis*.test.ts`, `adaptiveEngine.test.ts`
+- Server: `behaviorPhase3.helpers.test.ts`, `behaviorPipelineCache.test.ts`, `behaviorAuditService.test.ts`, `registerBehaviorRoutes.test.ts`, `crisis*.test.ts`, `adaptiveEngine.test.ts` (overload persists `instructional_decisions` and keeps Talk)
 - System: `test/system/behavior-closed-loop.system.test.ts`
 
 ---

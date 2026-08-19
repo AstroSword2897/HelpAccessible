@@ -106,7 +106,7 @@ Lexical `001`–`046` (indexes, OTPs, voice events, mail, care plan, tablet/beha
 
 Caddyfile + local TLS material, OTEL collector, Prometheus scrape/rules, Grafana dashboards, Tempo, Loki, **Alertmanager** default receiver `ops-webhook` → `http://127.0.0.1:9097/alert-sink` (placeholder; does not page a human until replaced). Compose binds most ports to `127.0.0.1`.
 
-**Impact.** `/health` vs `/ready` must stay excluded from SPA fallback or Caddy/k8s probes get HTML. Alert rules on OTEL metric names can be wrong until first live scrape. This folder does **not** provision Neon/S3/Mailgun; those are env vars. Treating compose as “production” would expose `LISTEN_HOST=0.0.0.0` + `ALLOW_PUBLIC_BIND=1` on the app profile.
+**Impact.** `/health` vs `/ready` must stay excluded from SPA fallback or Caddy/k8s probes get HTML — `npm run verify:routes` (`server/routing.test.ts`) asserts `/health` is `{ status: "ok" }` with no `checks`, `/ready` includes `checks`, and `/api` is JSON 404. Alert rules on OTEL metric names can be wrong until first live scrape. This folder does **not** provision Neon/S3/Mailgun; those are env vars. Treating compose as “production” would expose `LISTEN_HOST=0.0.0.0` + `ALLOW_PUBLIC_BIND=1` on the app profile.
 
 ### `scripts/` + `script/` — CI teeth vs the production bundle
 

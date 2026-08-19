@@ -168,7 +168,7 @@ npm run dev                 # Dev server + Vite
 ./healthcheck.sh            # Probe Node /health (+ voice when configured)
 npm run check               # TypeScript
 npm test                    # Fast Vitest suite
-npm run verify:routes       # /health + /api routing regression
+npm run verify:routes       # /health, /ready, and /api never return SPA HTML
 npm run test:system         # System / closed-loop suite
 npm run db:push             # Push Drizzle schema
 npm run build && npm start  # Production bundle + run
@@ -255,12 +255,15 @@ See **[docs/TESTING.md](docs/TESTING.md)** for the pyramid, CI tiers, and stress
 
 ```bash
 npm run check
-npm test                 # Fast suite
+npm test                 # Fast suite (includes production-gate unit + functional)
 npm run test:stress      # High-iteration stress
 npm run test:nightly     # Unit + stress with GC
 npm run test:system      # Closed-loop / system tests
-npm run verify:routes
+npm run verify:routes    # /health, /ready, /api JSON — never SPA HTML
+npm run check:instructional-all
 ```
+
+Production-gate map (flag, probes, Talk under overload): [docs/TESTING.md](docs/TESTING.md#production-gate-tests-contract--functional).
 
 Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTING.md](docs/BETA_TESTING.md). Visual: [docs/VISUAL_QA.md](docs/VISUAL_QA.md).
 
