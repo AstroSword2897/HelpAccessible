@@ -107,12 +107,37 @@ Do **not** equate loop count with load testing; use the table above.
 
 ---
 
+## Production-gate tests (contract + functional)
+
+Where a gate matters for production, cover it twice: a **contract** check (JSON shape, flag, storage write) and a **functional** check (what a caregiver/child sees, or what HTTP returns). Targeted run:
+
+```bash
+npx vitest run server/routing.test.ts server/adaptiveEngine.test.ts server/routes/registerLearnAndPlayRoutes.test.ts \
+  client/src/lib/learn-and-play/featureFlag.test.ts client/src/components/layout/DashboardLayout.nav.test.tsx \
+  client/src/pages/learn-and-play/LearnAndPlayUnavailable.test.tsx client/src/pages/child/ChildTablet.functional.test.tsx
+npm run verify:routes
+npm run check:instructional-all   # needs `rg` on PATH (`brew install ripgrep`)
+```
+
+| Gate | Contract | Functional |
+|------|----------|------------|
+| Probes vs SPA | `server/routing.test.ts` — `GET /health` is `{ status: "ok" }` JSON with **no** `checks`; `/ready` includes `checks`; `/api` is JSON 404 | `npm run verify:routes` (same file) |
+| Learn & Play UI | `featureFlag.test.ts` — production unset → off; `"1"`/`"true"` → on; non-prod default on; `"0"`/`"false"` → off | Dashboard nav omits **Learn & Play** when the flag is off (`DashboardLayout.nav.test.tsx`); `LearnAndPlayUnavailable.test.tsx` heading + durable-storage copy; Play variant has no dashboard sidebar |
+| Learn & Play API | — | `registerLearnAndPlayRoutes.test.ts` production `FEATURE_DISABLED` |
+| Adaptive / Talk | `adaptiveEngine.test.ts` — after `SENSORY_OVERLOAD_DETECTED`, `listInstructionalDecisions` is non-empty; `communicationAlwaysAvailable` and `visibleModes` include `"communicate"` | `ChildTablet.functional.test.tsx` — `MINIMAL_OVERLOAD` contract: Talk tab + AAC tiles stay, Learn/Play tabs gone, tile tap still POSTs a session log |
+
+Do **not** add GitHub branch-protection tests or a production `process.exit` harness here. After merge, a repo admin must mark the **instructional-safety** check required on `main`.
+
+---
+
 ## Frontend functional tests & logs
 
 Files matching `**/*.functional.test.tsx` use React Testing Library + MSW.
 
-- **`client/src/pages/child/ChildTablet.functional.test.tsx`** — profile load, AAC tap → `POST /api/session-logs`, Learn lock, assessment copy, crisis-before-TTS, mode URL sync.
-- **`server/routes/registerLearnAndPlayRoutes.test.ts`** — Learn & Play HTTP auth/ownership/idempotency/telemetry gates.
+- **`client/src/pages/child/ChildTablet.functional.test.tsx`** — profile load, AAC tap → `POST /api/session-logs`, Learn lock, assessment copy, crisis-before-TTS, mode URL sync, **Talk stays under `MINIMAL_OVERLOAD`** (`visibleModes: ["communicate"]`).
+- **`client/src/pages/learn-and-play/LearnAndPlayUnavailable.test.tsx`** — feature-off heading and durable-storage copy; Play variant has no dashboard chrome.
+- **`client/src/components/layout/DashboardLayout.nav.test.tsx`** — `isNavActive` plus flag-gated **Learn & Play** nav link.
+- **`server/routes/registerLearnAndPlayRoutes.test.ts`** — Learn & Play HTTP auth/ownership/idempotency/telemetry gates and production `FEATURE_DISABLED`.
 - **`client/src/lib/learn-and-play/offlineQueue.test.ts`** — IndexedDB outbox enqueue / fail-retain / replay / dedupe.
 - **`client/src/services/learn-and-play/completeActivityTrial.test.ts`** — mismatch gate, help step-down, stars / high-water.
 
@@ -143,4 +168,6 @@ Tab buttons on the child tablet use **`aria-label`** and **`aria-pressed`** for 
 
 - **[test/load/README.md](../test/load/README.md)** — k6 session-logs script
 - **[README.md](../README.md)** — quick testing commands
+- **[ARCHITECTURE.md](../ARCHITECTURE.md)** — architecture-relevant test table (probes, Learn & Play gate, Talk under overload)
+- **[docs/INSTRUCTIONAL_SAFETY_LAYER.md](./INSTRUCTIONAL_SAFETY_LAYER.md)** — Phase 0.12 tests that define done
 - **[docs/LEARN_AND_PLAY_PRIVACY.md](./LEARN_AND_PLAY_PRIVACY.md)** — LAP data boundaries + consent keys

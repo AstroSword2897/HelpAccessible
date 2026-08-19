@@ -35,7 +35,7 @@ Runs on every pull request and on pushes to `main`. Uses `concurrency: cancel-in
 | Job (UI name) | Invariant | Ownership note | Fast PR? |
 |---------------|-----------|----------------|----------|
 | `schema-drift (public vs auth columns)` | Column name/type/nullability parity for the four identity tables | **Dedicated** schema-parity owner | yes |
-| `privilege-guard (ADR-002 / reserved schemas)` | No unauthorized reserved-schema privileges / SET SCHEMA | **Dedicated** privilege owner; negative fixture | yes |
+| `privilege-guard (ADR-002 / reserved schemas)` | No unauthorized reserved-schema privileges / SET SCHEMA | **Dedicated** privilege owner; negative fixture; installs `rg` via `taiki-e/install-action` (not `apt-get`, which can time out the 5–10m job) | yes |
 | `migration-validate + grant-smoke (auth dual-write)` | Migrations apply; app role can DML auth + sequences | **Dedicated** grant-smoke (same PG job) | yes (~PG) |
 | `check-and-test` | Typecheck + unit tests | Owns **dual-write helper contract** (unit); excludes `*.integration.test.ts` | yes |
 | `contracts` | Zod↔JSON wire contract drift | Consumer/provider safety | yes |

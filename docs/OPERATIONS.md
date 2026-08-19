@@ -42,7 +42,8 @@ docker compose --profile app build app
 # Run (needs `.env` with DATABASE_URL + PUBLIC_APP_URL=https://…)
 docker compose --profile app up -d app
 
-curl -sS http://127.0.0.1:3000/health   # {"status":"ok"}
+curl -sS http://127.0.0.1:3000/health   # {"status":"ok"} — liveness, no checks
+# GET /ready is the dependency probe. `npm run verify:routes` asserts both stay JSON (not SPA HTML).
 ```
 
 Do not bake secrets into the image; pass them via Compose/`env_file`. See [REDIS.md](./REDIS.md) for Redis and [.env.example](../.env.example).

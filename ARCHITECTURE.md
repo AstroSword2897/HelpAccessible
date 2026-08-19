@@ -61,6 +61,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage.
 - **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
 - **Files:** `client/src/pages/child/ChildTablet.tsx`, `client/src/pages/child/tablet/LearnModePanel.tsx`, `client/src/pages/child/tablet/PlayModePanel.tsx`
+- **Tests:** `client/src/pages/child/ChildTablet.functional.test.tsx` — AAC tap → session log, Learn lock, crisis-before-TTS, mode URL sync, Talk tab/tiles remain when the adaptive contract is `MINIMAL_OVERLOAD`.
 
 #### Component: Communication Intent Model (Learn/Play)
 - **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and shared board settings types (not the Talk tile packs).
@@ -120,6 +121,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Page content, auth guarding (delegated to `ProtectedRoute`), Learn & Play scoring.
 - **Dependencies:** Wouter routing, `AppLogo`, `client/src/lib/learn-and-play/featureFlag.ts`.
 - **Files:** `client/src/components/layout/DashboardLayout.tsx`
+- **Tests:** `client/src/components/layout/DashboardLayout.nav.test.tsx` — nested path highlight (`isNavActive`); Learn & Play nav link present only when `isLearnAndPlayUiEnabled` is true.
 
 #### Component: Overview Page
 - **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, behavior recommendations with "Add to care plan"/"Done"/"Do this" actions, and an **instructional review-queue** card for human-gated apply rows.
@@ -247,6 +249,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Tablet Learn/Play (`LearnModePanel` / `PlayModePanel`), instructional `commit`, Postgres skill-tree persistence.
 - **Dependencies:** `isLearnAndPlayUiEnabled`, `WhyThisDrawer`, `recommendationDisclosure`, `registerLearnAndPlayRoutes`.
 - **Files:** `client/src/pages/learn-and-play/*`, `client/src/pages/dashboard/CaregiverLearnPlay.tsx`, `client/src/components/learn-and-play/WhyThisDrawer.tsx`, `client/src/lib/recommendationDisclosure.ts`, `server/routes/registerLearnAndPlayRoutes.ts`
+- **Tests:** `client/src/lib/learn-and-play/featureFlag.test.ts` (production hide / explicit enable); `LearnAndPlayUnavailable.test.tsx` (feature-off copy; Play variant has no dashboard sidebar); `registerLearnAndPlayRoutes.test.ts` (production `FEATURE_DISABLED`).
 
 ---
 
@@ -416,6 +419,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Reducer/policy/landscape logic (`shared/adaptive`); lock/txn mechanics (storage); `evaluate` permission math (shared instructional-safety).
 - **Dependencies:** `storage`, `shared/adaptive/*`, `shared/instructional-safety` (`commit`).
 - **Files:** `server/adaptiveEngine.ts`
+- **Tests:** `server/adaptiveEngine.test.ts` — after `SENSORY_OVERLOAD_DETECTED`, `listInstructionalDecisions` is non-empty, `communicationAlwaysAvailable` is true, and `visibleModes` includes `"communicate"`; plus idempotency / replay / concurrent apply.
 - **Concurrency:** Same-child concurrent applies serialize via Postgres `pg_advisory_xact_lock` (or Memory per-child queue). Duplicate `eventId` → idempotent replay (`applied: false`). ABC ingest logs adaptive failures (`console.error`) without failing the ABC write.
 
 #### Component: Instructional Safety Adapter
@@ -760,7 +764,7 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 - **Does not own:** Runtime app behavior.
 - **Dependencies:** esbuild/Vite, Vitest, MSW, k6.
 - **Files:** `script/build.ts`, `scripts/behavior-outcome-dashboard.ts`, `scripts/export-behavior-samples.ts`, `test/*`, `vite.config.ts`, `vitest.config.ts`, `vitest.stress.config.ts`
-- **Relevant suites:** `server/adaptiveEngine.test.ts` (idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`; `test/system/behavior-closed-loop.system.test.ts`; `shared/behavior/engine/pipeline*.test.ts`; `shared/instructional-safety/*.test.ts`; `scripts/ci-instructional-all.sh`.
+- **Relevant suites:** `server/routing.test.ts` (`GET /health` liveness JSON, `/ready` checks, `/api` JSON 404); `server/adaptiveEngine.test.ts` (overload → `instructional_decisions` + Talk stays; idempotency, sequence match, concurrent apply); `server/storage.outbox*.test.ts`; `server/events/outboxRelay.test.ts`; `server/startupDiagnostics.test.ts`; `test/system/behavior-closed-loop.system.test.ts`; `shared/behavior/engine/pipeline*.test.ts`; `shared/instructional-safety/*.test.ts`; `scripts/ci-instructional-all.sh`. Production-gate map: [`docs/TESTING.md`](docs/TESTING.md#production-gate-tests-contract--functional).
 
 ---
 
@@ -1504,8 +1508,10 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Tier | Command | What it protects |
 |------|---------|------------------|
 | Unit + property | `npm test` | Behavior/adaptive engines, auth, schema, routes, pronunciation; `fast-check` |
-| Routing regression | `npm run verify:routes` | `/health`, `/ready`, and `/api` never return SPA HTML |
+| Routing regression | `npm run verify:routes` | `/health` is `{ status: "ok" }` with no `checks`; `/ready` includes `checks`; `/api` never returns SPA HTML (`server/routing.test.ts`) |
 | Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; permission log is `instructional_decisions` (not `adaptive_events`); draft strategies; ML label denylist |
+| Learn & Play production gate | included in `npm test` | UI flag (`featureFlag.test.ts`); dashboard nav + unavailable page; API `FEATURE_DISABLED` (`registerLearnAndPlayRoutes.test.ts`) |
+| Talk under overload | included in `npm test` | Engine commit log + tablet Talk tiles (`adaptiveEngine.test.ts`, `ChildTablet.functional.test.tsx`) |
 | Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |
 | Load | k6 (`test/load/`) | HTTP against a running server |

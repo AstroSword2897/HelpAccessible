@@ -62,9 +62,13 @@ Minimum expectations:
 | UI change | Component/interaction tests |
 | Event change | Producer/consumer tests |
 | Voice change | Pipeline validation |
-| Adaptive logic | Behavior-engine tests |
+| Adaptive logic | Behavior-engine tests; overload must keep Talk (`adaptiveEngine.test.ts`) |
+| Probe / SPA routing | `npm run verify:routes` (`GET /health` JSON liveness, `/ready` checks, `/api` JSON 404) |
+| Feature-flag / production hide | Flag unit test + UI render (nav / unavailable page), not only HTTP 404 |
 
 Tests should verify expected behavior, not implementation details.
+
+Local instructional-safety and privilege-guard scripts need **ripgrep** (`rg`): `brew install ripgrep` on macOS. CI installs it with `taiki-e/install-action` (not `apt-get update`, which can time out).
 
 ---
 

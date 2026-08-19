@@ -154,6 +154,8 @@ These commands should be run (and pass) before merging changes:
 ```bash
 npm run check   # TypeScript typechecking
 npm test        # Vitest (server scenarios + client hooks/components via MSW)
+npm run verify:routes              # /health, /ready, /api stay JSON (not SPA HTML)
+npm run check:instructional-all    # commit write-boundary + identifier greps
 ```
 
 ### What the tests cover
@@ -174,6 +176,10 @@ npm test        # Vitest (server scenarios + client hooks/components via MSW)
     - Updates the profile and verifies the UI sees the updated name (backed by MSW’s in‑memory profile).
   - `test/setup.ts`:
     - Configures MSW handlers for `/api/auth/me` and `/api/child-profile` so React Query hooks can be tested without a live backend.
+- **Production gates (contract + functional)** — see [`docs/TESTING.md`](./TESTING.md#production-gate-tests-contract--functional):
+  - `GET /health` liveness JSON vs `/ready` checks (`server/routing.test.ts`).
+  - Learn & Play production hide (flag, dashboard nav, unavailable page, API `FEATURE_DISABLED`).
+  - Talk remains on the tablet when the adaptive contract is `MINIMAL_OVERLOAD`.
 
 ### Test Inbox (Mailgun QA)
 

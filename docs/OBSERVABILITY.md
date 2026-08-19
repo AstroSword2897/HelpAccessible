@@ -110,7 +110,7 @@ Local login: `admin` / `admin` — **dev only**.
 
 Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/prometheus-rules.yml). Alertmanager default receiver is **`ops-webhook`** → `http://127.0.0.1:9097/alert-sink` ([`deploy/observability/alertmanager.yml`](../deploy/observability/alertmanager.yml)). Replace that URL with PagerDuty, Slack, or email before a real environment. A named `null` receiver remains in the file for local mute only — do not leave it as `route.receiver` in production.
 
-**Probes:** `GET /health` is liveness (process up, no I/O). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Page when `/ready` is 503 for 2 minutes (blackbox / uptime check; hosting-specific).
+**Probes:** `GET /health` is liveness (process up, no I/O — JSON `{ status: "ok" }`, no `checks`). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Regression: `npm run verify:routes` (`server/routing.test.ts`). Page when `/ready` is 503 for 2 minutes (blackbox / uptime check; hosting-specific).
 
 Notable: **`RedisPublisherUnreachable`** — annotations state this is the **outbox publisher client**, not “Redis cluster down.”
 
