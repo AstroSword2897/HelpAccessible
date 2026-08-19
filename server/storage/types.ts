@@ -200,6 +200,35 @@ export interface IStorage {
       audit: AdaptiveAuditEntry;
     };
   }): Promise<{ applied: boolean; snapshot: AdaptiveStateSnapshot; audit: AdaptiveAuditEntry }>;
+
+  insertInstructionalDecision(row: {
+    childId: number;
+    decision: import("@shared/instructional-safety").InstructionalSafetyDecision;
+  }): Promise<{ id: number; childId: number; decision: import("@shared/instructional-safety").InstructionalSafetyDecision; createdAt: Date }>;
+  listInstructionalDecisions(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ): Promise<Array<{ id: number; childId: number; decision: import("@shared/instructional-safety").InstructionalSafetyDecision; createdAt: Date }>>;
+  insertInstructionalReviewQueueItem(row: {
+    childId: number;
+    kind: import("@shared/instructional-safety").InstructionalReviewQueueKind;
+    payload: Record<string, unknown>;
+    status?: import("@shared/instructional-safety").InstructionalReviewQueueStatus;
+  }): Promise<import("@shared/instructional-safety").InstructionalReviewQueueRow>;
+  listInstructionalReviewQueue(
+    childId: number,
+    options?: { status?: import("@shared/instructional-safety").InstructionalReviewQueueStatus },
+  ): Promise<import("@shared/instructional-safety").InstructionalReviewQueueRow[]>;
+  getInstructionalReviewQueueItem(
+    id: number,
+  ): Promise<import("@shared/instructional-safety").InstructionalReviewQueueRow | undefined>;
+  decideInstructionalReviewQueueItem(args: {
+    id: number;
+    status: import("@shared/instructional-safety").InstructionalReviewQueueStatus;
+    decidedBy: string;
+    note?: string;
+  }): Promise<import("@shared/instructional-safety").InstructionalReviewQueueRow | undefined>;
+
   
   getPrompts(): Promise<Prompt[]>;
   createPrompt(prompt: InsertPrompt): Promise<Prompt>;

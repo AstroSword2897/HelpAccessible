@@ -92,6 +92,7 @@ import {
   type CommunicationBoardSettings,
   outboxEvents,
 } from "@shared/schema";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -136,6 +137,7 @@ export async function createUserWithChildAndSession(args: {
         ...args.childProfile,
         userId: newUser.id,
         communicationBoard: (args.childProfile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
+        instructionalSupport: (args.childProfile.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT) as InstructionalSupport,
       })
       .returning();
     const [newSession] = await tx

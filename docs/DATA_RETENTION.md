@@ -11,6 +11,8 @@ Seeded in `data_retention_policies` by migration `042_storage_indexes_and_retent
 | `session_logs` | behavioral | 365 | Prefer structured `payload`; `details` dual-write |
 | `adaptive_events` | behavioral | 365 | Hot event log; current + checkpoints retained longer |
 | `crisis_events` | safety_audit | 730 | **Do not auto-purge** without legal review |
+| `instructional_decisions` | behavioral | 365 | Append-only permission log; child-scoped |
+| `instructional_review_queue` | behavioral | 365 after `decided_at`; open rows `wouldDelete: false` | Human review queue |
 
 ## Worker
 

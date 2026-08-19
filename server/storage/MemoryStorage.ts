@@ -77,6 +77,7 @@ import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
 import * as outbox from "./memory/outbox";
+import * as instructionalSafety from "./memory/instructionalSafety";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -169,6 +170,15 @@ export class MemoryStorage implements IStorage {
   nextBehaviorEventId = 1;
   outboxEventsList: OutboxEvent[] = [];
   nextOutboxEventId = 1;
+  instructionalDecisions: Array<{
+    id: number;
+    childId: number;
+    decision: import("@shared/instructional-safety").InstructionalSafetyDecision;
+    createdAt: Date;
+  }> = [];
+  nextInstructionalDecisionId = 1;
+  instructionalReviewQueue: import("@shared/instructional-safety").InstructionalReviewQueueRow[] = [];
+  nextInstructionalReviewQueueId = 1;
   outboxLockedIds = new Set<number>();
   /** tokenHash -> { id, userId, expiresAt } */
   passwordResets = new Map<
@@ -499,6 +509,39 @@ export class MemoryStorage implements IStorage {
     };
   }): Promise<{ applied: boolean; snapshot: AdaptiveStateSnapshot; audit: AdaptiveAuditEntry }> {
     return adaptive.createAdaptiveStateTransition(this, args);
+  }
+
+  async insertInstructionalDecision(row: {
+    childId: number;
+    decision: import("@shared/instructional-safety").InstructionalSafetyDecision;
+  }) {
+    return instructionalSafety.insertInstructionalDecision(this, row);
+  }
+
+  async listInstructionalDecisions(
+    childId: number,
+    options?: { limit?: number; offset?: number },
+  ) {
+    return instructionalSafety.listInstructionalDecisions(this, childId, options);
+  }
+
+  async insertInstructionalReviewQueueItem(row: Parameters<IStorage["insertInstructionalReviewQueueItem"]>[0]) {
+    return instructionalSafety.insertInstructionalReviewQueueItem(this, row);
+  }
+
+  async listInstructionalReviewQueue(
+    childId: number,
+    options?: Parameters<IStorage["listInstructionalReviewQueue"]>[1],
+  ) {
+    return instructionalSafety.listInstructionalReviewQueue(this, childId, options);
+  }
+
+  async getInstructionalReviewQueueItem(id: number) {
+    return instructionalSafety.getInstructionalReviewQueueItem(this, id);
+  }
+
+  async decideInstructionalReviewQueueItem(args: Parameters<IStorage["decideInstructionalReviewQueueItem"]>[0]) {
+    return instructionalSafety.decideInstructionalReviewQueueItem(this, args);
   }
 
   async getPrompts(): Promise<Prompt[]> {
