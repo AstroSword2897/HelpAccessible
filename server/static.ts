@@ -12,9 +12,9 @@ export function serveStatic(app: Express) {
 
   app.use(express.static(distPath));
 
-  // SPA fallback — must not swallow /api or /health (those are registered earlier in registerRoutes).
+  // SPA fallback — must not swallow /api, /health, or /ready (registered earlier).
   app.get("/{*path}", (req, res, next) => {
-    if (req.path === "/health" || req.path.startsWith("/api")) {
+    if (req.path === "/health" || req.path === "/ready" || req.path.startsWith("/api")) {
       return next();
     }
     res.sendFile(path.resolve(distPath, "index.html"));

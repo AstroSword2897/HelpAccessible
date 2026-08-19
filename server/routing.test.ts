@@ -50,13 +50,16 @@ afterAll(() => {
 });
 
 describe("API routing vs SPA fallback", () => {
-  it("GET /health returns JSON", async () => {
+  it("GET /ready returns JSON, not HTML", async () => {
     await withApp(async (request) => {
-      const res = await request("/health");
-      expect(res.status).toBe(200);
+      const res = await request("/ready");
+      expect([200, 503]).toContain(res.status);
       expect(res.headers["content-type"]).toMatch(/application\/json/);
-      expect(JSON.parse(res.body)).toEqual({ status: "ok" });
       expect(res.body).not.toMatch(/<!DOCTYPE/i);
+      const body = JSON.parse(res.body) as { status: string; checks: unknown };
+      expect(body.checks).toEqual(
+        expect.objectContaining({ postgres: expect.any(String), redis: expect.any(String) }),
+      );
     });
   });
 

@@ -14,6 +14,7 @@ import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnosti
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
 
 export { log };
@@ -143,6 +144,7 @@ function redactForLog(value: unknown): unknown {
 app.get("/health", (_req, res) => {
   res.json({ status: "ok" });
 });
+app.get("/ready", readinessHandler);
 
 (async () => {
   await registerRoutes(httpServer, app);
@@ -164,6 +166,9 @@ app.get("/health", (_req, res) => {
   app.use((req, res, next) => {
     if (req.path === "/health") {
       return res.json({ status: "ok" });
+    }
+    if (req.path === "/ready") {
+      return readinessHandler(req, res);
     }
     if (req.path.startsWith("/api")) {
       return res.status(404).json({ error: { code: "NOT_FOUND", message: "API route not found" } });
@@ -206,7 +211,8 @@ app.get("/health", (_req, res) => {
       const publicUrl = getAppUrl();
       log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
       log(`public origin ${publicUrl} (TLS at edge / Caddy — open this URL)`);
-      log("Probe GET /health -> application/json");
+      log("Probe GET /health -> application/json (liveness)");
+      log("Probe GET /ready -> application/json (Postgres + optional Redis)");
     },
   );
 
