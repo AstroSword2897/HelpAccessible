@@ -14,6 +14,7 @@ import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnosti
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { clientErrorMessage } from "./security/clientErrorMessage";
 import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
 
@@ -151,7 +152,7 @@ app.get("/ready", readinessHandler);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
+    const message = clientErrorMessage(status, err);
 
     console.error("Internal Server Error:", err);
 
