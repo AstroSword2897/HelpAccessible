@@ -159,3 +159,6 @@ groups:
         annotations:
           summary: Voice model operations are failing
           description: Conditioning or synthesis model operations have failed continuously for 5 minutes.
+
+  # GET /ready is not scraped in local compose. Page when that probe is 503 for 2m
+  # via blackbox_exporter or the host uptime check after a hosting target exists.
