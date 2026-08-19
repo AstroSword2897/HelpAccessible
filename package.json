@@ -27,6 +27,8 @@
     "check:auth-schema-drift": "tsx scripts/check-auth-schema-drift.ts",
     "check:auth-dual-write-consistency": "tsx scripts/check-auth-dual-write-consistency.ts",
     "check:behavior-recs-sot": "bash scripts/ci-no-behavior-recommendations-sot.sh",
+    "inventory:engine-behavior": "tsx scripts/generate-engine-behavior-inventory.ts",
+    "check:engine-inventory": "tsx scripts/generate-engine-behavior-inventory.ts && git diff --exit-code -- docs/engine-behavior-inventory.md",
     "backfill:adaptive-current": "tsx scripts/backfill-adaptive-current.ts",
     "backfill:session-log-payloads": "tsx scripts/backfill-session-log-payloads.ts",
     "retention:dry-run": "tsx scripts/retention-dry-run.ts",
