@@ -324,8 +324,11 @@ Render on [`Overview.tsx`](client/src/pages/dashboard/Overview.tsx) (replace “
 | [`scripts/ci-no-cognitive-construct-names.sh`](scripts/ci-no-cognitive-construct-names.sh) | `cognitiveProcessingSpeed` / `cognitiveLoadScore` outside compat + allowlist |
 | [`scripts/ci-ml-target-labels.sh`](scripts/ci-ml-target-labels.sh) | production `commit` of `source: "ml"` |
 | [`scripts/ci-no-adaptation-events-name.sh`](scripts/ci-no-adaptation-events-name.sh) | any new identifier `adaptation_events` (the confusing name is banned) |
+| [`scripts/ci-instructional-all.sh`](scripts/ci-instructional-all.sh) | any of the above, plus strategies, interaction-tolerance policies, and engine inventory drift |
 
-Wire into [`package.json`](package.json) beside `check:behavior-recs-sot`.
+Wire into [`package.json`](package.json) beside `check:behavior-recs-sot`. Run the full set locally with `npm run check:instructional-all` ([`scripts/ci-instructional-all.sh`](scripts/ci-instructional-all.sh)).
+
+**GitHub:** job `instructional-safety` in [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) runs that aggregator on every PR. After merge, a repo admin must mark **instructional-safety** as a **required** check on `main` (branch protection). YAML cannot set that flag.
 
 ### 0.12 Tests that define done
 

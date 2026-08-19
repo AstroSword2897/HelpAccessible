@@ -73,6 +73,23 @@ jobs:
       - name: Privilege guard (negative — expect reject unauthorized auth GRANT)
         run: bash scripts/ci-privilege-guard-negative.sh
 
+  instructional-safety:
+    name: instructional-safety
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install ripgrep
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
+      - name: Install dependencies
+        run: npm ci
+      - name: Instructional-safety invariants
+        run: npm run check:instructional-all
+
   lap-mock-import-guard:
     name: lap-mock-import-guard
     runs-on: ubuntu-latest
