@@ -80,7 +80,9 @@ npm test -- server/security/securityProtocols.test.ts
 - `server/security/password.test.ts` — argon2id + legacy upgrade path.
 - `shared/scenarios.test.ts` — MemoryStorage session + password-reset flows.
 
-## reCAPTCHA (optional hardening)
+## reCAPTCHA (required in production)
+
+Production (`NODE_ENV=production`) **refuses to skip** captcha and **refuses to boot** without `RECAPTCHA_SECRET_KEY` (`assertCaptchaPolicy`). Dev/test may skip when secrets are unset unless `REQUIRE_CAPTCHA=1`.
 
 When `RECAPTCHA_*` / `VITE_RECAPTCHA_*` are set, signup and login require verification. Document env vars in `README.md`.
 

@@ -14,6 +14,7 @@ import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnosti
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { assertCaptchaPolicy } from "./auth";
 
 export { log };
 
@@ -186,6 +187,7 @@ app.get("/health", (_req, res) => {
   try {
     assertTransportPolicy();
     assertStoragePolicy();
+    assertCaptchaPolicy();
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
