@@ -55,10 +55,10 @@ function adaptiveReadModel(childId = 1) {
   return {
     snapshot: {
       childId,
-      schemaVersion: 1,
+      schemaVersion: 2,
       sequenceNumber: 0,
       state: {
-        schemaVersion: 1,
+        schemaVersion: 2,
         communicationAccess: 0.3,
         regulationStability: 0.8,
         sensoryLoad: {
@@ -66,7 +66,7 @@ function adaptiveReadModel(childId = 1) {
           visual: 0.2,
           haptic: 0.2,
         },
-        cognitiveProcessingSpeed: 0.5,
+        presentationPacePreset: 0.5,
         executiveFunctionSupportNeed: 0.7,
         interactionTolerance: 0.6,
         transitionReadiness: 0.7,
@@ -84,7 +84,7 @@ function adaptiveReadModel(childId = 1) {
     },
     uiContract: {
       childId,
-      schemaVersion: 1,
+      schemaVersion: 2,
       landscape: "ADAPTIVE_DEFAULT",
       interactionDensity: "medium",
       sensoryIntensity: "medium",
@@ -99,7 +99,7 @@ function adaptiveReadModel(childId = 1) {
       vibrationEnabled: true,
       visualFeedbackEnabled: true,
       metrics: {
-        cognitiveLoadScore: 0.4,
+        sessionLoadScore: 0.4,
         stabilityIndex: 0.7,
         adaptationConsistencyScore: 0.6,
         communicationSuccessRate: 0.3,

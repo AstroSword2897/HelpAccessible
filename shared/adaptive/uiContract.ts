@@ -18,8 +18,17 @@ import {
 } from "./model";
 import type { AdaptivePolicyEvaluation } from "./policies";
 import { freezeAdaptiveValue } from "./guards";
+import { migrateV1DerivedMetrics } from "@shared/instructional-safety/compat/v1State";
 
-export const derivedUiContractSchema = z.object({
+export const derivedUiContractSchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  return {
+    ...obj,
+    schemaVersion: ADAPTIVE_UI_CONTRACT_SCHEMA_VERSION,
+    metrics: migrateV1DerivedMetrics(obj.metrics),
+  };
+}, z.object({
   childId: z.number().int().positive(),
   schemaVersion: z.literal(ADAPTIVE_UI_CONTRACT_SCHEMA_VERSION),
   landscape: adaptiveLandscapeIdSchema,
@@ -36,13 +45,13 @@ export const derivedUiContractSchema = z.object({
   vibrationEnabled: z.boolean(),
   visualFeedbackEnabled: z.boolean(),
   metrics: z.object({
-    cognitiveLoadScore: z.number().min(0).max(1),
+    sessionLoadScore: z.number().min(0).max(1),
     stabilityIndex: z.number().min(0).max(1),
     adaptationConsistencyScore: z.number().min(0).max(1),
     communicationSuccessRate: z.number().min(0).max(1),
     safetyViolationCount: z.number().int().min(0),
   }),
-});
+}));
 export type DerivedUiContract = z.infer<typeof derivedUiContractSchema>;
 
 const modeActionMap: Record<AdaptiveMode, AdaptiveActionId> = {
@@ -56,7 +65,7 @@ function selectedChoiceLimit(evaluation: AdaptivePolicyEvaluation, state: Adapti
   const raw = choiceAction?.type === "SET_MAX_SIMULTANEOUS_CHOICES"
     ? choiceAction.value
     : state.supports.choiceLimitCap;
-  return clampChoiceLimit(raw);
+  return clampChoiceLimit(Math.max(raw, state.supports.choiceLimitCap));
 }
 
 function selectedSingleFocus(evaluation: AdaptivePolicyEvaluation): boolean {

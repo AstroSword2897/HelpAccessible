@@ -59,7 +59,8 @@ export const adaptiveStateVectorSchema = z.object({
   communicationAccess: adaptiveScalarSchema,
   regulationStability: adaptiveScalarSchema,
   sensoryLoad: adaptiveSensoryLoadSchema,
-  cognitiveProcessingSpeed: adaptiveScalarSchema,
+  /** Caregiver/assessment complexity 1–3 mapped to UI pace; not ability, latency, or diagnosis. */
+  presentationPacePreset: adaptiveScalarSchema,
   executiveFunctionSupportNeed: adaptiveScalarSchema,
   interactionTolerance: adaptiveScalarSchema,
   transitionReadiness: adaptiveScalarSchema,
@@ -90,7 +91,7 @@ export const adaptiveBaselineInputSchema = z.object({
 export type AdaptiveBaselineInput = z.infer<typeof adaptiveBaselineInputSchema>;
 
 export const adaptiveDerivedMetricsSchema = z.object({
-  cognitiveLoadScore: adaptiveScalarSchema,
+  sessionLoadScore: adaptiveScalarSchema,
   stabilityIndex: adaptiveScalarSchema,
   adaptationConsistencyScore: adaptiveScalarSchema,
   communicationSuccessRate: adaptiveScalarSchema,
@@ -141,7 +142,7 @@ export function deriveAdaptiveStateFromBaseline(
       visual: baseline.visualFeedbackEnabled ? 0.25 : 0.55,
       haptic: baseline.vibrationEnabled ? 0.2 : 0.5,
     },
-    cognitiveProcessingSpeed: clampAdaptiveValue(complexitySource / 3),
+    presentationPacePreset: clampAdaptiveValue(complexitySource / 3),
     executiveFunctionSupportNeed: invertSupportScore(adaptiveScore),
     interactionTolerance: invertSupportScore(playScore),
     transitionReadiness: invertSupportScore(supportLevel),
@@ -156,17 +157,17 @@ export function deriveAdaptiveStateFromBaseline(
 }
 
 export function computeAdaptiveMetrics(state: AdaptiveStateVector): AdaptiveDerivedMetrics {
-  const cognitiveLoadScore = clampAdaptiveValue(
-    (state.sessionDemand + state.executiveFunctionSupportNeed + (1 - state.cognitiveProcessingSpeed)) / 3,
+  const sessionLoadScore = clampAdaptiveValue(
+    (state.sessionDemand + state.executiveFunctionSupportNeed + (1 - state.presentationPacePreset)) / 3,
   );
   const stabilityIndex = clampAdaptiveValue(
     (state.regulationStability + state.transitionReadiness + state.interactionTolerance) / 3,
   );
   const adaptationConsistencyScore = clampAdaptiveValue(
-    (state.communicationAccess + state.regulationStability + (1 - cognitiveLoadScore)) / 3,
+    (state.communicationAccess + state.regulationStability + (1 - sessionLoadScore)) / 3,
   );
   return adaptiveDerivedMetricsSchema.parse({
-    cognitiveLoadScore,
+    sessionLoadScore,
     stabilityIndex,
     adaptationConsistencyScore,
     communicationSuccessRate: clampAdaptiveValue(state.communicationAccess),

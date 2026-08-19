@@ -23,7 +23,7 @@ export const adaptivePolicyConditionPathSchema = z.enum([
   "sensoryLoad.sound",
   "sensoryLoad.visual",
   "sensoryLoad.haptic",
-  "cognitiveProcessingSpeed",
+  "presentationPacePreset",
   "executiveFunctionSupportNeed",
   "interactionTolerance",
   "transitionReadiness",
@@ -108,7 +108,7 @@ function getPathValue(state: AdaptiveStateVector, path: AdaptivePolicyConditionP
     case "sensoryLoad.sound": return state.sensoryLoad.sound;
     case "sensoryLoad.visual": return state.sensoryLoad.visual;
     case "sensoryLoad.haptic": return state.sensoryLoad.haptic;
-    case "cognitiveProcessingSpeed": return state.cognitiveProcessingSpeed;
+    case "presentationPacePreset": return state.presentationPacePreset;
     case "executiveFunctionSupportNeed": return state.executiveFunctionSupportNeed;
     case "interactionTolerance": return state.interactionTolerance;
     case "transitionReadiness": return state.transitionReadiness;
@@ -301,9 +301,9 @@ export const ADAPTIVE_POLICY_RULES: AdaptivePolicyRule[] = [
     priority: ADAPTIVE_POLICY_PRIORITY.support,
     domain: "support",
     stabilityClass: "normal",
-    all: [{ path: "cognitiveProcessingSpeed", operator: "<", value: ADAPTIVE_THRESHOLDS.processingSlow }],
+    all: [{ path: "presentationPacePreset", operator: "<", value: ADAPTIVE_THRESHOLDS.processingSlow }],
     action: { type: "SET_INTERACTION_DENSITY", value: "low" },
-    explanation: "IF cognitiveProcessingSpeed < 0.3 THEN set interaction density to low.",
+    explanation: "IF presentationPacePreset < 0.3 THEN set interaction density to low.",
     reversible: true,
   },
   {
@@ -325,10 +325,10 @@ export const ADAPTIVE_POLICY_RULES: AdaptivePolicyRule[] = [
     stabilityClass: "normal",
     all: [
       { path: "sessionDemand", operator: "<", value: ADAPTIVE_THRESHOLDS.sessionDemandLow },
-      { path: "cognitiveProcessingSpeed", operator: ">=", value: 0.55 },
+      { path: "presentationPacePreset", operator: ">=", value: 0.55 },
     ],
     action: { type: "SELECT_LANDSCAPE", landscape: "FOCUSED_LEARNING" },
-    explanation: "IF sessionDemand < 0.3 AND cognitiveProcessingSpeed >= 0.55 THEN select FOCUSED_LEARNING.",
+    explanation: "IF sessionDemand < 0.3 AND presentationPacePreset >= 0.55 THEN select FOCUSED_LEARNING.",
     reversible: true,
   },
 ];

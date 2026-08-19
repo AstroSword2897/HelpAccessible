@@ -12,6 +12,7 @@ import {
   isAdaptiveStorageV2WriteEnabled,
 } from "../adaptiveStorageFlags";
 import type { AdaptiveEventRow } from "@shared/schema";
+import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import { adaptiveEventRecordSchema } from "@shared/adaptive/events";
 
@@ -264,7 +265,7 @@ export async function createAdaptiveStateTransition(
         sequenceNumber: nextSequenceNumber,
         eventId: args.eventId,
         eventType: built.eventType,
-        schemaVersion: built.schemaVersion,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
         origin,
         payload: eventPayload,
         serverTimestampMs,

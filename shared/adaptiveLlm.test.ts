@@ -6,7 +6,7 @@ describe("adaptive LLM isolation", () => {
     const advisory = adaptiveLlmAdvisorySchema.parse({
       advisoryId: "adaptive-llm-note-01",
       childId: 44,
-      schemaVersion: 1,
+      schemaVersion: 2,
       generatedAtMs: 1_717_000_000_000,
       suggestions: [
         {
@@ -27,7 +27,7 @@ describe("adaptive LLM isolation", () => {
     const parsed = adaptiveLlmAdvisorySchema.safeParse({
       advisoryId: "adaptive-llm-note-02",
       childId: 44,
-      schemaVersion: 1,
+      schemaVersion: 2,
       generatedAtMs: 1_717_000_000_000,
       suggestions: [],
       statePatch: {

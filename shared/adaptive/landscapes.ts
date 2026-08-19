@@ -2,14 +2,12 @@ import { z } from "zod";
 import {
   ADAPTIVE_LANDSCAPE_SCHEMA_VERSION,
   ADAPTIVE_MAX_SIMULTANEOUS_CHOICES,
-  ADAPTIVE_THRESHOLDS,
 } from "./constants";
 import {
   adaptiveActionIdSchema,
   adaptiveDensitySchema,
   adaptiveIntensitySchema,
   adaptiveLandscapeIdSchema,
-  adaptiveStateVectorSchema,
   type AdaptiveActionId,
   type AdaptiveLandscapeId,
   type AdaptiveStateVector,
@@ -99,38 +97,17 @@ function hasPolicyLandscapeSelection(evaluation: AdaptivePolicyEvaluation): Adap
   return selected?.type === "SELECT_LANDSCAPE" ? selected.landscape : null;
 }
 
+/**
+ * Landscape is assigned only from committed `SELECT_LANDSCAPE` actions.
+ * Heuristic CALM / STRUCTURED_AAC / FOCUSED_LEARNING / MINIMAL_OVERLOAD
+ * branches live in `landscapeHeuristicCandidates` and must pass `evaluate`/`commit`.
+ */
 export function mapStateToLandscape(
-  stateInput: AdaptiveStateVector,
+  _stateInput: AdaptiveStateVector,
   evaluation: AdaptivePolicyEvaluation,
 ): AdaptiveLandscapeDefinition {
-  const state = adaptiveStateVectorSchema.parse(stateInput);
   const selectedByPolicy = hasPolicyLandscapeSelection(evaluation);
-
-  let landscapeId: AdaptiveLandscapeId;
-  if (
-    state.regulationStability < ADAPTIVE_THRESHOLDS.regulationCritical ||
-    state.sensoryLoad.sound >= ADAPTIVE_THRESHOLDS.sensoryCritical ||
-    state.sensoryLoad.visual >= ADAPTIVE_THRESHOLDS.sensoryCritical
-  ) {
-    landscapeId = "MINIMAL_OVERLOAD";
-  } else if (
-    state.regulationStability < ADAPTIVE_THRESHOLDS.regulationLow ||
-    state.transitionReadiness < ADAPTIVE_THRESHOLDS.transitionLow
-  ) {
-    landscapeId = "CALM_REGULATION";
-  } else if (selectedByPolicy) {
-    landscapeId = selectedByPolicy;
-  } else if (state.communicationAccess < ADAPTIVE_THRESHOLDS.communicationCritical) {
-    landscapeId = "STRUCTURED_AAC";
-  } else if (
-    state.sessionDemand < ADAPTIVE_THRESHOLDS.sessionDemandLow &&
-    state.cognitiveProcessingSpeed >= 0.55
-  ) {
-    landscapeId = "FOCUSED_LEARNING";
-  } else {
-    landscapeId = "ADAPTIVE_DEFAULT";
-  }
-
+  const landscapeId: AdaptiveLandscapeId = selectedByPolicy ?? "ADAPTIVE_DEFAULT";
   return freezeAdaptiveValue(
     adaptiveLandscapeDefinitionSchema.parse(ADAPTIVE_LANDSCAPES[landscapeId]),
   );
@@ -141,7 +118,6 @@ export function clampAllowedActions(
   maxChoices: number,
 ): AdaptiveActionId[] {
   const cap = Math.max(1, Math.min(ADAPTIVE_MAX_SIMULTANEOUS_CHOICES, maxChoices));
-  // Mode tabs (Learn/Play) must not be squeezed out by secondary actions under the choice cap.
   const modeActions = (["startPrompts", "startGames"] as const).filter(
     (action) =>
       definition.allowedActions.includes(action) && !definition.forbiddenActions.includes(action),
