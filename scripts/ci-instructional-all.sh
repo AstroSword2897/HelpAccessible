@@ -4,6 +4,18 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# Prefer PATH rg; fall back to Homebrew / Cursor-bundled binaries for local runs.
+if ! command -v rg >/dev/null 2>&1; then
+  for candidate in /opt/homebrew/bin/rg /usr/local/bin/rg \
+    "/Applications/Cursor.app/Contents/Resources/app/node_modules/@vscode/ripgrep/bin/rg"; do
+    if [ -x "$candidate" ]; then
+      PATH="$(dirname "$candidate"):$PATH"
+      export PATH
+      break
+    fi
+  done
+fi
+
 if ! command -v rg >/dev/null 2>&1; then
   echo "ripgrep (rg) is required" >&2
   exit 1

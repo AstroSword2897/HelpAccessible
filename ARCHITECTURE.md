@@ -36,7 +36,7 @@ This document describes the intended application architecture and how the app is
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **ML platform (offline scaffold)** | Reserved `mlplatform` schema now holds event/feature/metadata tables (migrations `036`–`038`); optional Python package under [`mlplatform/`](mlplatform/) can consume `auxel:events` manually. Not wired into the Node runtime. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md) and [ADR 001](docs/adr/001-mlplatform-schema-objects.md). |
 | **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge. **`GET /health`** = liveness (no I/O). **`GET /ready`** = Postgres (if `DATABASE_URL`) + Redis PING (if `REDIS_URL`). Alertmanager default receiver is `ops-webhook` → placeholder `http://127.0.0.1:9097/alert-sink` (does not page a human until replaced). ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
-| **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current`; `applyAdaptiveEvent` → instructional `commit` then `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`). State uses `presentationPacePreset` / `sessionLoadScore` (legacy `cognitiveProcessingSpeed` is compat-only). Unique `eventId` on audits. Read model pairs audit only when `sequenceNumber` matches. |
+| **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current`; `applyAdaptiveEvent` → instructional `commit` then `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). Unique `eventId` on audits. Read model pairs audit only when `sequenceNumber` matches. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner + instructional review queue), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation + complexity→pace/choices disclosure), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. Learn & Play nav **hidden in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set. |
 
 > **Note:** The mapping above is the product-facing sketch. The **as-built** system is layered L0–L8 and documented in [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd). The **Component Registry** below is the authoritative, module-by-module breakdown.
@@ -652,7 +652,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 ### L4 · Adaptive Domain (parallel track — not the recommendation audit)
 
 #### Component: Adaptive Engine (Event-Sourced UI Adaptation)
-- **Purpose:** Deterministically maps a child's event stream into a UI contract that shapes the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. State uses `presentationPacePreset` / `sessionLoadScore` (legacy `cognitiveProcessingSpeed` is compat-only; CI bans cognitive-construct names). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
+- **Purpose:** Deterministically maps a child's event stream into a UI contract that shapes the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
 - **Inputs:** Baseline (from profile), adaptive event envelopes (13 types), compiled policy engine.
 - **Outputs:** `AdaptiveStateVector`, `AdaptivePolicyEvaluation`, landscape id, `DerivedUiContract`, snapshots + audit entries.
 - **Owns:** State delta mutations, 8 policy rules, 5 landscapes with safety overrides, UI contract derivation (`communicate` always available), deterministic replay, LLM advisory-only guard. Policies must not read `interactionTolerance` (CI grep).
@@ -664,7 +664,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 
 ### L4 · Instructional Safety Domain (gate — not a third engine)
 
-Engines propose. `evaluate()` is the only permission check (always returns `applied: false`). `commit()` is the only writer of `applied: true`, UI apply, and `instructional_decisions`. Crisis/SOS stay outside `evaluate`. Do **not** name the permission log `adaptation_events`. ADR: [`docs/adr/004-instructional-safety-decision.md`](docs/adr/004-instructional-safety-decision.md). Registry rows remain `draft` until dual reviewers. Pilot/halt: [`docs/INSTRUCTIONAL_SAFETY_PILOT.md`](docs/INSTRUCTIONAL_SAFETY_PILOT.md), [`docs/runbooks/instructional-pilot-halt.md`](docs/runbooks/instructional-pilot-halt.md).
+Engines propose. `evaluate()` is the only permission check (always returns `applied: false`). `commit()` is the only writer of `applied: true`, UI apply, and `instructional_decisions`. Crisis/SOS stay outside `evaluate`. Do **not** reuse `adaptive_events` as a permission log (see ADR 004). Registry rows remain `draft` until dual reviewers. Pilot/halt: [`docs/INSTRUCTIONAL_SAFETY_PILOT.md`](docs/INSTRUCTIONAL_SAFETY_PILOT.md), [`docs/runbooks/instructional-pilot-halt.md`](docs/runbooks/instructional-pilot-halt.md).
 
 #### Component: Instructional Safety Gate
 - **Purpose:** Shared permission + explanation layer so adaptive landscapes and learner-support actions cannot auto-apply without the gate. Talk cannot be hidden; choice floor is enforced; banned explanation strings and ML inner-state labels are denylisted.
@@ -674,7 +674,7 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 - **Does not own:** HTTP, crisis evaluation, adaptive reducer, behavior ranking, durable writes except through the storage callbacks passed into `commit`.
 - **Dependencies:** `zod`; storage interface only at `commit` time.
 - **Files:** `shared/instructional-safety/{evaluate,commit,candidate,decision,gate,strategyRegistry,strategyIds,strategyMaps,learnLadder,explanations,bannedExplanation,mlTargetLabels,safetyCriticalIds,instructionalSupport,instructionalDecisions,learnerSupportActions,masteryPolicy,evidenceTiers,context,index}.ts`, `compat/v1State.ts`
-- **CI:** `npm run check:instructional-all` (decision-boundary writer, strategy registry, ML labels, no `adaptation_events` table name, no cognitive-construct names, no interaction-tolerance policies).
+- **CI:** `npm run check:instructional-all` (decision-boundary writer, strategy registry, ML labels, no permission-log name collision with `adaptive_events`, no banned pace/load identifiers, no interaction-tolerance policies).
 
 ---
 
@@ -693,7 +693,7 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 - **Purpose:** Defines all **~40** PostgreSQL tables, their constraints/indexes, insert schemas, enums, and inferred types. Count is approximate (mlplatform reserved schema + public app tables); this document is not a complete inventory.
 - **Inputs:** None (declarations).
 - **Outputs:** Drizzle tables (users, sessions, child_profiles incl. `instructional_support` JSONB + `instructional_pilot_opt_in`, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit/`adaptive_events`/`adaptive_state_current`, **instructional_decisions**, **instructional_review_queue**, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, **outbox_events**, **data_retention_policies**, …); insert schemas; enum schemas; domain types.
-- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), privacy-safe voice telemetry event types, outbox payload shapes, unique `(childId, sequenceNumber)` on adaptive snapshots, unique `eventId` on adaptive audits / outbox rows, and the instructional permission log (**not** named `adaptation_events`).
+- **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), privacy-safe voice telemetry event types, outbox payload shapes, unique `(childId, sequenceNumber)` on adaptive snapshots, unique `eventId` on adaptive audits / outbox rows, and the instructional permission log (distinct from `adaptive_events`; see ADR 004).
 - **Does not own:** Business logic, routing, retention *execution* (worker is dry-run only).
 - **Dependencies:** `drizzle-orm`, `drizzle-zod`, `zod`, `adaptive/snapshots`.
 - **Files:** `shared/schema.ts`, `drizzle.config.ts`, `migrations/*.sql`
@@ -1469,7 +1469,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
-12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; never name a table `adaptation_events`. Strategy registry stays `draft` until dual reviewers. See ADR 004.
+12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. See ADR 004.
 
 ---
 
@@ -1505,7 +1505,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 |------|---------|------------------|
 | Unit + property | `npm test` | Behavior/adaptive engines, auth, schema, routes, pronunciation; `fast-check` |
 | Routing regression | `npm run verify:routes` | `/health`, `/ready`, and `/api` never return SPA HTML |
-| Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; no `adaptation_events` table; no cognitive-construct names; draft strategies; ML label denylist |
+| Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; permission log is `instructional_decisions` (not `adaptive_events`); draft strategies; ML label denylist |
 | Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |
 | Load | k6 (`test/load/`) | HTTP against a running server |

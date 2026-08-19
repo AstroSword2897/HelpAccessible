@@ -110,7 +110,7 @@ Caddyfile + local TLS material, OTEL collector, Prometheus scrape/rules, Grafana
 
 ### `scripts/` + `script/` — CI teeth vs the production bundle
 
-`scripts/` is bash/tsx guards: instructional all-in-one, no cognitive construct names, no `adaptation_events` identifier, no interactionTolerance policies, LAP mock-import allowlist (now empty), privilege GRANT guard, auth schema drift, retention **dry-run** (no deletes), engine inventory generator, `start-voice-service.sh`. `script/build.ts` is the **only** production packager: Vite → `dist/public`, esbuild → `dist/index.cjs` + `dist/instrumentation.cjs`.
+`scripts/` is bash/tsx guards: instructional all-in-one, no banned pace/load identifiers, no permission-log name collision with `adaptive_events`, no interactionTolerance policies, LAP mock-import allowlist (now empty), privilege GRANT guard, auth schema drift, retention **dry-run** (no deletes), engine inventory generator, `start-voice-service.sh`. `script/build.ts` is the **only** production packager: Vite → `dist/public`, esbuild → `dist/index.cjs` + `dist/instrumentation.cjs`.
 
 **Impact.** If a safety script is not in `.github/workflows/ci.yml`, it can be skipped on PRs (instructional-all is now a job; GitHub “required check” is still a branch-protection click). `retention-dry-run.ts` is why deletion is not production-ready. Changing `script/build.ts` allowlists can drop a runtime dependency from the bundle and crash boot.
 
