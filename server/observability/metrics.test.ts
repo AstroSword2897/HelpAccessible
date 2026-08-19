@@ -12,6 +12,10 @@ import {
   recordVoiceTtsFailure,
   recordVoiceTtsFallback,
   recordAuthDualWriteAttempt,
+  recordInstructionalDecisionMetrics,
+  recordInstructionalReviewOpen,
+  recordInstructionalPilotHaltActive,
+  recordInstructionalAdverseLandscapeFlip,
   setOutboxStuckCount,
   setOutboxQueueDepth,
   setRedisPublisherUp,
@@ -60,7 +64,27 @@ describe("observability metrics helpers", () => {
       setOutboxQueueDepth(7);
       setRedisPublisherUp(true);
       setRedisPublisherUp(false);
+      recordInstructionalDecisionMetrics({ reason: "pilot_disabled", applied: false });
+      recordInstructionalReviewOpen();
+      recordInstructionalPilotHaltActive();
+      recordInstructionalAdverseLandscapeFlip();
     }).not.toThrow();
+  });
+
+  it("defines Phase 0 and Phase 4 instructional metric names", async () => {
+    const src = await import("node:fs").then((fs) => fs.readFileSync("server/observability/metrics.ts", "utf8"));
+    for (const name of [
+      "instructional.decision_committed",
+      "instructional.safety_critical_applied",
+      "instructional.safety_critical_halt_active",
+      "instructional.talk_invariant_reject",
+      "instructional.choice_floor_reject",
+      "instructional.review_open",
+      "instructional.pilot_halt_active",
+      "instructional.adverse_landscape_flip",
+    ]) {
+      expect(src).toContain(name);
+    }
   });
 });
 

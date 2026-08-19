@@ -38,6 +38,14 @@ let voiceTtsFailures: Counter | null = null;
 let voiceTtsFallbacks: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
+let instructionalDecisionCommitted: Counter | null = null;
+let instructionalSafetyCriticalApplied: Counter | null = null;
+let instructionalSafetyCriticalHaltActive: Counter | null = null;
+let instructionalTalkInvariantReject: Counter | null = null;
+let instructionalChoiceFloorReject: Counter | null = null;
+let instructionalReviewOpen: Counter | null = null;
+let instructionalPilotHaltActive: Counter | null = null;
+let instructionalAdverseLandscapeFlip: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -124,6 +132,30 @@ function ensureInstruments(): void {
   authDualWriteAttempts = m.createCounter("auth.dual_write_attempts", {
     description:
       "Auth schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
+  });
+  instructionalDecisionCommitted = m.createCounter("instructional.decision_committed", {
+    description: "Instructional safety decisions persisted (labels: reason, applied)",
+  });
+  instructionalSafetyCriticalApplied = m.createCounter("instructional.safety_critical_applied", {
+    description: "Allowlisted safety-critical accommodations applied",
+  });
+  instructionalSafetyCriticalHaltActive = m.createCounter("instructional.safety_critical_halt_active", {
+    description: "Safety-critical halt rejections",
+  });
+  instructionalTalkInvariantReject = m.createCounter("instructional.talk_invariant_reject", {
+    description: "Candidates rejected for hiding Talk",
+  });
+  instructionalChoiceFloorReject = m.createCounter("instructional.choice_floor_reject", {
+    description: "Candidates rejected for dropping choices below the floor",
+  });
+  instructionalReviewOpen = m.createCounter("instructional.review_open", {
+    description: "Review-queue rows opened",
+  });
+  instructionalPilotHaltActive = m.createCounter("instructional.pilot_halt_active", {
+    description: "Pilot halt rejections",
+  });
+  instructionalAdverseLandscapeFlip = m.createCounter("instructional.adverse_landscape_flip", {
+    description: "Unexpected landscape flips during a consented pilot",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -243,6 +275,74 @@ export function recordAuthDualWriteAttempt(args: {
     operation: args.operation,
     status: args.status,
   });
+}
+
+export function recordInstructionalDecisionCommitted(args: {
+  reason: string;
+  applied: boolean;
+}): void {
+  ensureInstruments();
+  instructionalDecisionCommitted!.add(1, {
+    reason: args.reason.slice(0, 64),
+    applied: args.applied ? "true" : "false",
+  });
+}
+
+export function recordInstructionalSafetyCriticalApplied(): void {
+  ensureInstruments();
+  instructionalSafetyCriticalApplied!.add(1);
+}
+
+export function recordInstructionalSafetyCriticalHaltActive(): void {
+  ensureInstruments();
+  instructionalSafetyCriticalHaltActive!.add(1);
+}
+
+export function recordInstructionalTalkInvariantReject(): void {
+  ensureInstruments();
+  instructionalTalkInvariantReject!.add(1);
+}
+
+export function recordInstructionalChoiceFloorReject(): void {
+  ensureInstruments();
+  instructionalChoiceFloorReject!.add(1);
+}
+
+export function recordInstructionalReviewOpen(): void {
+  ensureInstruments();
+  instructionalReviewOpen!.add(1);
+}
+
+export function recordInstructionalPilotHaltActive(): void {
+  ensureInstruments();
+  instructionalPilotHaltActive!.add(1);
+}
+
+export function recordInstructionalAdverseLandscapeFlip(): void {
+  ensureInstruments();
+  instructionalAdverseLandscapeFlip!.add(1);
+}
+
+export function recordInstructionalDecisionMetrics(decision: {
+  reason: string;
+  applied: boolean;
+}): void {
+  recordInstructionalDecisionCommitted(decision);
+  if (decision.applied && decision.reason === "safety_critical_accommodation") {
+    recordInstructionalSafetyCriticalApplied();
+  }
+  if (decision.reason === "safety_path_halted") {
+    recordInstructionalSafetyCriticalHaltActive();
+  }
+  if (decision.reason === "halt_active") {
+    recordInstructionalPilotHaltActive();
+  }
+  if (decision.reason === "communication_safety_violation") {
+    recordInstructionalTalkInvariantReject();
+  }
+  if (decision.reason === "choice_limit_violation") {
+    recordInstructionalChoiceFloorReject();
+  }
 }
 
 export async function withSpan<T>(
