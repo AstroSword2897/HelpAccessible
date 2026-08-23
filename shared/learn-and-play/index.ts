@@ -108,3 +108,6 @@ export type {
   Achievement,
   GrowthEvent,
 } from "./growthEvent";
+
+/** My World / Playtime communication support (play-comm). */
+export * from "./play-comm";
