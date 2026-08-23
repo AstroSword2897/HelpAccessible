@@ -1286,3 +1286,28 @@ export type LearnerProfileRow = typeof learnerProfiles.$inferSelect;
 export type InsertLearnerProfile = typeof learnerProfiles.$inferInsert;
 export type SkillTargetRow = typeof skillTargets.$inferSelect;
 export type SkillSessionLogRow = typeof skillSessionLogs.$inferSelect;
+
+export const syntheticAccountStatusSchema = z.enum(["idle", "leased", "failed", "quarantine"]);
+export type SyntheticAccountStatus = z.infer<typeof syntheticAccountStatusSchema>;
+
+export const syntheticAccounts = pgTable(
+  "synthetic_accounts",
+  {
+    id: serial("id").primaryKey(),
+    publicId: text("public_id").notNull().unique(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    persona: text("persona").$type<"new_caregiver" | "returning" | "power_user">().notNull(),
+    environment: text("environment").notNull().default("staging"),
+    status: text("status").$type<SyntheticAccountStatus>().notNull().default("idle"),
+    leaseUntil: timestamp("lease_until", { withTimezone: true, mode: "date" }),
+    lastRunAt: timestamp("last_run_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    syntheticAccountsUserUq: uniqueIndex("synthetic_accounts_user_id_unique").on(t.userId),
+    syntheticAccountsPersonaIdx: index("idx_synthetic_accounts_persona_status").on(t.persona, t.status),
+  }),
+);
+
+export type SyntheticAccountRow = typeof syntheticAccounts.$inferSelect;
+export type InsertSyntheticAccount = typeof syntheticAccounts.$inferInsert;

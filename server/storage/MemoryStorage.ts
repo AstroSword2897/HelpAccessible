@@ -78,6 +78,7 @@ import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
+import * as synthetics from "./memory/synthetics";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -98,6 +99,8 @@ export class MemoryStorage implements IStorage {
   emailInboxMessages = new Map<number, EmailInboxMessage>();
   prompts: Prompt[] = [];
   users = new Map<number, User>();
+  syntheticAccounts = new Map<number, import("@shared/schema").SyntheticAccountRow>();
+  nextSyntheticAccountId = 1;
   sessions = new Map<string, Session & { user: User }>();
   nextChildProfileId = 1;
   nextSessionLogId = 1;
@@ -750,6 +753,28 @@ export class MemoryStorage implements IStorage {
 
   async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
     return behavior.listSkillSessionLogs(this, childId, options);
+  }
+
+  async provisionSyntheticPool(password: string) {
+    return synthetics.provisionSyntheticPool(this, password);
+  }
+  async leaseSyntheticAccount(persona: Parameters<IStorage["leaseSyntheticAccount"]>[0]) {
+    return synthetics.leaseSyntheticAccount(this, persona);
+  }
+  async releaseSyntheticAccount(publicId: string) {
+    return synthetics.releaseSyntheticAccount(this, publicId);
+  }
+  async getSyntheticAccountByUserId(userId: number) {
+    return synthetics.getSyntheticAccountByUserId(this, userId);
+  }
+  async getSyntheticAccountByPublicId(publicId: string) {
+    return synthetics.getSyntheticAccountByPublicId(this, publicId);
+  }
+  async countLeasedSyntheticAccounts() {
+    return synthetics.countLeasedSyntheticAccounts(this);
+  }
+  async resetSyntheticNewCaregiverAccounts() {
+    return synthetics.resetSyntheticNewCaregiverAccounts(this);
   }
 
   async insertOutboxEvent(row: InsertOutboxEvent): Promise<OutboxEvent> {

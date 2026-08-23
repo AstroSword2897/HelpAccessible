@@ -9,6 +9,7 @@ export type RequestLogContext = {
   /** Full cryptographic digest of the session cookie — never the raw token. */
   session_id?: string;
   event_type?: string;
+  synthetic_run_id?: string;
 };
 
 /** Strict tracking IDs only (no whitespace / control chars — blocks log injection). */
@@ -68,13 +69,16 @@ export function patchRequestLogContext(patch: Partial<RequestLogContext>): void 
 export function requestContextMiddleware(req: Request, res: Response, next: NextFunction): void {
   const incomingId = acceptTrackingId(req.header("x-request-id") ?? undefined);
   const incomingCorr = acceptTrackingId(req.header("x-correlation-id") ?? undefined);
+  const syntheticRunId = acceptTrackingId(req.header("x-synthetic-run-id") ?? undefined);
   const requestId = incomingId ?? createRequestId();
   const correlationId = incomingCorr ?? requestId;
   res.setHeader("X-Request-ID", requestId);
+  if (syntheticRunId) res.setHeader("X-Synthetic-Run-Id", syntheticRunId);
 
   const store: RequestLogContext = {
     request_id: requestId,
     correlation_id: correlationId,
+    ...(syntheticRunId ? { synthetic_run_id: syntheticRunId } : {}),
   };
   (req as Request & { auxelRequestId?: string }).auxelRequestId = requestId;
 

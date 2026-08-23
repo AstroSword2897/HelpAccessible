@@ -16,6 +16,7 @@ import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
 import { registerInstructionalSafetyRoutes } from "./routes/registerInstructionalSafetyRoutes";
+import { registerSyntheticRoutes } from "./routes/registerSyntheticRoutes";
 import { readinessHandler } from "./readiness";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
@@ -39,6 +40,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerMailRoutes(app);
   registerLearnAndPlayRoutes(app);
   registerInstructionalSafetyRoutes(app);
+  registerSyntheticRoutes(app);
 
   registerPhase4Routes(app, storage);
 

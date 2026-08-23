@@ -1,3 +1,4 @@
+import { isSyntheticEmail } from "@shared/synthetics/email";
 import type { Express, Request, Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -223,6 +224,9 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(parsed.data.childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child profile not found.");
     if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+    if (isSyntheticEmail(parsed.data.email) || isSyntheticEmail(req.sessionUser.email)) {
+      return apiErr(res, 403, "FORBIDDEN", "Synthetic accounts cannot send or receive therapist invites.");
+    }
 
     const { token, tokenHash } = generateInviteToken();
     const expiresAt = addDays(new Date(), parsed.data.expiresInDays);
@@ -493,6 +497,9 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
     if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
+    if (isSyntheticEmail(req.sessionUser.email) || (await storage.getSyntheticAccountByUserId(req.sessionUser.id))) {
+      return apiErr(res, 403, "FORBIDDEN", "Synthetic accounts cannot fire SOS.");
+    }
 
     const suppressedUntil = await getActiveCrisisSuppression(storage, childId, "caregiver_sos");
     if (suppressedUntil) {

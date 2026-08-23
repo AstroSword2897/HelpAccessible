@@ -63,16 +63,26 @@ import type {
   InsertLearnerProfile,
   SkillTargetRow,
   SkillSessionLogRow,
+  SyntheticAccountRow,
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
+import type { SyntheticPersona } from "@shared/synthetics/scenario";
 
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
   createChildProfile(profile: InsertChildProfile): Promise<ChildProfile>;
   getChildProfilesByUserId(userId: number): Promise<ChildProfile[]>;
+
+  provisionSyntheticPool(password: string): Promise<{ upserted: number }>;
+  leaseSyntheticAccount(persona: SyntheticPersona): Promise<SyntheticAccountRow | undefined>;
+  releaseSyntheticAccount(publicId: string): Promise<void>;
+  getSyntheticAccountByUserId(userId: number): Promise<SyntheticAccountRow | undefined>;
+  getSyntheticAccountByPublicId(publicId: string): Promise<SyntheticAccountRow | undefined>;
+  countLeasedSyntheticAccounts(): Promise<number>;
+  resetSyntheticNewCaregiverAccounts(): Promise<{ resetUsers: number }>;
 
   createUser(user: InsertUser): Promise<User>;
   createUserWithChildAndSession(args: {

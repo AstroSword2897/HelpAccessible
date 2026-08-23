@@ -17,6 +17,8 @@
     "test:nightly": "vitest run && npm run test:stress:gc",
     "test:watch": "vitest",
     "test:system": "vitest run --config vitest.system.config.ts",
+    "test:synthetics": "playwright test --config test/synthetics/playwright.config.ts",
+    "synthetics:exploratory": "tsx test/synthetics/exploratory/run.ts",
     "test:auth-dual-write-integration": "vitest run --config vitest.auth-dual-write.config.ts",
     "db:push": "node --env-file=.env ./node_modules/drizzle-kit/bin.cjs push",
     "contracts:generate": "tsx scripts/generate-contracts.ts",
@@ -127,6 +129,7 @@
     "zod-validation-error": "^3.4.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.55.0",
     "@replit/vite-plugin-cartographer": "^0.4.4",
     "@replit/vite-plugin-dev-banner": "^0.1.1",
     "@replit/vite-plugin-runtime-error-modal": "^0.0.3",
@@ -158,6 +161,7 @@
     "typescript": "5.6.3",
     "vite": "^7.3.0",
     "vitest": "^4.1.0",
+    "yaml": "^2.8.0",
     "zod-to-json-schema": "^3.25.2"
   },
   "overrides": {
