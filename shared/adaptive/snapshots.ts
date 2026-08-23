@@ -32,7 +32,14 @@ export const adaptiveHistoryEntrySchema = z.object({
 });
 export type AdaptiveHistoryEntry = z.infer<typeof adaptiveHistoryEntrySchema>;
 
-export const adaptiveAuditEntrySchema = z.object({
+export const adaptiveAuditEntrySchema = z.preprocess((raw) => {
+  if (!raw || typeof raw !== "object") return raw;
+  const obj = raw as Record<string, unknown>;
+  return {
+    ...obj,
+    schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
+  };
+}, z.object({
   childId: z.number().int().positive(),
   schemaVersion: z.literal(ADAPTIVE_STATE_SCHEMA_VERSION),
   sequenceNumber: z.number().int().min(ADAPTIVE_MIN_SEQUENCE),
@@ -41,5 +48,5 @@ export const adaptiveAuditEntrySchema = z.object({
   landscapeId: adaptiveLandscapeIdSchema,
   uiContract: derivedUiContractSchema,
   createdAtMs: z.number().int().min(0),
-});
+}));
 export type AdaptiveAuditEntry = z.infer<typeof adaptiveAuditEntrySchema>;
