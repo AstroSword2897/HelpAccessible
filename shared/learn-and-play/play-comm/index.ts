@@ -62,3 +62,33 @@ export type {
   PartnerResponseEvent,
   RepairActionUsedEvent,
 } from "./events";
+
+export {
+  REPAIR_ACTIONS,
+  REPAIR_RIBBON_DISABLED,
+  repairActionById,
+  isRepairActionId,
+} from "./repairActions";
+export type { RepairActionId, RepairAction } from "./repairActions";
+
+export {
+  HELP_ME_SAY_MORE_EVENT_PREFIX,
+  buildHelpMeSayMoreSuggestions,
+} from "./helpMeSayMore";
+export type { HelpMeSayMoreSuggestion, HelpMeSayMoreInput } from "./helpMeSayMore";
+
+export {
+  CORE40_CATALOG,
+  CORE40_BY_ID,
+  CORE40_COUNT,
+  getCore40Symbol,
+  core40PriorityTable,
+  AAC_SHADOW_MAX_SLOTS,
+  rankAacShadowSlots,
+} from "./core40";
+export type {
+  Core40Symbol,
+  AacShadowRankingRule,
+  RankAacShadowInput,
+  SymbolRecencyEntry,
+} from "./core40";
