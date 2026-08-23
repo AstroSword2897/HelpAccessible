@@ -121,7 +121,7 @@ export async function getAdaptiveReadModel(storage: IStorage, childId: number): 
   const latestAudit = (await storage.listAdaptiveAuditEvents(childId, { limit: 1, offset: 0 }))[0] ?? null;
   const ctx = safetyContextFor(
     childId,
-    (latestSnapshot?.state.supports.choiceLimitCap ?? createAdaptiveStateVector(baseline).supports.choiceLimitCap),
+    (latestSnapshot?.state?.supports?.choiceLimitCap ?? createAdaptiveStateVector(baseline).supports.choiceLimitCap),
     childProfile.instructionalPilotOptIn ?? false,
   );
 

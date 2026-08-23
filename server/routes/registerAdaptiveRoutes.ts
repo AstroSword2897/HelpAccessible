@@ -79,6 +79,7 @@ import {
   requestWantsMailDebug,
   ensureMvpData,
 } from "./httpContext";
+import { logger } from "../log";
 
 export function registerAdaptiveRoutes(app: Express): void {
   app.get(api.adaptive.getState.path, async (req, res) => {
@@ -94,7 +95,11 @@ export function registerAdaptiveRoutes(app: Express): void {
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const readModel = await getAdaptiveReadModel(storage, childId);
       res.json(readModel);
-    } catch {
+    } catch (err) {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), path: api.adaptive.getState.path },
+        "adaptive getState failed",
+      );
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -115,7 +120,11 @@ export function registerAdaptiveRoutes(app: Express): void {
         offset: parsed.data.offset,
       });
       res.json(history);
-    } catch {
+    } catch (err) {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), path: api.adaptive.listHistory.path },
+        "adaptive listHistory failed",
+      );
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -136,8 +145,23 @@ export function registerAdaptiveRoutes(app: Express): void {
       });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        const field = err.errors[0]?.path.join(".") ?? "";
+        const body = req.body as { schemaVersion?: unknown } | undefined;
+        logger.warn(
+          {
+            event_type: "adaptive_event_validation_failed",
+            field,
+            message: err.errors[0]?.message,
+            schemaVersion: body?.schemaVersion ?? null,
+          },
+          "adaptive applyEvent validation failed",
+        );
+        return res.status(400).json({ message: err.errors[0].message, field });
       }
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), path: api.adaptive.applyEvent.path },
+        "adaptive applyEvent failed",
+      );
       res.status(500).json({ message: "Internal Server Error" });
     }
   });

@@ -41,6 +41,7 @@ import {
 } from "@shared/instructional-safety/learnLadder";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { DOMAINS, type DomainId } from "@shared/learn-and-play";
+import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
 
 function initialTabletModeFromSearch(search: string): TabletMode {
   const mode = new URLSearchParams(search).get("mode");
@@ -221,7 +222,7 @@ export default function ChildTablet() {
       await applyAdaptive({
         eventId: globalThis.crypto?.randomUUID?.() ?? `adaptive-${Date.now()}`,
         childId,
-        schemaVersion: 1,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
         origin: "ui",
         eventType: event.eventType,
         payload: event.payload,

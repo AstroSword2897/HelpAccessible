@@ -79,6 +79,7 @@ import {
   requestWantsMailDebug,
   ensureDefaultPrompts,
 } from "./httpContext";
+import { logger } from "../log";
 
 export function registerSessionTabletRoutes(app: Express): void {
   // —— Session logs (session-aware) ——
@@ -133,6 +134,10 @@ export function registerSessionTabletRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
       }
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), path: api.sessionLogs.create.path },
+        "session log create failed",
+      );
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
