@@ -16,19 +16,20 @@ This repo: **React client**, **Express API**, **shared types** (Drizzle + Zod), 
 2. [What ships](#what-ships)
 3. [Architecture](#architecture)
 4. [Behavioral learning & adaptive engine](#behavioral-learning--adaptive-engine)
-5. [Tech stack](#tech-stack)
-6. [Prerequisites](#prerequisites)
-7. [Quickstart](#quickstart)
-8. [Common commands](#common-commands)
-9. [Environment variables](#environment-variables)
-10. [Database & auth](#database--auth)
-11. [API, security & ops](#api-security--ops)
-12. [Product surfaces](#product-surfaces)
-13. [Testing](#testing)
-14. [Documentation index](#documentation-index)
-15. [Project structure](#project-structure)
-16. [Troubleshooting](#troubleshooting)
-17. [Production](#production)
+5. [My World / Playtime communication (play-comm)](#my-world--playtime-communication-play-comm)
+6. [Tech stack](#tech-stack)
+7. [Prerequisites](#prerequisites)
+8. [Quickstart](#quickstart)
+9. [Common commands](#common-commands)
+10. [Environment variables](#environment-variables)
+11. [Database & auth](#database--auth)
+12. [API, security & ops](#api-security--ops)
+13. [Product surfaces](#product-surfaces)
+14. [Testing](#testing)
+15. [Documentation index](#documentation-index)
+16. [Project structure](#project-structure)
+17. [Troubleshooting](#troubleshooting)
+18. [Production](#production)
 
 ---
 
@@ -98,6 +99,26 @@ Two related systems — not the same audit trail.
 **PR decision rule:** *Does this change what the caregiver does next?* Yes → prioritize. No → defer.
 
 Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and intervention maps live in code (`shared/behavior/`), not in this README.
+
+---
+
+## My World / Playtime communication (play-comm)
+
+**“My World”** is product language for **Playtime / Learn & Play** enhancements — not a separate app. Spec surfaces such as `/compose` and `/support` map onto overlays on existing `/child?mode=games` and `/play/*` routes (no greenfield replacement of Talk boards or the ABC pipeline).
+
+| Piece | Location | Notes |
+|-------|----------|--------|
+| Shared foundation | `shared/learn-and-play/play-comm/` | Types, Zod schemas, Core 40, `help_me_say_more`, Quiet Mode, FunctionalSupportPlan gate, banned scoring fields |
+| Play shell | `client/.../play-comm/PlayCommShell.tsx` | Sibling trays around galaxy/activity; Quiet Palette CSS in `learn-and-play.css` |
+| CI guard | `scripts/ci-no-play-comm-banned-fields.sh` | Forbids `engagementScore`, `complianceFlag`, `behaviorSeverity`, etc. in play-comm paths |
+
+**Locked boundaries** (see [docs/LEARN_AND_PLAY_PLAY_COMM.md](docs/LEARN_AND_PLAY_PLAY_COMM.md), [docs/GOVERNANCE.md](docs/GOVERNANCE.md)):
+
+- Additive only — keep galaxy, stars, routines, Talk AAC, and caregiver ABC / `shared/behavior/**` unchanged.
+- Functional support context is **explicit child/partner selection only** (never inferred from latency, rejection, or ABC patterns).
+- Quiet Mode is a client reversible overlay — it must **not** emit `SENSORY_OVERLOAD_DETECTED`.
+- Stop shows neutral options only — it must **not** auto-open support takeover.
+- Learn & Play remains behind `ENABLE_LEARN_AND_PLAY` / `VITE_ENABLE_LEARN_AND_PLAY` ([docs/LEARN_AND_PLAY_PRIVACY.md](docs/LEARN_AND_PLAY_PRIVACY.md)).
 
 ---
 
@@ -261,6 +282,7 @@ npm run test:nightly     # Unit + stress with GC
 npm run test:system      # Closed-loop / system tests
 npm run verify:routes    # /health, /ready, /api JSON — never SPA HTML
 npm run check:instructional-all
+bash scripts/ci-no-play-comm-banned-fields.sh   # play-comm scoring-field ban
 ```
 
 Production-gate map (flag, probes, Talk under overload): [docs/TESTING.md](docs/TESTING.md#production-gate-tests-contract--functional).
@@ -277,6 +299,7 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry |
 | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Dev lifecycle + docs sync |
 | **[docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)** | Closed-loop map (events → outcomes → crisis) |
+| **[docs/LEARN_AND_PLAY_PLAY_COMM.md](docs/LEARN_AND_PLAY_PLAY_COMM.md)** | My World = Playtime play-comm surfaces & boundaries |
 | **[docs/behavior-evidence-map.md](docs/behavior-evidence-map.md)** | Pattern/intervention evidence |
 | **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)** | Ownership, RFCs, privileges, extraction gates |
 | **[docs/EVENTS.md](docs/EVENTS.md)** / **[docs/REDIS.md](docs/REDIS.md)** | Outbox, Streams, Redis by stage |
@@ -299,7 +322,7 @@ HelpAccessible/
 │   ├── public/
 │   └── src/                # components, hooks, pages
 ├── server/                 # Express, storage, security, adaptive, crisis, voice proxy
-├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/
+├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/, learn-and-play/play-comm/
 ├── voice-service/          # FastAPI + Coqui XTTS
 ├── mlplatform/             # Offline ML warehouse scaffold
 ├── scripts/                # Operator + CI scripts
