@@ -118,6 +118,46 @@ Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slo
 
 HTTP / span-metric alert expressions may need tuning after first live scrape (OTEL HTTP metric names vary by instrumentation version).
 
+## Synthetics verify (local Grafana)
+
+Prove Playwright metrics reach Prometheus and the **AuXel Synthetics** dashboard.
+
+```bash
+# 1. Observability stack
+docker compose up -d otel-collector prometheus alertmanager grafana
+# Confirm: http://127.0.0.1:4318/v1/metrics → 405
+#          http://127.0.0.1:9090/targets → otel-collector UP
+#          http://127.0.0.1:3001 (admin / admin)
+
+# 2. Runner env (with app at https://localhost and SYNTHETICS_ENABLED on the server)
+export NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"
+export SYNTHETICS_BASE_URL=https://localhost
+export SYNTHETICS_SHARED_SECRET=local-synthetics-secret-16
+export SYNTHETICS_PASSWORD='SyntheticPass12!'
+export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
+export OTEL_SERVICE_NAME=auxel-synthetics
+export SYNTHETICS_SCHEDULE=every_15m
+
+# 3. Green catalog → metrics
+npm run test:synthetics
+
+# 4. PromQL / Grafana panels (folder AuXel → AuXel Synthetics)
+#    sum(auxel_synthetic_runs_total) >= 3
+#    sum(auxel_synthetic_pass_total) / sum(auxel_synthetic_runs_total) ≈ 1
+#    histogram metric name includes OTEL unit: auxel_synthetic_duration_ms_milliseconds_*
+
+# 5. Force critical FAIL series (alert probe) then watch Prometheus Alerts
+npx tsx test/synthetics/runner/emitFailProbe.ts
+# Expect SyntheticCriticalWorkflowFailing → pending → firing (for: 1m)
+# Alertmanager: http://127.0.0.1:9093
+```
+
+Notes:
+
+- Ephemeral Playwright processes export **delta** metrics; Prometheus panels prefer **absolute** counter ratios for pass/runs (see dashboard JSON).
+- Histogram series are named `auxel_synthetic_duration_ms_milliseconds_*` (unit suffix from the OTEL SDK).
+- `fail` counters carry `severity` so `SyntheticCriticalWorkflowFailing` can match `severity="critical"`.
+
 ## Privacy & SQL scrubbing
 
 - `pg` auto-instrumentation: `enhancedDatabaseReporting: false` — no SQL binds.

@@ -1,0 +1,13 @@
+id: caregiver.settings
+name: Settings
+persona: returning
+goal: Open account settings.
+severity: major
+timeout_ms: 90000
+schedule: hourly
+steps:
+  - action: login
+  - action: open_settings
+assertions:
+  http_5xx: 0
+  console_errors: 0

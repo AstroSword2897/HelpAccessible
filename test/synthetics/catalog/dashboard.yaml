@@ -1,0 +1,13 @@
+id: caregiver.dashboard
+name: Dashboard
+persona: returning
+goal: Open Overview after login.
+severity: major
+timeout_ms: 90000
+schedule: hourly
+steps:
+  - action: login
+  - action: assert_dashboard
+assertions:
+  http_5xx: 0
+  console_errors: 0

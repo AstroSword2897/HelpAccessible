@@ -1,0 +1,12 @@
+# Exploratory only — not loaded by the Playwright catalog runner.
+id: exploratory.settings_discoverable
+persona: returning
+goal: Observe whether a new caregiver could find account settings without a scripted path.
+severity: exploratory
+timeout_ms: 60000
+schedule: nightly
+steps:
+  - action: login
+assertions:
+  http_5xx: 0
+  console_errors: 0

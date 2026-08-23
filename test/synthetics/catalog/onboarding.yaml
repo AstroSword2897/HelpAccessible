@@ -1,0 +1,18 @@
+id: caregiver.onboarding
+name: Signup Onboarding
+persona: new_caregiver
+goal: Complete welcome setup so the caregiver reaches dashboard with a named child profile.
+severity: critical
+timeout_ms: 120000
+schedule: every_15m
+steps:
+  - action: login
+  - action: complete_onboarding
+  - action: assert_dashboard
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Dashboard Overview }
+  backend:
+    - { kind: child_profile_exists }
