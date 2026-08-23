@@ -97,3 +97,23 @@ export type {
   RankAacShadowInput,
   SymbolRecencyEntry,
 } from "./core40";
+
+export {
+  FUNCTIONAL_SUPPORT_CONTEXTS,
+  isFunctionalSupportContext,
+  functionalSupportPlanSchema,
+  functionalSupportResponseSchema,
+  assertExplicitContextSelection,
+  selectFunctionalSupportContext,
+  DEFAULT_FAST_SUPPORT_TRAY,
+  defaultFastSupportTray,
+} from "./functionalSupport";
+export type {
+  FunctionalSupportContext,
+  PlanResponseModality,
+  FunctionalSupportPlan,
+  FunctionalSupportResponse,
+  ExplicitContextSelection,
+  DefaultSupportResponseId,
+  DefaultSupportTrayItem,
+} from "./functionalSupport";
