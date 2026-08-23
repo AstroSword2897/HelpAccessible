@@ -1,5 +1,137 @@
 /* Learner shell styles — imported by PlayLayout. */
 
+/* Quiet Palette — play-comm shell (calm by default). */
+.play-comm-shell,
+:root {
+  --bg-base: #f7f5f2;
+  --surface-card: #ffffff;
+  --accent-communicate: #4a7a8c;
+  --accent-support: #b36b54;
+  --text-primary: #2e2a26;
+  --border-subtle: #e4dfd8;
+  --child-font-size: 20px;
+  --touch-min: 64px;
+  --touch-support: 72px;
+  --motion-duration: 150ms;
+}
+
+.play-comm-shell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  color: var(--text-primary);
+  background: var(--bg-base);
+  border-radius: 1rem;
+  border: 1px solid var(--border-subtle);
+  padding: 0.75rem;
+  font-size: var(--child-font-size);
+  line-height: 1.5;
+}
+
+.play-comm-shell__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 2.5rem;
+  gap: 0.75rem;
+}
+
+.play-comm-shell__quiet-label,
+.play-comm-shell__more-words {
+  font-size: 0.95rem;
+  color: var(--accent-communicate);
+}
+
+.play-comm-shell__body {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 0.75rem;
+  align-items: start;
+}
+
+.play-comm-shell__main {
+  min-width: 0;
+}
+
+.play-comm-shell__core40 {
+  width: 4.5rem;
+  min-height: 4.5rem;
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  background: var(--surface-card);
+}
+
+.play-comm-shell__compose {
+  grid-column: 1 / -1;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  border-radius: 0.75rem;
+  padding: 0.75rem;
+}
+
+.play-comm-shell__help-me-say-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.play-comm-shell__repair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.play-comm-shell__repair-btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.35rem 0.65rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-size: 0.85rem;
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-shell__fast-support {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  min-height: 5.5rem;
+  align-items: center;
+  padding: 0.5rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.play-comm-shell__support-btn {
+  min-height: var(--touch-support);
+  min-width: var(--touch-support);
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--accent-support);
+  color: #fff;
+  font-weight: 600;
+  font-size: 0.95rem;
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-shell__support-takeover {
+  position: absolute;
+  inset: 0;
+  z-index: 30;
+  background: var(--bg-base);
+  border-radius: 1rem;
+  padding: 1rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .play-comm-shell {
+    --motion-duration: 0ms;
+  }
+}
+
 .lap-star-jar {
   display: flex;
   flex-direction: column;
