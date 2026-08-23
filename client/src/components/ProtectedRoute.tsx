@@ -34,13 +34,20 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   // Enforce completion of the guided first-run flow before letting caregivers into the main app.
-  const onboardingComplete =
+  // Returning caregivers with existing child profiles should not be blocked by a fresh browser
+  // missing the local onboarding flag (Playwright, new device, cleared storage).
+  const localOnboardingComplete =
     (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
+  const onboardingComplete = localOnboardingComplete || authChildren.length > 0;
   const isWelcomeRoute = location === "/welcome";
 
   if (!isWelcomeRoute) {
-    if (!onboardingComplete) return <Redirect to="/welcome" />;
-    if (authChildren.length === 0) return <Redirect to="/welcome" />;
+    if (!onboardingComplete) {
+      return <Redirect to="/welcome" />;
+    }
+    if (authChildren.length === 0) {
+      return <Redirect to="/welcome" />;
+    }
   }
 
   return <>{children}</>;
