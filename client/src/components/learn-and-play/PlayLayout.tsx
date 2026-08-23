@@ -1,8 +1,10 @@
 import { useEffect, type ReactNode } from "react";
 import { Link } from "wouter";
 import { StarJarWidget } from "./StarJarWidget";
+import { PlayCommShell } from "./play-comm/PlayCommShell";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useAuth } from "@/hooks/use-auth";
+import "@/components/learn-and-play/learn-and-play.css";
 
 interface PlayLayoutProps {
   children: ReactNode;
@@ -13,6 +15,7 @@ interface PlayLayoutProps {
 /**
  * Learner shell with persistent StarJar and child switcher entry for shared iPads.
  * Clears in-memory play markers when active child changes.
+ * PlayCommShell wraps main content as sibling chrome (galaxy stays in children).
  */
 export function PlayLayout({
   children,
@@ -59,7 +62,9 @@ export function PlayLayout({
           <StarJarWidget currentStars={currentStars} nextMilestone={nextMilestone} />
         </div>
       </header>
-      <main className="p-4 pt-16">{children}</main>
+      <main className="p-4 pt-16">
+        <PlayCommShell>{children}</PlayCommShell>
+      </main>
     </div>
   );
 }
