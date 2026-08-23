@@ -1,9 +1,9 @@
-import type { FunctionalSupportContext } from "./functionalSupport/contexts";
-import type { FunctionalSupportPlan } from "./functionalSupport/planSchema";
-
 /**
  * Analytics / UI event family name — never call this tray "corrections",
  * "fixes", or "improvements".
+ *
+ * Structural plan types are local so this module does not depend on
+ * functionalSupport/ (that package lands in a later stacked PR).
  */
 export const HELP_ME_SAY_MORE_EVENT_PREFIX = "help_me_say_more" as const;
 
@@ -14,11 +14,24 @@ export interface HelpMeSayMoreSuggestion {
   fromFunctionalSupport: boolean;
 }
 
+/** Minimal plan response shape used for suggestion text (duck-typed). */
+export interface HelpMeSayMorePlanResponse {
+  id: string;
+  label: string;
+  priority: "primary" | "secondary";
+}
+
+/** Minimal plan shape — compatible with FunctionalSupportPlan when that lands. */
+export interface HelpMeSayMorePlan {
+  approvedResponses: HelpMeSayMorePlanResponse[];
+}
+
 export interface HelpMeSayMoreInput {
   /** Current segment text (e.g. spoken "Dog"). */
   segmentText: string;
-  activeSupportContext?: FunctionalSupportContext;
-  plan?: FunctionalSupportPlan;
+  /** Opaque context id/token; presence gates plan-backed suggestions. */
+  activeSupportContext?: string;
+  plan?: HelpMeSayMorePlan;
   /** Optional static phrase expansions when no plan context. */
   phraseExpansions?: string[];
   maxSuggestions?: number;

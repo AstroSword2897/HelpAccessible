@@ -75,7 +75,12 @@ export {
   HELP_ME_SAY_MORE_EVENT_PREFIX,
   buildHelpMeSayMoreSuggestions,
 } from "./helpMeSayMore";
-export type { HelpMeSayMoreSuggestion, HelpMeSayMoreInput } from "./helpMeSayMore";
+export type {
+  HelpMeSayMoreSuggestion,
+  HelpMeSayMoreInput,
+  HelpMeSayMorePlan,
+  HelpMeSayMorePlanResponse,
+} from "./helpMeSayMore";
 
 export {
   CORE40_CATALOG,
