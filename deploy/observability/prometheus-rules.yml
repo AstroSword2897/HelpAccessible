@@ -160,5 +160,83 @@ groups:
           summary: Voice model operations are failing
           description: Conditioning or synthesis model operations have failed continuously for 5 minutes.
 
+  - name: auxel.synthetics
+    rules:
+      # Ephemeral Playwright runners often land the full counter in one scrape, so
+      # increase() alone stays 0. Match absolute fail counts as well.
+      - alert: SyntheticCriticalWorkflowFailing
+        expr: |
+          sum by (workflow) (auxel_synthetic_fail_total{severity="critical"}) >= 2
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: Critical synthetic workflow failing
+          description: Workflow {{ $labels.workflow }} failed at least twice recently. Open AuXel Synthetics and Loki {service="auxel-synthetics"}.
+
+      - alert: SyntheticAuthFailureRate
+        expr: |
+          (
+            sum(rate(auxel_synthetic_runs_total{verdict="BLOCKED"}[15m]))
+            /
+            clamp_min(sum(rate(auxel_synthetic_runs_total[15m])), 1e-9)
+          ) > 0.5
+          or
+          (
+            sum(auxel_synthetic_runs_total{verdict="BLOCKED"})
+            /
+            clamp_min(sum(auxel_synthetic_runs_total), 1)
+          ) > 0.5
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: Synthetic authentication appears blocked
+          description: More than half of synthetic runs are BLOCKED (captcha/password/provisioner).
+
+      - alert: SyntheticFailRateElevated
+        expr: |
+          (
+            sum(rate(auxel_synthetic_fail_total[1h]))
+            /
+            clamp_min(sum(rate(auxel_synthetic_runs_total[1h])), 1e-9)
+          ) > 0.1
+          or
+          (
+            sum(auxel_synthetic_fail_total)
+            /
+            clamp_min(sum(auxel_synthetic_runs_total), 1)
+          ) > 0.1
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Synthetic failure rate above 10%
+          description: Browser synthetics fail rate exceeded 10% over 1h.
+
+      - alert: SyntheticLatencyRegression
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(auxel_synthetic_duration_ms_milliseconds_bucket[15m])) by (le)
+          ) > 30000
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: Synthetic P95 journey duration exceeds 30s
+          description: Investigate staging /ready, tablet, or API 5xx during synthetic runs.
+
+      - alert: SyntheticRunnerSilent
+        expr: |
+          sum(increase(auxel_synthetic_runs_total[2h])) > 0
+          and sum(increase(auxel_synthetic_runs_total[20m])) == 0
+        for: 20m
+        labels:
+          severity: critical
+        annotations:
+          summary: Synthetic runner heartbeat missing
+          description: Runs existed in the last 2h but none in 20m. Check GitHub Actions synthetics workflow.
+
   # GET /ready is not scraped in local compose. Page when that probe is 503 for 2m
   # via blackbox_exporter or the host uptime check after a hosting target exists.
