@@ -1,5 +1,7 @@
-import { getAacHotspot } from "./registry";
+import { getAacBoard, getAacHotspot } from "./registry";
 import { communicationTapPayloadSchema } from "./types";
+
+const SPELLED_MESSAGE_TILE_ID = "spelled-message";
 
 export type TabletEventIngestRow = {
   eventType: string;
@@ -25,6 +27,14 @@ export function validateTabletEventPayload(event: TabletEventIngestRow): { ok: t
   }
 
   if (boardId === "core") return { ok: true };
+
+  if (tileId === SPELLED_MESSAGE_TILE_ID) {
+    const board = getAacBoard(boardId);
+    if (board?.layout === "spell" && kind === "phrase" && text.trim().length > 0) {
+      return { ok: true };
+    }
+    return { ok: false, message: `Unknown board tile: ${boardId}/${tileId}` };
+  }
 
   const hotspot = getAacHotspot(boardId, tileId, page);
   if (!hotspot) {
