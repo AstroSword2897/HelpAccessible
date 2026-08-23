@@ -1,0 +1,13 @@
+id: caregiver.logout
+name: Logout
+persona: returning
+goal: Sign out from account settings and return to a public page.
+severity: major
+timeout_ms: 90000
+schedule: hourly
+steps:
+  - action: login
+  - action: logout
+assertions:
+  http_5xx: 0
+  console_errors: 0

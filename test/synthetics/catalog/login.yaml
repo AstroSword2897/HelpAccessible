@@ -1,0 +1,18 @@
+id: caregiver.login
+name: Login
+persona: returning
+goal: Sign in as a returning caregiver and reach Dashboard Overview.
+severity: critical
+timeout_ms: 90000
+schedule: every_15m
+steps:
+  - action: login
+  - action: assert_dashboard
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Dashboard Overview }
+  backend:
+    - { kind: auth_me }
+    - { kind: child_profile_exists }
