@@ -229,6 +229,107 @@
 }
 
 
+/* —— Communication composer (typed + Core 40; no mic) —— */
+
+.play-comm-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.play-comm-composer__hint {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--accent-communicate);
+}
+
+.play-comm-composer__symbols {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: var(--touch-min);
+}
+
+.play-comm-composer__symbol-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.play-comm-composer__symbol-chip {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0.35rem 0.75rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.play-comm-composer__label {
+  font-size: 0.85rem;
+  color: var(--accent-communicate);
+}
+
+.play-comm-composer__textarea {
+  width: 100%;
+  min-height: calc(var(--touch-min) * 1.5);
+  resize: vertical;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+  color: var(--text-primary);
+  font-size: var(--child-font-size);
+  padding: 0.65rem 0.75rem;
+  line-height: 1.4;
+}
+
+.play-comm-composer__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
+
+.play-comm-composer__btn,
+.play-comm-composer__icon-btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-composer__btn--primary {
+  background: var(--accent-communicate);
+  color: #fff;
+  border-color: transparent;
+}
+
+.play-comm-composer__btn--secondary {
+  background: var(--surface-card);
+}
+
+.play-comm-composer__btn:disabled,
+.play-comm-composer__icon-btn:disabled {
+  opacity: 0.45;
+}
+
+
+
 
 .lap-star-jar {
   display: flex;
