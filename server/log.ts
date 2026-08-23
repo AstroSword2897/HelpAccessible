@@ -34,6 +34,7 @@ type LogContext = {
   event_type?: string;
   trace_id?: string;
   span_id?: string;
+  synthetic_run_id?: string;
 };
 
 export const logger = pino({
@@ -77,6 +78,7 @@ export const logger = pino({
       event_type: reqCtx.event_type ?? undefined,
       trace_id: spanContext?.traceId ?? undefined,
       span_id: spanContext?.spanId ?? undefined,
+      synthetic_run_id: reqCtx.synthetic_run_id ?? undefined,
     };
   },
 

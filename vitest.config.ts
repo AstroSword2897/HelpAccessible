@@ -13,6 +13,8 @@ export default defineConfig({
       "**/dist/**",
       "test/stress/**",
       "test/system/**",
+      "test/synthetics/e2e/**",
+      "test/synthetics/exploratory/**",
       "**/*.integration.test.ts",
     ],
     globals: true,

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "crypto";
+import { isSyntheticEmail } from "@shared/synthetics/email";
 
 export type MailgunFailureReason = "not_configured" | "provider_rejected" | "request_failed";
 
@@ -145,6 +146,16 @@ export async function sendMailgunMessage(args: {
   tags?: string[];
   variables?: Record<string, string>;
 }): Promise<MailgunSendResult> {
+  if (isSyntheticEmail(args.to)) {
+    return {
+      ok: true,
+      accepted: [args.to],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: "suppressed_synthetic",
+      detail: "Suppressed mail to synthetic.auxel.test",
+    };
+  }
   const { apiKey, domain, configured } = getMailgunConfig();
   if (!configured || !apiKey || !domain) {
     return {

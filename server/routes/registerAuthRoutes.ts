@@ -18,6 +18,7 @@ import {
   sendPasswordResetOtpEmail,
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
+import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
@@ -87,13 +88,14 @@ export function registerAuthRoutes(app: Express): void {
   app.post(authApi.signup.path, authRateLimit, async (req, res) => {
     try {
       const { email, password, name, recaptchaToken, recaptchaV2Token } = authApi.signup.input.parse(req.body);
+      const skipCaptcha = syntheticRequestBypassesCaptcha(req);
       const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
       const hasV2 = Boolean(process.env.RECAPTCHA_V2_SECRET_KEY);
-      if (hasV3) {
+      if (!skipCaptcha && hasV3) {
         const v3 = await verifyRecaptchaV3(recaptchaToken ?? "", "signup");
         if (!v3.success) return res.status(400).json({ message: "reCAPTCHA verification failed." });
       }
-      if (hasV2) {
+      if (!skipCaptcha && hasV2) {
         const v2 = await verifyRecaptchaV2(recaptchaV2Token ?? "");
         if (!v2.success) return res.status(400).json({ message: "Please complete the reCAPTCHA checkbox." });
       }
@@ -131,16 +133,20 @@ export function registerAuthRoutes(app: Express): void {
   });
 
   // —— Auth: login ——
-  app.post(authApi.login.path, authRateLimit, async (req, res) => {
+  app.post(authApi.login.path, async (req, res, next) => {
+    if (syntheticRequestBypassesCaptcha(req)) return next();
+    return authRateLimit(req, res, next);
+  }, async (req, res) => {
     try {
       const { email, password, recaptchaToken, recaptchaV2Token } = authApi.login.input.parse(req.body);
+      const skipCaptcha = syntheticRequestBypassesCaptcha(req);
       const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
       const hasV2 = Boolean(process.env.RECAPTCHA_V2_SECRET_KEY);
-      if (hasV3) {
+      if (!skipCaptcha && hasV3) {
         const v3 = await verifyRecaptchaV3(recaptchaToken ?? "", "login");
         if (!v3.success) return res.status(400).json({ message: "reCAPTCHA verification failed." });
       }
-      if (hasV2) {
+      if (!skipCaptcha && hasV2) {
         const v2 = await verifyRecaptchaV2(recaptchaV2Token ?? "");
         if (!v2.success) return res.status(400).json({ message: "Please complete the reCAPTCHA checkbox." });
       }

@@ -11,6 +11,7 @@ import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
 import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnostics";
+import { assertSyntheticsPolicy } from "./synthetics/config";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
@@ -203,6 +204,13 @@ app.get("/ready", readinessHandler);
   if (dbStatus === "connected") log("Database connected (PostgreSQL)");
   else if (dbStatus === "failed") console.warn("WARN: DATABASE_URL set but connection failed; check your database.");
   else log("Using in-memory storage (set DATABASE_URL for PostgreSQL)");
+
+  try {
+    assertSyntheticsPolicy(dbStatus);
+  } catch (err) {
+    console.error(err instanceof Error ? err.message : String(err));
+    process.exit(1);
+  }
 
   await logStartupDiagnostics();
 

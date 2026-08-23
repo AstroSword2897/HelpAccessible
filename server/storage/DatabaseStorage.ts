@@ -9,12 +9,20 @@ import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
+import * as synthetics from "./db/synthetics";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
   updateChildProfile = children.updateChildProfile;
   createChildProfile = children.createChildProfile;
   getChildProfilesByUserId = children.getChildProfilesByUserId;
+  provisionSyntheticPool = synthetics.provisionSyntheticPool;
+  leaseSyntheticAccount = synthetics.leaseSyntheticAccount;
+  releaseSyntheticAccount = synthetics.releaseSyntheticAccount;
+  getSyntheticAccountByUserId = synthetics.getSyntheticAccountByUserId;
+  getSyntheticAccountByPublicId = synthetics.getSyntheticAccountByPublicId;
+  countLeasedSyntheticAccounts = synthetics.countLeasedSyntheticAccounts;
+  resetSyntheticNewCaregiverAccounts = synthetics.resetSyntheticNewCaregiverAccounts;
   createUser = auth.createUser;
   createUserWithChildAndSession = auth.createUserWithChildAndSession;
   updateUser = auth.updateUser;
