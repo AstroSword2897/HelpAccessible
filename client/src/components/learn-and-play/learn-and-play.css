@@ -55,11 +55,14 @@
 }
 
 .play-comm-shell__core40 {
-  width: 4.5rem;
+  width: min(14rem, 42vw);
+  min-width: 8.5rem;
   min-height: 4.5rem;
   border: 1px solid var(--border-subtle);
   border-radius: 0.75rem;
   background: var(--surface-card);
+  overflow: auto;
+  max-height: min(70vh, 32rem);
 }
 
 .play-comm-shell__compose {
@@ -131,6 +134,55 @@
     --motion-duration: 0ms;
   }
 }
+
+/* —— Core 40 drawer (Quiet Palette) —— */
+
+.play-comm-core40 {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+  padding: 0.5rem;
+}
+
+.play-comm-core40__title {
+  margin: 0;
+  font-size: 0.85rem;
+  font-weight: 700;
+  color: var(--accent-communicate);
+}
+
+.play-comm-core40__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.play-comm-core40__btn {
+  width: 100%;
+  text-align: center;
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-core40__btn:disabled {
+  opacity: 0.45;
+}
+
+.play-comm-core40__btn--in-draft {
+  outline: 2px solid var(--accent-communicate);
+}
+
 
 .lap-star-jar {
   display: flex;
