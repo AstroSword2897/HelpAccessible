@@ -184,6 +184,52 @@
 }
 
 
+/* —— Continue draft chip —— */
+
+.play-comm-continue-draft {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.65rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-base);
+}
+
+.play-comm-continue-draft__label {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.play-comm-continue-draft__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.play-comm-continue-draft__btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  font-size: 0.95rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-card);
+  transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-continue-draft__btn--primary {
+  background: var(--accent-communicate);
+  color: #fff;
+  border-color: transparent;
+}
+
+
+
 .lap-star-jar {
   display: flex;
   flex-direction: column;
