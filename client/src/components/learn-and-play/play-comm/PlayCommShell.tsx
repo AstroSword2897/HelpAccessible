@@ -1,10 +1,10 @@
 import { type CSSProperties, type ReactNode } from "react";
 import {
-  DEFAULT_FAST_SUPPORT_TRAY,
   REPAIR_ACTIONS,
   type QuietModeDelta,
   quietModeCssVars,
 } from "@shared/learn-and-play/play-comm";
+import { FastSupportTray } from "./FastSupportTray";
 
 export interface PlayCommShellProps {
   children: ReactNode;
@@ -90,22 +90,7 @@ export function PlayCommShell({
             ))}
           </nav>
 
-          <footer
-            className="play-comm-shell__fast-support"
-            aria-label="Fast support"
-            data-testid="fast-support-tray"
-          >
-            {DEFAULT_FAST_SUPPORT_TRAY.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="play-comm-shell__support-btn"
-                onClick={() => onFastSupportAction?.(item.id)}
-              >
-                {item.label}
-              </button>
-            ))}
-          </footer>
+          <FastSupportTray onSelect={(item) => onFastSupportAction?.(item.id)} />
         </>
       ) : null}
 
