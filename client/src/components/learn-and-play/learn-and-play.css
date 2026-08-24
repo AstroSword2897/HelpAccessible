@@ -97,7 +97,8 @@
   transition: opacity var(--motion-duration) ease-out;
 }
 
-.play-comm-shell__fast-support {
+.play-comm-shell__fast-support,
+.play-comm-fast-support {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem;
@@ -107,7 +108,8 @@
   border-top: 1px solid var(--border-subtle);
 }
 
-.play-comm-shell__support-btn {
+.play-comm-shell__support-btn,
+.play-comm-fast-support__btn {
   min-height: var(--touch-support);
   min-width: var(--touch-support);
   padding: 0.5rem 0.85rem;
@@ -118,6 +120,10 @@
   font-weight: 600;
   font-size: 0.95rem;
   transition: opacity var(--motion-duration) ease-out;
+}
+
+.play-comm-fast-support__btn:disabled {
+  opacity: 0.45;
 }
 
 .play-comm-shell__support-takeover {
