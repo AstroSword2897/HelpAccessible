@@ -42,9 +42,14 @@ import {
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { DOMAINS, type DomainId } from "@shared/learn-and-play";
 import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
-import type { NeutralStopOption } from "@shared/learn-and-play/play-comm";
+import {
+  DEFAULT_FAST_SUPPORT_TRAY,
+  type DefaultSupportResponseId,
+  type NeutralStopOption,
+} from "@shared/learn-and-play/play-comm";
 import { NeutralStopOptions } from "@/components/learn-and-play/play-comm/NeutralStopOptions";
 import "@/components/learn-and-play/learn-and-play.css";
+import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
 import { flushDraftSave } from "@/lib/learn-and-play/play-comm/draftStore";
 import { getOrCreateLapSessionId } from "@/lib/learn-and-play/play-comm/sessionId";
 import {
@@ -547,6 +552,25 @@ export default function ChildTablet() {
     announce(action === "break_requested" ? "Break" : action === "stop_requested" ? "Stopped" : "Help");
   }
 
+  /**
+   * Single entry point for header + tray fast-support taps.
+   * Mapped ids (break/stop/help/more_time) reuse onLearnerSupport; new ids
+   * post functional_support_events only.
+   */
+  async function onFastSupportById(responseId: DefaultSupportResponseId) {
+    const item = DEFAULT_FAST_SUPPORT_TRAY.find((row) => row.id === responseId);
+    if (!item) return;
+    // Only the functional_support_events path needs an identified child; mapped
+    // actions still flow through onLearnerSupport, which reports its own state.
+    if (!item.learnerSupportAction && childId == null) return;
+    const source = activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk";
+    await dispatchFastSupport({
+      item,
+      childId: childId == null ? "" : String(childId),
+      sessionId: childId == null ? "" : getOrCreateLapSessionId(childId),
+      onLearnerSupport: (action) => void onLearnerSupport(action, source),
+    });
+  }
 
   function onNeutralStopChoose(option: NeutralStopOption) {
     const resolved = resolveNeutralStopOption(option);
@@ -763,11 +787,13 @@ export default function ChildTablet() {
         </div>
 
         <div className="flex items-center gap-3">
+          {/* Delegated to the play-comm Fast Support path so the header and the
+              in-panel tray share one Break/Stop behaviour (Stop = neutral options only). */}
           <button
             type="button"
             data-testid="learner-break"
             disabled={isBusy}
-            onClick={() => void onLearnerSupport("break_requested", activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk")}
+            onClick={() => void onFastSupportById("break")}
             className="px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
           >
             Break
@@ -776,7 +802,7 @@ export default function ChildTablet() {
             type="button"
             data-testid="learner-stop"
             disabled={isBusy}
-            onClick={() => void onLearnerSupport("stop_requested", activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk")}
+            onClick={() => void onFastSupportById("stop")}
             className="px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
           >
             Stop
