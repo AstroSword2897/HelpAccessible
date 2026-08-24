@@ -127,6 +127,24 @@
 }
 
 
+
+.play-comm-quiet-toggle {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.4rem 0.85rem;
+  border-radius: 0.65rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--accent-communicate);
+  font-weight: 600;
+}
+
+.play-comm-quiet-toggle[aria-pressed="true"] {
+  background: var(--accent-communicate);
+  color: #fff;
+  border-color: transparent;
+}
+
 .play-comm-neutral-stop {
   position: absolute;
   inset: 0;
