@@ -3,9 +3,14 @@ import { motion } from "framer-motion";
 import { Gamepad2 } from "lucide-react";
 import type { DomainId } from "@shared/learn-and-play";
 import type { AssessmentDomainScores } from "@shared/schema";
+import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
+import { FastSupportTray } from "@/components/learn-and-play/play-comm/FastSupportTray";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
+import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
+import { getOrCreateLapSessionId } from "@/lib/learn-and-play/play-comm/sessionId";
 import { modePanelMotion } from "./modeMotion";
+import "@/components/learn-and-play/learn-and-play.css";
 
 type Props = {
   reduceMotion: boolean;
@@ -14,7 +19,7 @@ type Props = {
   domainScores?: AssessmentDomainScores | null;
   profileComplexity?: number | null;
   onDomainSelect?: (domainId: DomainId) => void;
-  onLearnerSupport?: (action: "break_requested" | "stop_requested") => void;
+  onLearnerSupport?: (action: LearnerSupportAction) => void;
 };
 
 /**
@@ -64,22 +69,37 @@ export function PlayModePanel({
             onSelectDomain={handleSelect}
           />
           {onLearnerSupport ? (
-            <div className="absolute bottom-6 right-6 flex gap-3">
-              <button
-                type="button"
-                onClick={() => onLearnerSupport("break_requested")}
-                className="px-4 py-2 rounded-xl bg-sky-100 text-sky-950 font-semibold"
-              >
-                Break
-              </button>
-              <button
-                type="button"
-                onClick={() => onLearnerSupport("stop_requested")}
-                className="px-4 py-2 rounded-xl bg-rose-100 text-rose-950 font-semibold"
-              >
-                Stop
-              </button>
-            </div>
+            isLearnAndPlayUiEnabled() ? (
+              <div className="absolute bottom-4 left-4 right-4">
+                <FastSupportTray
+                  onSelect={(item) => {
+                    void dispatchFastSupport({
+                      item,
+                      childId: String(childId),
+                      sessionId: getOrCreateLapSessionId(childId),
+                      onLearnerSupport,
+                    });
+                  }}
+                />
+              </div>
+            ) : (
+              <div className="absolute bottom-6 right-6 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => onLearnerSupport("break_requested")}
+                  className="px-4 py-2 rounded-xl bg-sky-100 text-sky-950 font-semibold"
+                >
+                  Break
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onLearnerSupport("stop_requested")}
+                  className="px-4 py-2 rounded-xl bg-rose-100 text-rose-950 font-semibold"
+                >
+                  Stop
+                </button>
+              </div>
+            )
           ) : null}
         </>
       )}
