@@ -53,6 +53,8 @@ describe("CommunicationComposer + ContinueDraftChip", () => {
 
     render(<Harness />);
     await screen.findByTestId("continue-draft-chip");
+    expect(screen.getByLabelText("Type your message")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Send" })).toBeDisabled();
 
     fireEvent.click(chipDiscardButton());
 
