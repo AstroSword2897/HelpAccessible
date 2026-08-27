@@ -42,6 +42,16 @@ import {
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { DOMAINS, type DomainId } from "@shared/learn-and-play";
 import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
+import type { NeutralStopOption } from "@shared/learn-and-play/play-comm";
+import { NeutralStopOptions } from "@/components/learn-and-play/play-comm/NeutralStopOptions";
+import "@/components/learn-and-play/learn-and-play.css";
+import { flushDraftSave } from "@/lib/learn-and-play/play-comm/draftStore";
+import { getOrCreateLapSessionId } from "@/lib/learn-and-play/play-comm/sessionId";
+import {
+  applyStopRequested,
+  resolveNeutralStopOption,
+  type TabletInteractionState,
+} from "@/lib/learn-and-play/play-comm/stopWorkflow";
 
 function initialTabletModeFromSearch(search: string): TabletMode {
   const mode = new URLSearchParams(search).get("mode");
@@ -80,6 +90,9 @@ export default function ChildTablet() {
   const [lessonFeedback, setLessonFeedback] = useState<PromptFeedback | null>(null);
   const [lessonStartedAt, setLessonStartedAt] = useState<number | null>(null);
   const [lessonActive, setLessonActive] = useState(false);
+  const [interactionState, setInteractionState] = useState<TabletInteractionState>("active");
+  const [showNeutralStop, setShowNeutralStop] = useState(false);
+  const [supportOverlayOpen, setSupportOverlayOpen] = useState(false);
   const [activeBoardId, setActiveBoardId] = useState(DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities");
   const [boardPageIndex, setBoardPageIndex] = useState(0);
   const [messageBuffer, setMessageBuffer] = useState("");
@@ -517,12 +530,34 @@ export default function ChildTablet() {
         payload: { source },
       });
     }
-    if (action === "stop_requested" && lessonActive) {
-      setLessonActive(false);
-      setLessonFeedback(null);
-      setLessonStartedAt(null);
+    if (action === "stop_requested") {
+      const stop = applyStopRequested();
+      setInteractionState(stop.interactionState);
+      if (stop.preserveDraft && childId != null) {
+        await flushDraftSave(String(childId), getOrCreateLapSessionId(childId));
+      }
+      setShowNeutralStop(stop.showNeutralStopOptions);
+      // Never setLocation("/support") or force supportMode.
+      if (lessonActive) {
+        setLessonActive(false);
+        setLessonFeedback(null);
+        setLessonStartedAt(null);
+      }
     }
     announce(action === "break_requested" ? "Break" : action === "stop_requested" ? "Stopped" : "Help");
+  }
+
+
+  function onNeutralStopChoose(option: NeutralStopOption) {
+    const resolved = resolveNeutralStopOption(option);
+    setInteractionState(resolved.interactionState);
+    setShowNeutralStop(false);
+    if (resolved.openSupportOverlay) {
+      setSupportOverlayOpen(true);
+    }
+    if (resolved.navigateTo) {
+      setLocation(resolved.navigateTo);
+    }
   }
 
   async function onLadderSkip(step: LearnLadderStep) {
@@ -676,7 +711,10 @@ export default function ChildTablet() {
   }
 
   return (
-    <div className="child-tablet-surface h-screen w-screen overflow-hidden flex flex-col text-foreground">
+    <div
+      className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
+      data-interaction-state={interactionState}
+    >
       <TabletLiveRegion message={liveMessage} />
       <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
         <Link
@@ -877,6 +915,24 @@ export default function ChildTablet() {
           )}
         </AnimatePresence>
       </main>
+      <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
+      {supportOverlayOpen ? (
+        <div
+          className="play-comm-shell__support-takeover"
+          role="dialog"
+          aria-modal="true"
+          data-testid="explicit-support-overlay"
+        >
+          <p>Support</p>
+          <button
+            type="button"
+            className="play-comm-neutral-stop__btn"
+            onClick={() => setSupportOverlayOpen(false)}
+          >
+            Close
+          </button>
+        </div>
+      ) : null}
     </div>
   );
 }
