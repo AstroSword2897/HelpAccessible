@@ -126,6 +126,46 @@
   opacity: 0.45;
 }
 
+
+.play-comm-neutral-stop {
+  position: absolute;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 0.75rem;
+  padding: 1.25rem;
+  background: var(--bg-base);
+  color: var(--text-primary);
+}
+
+.play-comm-neutral-stop__title {
+  margin: 0;
+  font-size: var(--child-font-size);
+  font-weight: 700;
+}
+
+.play-comm-neutral-stop__list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.play-comm-neutral-stop__btn {
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.5rem 0.85rem;
+  border-radius: 0.75rem;
+  border: 1px solid var(--border-subtle);
+  background: var(--surface-card);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
 .play-comm-shell__support-takeover {
   position: absolute;
   inset: 0;
