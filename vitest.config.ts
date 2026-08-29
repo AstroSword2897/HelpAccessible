@@ -12,6 +12,7 @@ export default defineConfig({
       "**/node_modules/**",
       "**/dist/**",
       "auth-service/**",
+      "aac-service/**",
       "test/stress/**",
       "test/system/**",
       "test/synthetics/e2e/**",
