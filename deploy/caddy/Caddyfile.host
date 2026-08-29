@@ -5,6 +5,12 @@
 }
 
 localhost, auxel.localhost {
+	handle /api/aac/* {
+		reverse_proxy 127.0.0.1:4002
+	}
+	handle /api/inference/* {
+		reverse_proxy 127.0.0.1:4003
+	}
 	# Active health checks on /ready (Postgres + optional Redis) so the edge stops sending
 	# traffic to an instance whose dependencies are down. /health remains liveness-only.
 	reverse_proxy 127.0.0.1:3000 {

@@ -45,6 +45,33 @@ services:
       start_period: 20s
     restart: unless-stopped
 
+  aac:
+    profiles: ["aac"]
+    build:
+      context: .
+      dockerfile: aac-service/Dockerfile
+    container_name: auxel-aac
+    environment:
+      PORT: "4002"
+      INFERENCE_SERVICE_URL: http://inference:4003
+      AAC_INFERENCE_ENABLED: ${AAC_INFERENCE_ENABLED:-false}
+    ports:
+      - "127.0.0.1:4002:4002"
+    restart: unless-stopped
+
+  inference:
+    profiles: ["inference"]
+    build:
+      context: .
+      dockerfile: inference-service/Dockerfile
+    container_name: auxel-inference
+    environment:
+      PORT: "4003"
+      INFERENCE_MODEL_PATH: ${INFERENCE_MODEL_PATH:-}
+    ports:
+      - "127.0.0.1:4003:4003"
+    restart: unless-stopped
+
   app:
     profiles: ["app"]
     build:
