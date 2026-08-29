@@ -1082,6 +1082,11 @@ export const interventionCompletions = pgTable(
   },
   (t) => ({
     interventionCompletionsChildIdx: index("idx_ic_child_id").on(t.childId),
+    interventionCompletionsIdempotency: uniqueIndex("idx_ic_child_intervention_completed_at").on(
+      t.childId,
+      t.interventionId,
+      t.completedAt,
+    ),
   }),
 );
 

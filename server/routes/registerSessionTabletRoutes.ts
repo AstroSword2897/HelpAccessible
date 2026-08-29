@@ -143,7 +143,15 @@ export function registerSessionTabletRoutes(app: Express): void {
   });
 
   // —— Tablet events (ship-standard ingest) ——
+  // After dual-run soak, set AAC_MONOLITH_TABLET_EVENTS=0 (see docs/AAC_DUAL_RUN.md).
+  const monolithTabletEvents =
+    process.env.AAC_MONOLITH_TABLET_EVENTS?.trim().toLowerCase() !== "0" &&
+    process.env.AAC_MONOLITH_TABLET_EVENTS?.trim().toLowerCase() !== "false";
+
   app.post(api.tabletEvents.ingest.path, async (req, res) => {
+    if (!monolithTabletEvents) {
+      return res.status(410).json({ message: "tablet events moved to aac-service" });
+    }
     try {
       if (!requireAuth(req, res)) return;
       const input = api.tabletEvents.ingest.input.parse(req.body);
@@ -180,6 +188,9 @@ export function registerSessionTabletRoutes(app: Express): void {
   });
 
   app.get(api.tabletEvents.list.path, async (req, res) => {
+    if (!monolithTabletEvents) {
+      return res.status(410).json({ message: "tablet events moved to aac-service" });
+    }
     if (!requireAuth(req, res)) return;
     const parsed = api.tabletEvents.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {

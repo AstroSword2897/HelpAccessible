@@ -1,21 +1,4 @@
-import { db } from "../../db";
 import {
-  childProfiles,
-  emailDeliveries,
-  emailDeliveryEvents,
-  emailInboxMessages,
-  mailAttachments,
-  mailMessages,
-  mailProviderConnections,
-  mailSyncCursors,
-  mailboxes,
-  sessionLogs,
-  adaptiveAuditEvents,
-  adaptiveStateSnapshots,
-  voiceSystemEvents,
-  voiceUsageEvents,
-  prompts,
-  skillAssessments,
   carePlanItems,
   interventionCompletions,
   outcomeSnapshots,
@@ -28,44 +11,6 @@ import {
   type InsertLearnerProfile,
   type SkillTargetRow,
   type SkillSessionLogRow,
-  users,
-  sessions,
-  passwordResetTokens,
-  passwordResetOtps,
-  type InsertChildProfile,
-  type InsertSessionLog,
-  type InsertAdaptiveAuditEventRow,
-  type InsertAdaptiveStateSnapshotRow,
-  type InsertVoiceSystemEvent,
-  type InsertVoiceUsageEvent,
-  type InsertEmailDelivery,
-  type InsertEmailDeliveryEvent,
-  type InsertEmailInboxMessage,
-  type InsertMailAttachment,
-  type InsertMailMessage,
-  type InsertMailProviderConnection,
-  type InsertMailSyncCursor,
-  type InsertMailbox,
-  type InsertPrompt,
-  type InsertSkillAssessment,
-  type InsertUser,
-  type InsertSession,
-  type ChildProfile,
-  type SessionLog,
-  type AdaptiveAuditEventRow,
-  type AdaptiveStateSnapshotRow,
-  type VoiceSystemEvent,
-  type VoiceUsageEvent,
-  type EmailDelivery,
-  type EmailDeliveryEvent,
-  type EmailInboxMessage,
-  type MailAttachment,
-  type MailMessage,
-  type MailProviderConnection,
-  type MailSyncCursor,
-  type Mailbox,
-  type Prompt,
-  type SkillAssessment,
   type CarePlanItem,
   type InsertCarePlanItem,
   type InsertInterventionCompletion,
@@ -78,24 +23,14 @@ import {
   type InsertBehaviorEvent,
   type InsertCrisisEvent,
   type InsertCrisisSignalSnapshot,
-  type CrisisEvent,
-  type CrisisSignalSnapshot,
   type CrisisTriggerType,
-  type CrisisSuppressionRule,
   type TherapistInvite,
-  type TherapistChildLink,
-  type User,
-  type Session,
-  type UpdateChildProfileRequest,
-  type OutboxEvent,
-  type InsertOutboxEvent,
   outboxEvents,
   crisisEvents,
 } from "@shared/schema";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
-import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import * as phase4Db from "../../phase4StorageCore";
 import {
   buildBehaviorCreatedOutbox,
@@ -103,7 +38,8 @@ import {
   buildCrisisFiredOutbox,
 } from "../../events/outboxEnvelopes";
 import type { IStorage } from "../types";
-import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import { requireDatabase } from "../helpers";
+import { catalogVersionFromPayload, withAacShadow } from "./aacDualWrite";
 // Domain: behavior (DatabaseStorage)
 export async function listCarePlanItems(childId: number): Promise<CarePlanItem[]> {
   const database = requireDatabase();
@@ -111,14 +47,19 @@ export async function listCarePlanItems(childId: number): Promise<CarePlanItem[]
     .select()
     .from(carePlanItems)
     .where(eq(carePlanItems.childId, childId))
-    .orderBy(carePlanItems.reviewDate);
+    .orderBy(asc(carePlanItems.reviewDate), asc(carePlanItems.id));
 }
 
 export async function replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
   const database = requireDatabase();
-  await database.delete(carePlanItems).where(eq(carePlanItems.childId, childId));
-  const rows = await database.insert(carePlanItems).values(items.map((item) => ({ ...item, childId }))).returning();
-  return rows;
+  return await database.transaction(async (tx) => {
+    await tx.delete(carePlanItems).where(eq(carePlanItems.childId, childId));
+    if (items.length === 0) return [];
+    return tx
+      .insert(carePlanItems)
+      .values(items.map((item) => ({ ...item, childId })))
+      .returning();
+  });
 }
 
 export async function appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]> {
@@ -196,7 +137,7 @@ export async function recordInterventionCompletion(
 ): Promise<InterventionCompletion> {
   const database = requireDatabase();
   const completedAt = completion.completedAt ?? new Date();
-  const inserted = await database
+  const [inserted] = await database
     .insert(interventionCompletions)
     .values({
       childId,
@@ -206,9 +147,16 @@ export async function recordInterventionCompletion(
       carePlanItemId: completion.carePlanItemId ?? null,
       notes: completion.notes ?? null,
     })
+    .onConflictDoNothing({
+      target: [
+        interventionCompletions.childId,
+        interventionCompletions.interventionId,
+        interventionCompletions.completedAt,
+      ],
+    })
     .returning();
 
-  if (inserted[0]) return inserted[0];
+  if (inserted) return inserted;
 
   const [existing] = await database
     .select()
@@ -221,7 +169,10 @@ export async function recordInterventionCompletion(
       ),
     )
     .limit(1);
-  return existing!;
+  if (!existing) {
+    throw new Error("Completion insert conflicted but no existing completion was found.");
+  }
+  return existing;
 }
 
 export async function getLastCompletionsByChild(childId: number): Promise<Record<string, Date>> {
@@ -244,7 +195,7 @@ export async function getCompletionsSince(childId: number, since: Date): Promise
     .select()
     .from(interventionCompletions)
     .where(and(eq(interventionCompletions.childId, childId), gte(interventionCompletions.completedAt, since)))
-    .orderBy(desc(interventionCompletions.completedAt));
+    .orderBy(desc(interventionCompletions.completedAt), desc(interventionCompletions.id));
 }
 
 export async function insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
@@ -262,61 +213,67 @@ export async function insertOutcomeSnapshot(childId: number, snapshot: InsertOut
 
 export async function listOutcomeSnapshots(childId: number, limit = 50): Promise<OutcomeSnapshot[]> {
   const database = requireDatabase();
+  const safeLimit = Math.max(1, Math.min(200, limit));
   return await database
     .select()
     .from(outcomeSnapshots)
     .where(eq(outcomeSnapshots.childId, childId))
-    .orderBy(desc(outcomeSnapshots.snapshotAt))
-    .limit(limit);
+    .orderBy(desc(outcomeSnapshots.snapshotAt), desc(outcomeSnapshots.id))
+    .limit(safeLimit);
 }
 
 export async function ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }> {
+  if (events.length === 0) return { accepted: 0, deduped: 0 };
   const database = requireDatabase();
-  let accepted = 0;
-  let deduped = 0;
 
-  for (const e of events) {
-    try {
-      const result = await database.transaction(async (tx) => {
-        const [existing] = await tx
-          .select({ id: tabletEvents.id })
-          .from(tabletEvents)
-          .where(eq(tabletEvents.clientEventId, e.clientEventId))
-          .limit(1);
-        if (existing) {
-          return "deduped" as const;
-        }
-        const [row] = await tx
-          .insert(tabletEvents)
-          .values({
-            childId,
-            clientEventId: e.clientEventId,
-            eventType: e.eventType as TabletEvent["eventType"],
-            payload: e.payload as Record<string, unknown>,
-            occurredAt: e.occurredAt as unknown as Date,
-          })
-          .returning();
-        if (row.eventType === "communication_tap") {
-          const { insert } = buildCommunicationTapOutbox(row);
-          await tx.insert(outboxEvents).values(insert);
-        }
-        return "accepted" as const;
-      });
-      if (result === "deduped") deduped += 1;
-      else accepted += 1;
-    } catch (err) {
-      // Concurrent inserts can race past the pre-check; unique index turns that into dedupe.
-      const code =
-        err && typeof err === "object" && "code" in err ? String((err as { code: unknown }).code) : "";
-      if (code === "23505") {
+  return await database.transaction(async (tx) => {
+    let accepted = 0;
+    let deduped = 0;
+
+    for (const e of events) {
+      const [row] = await tx
+        .insert(tabletEvents)
+        .values({
+          childId,
+          clientEventId: e.clientEventId,
+          eventType: e.eventType as TabletEvent["eventType"],
+          payload: e.payload as Record<string, unknown>,
+          occurredAt: e.occurredAt as unknown as Date,
+        })
+        .onConflictDoNothing({ target: tabletEvents.clientEventId })
+        .returning();
+
+      if (!row) {
         deduped += 1;
         continue;
       }
-      throw err;
-    }
-  }
 
-  return { accepted, deduped };
+      accepted += 1;
+      if (row.eventType === "communication_tap") {
+        const { insert } = buildCommunicationTapOutbox(row);
+        await tx.insert(outboxEvents).values(insert);
+      }
+
+      const catalogVersion = catalogVersionFromPayload(e.payload);
+      await withAacShadow("tablet_events", "insert", async () => {
+        await tx.execute(sql`
+          INSERT INTO aac.tablet_events (
+            child_id, client_event_id, event_type, payload, occurred_at, catalog_version
+          ) VALUES (
+            ${childId},
+            ${e.clientEventId},
+            ${e.eventType},
+            ${JSON.stringify(e.payload)}::jsonb,
+            ${e.occurredAt}::timestamptz,
+            ${catalogVersion}
+          )
+          ON CONFLICT DO NOTHING
+        `);
+      });
+    }
+
+    return { accepted, deduped };
+  });
 }
 
 export async function listTabletEvents(
@@ -414,7 +371,11 @@ export async function upsertLearnerProfile(
 
 export async function listSkillTargets(childId: number): Promise<SkillTargetRow[]> {
   const database = requireDatabase();
-  return database.select().from(skillTargets).where(eq(skillTargets.childId, childId));
+  return database
+    .select()
+    .from(skillTargets)
+    .where(and(eq(skillTargets.childId, childId), isNull(skillTargets.archivedAt)))
+    .orderBy(asc(skillTargets.id));
 }
 
 export async function listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
@@ -424,7 +385,7 @@ export async function listSkillSessionLogs(childId: number, options?: { limit?: 
     .select()
     .from(skillSessionLogs)
     .where(eq(skillSessionLogs.childId, childId))
-    .orderBy(desc(skillSessionLogs.occurredAt))
+    .orderBy(desc(skillSessionLogs.occurredAt), desc(skillSessionLogs.id))
     .limit(limit);
 }
 
