@@ -97,13 +97,13 @@ export {
   recencyInContext,
   corePriorityWeight,
   rankAacShadowSlots,
-} from "./core40";
+} from "./aac-shadow";
 export type {
   Core40Symbol,
   AacShadowRankingRule,
   RankAacShadowInput,
   SymbolRecencyEntry,
-} from "./core40";
+} from "./aac-shadow";
 
 export {
   LOW_CONFIDENCE_THRESHOLD,

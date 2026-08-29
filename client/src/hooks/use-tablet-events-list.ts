@@ -20,7 +20,11 @@ export function useTabletEventsList(
         offset: "0",
       });
       if (eventType) params.set("eventType", eventType);
-      const path = `${api.tabletEvents.list.path}?${params}`;
+      const base =
+        import.meta.env.VITE_AAC_VIA_SERVICE === "true" || import.meta.env.VITE_AAC_VIA_SERVICE === "1"
+          ? "/api/aac/v1/tablet-events"
+          : api.tabletEvents.list.path;
+      const path = `${base}?${params}`;
       return apiFetch<TabletEvent[]>(path);
     },
     enabled: cid != null,

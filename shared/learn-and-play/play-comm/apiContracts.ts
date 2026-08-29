@@ -10,7 +10,7 @@ import {
   repairActionUsedEventSchema,
 } from "./events";
 import { functionalSupportPlanSchema } from "./functionalSupport/planSchema";
-import { AAC_SHADOW_MAX_SLOTS } from "./core40";
+import { AAC_SHADOW_MAX_SLOTS } from "./aac-shadow";
 
 const childIdSchema = z.coerce.number().int().positive();
 

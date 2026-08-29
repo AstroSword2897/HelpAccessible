@@ -69,7 +69,7 @@ describe("PlayLayout compose slots", () => {
     expect(screen.queryByTestId("core40-drawer")).toBeNull();
   });
 
-  it("the compose toggle hides and restores the composer", async () => {
+  it("does not render the compose tile-picker; AAC shadow stays available", async () => {
     render(
       <Router>
         <PlayLayout>
@@ -78,13 +78,9 @@ describe("PlayLayout compose slots", () => {
       </Router>,
     );
 
-    const toggle = await screen.findByTestId("play-comm-compose-toggle");
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
-
-    fireEvent.click(toggle);
-    await screen.findByTestId("communication-composer");
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
+    expect(await screen.findByTestId("aac-shadow-row")).toBeInTheDocument();
   });
 
   it("Fast Support Break acknowledges instead of no-op", async () => {
@@ -98,10 +94,6 @@ describe("PlayLayout compose slots", () => {
 
     await waitFor(() => {
       expect(screen.getByTestId("fast-support-tray")).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByTestId("play-comm-compose-toggle"));
-    await waitFor(() => {
-      expect(screen.getByTestId("communication-composer")).toBeInTheDocument();
     });
     fireEvent.click(within(screen.getByTestId("fast-support-tray")).getByRole("button", { name: /^break$/i }));
     await waitFor(() => {

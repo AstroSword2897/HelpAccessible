@@ -34,7 +34,7 @@ vi.mock("@/hooks/learn-and-play/usePlayCommChrome", () => ({
     composeOpen: false,
     setComposeOpen,
     composeSlot: null,
-    core40Slot: null,
+    aacShadowSlot: null,
     helpMeSayMoreSlot: null,
     liveMessage: "",
     showNeutralStop: false,
@@ -85,7 +85,7 @@ describe("MyWorldPanel", () => {
     renderPanel();
     expect(screen.getByTestId("galaxy")).toBeInTheDocument();
     expect(screen.getByTestId("fast-support-tray")).toBeInTheDocument();
-    expect(screen.getByTestId("play-comm-compose-toggle")).toBeInTheDocument();
+    expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: /break/i }));
     expect(onFastSupportAction).toHaveBeenCalled();
   });

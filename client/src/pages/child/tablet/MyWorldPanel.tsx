@@ -146,18 +146,8 @@ export function MyWorldPanel({
       {lapEnabled ? (
         <PlayCommShell
           quietModeDelta={chrome.quiet.delta}
-          quietModeControl={
-            <button
-              type="button"
-              className="play-comm-compose-toggle"
-              data-testid="play-comm-compose-toggle"
-              aria-pressed={chrome.composeOpen}
-              onClick={() => chrome.setComposeOpen((open) => !open)}
-            >
-              {chrome.composeOpen ? "Hide message" : "Compose"}
-            </button>
-          }
           composeSlot={chrome.composeSlot}
+          aacShadowSlot={chrome.aacShadowSlot}
           helpMeSayMoreSlot={chrome.helpMeSayMoreSlot}
           onFastSupportAction={chrome.onFastSupportAction}
           onRepairAction={chrome.onRepairAction}
