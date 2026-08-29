@@ -38,6 +38,9 @@ let voiceTtsFailures: Counter | null = null;
 let voiceTtsFallbacks: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
+let aacDualWriteAttempts: Counter | null = null;
+let aacInferenceFallback: Counter | null = null;
+let aacTierIntegrityViolations: Counter | null = null;
 let authVerifyViaServiceTotal: Counter | null = null;
 let authVerifyViaServiceDuration: Histogram | null = null;
 let instructionalDecisionCommitted: Counter | null = null;
@@ -134,6 +137,15 @@ function ensureInstruments(): void {
   authDualWriteAttempts = m.createCounter("auth.dual_write_attempts", {
     description:
       "Auth schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
+  });
+  aacDualWriteAttempts = m.createCounter("aac.dual_write_attempts", {
+    description: "AAC schema dual-write shadow attempts (labels: table, operation, status).",
+  });
+  aacInferenceFallback = m.createCounter("aac.inference_fallback_total", {
+    description: "AAC inference fallbacks (label reason).",
+  });
+  aacTierIntegrityViolations = m.createCounter("aac.tier_integrity_violation_total", {
+    description: "Inference rankings that would move tiles across frequency tiers.",
   });
   authVerifyViaServiceTotal = m.createCounter("auth.verify_via_service_total", {
     description:
@@ -285,6 +297,29 @@ export function recordAuthDualWriteAttempt(args: {
     operation: args.operation,
     status: args.status,
   });
+}
+
+export function recordAacDualWriteAttempt(args: {
+  table: "tablet_events" | "boards" | "tiles" | "child_board_settings";
+  operation: "insert" | "update" | "delete";
+  status: "success" | "failure";
+}): void {
+  ensureInstruments();
+  aacDualWriteAttempts!.add(1, {
+    table: args.table,
+    operation: args.operation,
+    status: args.status,
+  });
+}
+
+export function recordAacInferenceFallback(reason: string): void {
+  ensureInstruments();
+  aacInferenceFallback!.add(1, { reason: reason.slice(0, 32) });
+}
+
+export function recordAacTierIntegrityViolation(): void {
+  ensureInstruments();
+  aacTierIntegrityViolations!.add(1);
 }
 
 export type AuthVerifyViaServiceResult =
