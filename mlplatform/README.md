@@ -13,11 +13,13 @@ Offline event warehouse consumer + Feast/MLflow stubs. **Not** started by the No
 
 - `etl/envelope.py` — Auxel `json` stream field → `events_raw` row (TEXT `event_id`)
 - `etl/event_consumer.py` — Redis `XREADGROUP` on `{REDIS_PREFIX}:events`, registry `ON CONFLICT`, then ACK
-- `etl/feature_pipeline.py`, `backfill.py`, `quality_checks.py` — stubs
-- `mlflow/` — tracking, registry, **lineage** stubs
-- `feast_repo/` — offline Postgres source on `feature_values_raw`
-- `scripts/bootstrap_events_from_db.py` — historical load stub (`$` groups skip Redis history)
-- `tests/` — envelope mapping + schema compatibility (no live DB/Redis)
+- `etl/feature_pipeline.py` — daily batch time-decayed AAC unigrams/bigrams (ADR 005)
+- `training/eval_tile_baseline.py` — held-out eval + promotion bars
+- `training/train_tile_baseline.py` — baseline train; Staging only if eval passes
+- `mlflow/` — tracking, registry (eval-gated), lineage
+- `feast_repo/` — offline Postgres source on `feature_values_raw` (`aac_tile_counts_daily`)
+- `scripts/bootstrap_events_from_db.py` — `communication_tap` → hashed taps / warehouse
+- `tests/` — envelope mapping, features, eval (no live DB/Redis required for unit tests)
 
 ## Setup
 
