@@ -5,6 +5,12 @@
 }
 
 localhost, auxel.localhost {
+  handle /api/aac/* {
+    reverse_proxy host.docker.internal:4002
+  }
+  handle /api/inference/* {
+    reverse_proxy host.docker.internal:4003
+  }
   # /ready is the dependency probe (Postgres + optional Redis) and returns 503 when a
   # dependency is down. Active health checks on it stop the edge from routing traffic to
   # an instance that would 500 every API call. /health stays the liveness probe used by
