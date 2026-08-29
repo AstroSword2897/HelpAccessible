@@ -177,7 +177,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
-  it("user switches to Learn without assessment — sees locked state and assessment CTA", async () => {
+  it("user opens My World without assessment — sees locked lesson state and assessment CTA", async () => {
     server.use(
       http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
       http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
@@ -210,7 +210,7 @@ describe("ChildTablet user flows (functional)", () => {
     await waitFor(() => {
       expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
     });
-    fireEvent.click(screen.getByRole("button", { name: /learn/i }));
+    fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
 
     await waitFor(() => {
       expect(screen.getByText(/lessons unlock after assessment/i)).toBeInTheDocument();
@@ -343,7 +343,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
-  it("Play then Talk updates mode query string", async () => {
+  it("My World then Talk updates mode query string", async () => {
     installTabletHandlers({ withAssessment: true });
     render(<ChildTablet />, { wrapper: createWrapper() });
 
@@ -353,9 +353,9 @@ describe("ChildTablet user flows (functional)", () => {
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^play$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
     await waitFor(() => {
-      expect(window.location.search).toMatch(/mode=games/);
+      expect(window.location.search).toMatch(/mode=world/);
     });
 
     fireEvent.click(screen.getByRole("button", { name: /^talk$/i }));
@@ -365,7 +365,7 @@ describe("ChildTablet user flows (functional)", () => {
 
     logFlowEvent({
       phase: "modes",
-      action: "Play→Talk URL sync",
+      action: "My World→Talk URL sync",
       outcome: "pass",
     });
   });
@@ -469,6 +469,9 @@ describe("ChildTablet user flows (functional)", () => {
     expect(screen.getByRole("button", { name: /^talk$/i })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^learn$/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /^play$/i })).not.toBeInTheDocument();
+    // The merged tab must obey the same overload rule as the two it replaced.
+    // AAC_ALWAYS_AVAILABLE is satisfied by the Talk board in this landscape.
+    expect(screen.queryByRole("button", { name: /playtime/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /help me please/i }));
     await waitFor(() => expect(sessionLogRequests.length).toBeGreaterThan(0));
@@ -483,20 +486,45 @@ describe("ChildTablet user flows (functional)", () => {
     });
   });
 
-  it("refresh with mode=games keeps Play tab active", async () => {
+  it("refresh with mode=world keeps My World tab active", async () => {
     installTabletHandlers({ withAssessment: true });
-    window.history.replaceState(null, "", "/child?mode=games");
+    window.history.replaceState(null, "", "/child?mode=world");
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: /^play$/i })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: /playtime/i })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
     });
-    expect(window.location.search).toMatch(/mode=games/);
+    expect(window.location.search).toMatch(/mode=world/);
 
     logFlowEvent({
       phase: "modes",
-      action: "refresh mode=games persistence",
+      action: "refresh mode=world persistence",
       outcome: "pass",
     });
   });
+
+  it.each(["games", "play", "learn", "prompts"])(
+    "legacy deep link ?mode=%s still lands on My World",
+    async (legacyMode) => {
+      installTabletHandlers({ withAssessment: true });
+      window.history.replaceState(null, "", `/child?mode=${legacyMode}`);
+      render(<ChildTablet />, { wrapper: createWrapper() });
+
+      await waitFor(() => {
+        expect(screen.getByRole("button", { name: /playtime/i })).toHaveAttribute(
+          "aria-pressed",
+          "true",
+        );
+      });
+
+      logFlowEvent({
+        phase: "modes",
+        action: `legacy alias mode=${legacyMode}`,
+        outcome: "pass",
+      });
+    },
+  );
 });

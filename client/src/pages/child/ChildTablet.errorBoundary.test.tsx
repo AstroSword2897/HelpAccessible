@@ -59,7 +59,7 @@ describe("ChildTablet ErrorBoundary isolation (P0.4)", () => {
     );
   });
 
-  it("Play crash shows fallback while Talk tab remains usable", async () => {
+  it("galaxy crash shows fallback while the AAC drawer and Talk tab remain usable", async () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
@@ -68,11 +68,13 @@ describe("ChildTablet ErrorBoundary isolation (P0.4)", () => {
       );
     });
 
-    fireEvent.click(screen.getByRole("button", { name: /^play$/i }));
+    fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
     await waitFor(() => {
       expect(screen.getByTestId("error-boundary-fallback")).toBeInTheDocument();
     });
     expect(screen.getByText(/Play paused/i)).toBeInTheDocument();
+    // Fast Support stays mounted when a galaxy section crashes.
+    expect(screen.getByTestId("fast-support-tray")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /^talk$/i }));
     await waitFor(() => {

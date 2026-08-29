@@ -11,6 +11,7 @@ export default defineConfig({
     exclude: [
       "**/node_modules/**",
       "**/dist/**",
+      "auth-service/**",
       "test/stress/**",
       "test/system/**",
       "test/synthetics/e2e/**",
