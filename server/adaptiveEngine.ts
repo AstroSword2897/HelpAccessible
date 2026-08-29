@@ -219,7 +219,9 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
       childId: event.childId,
       eventId: event.eventId,
       build: ({ previousSnapshot, nextSequenceNumber }) => {
-        const previous = previousSnapshot ?? baselineSnapshot;
+        const previous = previousSnapshot
+          ? adaptiveStateSnapshotSchema.parse(previousSnapshot)
+          : baselineSnapshot;
         const serverTimestampMs = Date.now();
         const eventRecord = {
           ...event,

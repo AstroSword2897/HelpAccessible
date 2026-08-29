@@ -6,6 +6,9 @@ import { getRuntimeSessionStore } from "../sessionStore";
 import type { PasswordResetMailResult } from "../passwordResetEmail";
 import { shouldUseSecureCookies } from "../security/cookieSecure";
 import { hashSessionToken, patchRequestLogContext } from "../requestContext";
+import { isAuthVerifyViaServiceEnabled } from "../authVerifyPolicy";
+import { verifySession, AUTH_SESSION_COOKIE_NAME } from "../authServiceClient";
+import { recordAuthVerifyViaService, type AuthVerifyViaServiceResult } from "../observability/metrics";
 
 export const SESSION_DAYS = 30;
 
@@ -44,6 +47,8 @@ declare global {
     interface Request {
       sessionUser?: { id: number; email: string; name: string; role?: "caregiver" | "therapist" };
       defaultChildId?: number | null;
+      /** Set when AUTH_VERIFY_VIA_SERVICE is on and auth-service is down / mismatched. Not an invalid session. */
+      sessionVerifyUpstreamFailure?: boolean;
     }
   }
 }
@@ -110,38 +115,110 @@ export async function ensureMvpData(): Promise<{ id: number }> {
 }
 
 export async function sessionMiddleware(req: Request, _res: Response, next: NextFunction) {
+  if (isAuthVerifyViaServiceEnabled()) {
+    await populateSessionFromAuthService(req);
+    next();
+    return;
+  }
+
   const sessionStore = getRuntimeSessionStore();
   const cookies = parseCookie(req.headers.cookie);
   const token = cookies[sessionStore.cookieName];
   if (token) {
     const session = await sessionStore.getSession(token);
     if (session) {
-      const dbUser = await storage.getUserById(session.user.id);
-      const role = dbUser?.role === "therapist" ? "therapist" : "caregiver";
-      req.sessionUser = {
+      await attachSessionUser(req, {
         id: session.user.id,
         email: session.user.email,
         name: session.user.name,
-        role,
-      };
-      patchRequestLogContext({
-        user_id: session.user.id,
-        session_id: hashSessionToken(token),
+        token,
       });
-      if (role === "therapist") {
-        const links = await storage.listTherapistChildLinksForTherapist(session.user.id);
-        const active = links.find((l) => l.status === "active");
-        req.defaultChildId = active?.childId ?? null;
-      } else {
-        const children = await storage.getChildProfilesByUserId(session.user.id);
-        req.defaultChildId = children[0]?.id ?? null;
-      }
     }
   }
   next();
 }
 
+async function populateSessionFromAuthService(req: Request): Promise<void> {
+  const cookies = parseCookie(req.headers.cookie);
+  const token = cookies[AUTH_SESSION_COOKIE_NAME];
+  if (!token) return;
+
+  const started = Date.now();
+  const result = await verifySession({ cookieToken: token });
+  const durationMs = Date.now() - started;
+
+  if (result.ok) {
+    recordAuthVerifyViaService({ result: "success", durationMs });
+    const dbUser = await storage.getUserById(result.claims.userId);
+    const role = dbUser?.role === "therapist" ? "therapist" : result.claims.role;
+    req.sessionUser = {
+      id: result.claims.userId,
+      email: dbUser?.email ?? result.claims.email,
+      name: dbUser?.name ?? "",
+      role,
+    };
+    patchRequestLogContext({
+      user_id: result.claims.userId,
+      session_id: result.claims.sessionId,
+    });
+    await attachDefaultChildId(req, result.claims.userId, role);
+    return;
+  }
+
+  if (result.kind === "unauthorized") {
+    recordAuthVerifyViaService({ result: "unauthorized", durationMs });
+    return;
+  }
+
+  const metricResult: AuthVerifyViaServiceResult =
+    result.reason === "timeout"
+      ? "upstream_timeout"
+      : result.reason === "contract_mismatch"
+        ? "contract_mismatch"
+        : "upstream_error";
+  recordAuthVerifyViaService({ result: metricResult, durationMs });
+  req.sessionVerifyUpstreamFailure = true;
+}
+
+async function attachSessionUser(
+  req: Request,
+  session: { id: number; email: string; name: string; token: string },
+): Promise<void> {
+  const dbUser = await storage.getUserById(session.id);
+  const role = dbUser?.role === "therapist" ? "therapist" : "caregiver";
+  req.sessionUser = {
+    id: session.id,
+    email: session.email,
+    name: session.name,
+    role,
+  };
+  patchRequestLogContext({
+    user_id: session.id,
+    session_id: hashSessionToken(session.token),
+  });
+  await attachDefaultChildId(req, session.id, role);
+}
+
+async function attachDefaultChildId(
+  req: Request,
+  userId: number,
+  role: "caregiver" | "therapist",
+): Promise<void> {
+  if (role === "therapist") {
+    const links = await storage.listTherapistChildLinksForTherapist(userId);
+    const active = links.find((l) => l.status === "active");
+    req.defaultChildId = active?.childId ?? null;
+  } else {
+    const children = await storage.getChildProfilesByUserId(userId);
+    req.defaultChildId = children[0]?.id ?? null;
+  }
+}
+
 export function requireAuth(req: Request, res: Response): req is Request & { sessionUser: NonNullable<Request["sessionUser"]> } {
+  if (req.sessionVerifyUpstreamFailure) {
+    res.status(503).json({ message: "Authentication service temporarily unavailable." });
+    return false;
+  }
   if (!req.sessionUser) {
     res.status(401).json({ message: "Not signed in" });
     return false;

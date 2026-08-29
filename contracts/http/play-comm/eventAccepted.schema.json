@@ -1,0 +1,29 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommEventAccepted",
+  "definitions": {
+    "PlayCommEventAccepted": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "accepted": {
+          "type": "number",
+          "const": 1
+        },
+        "eventType": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "id",
+        "accepted",
+        "eventType"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

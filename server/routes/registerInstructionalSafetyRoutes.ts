@@ -7,9 +7,10 @@ import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { recordInstructionalDecisionMetrics, recordInstructionalReviewOpen } from "../observability/metrics";
 import { proposeTransition } from "@shared/instructional-safety/masteryPolicy";
 import { evaluate } from "@shared/instructional-safety/evaluate";
+import type { InstructionalCandidate } from "@shared/instructional-safety/candidate";
 import { commit } from "@shared/instructional-safety/commit";
 import { readInstructionalSafetyFlags } from "../storage/instructionalSafetyFlags";
-import type { InstructionalCandidate } from "@shared/instructional-safety/candidate";
+import { instructionalReviewQueueKindSchema } from "@shared/instructional-safety";
 
 function serializeDecisionRow(row: { id: number; childId: number; decision: unknown; createdAt: Date | string }) {
   return {
@@ -67,6 +68,28 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
       decidedBy: String(req.sessionUser.id),
       note: input.note,
     });
+    if (input.status === "approved" && existing.kind === "functional_support_plan") {
+      const planId = (existing.payload as { planId?: unknown } | null)?.planId;
+      const plan = typeof planId === "string" ? await storage.getFunctionalSupportPlan(planId) : undefined;
+      if (plan && plan.childId === existing.childId) {
+        const reviewer = String(req.sessionUser.id);
+        await storage.upsertFunctionalSupportPlan({
+          id: plan.id,
+          childId: plan.childId,
+          context: plan.context,
+          label: plan.label,
+          selectedBy: plan.selectedBy,
+          reviewedBy: plan.reviewedBy.includes(reviewer) ? plan.reviewedBy : [...plan.reviewedBy, reviewer],
+          reviewedAt: new Date(),
+          nextReviewAt: plan.nextReviewAt,
+          approvedResponses: plan.approvedResponses,
+          preventionSupports: plan.preventionSupports,
+          partnerNotes: plan.partnerNotes,
+          safetyNotes: plan.safetyNotes,
+          established: true,
+        });
+      }
+    }
     if (input.status === "approved" && existing.kind === "goal_change") {
       const snapshot = await storage.getLatestAdaptiveStateSnapshot(existing.childId);
       const candidate: InstructionalCandidate = {
@@ -134,13 +157,7 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
     const body = z
       .object({
         childId: z.number().int().positive().optional(),
-        kind: z.enum([
-          "goal_change",
-          "low_independence",
-          "safety_disclosure",
-          "emerging_strategy",
-          "accommodation_ineffective",
-        ]),
+        kind: instructionalReviewQueueKindSchema,
         payload: z.record(z.unknown()),
       })
       .parse(req.body);

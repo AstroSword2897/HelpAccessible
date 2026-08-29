@@ -494,7 +494,7 @@ Map: `acquisition` → practicing; `fluency` → approaching_mastery; `mastery` 
 
 Migration `045_instructional_review_queue.sql` — **only** the queue. Do **not** create `adaptation_events`.
 
-**`instructional_review_queue`:** `child_id`, `kind` (`goal_change` | `low_independence` | `safety_disclosure` | `emerging_strategy` | `accommodation_ineffective`), `payload jsonb`, `status` (`open` | `approved` | `edited` | `declined` | `contact_professional`), `decided_by`, `decided_at`. Open rows: retention `wouldDelete: false`.
+**`instructional_review_queue`:** `child_id`, `kind` (`goal_change` | `low_independence` | `safety_disclosure` | `emerging_strategy` | `accommodation_ineffective` | `functional_support_plan` | `play_comm_pattern` | `vocabulary`), `payload jsonb`, `status` (`open` | `approved` | `edited` | `declined` | `contact_professional`), `decided_by`, `decided_at`. Open rows: retention `wouldDelete: false`.
 
 `commit` already writes `instructional_decisions` since Phase 0. Child-profile delete cascades both tables.
 

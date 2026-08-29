@@ -25,9 +25,10 @@ This document describes the intended application architecture and how the app is
 | **Pronunciation** | Layered prepare pipeline (normalize → Postgres exceptions → G2P → TTS). Server prepares on speak/stream; tablet may show Yes/Fix feedback; Configuration hosts overrides CRUD. |
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
 | **Task/Activity Interface** | Child Tablet → **Learn** (`LearnModePanel`, instructional learn-ladder candidates) and **Play** (galaxy from **skill-assessment** scores). Distinct from the Learn & Play skill-tree product (`/play/*`, `/dashboard/learn-and-play`), which is **off in production** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`. |
+| **Play-comm (My World = Playtime)** | Additive Learn & Play communication layer (same flags): Quiet Palette `PlayCommShell`, typed + **Core 40** composer with IndexedDB drafts, **Fast Support** tray, **Neutral Stop** options, client **Quiet Mode** overlay, and `help_me_say_more` suggestions. Spec “routes” are overlays on existing `/child` and `/play/*` — no greenfield Wouter tree. Never writes `behavior_events`; Quiet Mode never emits `SENSORY_OVERLOAD_DETECTED`; Stop never auto-navigates to `/support`. |
 | **Token/Reward Visualization** | Not implemented as a durable module; Learn & Play star economy is localStorage + in-memory trials when the flag is on. |
 | **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
-| **Communication Module** | Session logs + `tablet_events` for communication events; API and storage for child profile, prompts, and per-child board-pack settings (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). |
+| **Communication Module** | Session logs + `tablet_events` for AAC taps; play-comm drafts in client IndexedDB (`auxel_play_comm_v1`); Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). |
 | **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
 | **Reward System Module** | Still no dedicated reward tables. |
 | **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` (always `applied: false`) then `commit` (only writer of `instructional_decisions`). Talk cannot be hidden; choice floor; registry rows are `draft` until dual reviewers. CI: `npm run check:instructional-all`. ADR 004. |
@@ -54,14 +55,14 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Child Experience
 
 #### Component: Child Tablet
-- **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (`LearnModePanel`: assessment prompts + instructional learn-ladder candidates), and Play (`PlayModePanel`: recognition game from **skill-assessment** scores) modes; the primary producer of the tablet/session event stream. Distinct from the Learn & Play skill-tree product below.
+- **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (`LearnModePanel`: assessment prompts + instructional learn-ladder candidates), and Play (`PlayModePanel`: recognition game from **skill-assessment** scores) modes; the primary producer of the tablet/session event stream. Distinct from the Learn & Play skill-tree product below. When Learn & Play UI is enabled, header Break/Stop and the Play-mode tray share the play-comm **Fast Support** path (Stop → neutral options only).
 - **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, the adaptive UI contract, and instructional-safety decisions (Talk must remain available).
-- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
-- **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, and the file-local `TabButton` sub-component.
-- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage.
-- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`.
+- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events (`BREAK_REQUESTED` / `STOP_REQUESTED` as before); optional NeutralStopOptions overlay; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
+- **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, Stop → resting + draft flush + neutral options (never `setLocation("/support")` / forced `supportMode`), and the file-local `TabButton` sub-component.
+- **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage, play-comm draft IndexedDB schema (see Play-comm).
+- **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`; when L&P UI on: `dispatchFastSupport`, `stopWorkflow`, `NeutralStopOptions`, `FastSupportTray` (via `PlayModePanel`).
 - **Files:** `client/src/pages/child/ChildTablet.tsx`, `client/src/pages/child/tablet/LearnModePanel.tsx`, `client/src/pages/child/tablet/PlayModePanel.tsx`
-- **Tests:** `client/src/pages/child/ChildTablet.functional.test.tsx` — AAC tap → session log, Learn lock, crisis-before-TTS, mode URL sync, Talk tab/tiles remain when the adaptive contract is `MINIMAL_OVERLOAD`.
+- **Tests:** `client/src/pages/child/ChildTablet.functional.test.tsx` — AAC tap → session log, Learn lock, crisis-before-TTS, mode URL sync, Talk tab/tiles remain when the adaptive contract is `MINIMAL_OVERLOAD`. `ChildTablet.headerFastSupport.test.tsx` — header Stop shows neutral options and does not leave `/child`.
 
 #### Component: Communication Intent Model (Learn/Play)
 - **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and shared board settings types (not the Talk tile packs).
@@ -242,14 +243,24 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/components/CrisisBanner.tsx`
 
 #### Component: Learn & Play UI (skill-tree product)
-- **Purpose:** Optional second product surface — caregiver Learn & Play dashboard, child `/play/*` galaxy, routine editor/runtime, and “why this” disclosure. **Off in production** unless `ENABLE_LEARN_AND_PLAY=1` (API) and `VITE_ENABLE_LEARN_AND_PLAY=true` (UI). Mock CCF snapshots (`mockSnapshotsForChild`) are **test-only**; app/server imports fail `check:lap-mock-imports`. Not a durable reward/routine module.
+- **Purpose:** Optional second product surface — caregiver Learn & Play dashboard, child `/play/*` galaxy, routine editor/runtime, “why this” disclosure, and (when UI flag on) the play-comm shell overlays. **Off in production** unless `ENABLE_LEARN_AND_PLAY=1` (API) and `VITE_ENABLE_LEARN_AND_PLAY=true` (UI). Mock CCF snapshots (`mockSnapshotsForChild`) are **test-only**; app/server imports fail `check:lap-mock-imports`. Not a durable reward/routine module.
 - **Inputs:** Feature flags; child id; Learn & Play taxonomy/scoring from `shared/learn-and-play/` (empty L1 defaults when no real snapshots).
-- **Outputs:** Skill-tree / activity / routine UI; API 404 `{ code: "FEATURE_DISABLED" }` when the server flag is off.
-- **Owns:** Feature-gated routes and localStorage star economy when enabled.
-- **Does not own:** Tablet Learn/Play (`LearnModePanel` / `PlayModePanel`), instructional `commit`, Postgres skill-tree persistence.
-- **Dependencies:** `isLearnAndPlayUiEnabled`, `WhyThisDrawer`, `recommendationDisclosure`, `registerLearnAndPlayRoutes`.
-- **Files:** `client/src/pages/learn-and-play/*`, `client/src/pages/dashboard/CaregiverLearnPlay.tsx`, `client/src/components/learn-and-play/WhyThisDrawer.tsx`, `client/src/lib/recommendationDisclosure.ts`, `server/routes/registerLearnAndPlayRoutes.ts`
+- **Outputs:** Skill-tree / activity / routine UI; play-comm chrome when enabled; API 404 `{ code: "FEATURE_DISABLED" }` when the server flag is off.
+- **Owns:** Feature-gated routes and localStorage star economy when enabled; hosts `PlayLayout` / `PlayCommShell` for `/play/*`.
+- **Does not own:** Tablet Learn/Play assessment modes (`LearnModePanel` / `PlayModePanel`) as a product replacement, instructional `commit`, Postgres skill-tree persistence, behavior pipeline ranking.
+- **Dependencies:** `isLearnAndPlayUiEnabled`, `WhyThisDrawer`, `recommendationDisclosure`, `registerLearnAndPlayRoutes`, play-comm modules below.
+- **Files:** `client/src/pages/learn-and-play/*`, `client/src/pages/dashboard/CaregiverLearnPlay.tsx`, `client/src/components/learn-and-play/WhyThisDrawer.tsx`, `client/src/components/learn-and-play/PlayLayout.tsx`, `client/src/lib/recommendationDisclosure.ts`, `server/routes/registerLearnAndPlayRoutes.ts`
 - **Tests:** `client/src/lib/learn-and-play/featureFlag.test.ts` (production hide / explicit enable); `LearnAndPlayUnavailable.test.tsx` (feature-off copy; Play variant has no dashboard sidebar); `registerLearnAndPlayRoutes.test.ts` (production `FEATURE_DISABLED`).
+
+#### Component: Play-comm (My World = Playtime)
+- **Purpose:** Additive communication enhancement under Learn & Play: compose typed text + **Core 40** symbols with draft persistence, Fast Support tray (mapped ids → existing `onLearnerSupport`; new ids → `functional_support_events` only), Neutral Stop choices, and client-controlled **Quiet Mode** (CSS-variable overlay). Locked: additive only — never `storage.createBehaviorEvent`, never read `behavior_events` / pattern IDs for context selection, never emit `SENSORY_OVERLOAD_DETECTED` from Quiet Mode, never force `/support` on Stop, Talk/compose remain available under Quiet and support contexts. Scoring / inference fields are forbidden on every play-comm payload; the identifier list is owned by `shared/learn-and-play/play-comm/bannedFields.ts` and enforced by `check:play-comm-banned-fields` (not duplicated here, so the lists cannot drift).
+- **Inputs:** Feature flags; `childId` + session id (`getOrCreateLapSessionId`); adaptive UI contract (merged max-restrictive with Quiet); explicit child/partner context selection only for functional-support plans (`SafetyPolicyViolation` otherwise).
+- **Outputs:** Composer / Core 40 / Continue-draft chip UI; Quiet CSS vars on `.lap-play-layout`; Fast Support / Neutral Stop UX; `POST /api/play-comm/events/functional-support` (Postgres; not `behavior_events`). LAP `POST /api/learn-and-play/functional-support-events` is 410.
+- **Owns:** `shared/learn-and-play/play-comm/*` contracts (Quiet engine, Core 40 catalog/ranking, functional-support defaults/contexts/plans, `help_me_say_more`, banned-field guards); client draft store (`auxel_play_comm_v1`), tray/stop/quiet controllers, Quiet Palette chrome.
+- **Does not own:** AAC board registry, adaptive policy evaluation, crisis, instructional `commit`, behavior recommendation ranking, greenfield Wouter routes that replace `/child` or `/play/*`.
+- **Dependencies:** `isLearnAndPlayUiEnabled` / `isLearnAndPlayEnabled`, adaptive UI contract hooks, existing `onLearnerSupport` signature on the tablet.
+- **Files:** `shared/learn-and-play/play-comm/**`; `client/src/components/learn-and-play/play-comm/*`; `client/src/lib/learn-and-play/play-comm/*`; `client/src/hooks/learn-and-play/usePlayCommDraft.ts`, `useQuietModeController.ts`; `PlayLayout.tsx` / `PlayCommShell.tsx`; tablet wiring in `ChildTablet.tsx` / `PlayModePanel.tsx`; route hook in `registerLearnAndPlayRoutes.ts`.
+- **Tests:** `stopWorkflow.test.ts` (`STOP_DOES_NOT_FORCE_WORKFLOW`); `dispatchFastSupport.test.ts`; `quietModePersist.test.ts` (`QUIET_MODE_EXACT_RESTORE`); `mergeQuietModeWithAdaptive.test.ts`; `draftStore.test.ts` (real IndexedDB via `fake-indexeddb`); `CommunicationComposer.test.tsx` (ContinueDraftChip); `ChildTablet.headerFastSupport.test.tsx`; CI `check:play-comm-banned-fields` / cognitive-construct allowlist for ban-list definition files.
 
 ---
 
@@ -785,18 +796,25 @@ The answers below are grouped by the same layers as the Component Registry above
 ### L1 · Client Tier
 
 #### Child Tablet — `client/src/pages/child/ChildTablet.tsx`
-1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event. Learn/Play here are assessment-driven tablet modes, not the Learn & Play skill-tree product.
+1. **Why:** Give the child a full-screen AAC surface (Talk board packs / Learn / Play) and emit every interaction as an event. Learn/Play here are assessment-driven tablet modes, not the Learn & Play skill-tree product. When L&P UI is on, Break/Stop share the play-comm Fast Support path so Stop never forces a support workflow.
 2. **Called by:** Router at `/child` (behind `ProtectedRoute`).
-3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-child-safety-signal`, `voiceTts.ts` (incl. warmup), `@shared/communicationBoard`, `@shared/communicationBoards`, `LearnModePanel` / `PlayModePanel`, child board components, `PronunciationFeedback`.
-4. **Owns:** The child-facing interaction UI, active-board/message-buffer state, and its mode/lesson/game state machine.
+3. **Calls:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-child-safety-signal`, `voiceTts.ts` (incl. warmup), `@shared/communicationBoard`, `@shared/communicationBoards`, `LearnModePanel` / `PlayModePanel`, child board components, `PronunciationFeedback`; when L&P UI on: `dispatchFastSupport`, `applyStopRequested` / `resolveNeutralStopOption`, `NeutralStopOptions`.
+4. **Owns:** The child-facing interaction UI, active-board/message-buffer state, its mode/lesson/game state machine, and Stop → resting + neutral options (never auto `/support`).
 5. **Fails:** Tablet-event flush failures are queued in `localStorage` and retried; server TTS failure falls back to browser speech; a missing adaptive contract renders safe defaults (communication always available; Talk cannot be hidden).
 
 #### Learn & Play UI (skill-tree) — `client/src/pages/learn-and-play/*`, `CaregiverLearnPlay.tsx`
 1. **Why:** Optional skill-tree / routine surface for pilots; must not ship as a production default.
 2. **Called by:** Router at `/play/*` and `/dashboard/learn-and-play` when `VITE_ENABLE_LEARN_AND_PLAY` is set; nav omitted otherwise.
-3. **Calls:** Learn & Play APIs (`registerLearnAndPlayRoutes`), `WhyThisDrawer`, `shared/learn-and-play` scoring (no `mockSnapshotsForChild` in app code).
+3. **Calls:** Learn & Play APIs (`registerLearnAndPlayRoutes`), `WhyThisDrawer`, `shared/learn-and-play` scoring (no `mockSnapshotsForChild` in app code), `PlayLayout` / play-comm shell when UI flag on.
 4. **Owns:** Feature-gated presentation and localStorage star economy when enabled.
 5. **Fails:** Production without flags → UI hidden + API 404 `FEATURE_DISABLED`; missing snapshots → empty L1 defaults, not mock trees.
+
+#### Play-comm (My World = Playtime) — `shared/learn-and-play/play-comm/*`, `client/.../play-comm/*`
+1. **Why:** Add compose / Core 40 / Fast Support / Quiet Mode without coupling to behavior scoring or crisis sensory overload.
+2. **Called by:** `PlayLayout` / `PlayCommShell` on `/play/*`; `ChildTablet` / `PlayModePanel` when L&P UI enabled.
+3. **Calls:** IndexedDB draft store; Quiet Mode persist + merge with adaptive UI contract; `dispatchFastSupport` → `onLearnerSupport` or `POST /api/play-comm/events/functional-support`; `stopWorkflow` for Stop outcomes; Core 40 catalog / `help_me_say_more`.
+4. **Owns:** Play-comm schemas, banned-field guards, Quiet reversible allowlist, tray/stop/quiet UI, draft keying `draft:{childId}:{sessionId}`.
+5. **Fails:** Feature flag off → chrome hidden; IndexedDB unavailable → in-memory draft fallback; invalid functional-support POST → 400; Quiet restore uses exact baseline snapshot.
 
 #### Communication Intent Model (Learn/Play) — `shared/communicationBoard.ts`, `client/src/lib/communicationIcons.tsx`
 1. **Why:** Provide one deterministic definition of the four communication intents, copy, icons, assessment-aware ordering, and enabled/active board normalization (used by Play + Configuration).
@@ -1199,6 +1217,7 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - **Talk board packs** are the default way to express needs — phrase tiles with clear labels and monochrome icons in colored orbs (high contrast, large targets).
   - **Board packs** add feelings, pain scale, ICU, mental health, and other grids behind a frequency-grouped dropdown, so caregivers expose only what the child needs.
   - **Alphabet/spell** mode lets the child compose a message letter-by-letter (silent taps) before Message Bar **Speak**.
+  - **Play-comm (when Learn & Play UI is on):** typed + Core 40 compose with drafts that survive reload; Fast Support tray; Quiet Mode as a reversible client overlay (never an overload detection event). All communication modalities stay available under Quiet Mode and under any support context.
   - **Cloned voice (optional):** when enrolled, Speak can use the child’s caregiver-consented voice clone; otherwise device speech — never silent when sound is enabled.
   - **Safety tiles** on the Mental Health board give the child a calm acknowledgement and fire an immediate caregiver alert — with no alarming UI on the tablet.
   - Learn/Play are optional and can be hidden (`interfaceType: 'simple'`) for a communication-only experience.
@@ -1207,6 +1226,7 @@ The app serves users across the full autism spectrum. **How we display and adapt
 - **Tasks and routines (partial, not complete)**
   - Tablet Learn/Play already exist as assessment-driven prompts/games.
   - The Learn & Play skill-tree / `RoutineEditorPage` UI exists but is **production-off** (feature flags) and has **no durable routine/reward store**.
+  - Play-comm Stop shows only neutral options (`stay_quietly` | `go_home` | `open_support` | `close_app`) — never auto-opens a support workflow.
   - Display should still scale: from single-step “one thing now” to multi-step routines, depending on profile/assessment — that durable module is not shipped.
 
 - **Rewards (not a durable module)**
@@ -1375,7 +1395,8 @@ ChildTablet / AbcLog
 | POST/GET | `/api/tablet/events` | `registerSessionTabletRoutes` |
 | GET/POST | `/api/adaptive/*` | `registerAdaptiveRoutes` |
 | GET | instructional decisions / review queue | `registerInstructionalSafetyRoutes` |
-| Learn & Play | `/api/learn-and-play/*` (404 unless flag) | `registerLearnAndPlayRoutes` |
+| Learn & Play | `/api/learn-and-play/*` (404 unless flag); `POST /api/learn-and-play/functional-support-events` is 410 GONE — play-comm owns writes | `registerLearnAndPlayRoutes` |
+| Play-comm AAC twins | `GET /api/play-comm/aac/shadow` and `/aac/expansions` re-export `rankAacShadowSlots` / `buildHelpMeSayMoreSuggestions` (expansions also require an established plan). The web tablet does not call them. | `registerPlayCommRoutes` |
 | Crisis/therapist | `/api/crisis/*`, `/api/therapist/*` | `registerPhase4Routes` |
 
 | Domain | Tables (current home: `public`) |
@@ -1402,6 +1423,18 @@ BoardTileGrid tap
   → validateTabletEventPayload (shared/communicationBoards) — 400 on spoof/mismatch
   → persist tablet_events (+ outbox communication_tap.logged.v1)
   → Mental Health safety tile → POST /api/crisis/child-signal (kind resolved server-side)
+```
+
+#### 2b. Play-comm Fast Support / Stop (feature-gated)
+
+```
+FastSupportTray or header Break/Stop
+  → dispatchFastSupport
+      → mapped ids (break/stop/help/more_time) → onLearnerSupport (adaptive BREAK/STOP as today)
+      → new ids (quiet/space/…) → POST /api/play-comm/events/functional-support
+  → stop_requested → applyStopRequested (resting, preserve draft, NeutralStopOptions)
+      → NEVER setLocation("/support") or force supportMode
+  → Quiet Mode toggle → client QuietModeDelta + CSS vars (never SENSORY_OVERLOAD_DETECTED)
 ```
 
 #### 3. Voice speak path
@@ -1499,6 +1532,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/adr/004-instructional-safety-decision.md](docs/adr/004-instructional-safety-decision.md) | Engines propose; `commit` is the only apply writer |
 | [docs/runbooks/instructional-pilot-halt.md](docs/runbooks/instructional-pilot-halt.md) | Pilot halt |
 | [docs/runbooks/instructional-safety-critical-halt.md](docs/runbooks/instructional-safety-critical-halt.md) | Safety-critical halt |
+| [docs/LEARN_AND_PLAY_PRIVACY.md](docs/LEARN_AND_PLAY_PRIVACY.md) | Learn & Play privacy notes |
 | [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Folder-level inventory snapshot (not a second registry) |
 
 ---
@@ -1511,6 +1545,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Routing regression | `npm run verify:routes` | `/health` is `{ status: "ok" }` with no `checks`; `/ready` includes `checks`; `/api` never returns SPA HTML (`server/routing.test.ts`) |
 | Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; permission log is `instructional_decisions` (not `adaptive_events`); draft strategies; ML label denylist |
 | Learn & Play production gate | included in `npm test` | UI flag (`featureFlag.test.ts`); dashboard nav + unavailable page; API `FEATURE_DISABLED` (`registerLearnAndPlayRoutes.test.ts`) |
+| Play-comm safety | included in `npm test` + CI scripts | Stop never forces workflow; Quiet exact restore; banned fields (`ci-no-play-comm-banned-fields.sh`); draft IndexedDB + ContinueDraftChip; header Fast Support |
 | Talk under overload | included in `npm test` | Engine commit log + tablet Talk tiles (`adaptiveEngine.test.ts`, `ChildTablet.functional.test.tsx`) |
 | Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |

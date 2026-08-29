@@ -18,6 +18,7 @@ import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLi
 import { clientErrorMessage } from "./security/clientErrorMessage";
 import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
+import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 
 export { log };
 
@@ -195,6 +196,7 @@ app.get("/ready", readinessHandler);
     assertTransportPolicy();
     assertStoragePolicy();
     assertCaptchaPolicy();
+    assertAuthVerifyViaServicePolicy();
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

@@ -152,7 +152,11 @@ export function registerAdaptiveRoutes(app: Express): void {
             event_type: "adaptive_event_validation_failed",
             field,
             message: err.errors[0]?.message,
-            schemaVersion: body?.schemaVersion ?? null,
+            received: err.errors[0]?.path?.length
+              ? (err.errors[0] as { received?: unknown }).received
+              : undefined,
+            requestSchemaVersion: body?.schemaVersion ?? null,
+            issues: err.errors.slice(0, 3),
           },
           "adaptive applyEvent validation failed",
         );

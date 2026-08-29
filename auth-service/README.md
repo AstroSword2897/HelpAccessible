@@ -2,6 +2,32 @@
 
 **Branch base:** always from `main` — never from Learn & Play feature branches.
 
+## Runtime (Phase 1 — verify-only)
+
+`auth-service` is a Node process. Through Phase 3 it implements:
+
+- `GET /health` — liveness, no I/O
+- `GET /ready` — Redis PING when `REDIS_URL` is set; otherwise Postgres ping
+- `POST /v1/session/verify` — read-only session verification
+
+Session **writes** (login/logout/cookie issuance) stay on the monolith. Do not add a second write path.
+
+| Mode | When | Reads |
+|------|------|-------|
+| Redis-only | `REDIS_URL` set | `{REDIS_PREFIX}:session:{sha256(token)}` — no DB row required |
+| Auth-schema | `REDIS_URL` unset | `auth.sessions` ⋈ `auth.users` (ADR 003) |
+
+Default listen: `127.0.0.1:4001` (`PORT` overrides).
+
+```bash
+cd auth-service
+npm ci
+npm run lint
+npm run check
+npm test
+npm run dev
+```
+
 ## A1 — OpenAPI contract freeze
 
 | Artifact | Purpose |

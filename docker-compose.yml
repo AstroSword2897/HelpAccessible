@@ -66,6 +66,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+    # Liveness only: /health does no I/O, so a Postgres blip cannot mark the container
+    # unhealthy and stall dependents. Dependency readiness (/ready) is enforced at the
+    # Caddy edge via active health checks — see deploy/caddy/Caddyfile.
     healthcheck:
       test:
         [

@@ -8,7 +8,7 @@ Created by [`migrations/035_service_schemas_and_roles.sql`](../migrations/035_se
 
 | Schema | Role | Intent |
 |--------|------|--------|
-| `auth` | `auxel_auth` | Identity / sessions. Dual-write shadow tables: [ADR 002](./adr/002-auth-schema-dual-write.md) (migration `039`; app DML grants temporary during transition). |
+| `auth` | `auxel_auth` | Identity / sessions. Dual-write shadow tables: [ADR 002](./adr/002-auth-schema-dual-write.md) (migration `039`; app DML grants temporary during transition). Verify-only LOGIN reader: [ADR 003](./adr/003-auth-service-verify-reader.md) (`auxel_auth_svc`, migration `050`). |
 | `aac` | `auxel_aac` | Tablet / AAC |
 | `voice` | `auxel_voice` | Voice / TTS |
 | `assessment` | `auxel_assessment` | Skill assessment |
@@ -25,7 +25,7 @@ Each role: `NOLOGIN`; `USAGE` + `CREATE` on its schema only; **no** grants on `p
 - No cross-schema FKs from `public` into reserved schemas.  
 - No LOGIN passwords for `auxel_*` in git.  
 - Creating objects inside a reserved schema requires RFC + migration.  
-- App-role grants onto reserved schemas are banned by privilege-guard **except** ADR-002-cited dual-write grants on `auth` (see [SERVICE_CI.md](./SERVICE_CI.md)).
+- App-role grants onto reserved schemas are banned by privilege-guard **except** ADR-002-cited dual-write grants on `auth` and ADR-003-cited SELECT-only grants to `auxel_auth_svc` (see [SERVICE_CI.md](./SERVICE_CI.md)).
 
 ## Adding a future service
 

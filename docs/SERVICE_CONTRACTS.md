@@ -10,7 +10,9 @@ Wire contracts are **JSON Schema snapshots generated from Zod**. They are a **CI
 | `contracts/events/auxelEventTypes.json` | `AUXEL_EVENT_TYPES` |
 | `contracts/http/behaviorRecommendations.schema.json` | `behaviorRecommendationsSchema` |
 | `contracts/http/outcomeResponse.schema.json` | `outcomeResponseSchema` |
-| `contracts/http/crisisEventListResponse.schema.json` | `crisisEventListResponseSchema` |
+| `contracts/http/auth/sessionClaims.schema.json` | `shared/auth-service/schemas.ts` → `sessionClaimsSchema` |
+| `contracts/http/auth/error.schema.json` | `shared/auth-service/schemas.ts` → `authErrorSchema` |
+| `contracts/http/play-comm/*.schema.json` | `shared/learn-and-play/play-comm/apiContracts.ts` |
 
 ## Commands
 

@@ -4,15 +4,36 @@
  *
  * Usage: npx tsx scripts/retention-dry-run.ts
  */
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import pg from "pg";
 
-const DOMAIN_TABLE: Record<string, { table: string; timeCol: string; hasChild?: boolean }> = {
+export type RetentionDomainMeta = {
+  table: string;
+  timeCol: string;
+  hasChild?: boolean;
+  purgeBlocked?: boolean;
+};
+
+export const DOMAIN_TABLE: Record<string, RetentionDomainMeta> = {
   voice_usage_events: { table: "voice_usage_events", timeCol: "created_at", hasChild: true },
   voice_system_events: { table: "voice_system_events", timeCol: "created_at" },
   tablet_events: { table: "tablet_events", timeCol: "occurred_at", hasChild: true },
   session_logs: { table: "session_logs", timeCol: "COALESCE(created_at_tz, created_at)", hasChild: true },
   adaptive_events: { table: "adaptive_events", timeCol: "created_at", hasChild: true },
-  crisis_events: { table: "crisis_events", timeCol: "created_at", hasChild: true },
+  crisis_events: { table: "crisis_events", timeCol: "created_at", hasChild: true, purgeBlocked: true },
+  communication_messages: { table: "communication_messages", timeCol: "created_at", hasChild: true },
+  functional_support_plans: { table: "functional_support_plans", timeCol: "created_at", hasChild: true },
+  functional_support_events: { table: "functional_support_events", timeCol: "occurred_at", hasChild: true },
+  partner_response_events: { table: "partner_response_events", timeCol: "occurred_at" },
+  repair_events: { table: "repair_events", timeCol: "occurred_at", hasChild: true },
+  instructional_decisions: { table: "instructional_decisions", timeCol: "created_at", hasChild: true },
+  instructional_review_queue: {
+    table: "instructional_review_queue",
+    timeCol: "created_at",
+    hasChild: true,
+    purgeBlocked: true,
+  },
 };
 
 async function main(): Promise<void> {
@@ -54,8 +75,6 @@ async function main(): Promise<void> {
         continue;
       }
 
-      // crisis_events: report only — never auto-purge without legal review
-      const purgeBlocked = policy.domain === "crisis_events";
       const sql = `SELECT COUNT(*)::int AS candidates
                    FROM ${meta.table}
                    WHERE ${meta.timeCol} < NOW() - ($1::int * INTERVAL '1 day')`;
@@ -65,9 +84,11 @@ async function main(): Promise<void> {
         privacyClass: policy.privacy_class,
         retainDays: policy.retain_days,
         candidates: result.rows[0]?.candidates ?? 0,
-        wouldDelete: !purgeBlocked,
-        note: purgeBlocked
-          ? "safety audit — dry-run count only; do not purge without legal review"
+        wouldDelete: !meta.purgeBlocked,
+        note: meta.purgeBlocked
+          ? policy.domain === "instructional_review_queue"
+            ? "open rows never auto-delete; dry-run count only"
+            : "safety audit — dry-run count only; do not purge without legal review"
           : policy.description,
       });
     }
@@ -78,7 +99,12 @@ async function main(): Promise<void> {
   }
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+const isMain =
+  process.argv[1] != null &&
+  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+  });
+}

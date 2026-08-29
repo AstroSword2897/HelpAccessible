@@ -68,6 +68,21 @@ describe("adaptive reducer", () => {
     expect(Object.isFrozen(next.sensoryLoad)).toBe(true);
   });
 
+  it("migrates legacy state.schemaVersion=1 before reducing", () => {
+    const current = { ...baselineState(), schemaVersion: 1 as const };
+
+    const next = reduceAdaptiveState(current as ReturnType<typeof baselineState>, {
+      eventId: "adaptive-reducer-v1-migrate-01",
+      childId: 11,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "BREAK_REQUESTED",
+      payload: { source: "play" },
+    });
+
+    expect(next.schemaVersion).toBe(ADAPTIVE_STATE_SCHEMA_VERSION);
+  });
+
   it("treats baseline initialization as a no-op transition", () => {
     const current = baselineState();
 
