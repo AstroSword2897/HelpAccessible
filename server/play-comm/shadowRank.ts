@@ -9,9 +9,9 @@ export {
   corePriorityWeight,
   rankAacShadowSlots,
   recencyInContext,
-} from "@shared/learn-and-play/play-comm/core40/ranking";
+} from "@shared/learn-and-play/play-comm/aac-shadow/ranking";
 export type {
   AacShadowRankingRule,
   RankAacShadowInput,
   SymbolRecencyEntry,
-} from "@shared/learn-and-play/play-comm/core40/ranking";
+} from "@shared/learn-and-play/play-comm/aac-shadow/ranking";
