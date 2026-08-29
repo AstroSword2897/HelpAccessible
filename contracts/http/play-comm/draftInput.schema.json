@@ -1,0 +1,136 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommDraftInput",
+  "definitions": {
+    "PlayCommDraftInput": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "deviceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "segments": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "modality": {
+                "type": "string",
+                "enum": [
+                  "spoken",
+                  "aac_symbol",
+                  "typed",
+                  "photo",
+                  "gesture",
+                  "manual_sign",
+                  "object",
+                  "partner_assisted",
+                  "precomposed_phrase"
+                ]
+              },
+              "content": {
+                "type": "string",
+                "maxLength": 2000
+              },
+              "symbolIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "maxItems": 40
+              },
+              "mediaId": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128
+              },
+              "author": {
+                "type": "string",
+                "enum": [
+                  "child",
+                  "partner",
+                  "system_suggestion"
+                ]
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "draft",
+                  "unconfirmed",
+                  "confirmed",
+                  "rejected"
+                ]
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "contextTagIds": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 64
+                },
+                "maxItems": 32
+              },
+              "capturedAt": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "modality",
+              "author",
+              "status",
+              "capturedAt"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 50
+        },
+        "outputMode": {
+          "type": "string",
+          "enum": [
+            "visual",
+            "speech_output",
+            "both",
+            "none"
+          ],
+          "default": "both"
+        }
+      },
+      "required": [
+        "childId",
+        "sessionId",
+        "deviceId",
+        "segments"
+      ],
+      "additionalProperties": false
+    }
+  }
+}
