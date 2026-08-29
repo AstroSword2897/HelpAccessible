@@ -1,0 +1,90 @@
+openapi: 3.0.3
+info:
+  title: AuXel Inference Service API
+  version: 1.0.0-draft
+  description: Tile and optional symbol ranking (ADR 005 / 006).
+  contact:
+    name: AuXel Platform
+
+servers:
+  - url: http://localhost:4003
+    description: Local inference-service
+  - url: https://localhost/inference
+    description: Edge-terminated HTTPS (dev via Caddy)
+
+tags:
+  - name: Predict
+    description: Tile and symbol ranking
+  - name: Health
+    description: Liveness, readiness, and ops endpoints
+
+paths:
+  /v1/predict/tiles:
+    post:
+      tags: [Predict]
+      operationId: predictTiles
+      summary: Rank board tiles
+      description: Returns candidate tile IDs reordered by model confidence.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [childId, boardId, candidateTileIds]
+              properties:
+                childId: { type: integer }
+                boardId: { type: string }
+                prevTileId: { type: string }
+                candidateTileIds:
+                  type: array
+                  items: { type: string }
+                modelVersion: { type: string }
+      responses:
+        "200":
+          description: Ranked tiles
+  /v1/predict/symbols:
+    post:
+      tags: [Predict]
+      operationId: predictSymbols
+      summary: Rank AAC shadow symbols (optional)
+      description: Returns candidate symbol IDs reordered for play-comm shadow slots.
+      responses:
+        "200":
+          description: Ranked symbol ids
+  /health:
+    get:
+      tags: [Health]
+      operationId: health
+      summary: Liveness probe
+      description: Returns 200 when the process is running.
+      responses:
+        "200":
+          description: Liveness
+  /ready:
+    get:
+      tags: [Health]
+      operationId: ready
+      summary: Readiness probe
+      description: Returns 200 when model store and feature store are reachable.
+      responses:
+        "200":
+          description: Readiness (model + feature store)
+  /warmup:
+    post:
+      tags: [Health]
+      operationId: warmup
+      summary: Warm model cache
+      description: Idempotent model load for cold-start mitigation.
+      responses:
+        "200":
+          description: Idempotent model load
+  /metrics:
+    get:
+      tags: [Health]
+      operationId: metrics
+      summary: Prometheus metrics
+      description: Exposes inference request and cache metrics in Prometheus text format.
+      responses:
+        "200":
+          description: Prometheus text

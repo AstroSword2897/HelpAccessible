@@ -16,6 +16,16 @@ import { outcomeResponseSchema } from "../shared/behavior/phase3Schemas";
 import { crisisEventListResponseSchema } from "../shared/behavior/phase4Schemas";
 import { authErrorSchema, sessionClaimsSchema } from "../shared/auth-service/schemas";
 import {
+  aacBoardsResponseSchema,
+  aacErrorSchema,
+  aacTabletEventIngestResponseSchema,
+} from "../shared/aac-service/schemas";
+import {
+  predictSymbolsResponseSchema,
+  predictTilesRequestSchema,
+  predictTilesResponseSchema,
+} from "../shared/inference-service/schemas";
+import {
   playCommAacExpansionsQuerySchema,
   playCommAacShadowQuerySchema,
   playCommAacShadowResponseSchema,
@@ -55,7 +65,11 @@ function httpSchema(relPath: string, name: string, schema: ZodTypeAny): Contract
 
 /** Build contract objects in memory (no disk writes). */
 export function buildContractArtifacts(): ContractArtifact[] {
-  return [
+  const slice = process.env.CONTRACTS_SLICE ?? "all";
+  const includeAac = slice === "all" || slice === "aac";
+  const includeInference = slice === "all" || slice === "inference";
+
+  const artifacts: ContractArtifact[] = [
     httpSchema("contracts/events/auxelEvent.schema.json", "AuxelEvent", auxelEventSchema),
     {
       relPath: "contracts/events/auxelEventTypes.json",
@@ -73,6 +87,41 @@ export function buildContractArtifacts(): ContractArtifact[] {
     httpSchema("contracts/http/outcomeResponse.schema.json", "OutcomeResponse", outcomeResponseSchema),
     httpSchema("contracts/http/auth/sessionClaims.schema.json", "SessionClaims", sessionClaimsSchema),
     httpSchema("contracts/http/auth/error.schema.json", "AuthError", authErrorSchema),
+  ];
+
+  if (includeAac) {
+    artifacts.push(
+      httpSchema("contracts/http/aac/boardsResponse.schema.json", "AacBoardsResponse", aacBoardsResponseSchema),
+      httpSchema("contracts/http/aac/error.schema.json", "AacError", aacErrorSchema),
+      httpSchema(
+        "contracts/http/aac/tabletEventIngestResponse.schema.json",
+        "AacTabletEventIngestResponse",
+        aacTabletEventIngestResponseSchema,
+      ),
+    );
+  }
+
+  if (includeInference) {
+    artifacts.push(
+      httpSchema(
+        "contracts/http/inference/predictTilesRequest.schema.json",
+        "PredictTilesRequest",
+        predictTilesRequestSchema,
+      ),
+      httpSchema(
+        "contracts/http/inference/predictTilesResponse.schema.json",
+        "PredictTilesResponse",
+        predictTilesResponseSchema,
+      ),
+      httpSchema(
+        "contracts/http/inference/predictSymbolsResponse.schema.json",
+        "PredictSymbolsResponse",
+        predictSymbolsResponseSchema,
+      ),
+    );
+  }
+
+  artifacts.push(
     httpSchema(
       "contracts/http/crisisEventListResponse.schema.json",
       "CrisisEventListResponse",
@@ -139,7 +188,9 @@ export function buildContractArtifacts(): ContractArtifact[] {
       "PlayCommSupportPlanWriteResponse",
       playCommSupportPlanWriteResponseSchema,
     ),
-  ];
+  );
+
+  return artifacts;
 }
 
 /** Stable stringify for on-disk and drift comparison. */
