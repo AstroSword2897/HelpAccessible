@@ -16,6 +16,16 @@ import { outcomeResponseSchema } from "../shared/behavior/phase3Schemas";
 import { crisisEventListResponseSchema } from "../shared/behavior/phase4Schemas";
 import { authErrorSchema, sessionClaimsSchema } from "../shared/auth-service/schemas";
 import {
+  aacBoardsResponseSchema,
+  aacErrorSchema,
+  aacTabletEventIngestResponseSchema,
+} from "../shared/aac-service/schemas";
+import {
+  predictSymbolsResponseSchema,
+  predictTilesRequestSchema,
+  predictTilesResponseSchema,
+} from "../shared/inference-service/schemas";
+import {
   playCommAacExpansionsQuerySchema,
   playCommAacShadowQuerySchema,
   playCommAacShadowResponseSchema,
@@ -73,6 +83,28 @@ export function buildContractArtifacts(): ContractArtifact[] {
     httpSchema("contracts/http/outcomeResponse.schema.json", "OutcomeResponse", outcomeResponseSchema),
     httpSchema("contracts/http/auth/sessionClaims.schema.json", "SessionClaims", sessionClaimsSchema),
     httpSchema("contracts/http/auth/error.schema.json", "AuthError", authErrorSchema),
+    httpSchema("contracts/http/aac/boardsResponse.schema.json", "AacBoardsResponse", aacBoardsResponseSchema),
+    httpSchema("contracts/http/aac/error.schema.json", "AacError", aacErrorSchema),
+    httpSchema(
+      "contracts/http/aac/tabletEventIngestResponse.schema.json",
+      "AacTabletEventIngestResponse",
+      aacTabletEventIngestResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/inference/predictTilesRequest.schema.json",
+      "PredictTilesRequest",
+      predictTilesRequestSchema,
+    ),
+    httpSchema(
+      "contracts/http/inference/predictTilesResponse.schema.json",
+      "PredictTilesResponse",
+      predictTilesResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/inference/predictSymbolsResponse.schema.json",
+      "PredictSymbolsResponse",
+      predictSymbolsResponseSchema,
+    ),
     httpSchema(
       "contracts/http/crisisEventListResponse.schema.json",
       "CrisisEventListResponse",
