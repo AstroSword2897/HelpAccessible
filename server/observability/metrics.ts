@@ -38,6 +38,8 @@ let voiceTtsFailures: Counter | null = null;
 let voiceTtsFallbacks: Counter | null = null;
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
+let authVerifyViaServiceTotal: Counter | null = null;
+let authVerifyViaServiceDuration: Histogram | null = null;
 let instructionalDecisionCommitted: Counter | null = null;
 let instructionalSafetyCriticalApplied: Counter | null = null;
 let instructionalSafetyCriticalHaltActive: Counter | null = null;
@@ -132,6 +134,14 @@ function ensureInstruments(): void {
   authDualWriteAttempts = m.createCounter("auth.dual_write_attempts", {
     description:
       "Auth schema dual-write shadow attempts (labels: table, operation, status). Low cardinality only.",
+  });
+  authVerifyViaServiceTotal = m.createCounter("auth.verify_via_service_total", {
+    description:
+      "Session verify-via-auth-service outcomes (label result: success|unauthorized|upstream_timeout|upstream_error|contract_mismatch).",
+  });
+  authVerifyViaServiceDuration = m.createHistogram("auth.verify_via_service_duration_seconds", {
+    description: "Auth-service session verify round-trip latency in seconds",
+    unit: "s",
   });
   instructionalDecisionCommitted = m.createCounter("instructional.decision_committed", {
     description: "Instructional safety decisions persisted (labels: reason, applied)",
@@ -275,6 +285,22 @@ export function recordAuthDualWriteAttempt(args: {
     operation: args.operation,
     status: args.status,
   });
+}
+
+export type AuthVerifyViaServiceResult =
+  | "success"
+  | "unauthorized"
+  | "upstream_timeout"
+  | "upstream_error"
+  | "contract_mismatch";
+
+export function recordAuthVerifyViaService(args: {
+  result: AuthVerifyViaServiceResult;
+  durationMs: number;
+}): void {
+  ensureInstruments();
+  authVerifyViaServiceTotal!.add(1, { result: args.result });
+  authVerifyViaServiceDuration!.record(Math.max(0, args.durationMs) / 1000);
 }
 
 export function recordInstructionalDecisionCommitted(args: {

@@ -9,6 +9,7 @@ import {
   type AdaptiveStateVector,
 } from "./model";
 import { freezeAdaptiveValue } from "./guards";
+import { migrateV1AdaptiveState } from "@shared/instructional-safety/compat/v1State";
 
 function withDelta(value: number, delta: number): number {
   return clampAdaptiveValue(value + delta);
@@ -25,7 +26,8 @@ export function reduceAdaptiveState(
   currentState: AdaptiveStateVector,
   eventInput: AdaptiveEventEnvelope,
 ): AdaptiveStateVector {
-  const state = adaptiveStateVectorSchema.parse(currentState);
+  // DB rows may still carry state.schemaVersion=1; migrate before parse.
+  const state = adaptiveStateVectorSchema.parse(migrateV1AdaptiveState(currentState));
   const event = adaptiveEventEnvelopeSchema.parse(eventInput);
 
   let next: AdaptiveStateVector = {

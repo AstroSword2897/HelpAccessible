@@ -22,6 +22,12 @@ import type {
 } from "./adaptive/snapshots";
 import type { InstructionalSafetyDecision } from "./instructional-safety/decision";
 import type { InstructionalSupport } from "./instructional-safety/instructionalSupport";
+import type {
+  CommunicationOutputMode,
+  MessageSegment,
+} from "./learn-and-play/play-comm/types";
+import type { FunctionalSupportContext } from "./learn-and-play/play-comm/functionalSupport/contexts";
+import type { FunctionalSupportResponse } from "./learn-and-play/play-comm/functionalSupport/planSchema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "./instructional-safety/instructionalSupport";
 import {
   buildSessionsColumns,
@@ -792,6 +798,139 @@ export type InstructionalDecisionDbRow = typeof instructionalDecisions.$inferSel
 export type InsertInstructionalDecisionDbRow = typeof instructionalDecisions.$inferInsert;
 export type InstructionalReviewQueueDbRow = typeof instructionalReviewQueue.$inferSelect;
 export type InsertInstructionalReviewQueueDbRow = typeof instructionalReviewQueue.$inferInsert;
+
+export const communicationMessageStatusSchema = z.enum(["draft", "sent"]);
+export type CommunicationMessageStatus = z.infer<typeof communicationMessageStatusSchema>;
+
+export const communicationMessages = pgTable(
+  "communication_messages",
+  {
+    id: text("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    deviceId: text("device_id").notNull(),
+    segments: jsonb("segments").$type<MessageSegment[]>().notNull(),
+    childConfirmed: boolean("child_confirmed").notNull().default(false),
+    outputMode: text("output_mode").$type<CommunicationOutputMode>().notNull(),
+    status: text("status").$type<CommunicationMessageStatus>().notNull().default("draft"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    communicationMessagesChildSessionIdx: index("idx_communication_messages_child_session").on(
+      t.childId,
+      t.sessionId,
+      sql`${t.createdAt} DESC`,
+    ),
+  }),
+);
+
+export const functionalSupportPlans = pgTable(
+  "functional_support_plans",
+  {
+    id: text("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    context: text("context").$type<FunctionalSupportContext>().notNull(),
+    label: text("label").notNull(),
+    selectedBy: text("selected_by").$type<"child" | "caregiver" | "teacher" | "partner">().notNull(),
+    reviewedBy: text("reviewed_by").array().notNull().default(sql`'{}'::text[]`),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }).notNull(),
+    nextReviewAt: timestamp("next_review_at", { withTimezone: true, mode: "date" }).notNull(),
+    approvedResponses: jsonb("approved_responses").$type<FunctionalSupportResponse[]>().notNull(),
+    preventionSupports: jsonb("prevention_supports").$type<string[]>().notNull().default([]),
+    partnerNotes: text("partner_notes"),
+    safetyNotes: text("safety_notes"),
+    established: boolean("established").notNull().default(false),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    functionalSupportPlansChildContextIdx: index("idx_functional_support_plans_child_context").on(
+      t.childId,
+      t.context,
+    ),
+  }),
+);
+
+export const functionalSupportEvents = pgTable(
+  "functional_support_events",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    contextId: text("context_id"),
+    responseId: text("response_id").notNull(),
+    modality: text("modality").notNull(),
+    initiatedBy: text("initiated_by").$type<"child" | "partner_assisted">().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    functionalSupportEventsChildOccurredIdx: index("idx_functional_support_events_child_occurred").on(
+      t.childId,
+      sql`${t.occurredAt} DESC`,
+    ),
+  }),
+);
+
+export const partnerResponseEvents = pgTable(
+  "partner_response_events",
+  {
+    id: serial("id").primaryKey(),
+    functionalSupportEventId: integer("functional_support_event_id")
+      .notNull()
+      .references(() => functionalSupportEvents.id, { onDelete: "cascade" }),
+    actionId: text("action_id").notNull(),
+    recordedBy: text("recorded_by").$type<"caregiver" | "teacher" | "clinician">().notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    partnerResponseEventsSupportEventIdx: index("idx_partner_response_events_support_event").on(
+      t.functionalSupportEventId,
+      sql`${t.occurredAt} DESC`,
+    ),
+  }),
+);
+
+export const repairEvents = pgTable(
+  "repair_events",
+  {
+    id: serial("id").primaryKey(),
+    actionId: text("action_id").notNull(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull(),
+    priorMessageId: text("prior_message_id"),
+    newSegmentId: text("new_segment_id"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    repairEventsChildOccurredIdx: index("idx_repair_events_child_occurred").on(
+      t.childId,
+      sql`${t.occurredAt} DESC`,
+    ),
+  }),
+);
+
+export type CommunicationMessageRow = typeof communicationMessages.$inferSelect;
+export type InsertCommunicationMessageRow = typeof communicationMessages.$inferInsert;
+export type FunctionalSupportPlanRow = typeof functionalSupportPlans.$inferSelect;
+export type InsertFunctionalSupportPlanRow = typeof functionalSupportPlans.$inferInsert;
+export type FunctionalSupportEventRow = typeof functionalSupportEvents.$inferSelect;
+export type InsertFunctionalSupportEventRow = typeof functionalSupportEvents.$inferInsert;
+export type PartnerResponseEventRow = typeof partnerResponseEvents.$inferSelect;
+export type InsertPartnerResponseEventRow = typeof partnerResponseEvents.$inferInsert;
+export type RepairEventRow = typeof repairEvents.$inferSelect;
+export type InsertRepairEventRow = typeof repairEvents.$inferInsert;
 
 export const prompts = pgTable("prompts", {
   id: serial("id").primaryKey(),

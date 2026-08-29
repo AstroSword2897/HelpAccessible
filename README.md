@@ -34,7 +34,7 @@ This repo: **React client**, **Express API**, **shared types** (Drizzle + Zod), 
 
 ## Why AuXel
 
-- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Coqui XTTS) or browser TTS; Learn/Play difficulty tracks profile and assessment.
+- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Coqui XTTS) or browser TTS; Playtime difficulty tracks profile and assessment.
 - **Caregiver clarity** — Profile, boards, voice, spectrum placement, recommendations, ABC log, and session/voice telemetry in one place.
 - **Action loop, not only charts** — Events → patterns → ranked interventions → care plan → completion/outcomes → crisis when needed.
 - **No substitute for clinicians** — Screening and “Diagnose” content is educational; formal diagnosis stays with professionals.
@@ -48,9 +48,10 @@ This repo: **React client**, **Express API**, **shared types** (Drizzle + Zod), 
 | **Home** | `/` | Marketing/entry, branding, auth CTAs |
 | **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` | Account + password recovery |
 | **Onboarding** | `/welcome` | First-run child profile + consent |
-| **Child tablet** | `/child` | AAC Talk / Learn / Play; events + optional cloned TTS |
+| **Child tablet** | `/child` | AAC Talk / Playtime; events + optional cloned TTS; when Learn & Play UI is on: Fast Support + Neutral Stop (play-comm) |
 | **Skill assessment** | `/assessment` | Six-domain ABA questionnaire → support tier + complexity |
 | **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
+| **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true` |
 | **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child summary |
 | **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
 
@@ -78,7 +79,7 @@ Caregiver signup → /welcome → /assessment (recommended)
     → optional therapist invite → /dashboard/therapist
 ```
 
-Module contracts (inputs, outputs, ownership): **[ARCHITECTURE.md](./ARCHITECTURE.md)**.
+Module contracts (inputs, outputs, ownership): **[ARCHITECTURE.md](./ARCHITECTURE.md)**. Folder-level inventory snapshot: **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)**.
 
 ---
 
@@ -188,8 +189,11 @@ Copy **`.env.example`** → **`.env`**. Full list and comments live there; highl
 | **`VOICE_TTS_SERVICE_URL`** | Coqui XTTS microservice base URL. |
 | **`EMAIL_FROM`** + Mailgun / SMTP / Resend | Password reset and crisis email. |
 | **`AUTH_SCHEMA_DUAL_WRITE`** | Fail-closed dual-write into schema `auth` (migration `039`). See [ADR 002](docs/adr/002-auth-schema-dual-write.md). |
+| **`AUTH_VERIFY_VIA_SERVICE`** | Default `false`. When `true`, `sessionMiddleware` verifies sessions via auth-service (`POST /v1/session/verify`) instead of local Redis/`public.sessions`. Requires **`AUTH_SERVICE_URL`**. No silent fallback. See [ADR 003](docs/adr/003-auth-service-verify-reader.md). |
+| **`AUTH_SERVICE_URL`** | Auth-service base URL (no trailing slash), e.g. `http://127.0.0.1:4001`. Required only when `AUTH_VERIFY_VIA_SERVICE=true`. |
 | **`OTEL_EXPORTER_OTLP_ENDPOINT`** | Enables OpenTelemetry preload. |
 | **`OPENAI_API_KEY`** | Optional assessment narrative (else deterministic). |
+| **`ENABLE_LEARN_AND_PLAY`** / **`VITE_ENABLE_LEARN_AND_PLAY`** | Opt-in Learn & Play APIs + UI (incl. play-comm). Production default: off. |
 | **`PORT`** | HTTP port (see `package.json` `dev` script). |
 
 reCAPTCHA vars are optional; signup/login work without them in development.
@@ -222,9 +226,10 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 | Component | What it does |
 |-----------|--------------|
-| **Child Tablet** | Talk / Learn / Play; emits `tablet_events`; Mental Health safety tiles → crisis child-signal; Speak uses cloned voice when enrolled |
+| **Child Tablet** | Talk / Playtime; emits `tablet_events`; Mental Health safety tiles → crisis child-signal; Speak uses cloned voice when enrolled |
 | **AAC board packs** | Frequency-grouped packs; taps validated via `shared/communicationBoards/` |
 | **Pronunciation feedback** | Confirm/fix phrases → pronunciation overrides |
+| **Play-comm** (L&P UI on) | Core 40 + typed composer with IndexedDB drafts; Fast Support tray; Neutral Stop options; Quiet Mode overlay. Never auto-opens `/support` on Stop; Quiet Mode never emits sensory-overload events |
 
 ### Caregiver dashboard
 
@@ -239,6 +244,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 | **Adaptive** | `/dashboard/adaptive` | Adaptive state / UI contract explainability |
 | **Voice Analytics** | `/dashboard/voice-analytics` | Privacy-safe TTS telemetry |
 | **Account** | `/dashboard/account` | Profile, children, therapist invite |
+| **Learn & Play** | `/dashboard/learn-and-play` | Playtime caregiver companion: missions, Partner Mirror, Said What They Meant (hidden unless UI flag) |
 
 ### Assessment, therapist, voice
 
@@ -274,10 +280,12 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | Doc | Contents |
 |-----|----------|
 | **README.md** (this file) | Product hub, setup, commands |
-| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry |
+| **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry (incl. play-comm) |
+| **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)** | Folder-level inventory snapshot |
 | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Dev lifecycle + docs sync |
 | **[docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)** | Closed-loop map (events → outcomes → crisis) |
 | **[docs/behavior-evidence-map.md](docs/behavior-evidence-map.md)** | Pattern/intervention evidence |
+| **[docs/LEARN_AND_PLAY_PRIVACY.md](docs/LEARN_AND_PLAY_PRIVACY.md)** | Learn & Play privacy notes |
 | **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)** | Ownership, RFCs, privileges, extraction gates |
 | **[docs/EVENTS.md](docs/EVENTS.md)** / **[docs/REDIS.md](docs/REDIS.md)** | Outbox, Streams, Redis by stage |
 | **[docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)** / **[docs/OBSERVABILITY_BEHAVIOR.md](docs/OBSERVABILITY_BEHAVIOR.md)** | OTEL, Grafana |
@@ -298,15 +306,19 @@ HelpAccessible/
 ├── client/                 # React app (Vite)
 │   ├── public/
 │   └── src/                # components, hooks, pages
+│       └── components/learn-and-play/play-comm/  # PlayCommShell, composer, Fast Support, Quiet Mode
 ├── server/                 # Express, storage, security, adaptive, crisis, voice proxy
 ├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/
+│   └── learn-and-play/
+│       └── play-comm/      # Quiet Mode, Core 40, functional support, banned-field guards
 ├── voice-service/          # FastAPI + Coqui XTTS
 ├── mlplatform/             # Offline ML warehouse scaffold
-├── scripts/                # Operator + CI scripts
+├── scripts/                # Operator + CI scripts (incl. play-comm banned-field checks)
 ├── migrations/             # SQL migrations
 ├── test/                   # Vitest setup, stress, system, load
 ├── docs/
 ├── ARCHITECTURE.md
+├── ARCHITECTURE_NOTES.md
 ├── drizzle.config.ts
 ├── vite.config.ts
 └── package.json

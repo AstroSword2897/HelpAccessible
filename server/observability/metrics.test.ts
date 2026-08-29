@@ -12,6 +12,7 @@ import {
   recordVoiceTtsFailure,
   recordVoiceTtsFallback,
   recordAuthDualWriteAttempt,
+  recordAuthVerifyViaService,
   recordInstructionalDecisionMetrics,
   recordInstructionalReviewOpen,
   recordInstructionalPilotHaltActive,
@@ -60,6 +61,7 @@ describe("observability metrics helpers", () => {
         operation: "insert",
         status: "success",
       });
+      recordAuthVerifyViaService({ result: "success", durationMs: 12 });
       setOutboxStuckCount(3);
       setOutboxQueueDepth(7);
       setRedisPublisherUp(true);
@@ -82,6 +84,8 @@ describe("observability metrics helpers", () => {
       "instructional.review_open",
       "instructional.pilot_halt_active",
       "instructional.adverse_landscape_flip",
+      "auth.verify_via_service_total",
+      "auth.verify_via_service_duration_seconds",
     ]) {
       expect(src).toContain(name);
     }

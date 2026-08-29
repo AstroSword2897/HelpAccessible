@@ -64,6 +64,11 @@ import type {
   AdaptiveStateSnapshotRow,
   AdaptiveEventRow,
   AdaptiveStateCurrentRow,
+  CommunicationMessageRow,
+  FunctionalSupportPlanRow,
+  FunctionalSupportEventRow,
+  PartnerResponseEventRow,
+  RepairEventRow,
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
@@ -78,6 +83,7 @@ import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
+import * as playComm from "./memory/playComm";
 import * as synthetics from "./memory/synthetics";
 
 export class MemoryStorage implements IStorage {
@@ -182,6 +188,14 @@ export class MemoryStorage implements IStorage {
   nextInstructionalDecisionId = 1;
   instructionalReviewQueue: import("@shared/instructional-safety").InstructionalReviewQueueRow[] = [];
   nextInstructionalReviewQueueId = 1;
+  playCommMessages: CommunicationMessageRow[] = [];
+  functionalSupportPlans: FunctionalSupportPlanRow[] = [];
+  functionalSupportEvents: FunctionalSupportEventRow[] = [];
+  nextFunctionalSupportEventId = 1;
+  partnerResponseEvents: PartnerResponseEventRow[] = [];
+  nextPartnerResponseEventId = 1;
+  repairEvents: RepairEventRow[] = [];
+  nextRepairEventId = 1;
   outboxLockedIds = new Set<number>();
   /** tokenHash -> { id, userId, expiresAt } */
   passwordResets = new Map<
@@ -545,6 +559,61 @@ export class MemoryStorage implements IStorage {
 
   async decideInstructionalReviewQueueItem(args: Parameters<IStorage["decideInstructionalReviewQueueItem"]>[0]) {
     return instructionalSafety.decideInstructionalReviewQueueItem(this, args);
+  }
+
+  async upsertPlayCommDraft(input: Parameters<IStorage["upsertPlayCommDraft"]>[0]) {
+    return playComm.upsertPlayCommDraft(this, input);
+  }
+
+  async getPlayCommMessage(id: string) {
+    return playComm.getPlayCommMessage(this, id);
+  }
+
+  async sendPlayCommMessage(id: string) {
+    return playComm.sendPlayCommMessage(this, id);
+  }
+
+  async deletePlayCommDraft(id: string) {
+    return playComm.deletePlayCommDraft(this, id);
+  }
+
+  async insertFunctionalSupportEvent(row: Parameters<IStorage["insertFunctionalSupportEvent"]>[0]) {
+    return playComm.insertFunctionalSupportEvent(this, row);
+  }
+
+  async getFunctionalSupportEvent(id: number) {
+    return playComm.getFunctionalSupportEvent(this, id);
+  }
+
+  async listFunctionalSupportEvents(
+    childId: number,
+    options?: Parameters<IStorage["listFunctionalSupportEvents"]>[1],
+  ) {
+    return playComm.listFunctionalSupportEvents(this, childId, options);
+  }
+
+  async listRepairEvents(childId: number, options?: Parameters<IStorage["listRepairEvents"]>[1]) {
+    return playComm.listRepairEvents(this, childId, options);
+  }
+
+  async insertPartnerResponseEvent(row: Parameters<IStorage["insertPartnerResponseEvent"]>[0]) {
+    return playComm.insertPartnerResponseEvent(this, row);
+  }
+
+  async insertRepairEvent(row: Parameters<IStorage["insertRepairEvent"]>[0]) {
+    return playComm.insertRepairEvent(this, row);
+  }
+
+  async listFunctionalSupportPlans(childId: number) {
+    return playComm.listFunctionalSupportPlans(this, childId);
+  }
+
+  async getFunctionalSupportPlan(id: string) {
+    return playComm.getFunctionalSupportPlan(this, id);
+  }
+
+  async upsertFunctionalSupportPlan(row: Parameters<IStorage["upsertFunctionalSupportPlan"]>[0]) {
+    return playComm.upsertFunctionalSupportPlan(this, row);
   }
 
   async getPrompts(): Promise<Prompt[]> {

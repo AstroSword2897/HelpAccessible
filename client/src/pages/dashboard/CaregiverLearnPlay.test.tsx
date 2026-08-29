@@ -1,6 +1,7 @@
 import React from "react";
 import { describe, expect, it, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 vi.mock("@/components/layout/DashboardLayout", () => ({
   DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div>,
@@ -20,14 +21,26 @@ vi.mock("@/hooks/use-active-child", () => ({
 
 import CaregiverLearnPlay from "./CaregiverLearnPlay";
 
+function renderPage() {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return render(
+    <QueryClientProvider client={qc}>
+      <CaregiverLearnPlay />
+    </QueryClientProvider>,
+  );
+}
+
 describe("CaregiverLearnPlay", () => {
   beforeEach(() => {
     useActiveChildMock.mockReset();
+    localStorage.clear();
   });
 
   it("shows empty state when no active child is selected", () => {
     useActiveChildMock.mockReturnValue({ activeChildId: null });
-    render(<CaregiverLearnPlay />);
+    renderPage();
     expect(
       screen.getByText(/Select an active child to view Learn & Play missions/i),
     ).toBeInTheDocument();
@@ -37,15 +50,17 @@ describe("CaregiverLearnPlay", () => {
 
   it("loads caregiver content with active child context", () => {
     useActiveChildMock.mockReturnValue({ activeChildId: 7 });
-    render(<CaregiverLearnPlay />);
+    renderPage();
     expect(screen.getByText(/Capability snapshot/i)).toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: /Allow AI next-target suggestions/i })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Why this recommendation/i })).toBeInTheDocument();
+    expect(screen.getByTestId("partner-mirror")).toBeInTheDocument();
+    expect(screen.getByTestId("said-what-they-meant")).toBeInTheDocument();
   });
 
   it("Why This drawer cites growth target from mission", () => {
     useActiveChildMock.mockReturnValue({ activeChildId: 7 });
-    render(<CaregiverLearnPlay />);
+    renderPage();
     fireEvent.click(screen.getByRole("button", { name: /Why this recommendation/i }));
     expect(screen.getByText(/one step above what they can do alone/i)).toBeInTheDocument();
     expect(screen.getByText(/Suggested practice level/i)).toBeInTheDocument();

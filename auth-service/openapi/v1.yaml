@@ -327,10 +327,10 @@ components:
     sessionCookie:
       type: apiKey
       in: cookie
-      name: connect.sid
+      name: auxel_session
       description: |
-        Monolith-compatible HTTP-only session cookie. Prefer this for browser clients.
-        Cookie name may be configured; document any rename in release notes.
+        Monolith HTTP-only session cookie (`auxel_session`). Prefer this for browser clients.
+        Service callers may send the same opaque token as `Authorization: Bearer`.
     bearerAuth:
       type: http
       scheme: bearer
@@ -432,6 +432,11 @@ components:
       type: object
       required: [userId, email, role, sessionId, requestId]
       additionalProperties: false
+      description: |
+        Identity claims for a valid session. Display `name` is intentionally omitted;
+        the monolith enriches `req.sessionUser.name` via `storage.getUserById` after
+        a successful verify (not a session-table read). `sessionId` is the SHA-512/256
+        base64url digest of the raw cookie (`hashSessionToken`), never the raw token.
       properties:
         userId:
           type: integer

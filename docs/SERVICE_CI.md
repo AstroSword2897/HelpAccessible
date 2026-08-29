@@ -77,6 +77,8 @@ Fails the build if migrations contain:
 
 **Exception (ADR 002):** Migrations that cite `docs/adr/002-auth-schema-dual-write.md` may grant on schema `auth` (and table/sequence DML) to the dual-write grantee (owner of `public.users`). Other reserved schemas remain strict.
 
+**Exception (ADR 003):** Migrations that cite `docs/adr/003-auth-service-verify-reader.md` may grant **SELECT-only** (plus schema `USAGE` and sequence `SELECT`/`USAGE`) on `auth.users` / `auth.sessions` to role `auxel_auth_svc`. No INSERT/UPDATE/DELETE. No grants on `public`.
+
 **Negative CI:** `scripts/ci-privilege-guard-negative.sh` runs the guard against [`scripts/fixtures/privilege-guard-bad-grant.sql`](../scripts/fixtures/privilege-guard-bad-grant.sql) and expects rejection.
 
 Exact patterns live in the script; keep GOVERNANCE G2/G4 and this doc in sync when changing them.

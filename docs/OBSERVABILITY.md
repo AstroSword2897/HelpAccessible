@@ -85,6 +85,9 @@ Observability and Redis publish to **`127.0.0.1` only** (not the LAN). Caddy `80
 | `crisis.evaluations` / `crisis.fired` / `crisis.suppressed` | counters | Aggregate crisis outcomes |
 | `crisis.outcomes` | counter | Labeled `trigger_type` + `outcome` (`fired` \| `suppressed` \| `none`) |
 | `adaptive.snapshot_conflict_count` | counter | Adaptive unique/conflict failures |
+| `auth.dual_write_attempts` | counter | Dual-write shadow attempts (`table`, `operation`, `status`) |
+| `auth.verify_via_service_total` | counter | Session verify via auth-service (`result`: `success` \| `unauthorized` \| `upstream_timeout` \| `upstream_error` \| `contract_mismatch`) |
+| `auth.verify_via_service_duration_seconds` | histogram | Auth-service verify round-trip latency |
 
 Voice worker metrics use the `voice_tts_` prefix and are scraped directly from the Python service. They include request/inference latency, model-operation outcomes and queue wait, cold-load state, time-to-first-audio, real-time factor, generated audio, cache outcomes, active requests, and accelerator memory. No voice text or user/enrollment identifiers are labels.
 
@@ -108,9 +111,41 @@ Local login: `admin` / `admin` — **dev only**.
 
 ## Alerts
 
-Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/prometheus-rules.yml). Alertmanager default receiver is **`ops-webhook`** → `http://127.0.0.1:9097/alert-sink` ([`deploy/observability/alertmanager.yml`](../deploy/observability/alertmanager.yml)). Replace that URL with PagerDuty, Slack, or email before a real environment. A named `null` receiver remains in the file for local mute only — do not leave it as `route.receiver` in production.
+Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/prometheus-rules.yml).
 
-**Probes:** `GET /health` is liveness (process up, no I/O — JSON `{ status: "ok" }`, no `checks`). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Regression: `npm run verify:routes` (`server/routing.test.ts`). Page when `/ready` is 503 for 2 minutes (blackbox / uptime check; hosting-specific).
+**Two Alertmanager configs.** [`alertmanager.yml`](../deploy/observability/alertmanager.yml) is **local only** — it routes to a loopback `local-sink` so `docker compose` needs no secrets. [`alertmanager.prod.yml`](../deploy/observability/alertmanager.prod.yml) is what real environments mount: `severity: critical` → PagerDuty, everything else → Slack, with criticals mirrored to Slack and a warning-inhibit rule. Secrets are read from files so nothing lands in git:
+
+```
+/etc/alertmanager/secrets/pagerduty_routing_key
+/etc/alertmanager/secrets/slack_api_url
+```
+
+Alertmanager refuses to start when a referenced `*_file` is missing — a deploy with no real destination fails loudly instead of silently dropping pages. `npm run check:alertmanager-receiver` (part of `check:instructional-all`, so it runs in the required **instructional-safety** CI job) fails the build if the production config regresses to a loopback, placeholder, or `null` receiver, or loses its critical route.
+
+**Probes:** `GET /health` is liveness (process up, no I/O — JSON `{ status: "ok" }`, no `checks`). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Regression: `npm run verify:routes` (`server/routing.test.ts`).
+
+Both probes are now wired into deploy config, not only documented:
+
+| Probe | Wired at | Why there |
+|-------|----------|-----------|
+| `/health` | `docker-compose.yml` app `healthcheck` | Liveness; no I/O, so a Postgres blip cannot mark the container unhealthy and stall dependents |
+| `/ready` | `deploy/caddy/Caddyfile` + `Caddyfile.host` `reverse_proxy health_uri` | Edge stops routing to an instance whose dependencies are down — 502 at the edge instead of 500 from every API call |
+
+Do not swap them. A hosting-level blackbox check on `/ready` (503 for 2 minutes) is still worth adding where the platform supports it.
+
+**Engine alerts.** `auxel.adaptive` and `auxel.instructional` groups cover the highest-stakes silent failures:
+
+| Alert | Severity | Catches |
+|-------|----------|---------|
+| `CrisisEvaluationsSilent` | critical | Crisis engine not evaluating for 6h despite API traffic — a silent engine is indistinguishable from "no crises" |
+| `AuxelAppMetricsAbsent` | warning | Collector is up but AuXel domain counters never scraped. Can flap briefly on collector restart; persistent firing past 15m is a real misconfiguration (set `OTEL_EXPORTER_OTLP_ENDPOINT`). Domain criticals assume OTEL is enabled; this warning is the detector. |
+| `AdaptiveReducerStalled` | critical | Adaptive events ingested but no snapshot written; tablet UI contract frozen stale |
+| `AdaptiveSnapshotConflicts` | warning | Concurrent flushes bypassing `pg_advisory_xact_lock(childId)` |
+| `InstructionalSafetyCriticalApplied` / `...HaltActive` | critical | Safety-critical commit or halt engaged |
+| `InstructionalAdverseLandscapeFlip` | critical | Applied landscape reversed after adverse outcome check |
+| `InstructionalTalkInvariantReject` / `InstructionalChoiceFloorReject` | warning | Invariants holding, but a caller keeps generating forbidden candidates |
+
+Play-comm 409s and `SafetyPolicyViolation` are **not** alertable yet — those handlers `catch { 500 }` with no metric, so instrumentation has to land before a rule can exist.
 
 Notable: **`RedisPublisherUnreachable`** — annotations state this is the **outbox publisher client**, not “Redis cluster down.”
 

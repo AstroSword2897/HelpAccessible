@@ -15,12 +15,20 @@ import { MissionCard } from "@/components/learn-and-play/MissionCard";
 import { AiConsentToggle } from "@/components/learn-and-play/AiConsentToggle";
 import { WhyThisDrawer } from "@/components/learn-and-play/WhyThisDrawer";
 import { PreValidationDisclaimer } from "@/components/learn-and-play/PreValidationDisclaimer";
+import { PartnerMirror } from "@/components/learn-and-play/play-comm/PartnerMirror";
+import { SaidWhatTheyMeantPanel } from "@/components/learn-and-play/play-comm/SaidWhatTheyMeantPanel";
 import { useActiveChild } from "@/hooks/use-active-child";
+import { useFunctionalSupportPlan } from "@/hooks/learn-and-play/useFunctionalSupportPlan";
+import { useLatestFunctionalSupportEvents } from "@/hooks/learn-and-play/useLatestFunctionalSupportEvents";
+import { useRecordPartnerResponse } from "@/hooks/learn-and-play/useRecordPartnerResponse";
 
 export default function CaregiverLearnPlay() {
   const { activeChildId } = useActiveChild();
   const [, setLocation] = useLocation();
   const [whyOpen, setWhyOpen] = useState(false);
+  const supportPlan = useFunctionalSupportPlan(activeChildId);
+  const latestEvents = useLatestFunctionalSupportEvents(activeChildId);
+  const recordPartner = useRecordPartnerResponse(activeChildId);
 
   const snaps = useMemo(() => [] as Array<{ domainId: (typeof DOMAIN_IDS)[number]; independentLevel: ComplexityLevel; supportedLevel: ComplexityLevel }>, []);
 
@@ -94,6 +102,18 @@ export default function CaregiverLearnPlay() {
         <h1 className="text-2xl font-semibold">Learn &amp; Play</h1>
         <PreValidationDisclaimer />
         <AiConsentToggle childId={activeChildId} />
+        <PartnerMirror
+          latestEvent={latestEvents.data?.[0] ?? null}
+          plans={supportPlan.establishedPlans}
+          acknowledgePending={recordPartner.isPending}
+          onAcknowledge={(event) =>
+            recordPartner.mutate({
+              functionalSupportEventId: event.id,
+              actionId: event.responseId,
+            })
+          }
+        />
+        <SaidWhatTheyMeantPanel childId={activeChildId} />
         <button type="button" className="text-sm text-sky-700 underline" onClick={() => setWhyOpen(true)}>
           Why this recommendation?
         </button>
