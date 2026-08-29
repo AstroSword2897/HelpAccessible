@@ -1,18 +1,13 @@
-import { useEffect, useMemo, useState, type CSSProperties, type ReactNode } from "react";
+import { type CSSProperties, type ReactNode } from "react";
 import { Link } from "wouter";
-import { DEFAULT_FAST_SUPPORT_TRAY } from "@shared/learn-and-play/play-comm";
 import { StarJarWidget } from "./StarJarWidget";
 import { PlayCommShell } from "./play-comm/PlayCommShell";
-import { QuietModeToggle } from "./play-comm/QuietModeToggle";
-import { usePlayCommComposeSlots } from "./play-comm/usePlayCommComposeSlots";
+import { NeutralStopOptions } from "./play-comm/NeutralStopOptions";
+import { SupportGridTakeover } from "./play-comm/SupportGridTakeover";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useAuth } from "@/hooks/use-auth";
-import { useAdaptiveUiContract } from "@/hooks/use-adaptive-state";
-import { useQuietModeController } from "@/hooks/learn-and-play/useQuietModeController";
+import { usePlayCommChrome } from "@/hooks/learn-and-play/usePlayCommChrome";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
-import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
-import { mergeQuietModeWithAdaptive } from "@/lib/learn-and-play/play-comm/mergeQuietModeWithAdaptive";
-import { getOrCreateLapSessionId } from "@/lib/learn-and-play/play-comm/sessionId";
 import "@/components/learn-and-play/learn-and-play.css";
 
 interface PlayLayoutProps {
@@ -34,38 +29,21 @@ export function PlayLayout({
   const { activeChildId, setActiveChildId } = useActiveChild();
   const { children: profiles } = useAuth();
   const lapEnabled = isLearnAndPlayUiEnabled();
-  const [sessionId, setSessionId] = useState("");
-  const { data: uiContract } = useAdaptiveUiContract(activeChildId);
-  const quiet = useQuietModeController(activeChildId, lapEnabled);
-
-  useEffect(() => {
-    if (activeChildId == null) {
-      setSessionId("");
-      return;
-    }
-    setSessionId(getOrCreateLapSessionId(activeChildId));
-  }, [activeChildId]);
-
-  const presentation = useMemo(
-    () => mergeQuietModeWithAdaptive(quiet.delta, uiContract),
-    [quiet.delta, uiContract],
-  );
-
-  const composeEnabled = lapEnabled && activeChildId != null && sessionId.length > 0 && presentation.composeAccess;
-  const { composeSlot, core40Slot } = usePlayCommComposeSlots({
-    childId: activeChildId != null ? String(activeChildId) : "",
-    sessionId,
-    enabled: composeEnabled,
-    quietModeDelta: quiet.delta,
+  const chrome = usePlayCommChrome({
+    childId: activeChildId,
+    enabled: lapEnabled,
+    composeOpenDefault: false,
+    handleStopLocally: true,
   });
 
   return (
     <div
       className="lap-play-layout min-h-screen bg-slate-950 text-slate-50"
-      style={quiet.cssVars as CSSProperties | undefined}
-      data-quiet={quiet.active ? "1" : "0"}
-      data-talk-access={presentation.talkAccess ? "1" : "0"}
-      data-compose-access={presentation.composeAccess ? "1" : "0"}
+      style={chrome.quiet.cssVars as CSSProperties | undefined}
+      data-quiet={chrome.quiet.active ? "1" : "0"}
+      data-talk-access={chrome.presentation.talkAccess ? "1" : "0"}
+      data-compose-access={chrome.presentation.composeAccess ? "1" : "0"}
+      data-nonessential-audio={chrome.presentation.nonessentialAudio}
     >
       <header className="lap-play-layout__header flex items-center justify-between gap-3 p-3">
         <div className="flex items-center gap-3">
@@ -95,21 +73,35 @@ export function PlayLayout({
       <main className="p-4 pt-16">
         {lapEnabled ? (
           <PlayCommShell
-            quietModeDelta={quiet.delta}
+            quietModeDelta={chrome.quiet.delta}
             quietModeControl={
-              <QuietModeToggle active={quiet.active} onToggle={quiet.toggle} />
+              <button
+                type="button"
+                className="play-comm-compose-toggle"
+                data-testid="play-comm-compose-toggle"
+                aria-pressed={chrome.composeOpen}
+                onClick={() => chrome.setComposeOpen((open) => !open)}
+              >
+                {chrome.composeOpen ? "Hide message" : "Compose"}
+              </button>
             }
-            composeSlot={composeSlot}
-            core40Slot={core40Slot}
-            onFastSupportAction={(responseId) => {
-              const item = DEFAULT_FAST_SUPPORT_TRAY.find((row) => row.id === responseId);
-              if (!item || activeChildId == null || !sessionId) return;
-              void dispatchFastSupport({
-                item,
-                childId: String(activeChildId),
-                sessionId,
-              });
-            }}
+            composeSlot={chrome.composeSlot}
+            helpMeSayMoreSlot={chrome.helpMeSayMoreSlot}
+            onFastSupportAction={chrome.onFastSupportAction}
+            onRepairAction={chrome.onRepairAction}
+            onMoreWords={chrome.onMoreWords}
+            liveMessage={chrome.liveMessage}
+            supportTakeover={
+              chrome.showNeutralStop ? (
+                <NeutralStopOptions visible onChoose={chrome.onNeutralStopChoose} />
+              ) : chrome.supportPlan?.activePlan ? (
+                <SupportGridTakeover
+                  plan={chrome.supportPlan.activePlan}
+                  onSelect={(response) => chrome.onSupportGridSelect(response.id, response.label)}
+                  onClose={chrome.supportPlan.clearContext}
+                />
+              ) : undefined
+            }
           >
             {children}
           </PlayCommShell>

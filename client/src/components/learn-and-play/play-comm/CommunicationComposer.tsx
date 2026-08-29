@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { getCore40Symbol } from "@shared/learn-and-play/play-comm";
 import type { UsePlayCommDraftResult } from "@/hooks/learn-and-play/usePlayCommDraft";
 import { ContinueDraftChip } from "./ContinueDraftChip";
@@ -8,16 +8,26 @@ export interface CommunicationComposerProps {
   /** Called with typed text + symbol ids; resolve true on successful send to clear draft. */
   onSend?: (payload: { typedText: string; symbolIds: string[] }) => boolean | Promise<boolean>;
   disabled?: boolean;
+  onMic?: () => void;
+  extraSendEnabled?: boolean;
+  transcriptSlot?: ReactNode;
+  aacShadowSlot?: ReactNode;
+  onDiscardExtra?: () => void;
 }
 
 /**
- * Basic composer: typed text + Core 40 symbols only (no mic).
- * Quiet Palette + 64px touch targets. Clears draft only on successful send or discard.
+ * Composer: typed text, Core 40, optional mic → transcript chips.
+ * Clears draft only on successful send or explicit discard.
  */
 export function CommunicationComposer({
   draftApi,
   onSend,
   disabled = false,
+  onMic,
+  extraSendEnabled = false,
+  transcriptSlot,
+  aacShadowSlot,
+  onDiscardExtra,
 }: CommunicationComposerProps) {
   const {
     draft,
@@ -41,7 +51,10 @@ export function CommunicationComposer({
   );
 
   const canSend =
-    ready && !disabled && !sending && (draft.typedText.trim().length > 0 || draft.symbolIds.length > 0);
+    ready &&
+    !disabled &&
+    !sending &&
+    (extraSendEnabled || draft.typedText.trim().length > 0 || draft.symbolIds.length > 0);
 
   async function handleSend() {
     if (!canSend) return;
@@ -60,8 +73,14 @@ export function CommunicationComposer({
       <ContinueDraftChip
         visible={restored}
         onContinue={continueDraft}
-        onDiscard={() => void discard()}
+        onDiscard={() => {
+          onDiscardExtra?.();
+          void discard();
+        }}
       />
+
+      {transcriptSlot}
+      {aacShadowSlot}
 
       <div className="play-comm-composer__symbols" aria-label="Symbols in draft">
         {symbolLabels.length === 0 ? (
@@ -102,11 +121,31 @@ export function CommunicationComposer({
       />
 
       <div className="play-comm-composer__actions">
+        {onMic ? (
+          <button
+            type="button"
+            className="play-comm-composer__icon-btn"
+            aria-label="Speak"
+            data-testid="play-comm-mic"
+            disabled={!ready || disabled || sending || restored}
+            onClick={onMic}
+          >
+            Mic
+          </button>
+        ) : null}
         <button
           type="button"
           className="play-comm-composer__btn play-comm-composer__btn--secondary"
-          disabled={!ready || disabled || sending || (!draft.typedText && !draft.symbolIds.length)}
-          onClick={() => void discard()}
+          disabled={
+            !ready ||
+            disabled ||
+            sending ||
+            (!draft.typedText && !draft.symbolIds.length && !extraSendEnabled)
+          }
+          onClick={() => {
+            onDiscardExtra?.();
+            void discard();
+          }}
         >
           Discard
         </button>

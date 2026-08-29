@@ -35,6 +35,8 @@
     "check:no-adaptation-events-name": "bash scripts/ci-no-adaptation-events-name.sh",
     "check:instructional-strategies": "bash scripts/ci-instructional-strategies.sh",
     "check:no-interaction-tolerance-policies": "bash scripts/ci-no-interaction-tolerance-policies.sh",
+    "check:play-comm-banned-fields": "bash scripts/ci-no-play-comm-banned-fields.sh",
+    "check:alertmanager-receiver": "bash scripts/ci-alertmanager-receiver.sh",
     "inventory:engine-behavior": "tsx scripts/generate-engine-behavior-inventory.ts",
     "check:engine-inventory": "tsx scripts/generate-engine-behavior-inventory.ts && git diff --exit-code -- docs/engine-behavior-inventory.md",
     "check:instructional-all": "bash scripts/ci-instructional-all.sh",

@@ -9,9 +9,31 @@ export interface FastSupportTrayProps {
   onSelect: (item: DefaultSupportTrayItem) => void;
 }
 
+const SUPPORT_GLYPH: Record<string, string> = {
+  break: "☕",
+  stop: "✋",
+  help: "🙋",
+  more_time: "⏳",
+  pause: "⏸️",
+  quiet: "🤫",
+  space: "🫧",
+  different_way: "↻",
+};
+
+const SUPPORT_TONE: Record<string, string> = {
+  break: "sky",
+  stop: "rose",
+  help: "amber",
+  more_time: "violet",
+  pause: "slate",
+  quiet: "teal",
+  space: "mint",
+  different_way: "peach",
+};
+
 /**
- * Fast Support tray — replaces the 2-button Break/Stop strip.
- * Existing ids map to onLearnerSupport via the caller; new ids POST functional_support_events.
+ * Fast Support tray — the always-on learner communication strip.
+ * Break / Stop / Help and the rest stay one tap away without crowding the activity.
  */
 export function FastSupportTray({
   items = DEFAULT_FAST_SUPPORT_TRAY,
@@ -21,7 +43,7 @@ export function FastSupportTray({
   return (
     <footer
       className="play-comm-fast-support"
-      aria-label="Fast support"
+      aria-label="Say what you need"
       data-testid="fast-support-tray"
     >
       {items.map((item) => (
@@ -31,10 +53,14 @@ export function FastSupportTray({
           className="play-comm-fast-support__btn"
           data-response-id={item.id}
           data-learner-action={item.learnerSupportAction ?? ""}
+          data-tone={SUPPORT_TONE[item.id] ?? "slate"}
           disabled={disabled}
           onClick={() => onSelect(item)}
         >
-          {item.label}
+          <span className="play-comm-fast-support__glyph" aria-hidden>
+            {SUPPORT_GLYPH[item.id] ?? "•"}
+          </span>
+          <span className="play-comm-fast-support__label">{item.label}</span>
         </button>
       ))}
     </footer>

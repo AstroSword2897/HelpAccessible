@@ -1,10 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   applyQuietMode,
-  applyQuietModeAction,
   captureDefaultQuietBaseline,
   quietModeCssVars,
-  restoreQuietMode,
   type QuietModeBaselineSnapshot,
   type QuietModeDelta,
 } from "@shared/learn-and-play/play-comm";
@@ -33,22 +31,6 @@ export function useQuietModeController(
   const [delta, setDelta] = useState<QuietModeDelta | null>(null);
   const [baseline, setBaseline] = useState<QuietModeBaselineSnapshot | null>(null);
 
-  useEffect(() => {
-    if (!enabled || childId == null) {
-      setDelta(null);
-      setBaseline(null);
-      return;
-    }
-    const persisted = loadQuietModePersisted(childId);
-    if (persisted?.active && persisted.delta) {
-      setDelta(persisted.delta);
-      setBaseline(persisted.baseline);
-    } else {
-      setDelta(null);
-      setBaseline(persisted?.baseline ?? null);
-    }
-  }, [childId, enabled]);
-
   const persist = useCallback(
     (nextActive: boolean, nextDelta: QuietModeDelta | null, nextBaseline: QuietModeBaselineSnapshot) => {
       if (childId == null) return;
@@ -61,16 +43,30 @@ export function useQuietModeController(
     [childId],
   );
 
-  const toggle = useCallback(() => {
-    if (!enabled || childId == null) return;
-    if (delta) {
-      const restored = baseline ? restoreQuietMode(baseline) : captureDefaultQuietBaseline(`quiet:${childId}`);
+  useEffect(() => {
+    if (!enabled || childId == null) {
       setDelta(null);
-      setBaseline(restored);
-      persist(false, null, restored);
+      setBaseline(null);
       return;
     }
-    const snap = captureDefaultQuietBaseline(`quiet:${childId}:${Date.now()}`);
+    const persisted = loadQuietModePersisted(childId);
+    const snap = persisted?.baseline ?? captureDefaultQuietBaseline(`quiet:${childId}`);
+    // Calm-by-default: LAP surfaces always open in Quiet Mode. The toggle is a
+    // status indicator only — turning "off" would raise sensory load without a
+    // caregiver review path.
+    const next = applyQuietMode(snap.id);
+    setBaseline(snap);
+    setDelta(next);
+    if (!persisted?.active || !persisted.delta) {
+      persist(true, next, snap);
+    }
+  }, [childId, enabled, persist]);
+
+  const toggle = useCallback(() => {
+    if (!enabled || childId == null) return;
+    // Calm mode stays on; re-apply if state was cleared without persisting off.
+    if (delta) return;
+    const snap = baseline ?? captureDefaultQuietBaseline(`quiet:${childId}:${Date.now()}`);
     const next = applyQuietMode(snap.id);
     setBaseline(snap);
     setDelta(next);
@@ -79,12 +75,8 @@ export function useQuietModeController(
 
   const restore = useCallback(() => {
     if (!enabled || childId == null) return;
-    applyQuietModeAction("restore_baseline", baseline?.id ?? `quiet:${childId}`);
-    const restored = baseline ? restoreQuietMode(baseline) : captureDefaultQuietBaseline(`quiet:${childId}`);
-    setDelta(null);
-    setBaseline(restored);
-    persist(false, null, restored);
-  }, [enabled, childId, baseline, persist]);
+    // No-op: calm-by-default cannot be cleared from the learner shell.
+  }, [enabled, childId]);
 
   const cssVars = useMemo(
     () => (delta ? quietModeCssVars(delta) : undefined),

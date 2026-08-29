@@ -61,7 +61,7 @@ jobs:
         run: npm run contracts:check
 
   privilege-guard:
-    name: privilege-guard (ADR-002 / reserved schemas)
+    name: privilege-guard (ADR-002 / ADR-003 / reserved schemas)
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -144,6 +144,9 @@ jobs:
         run: |
           set -euo pipefail
           for f in migrations/*.sql; do
+            case "$f" in
+              *_down.sql) echo "Skipping rollback $f"; continue ;;
+            esac
             echo "Applying $f"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
           done

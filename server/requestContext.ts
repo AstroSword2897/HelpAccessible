@@ -1,6 +1,9 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { createHash, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import type { Request, Response, NextFunction } from "express";
+import { hashSessionToken } from "@shared/auth-service/sessionId";
+
+export { hashSessionToken };
 
 export type RequestLogContext = {
   request_id?: string;
@@ -41,15 +44,6 @@ function acceptTrackingId(raw: string | undefined): string | null {
   const value = raw.trim();
   if (!SAFE_TRACKING_ID.test(value)) return null;
   return value;
-}
-
-/**
- * Log-only correlation id for a session cookie.
- * Full SHA-512/256 (256-bit) base64url — no truncation (avoids birthday collisions at scale).
- * Distinct from DB `hashToken` (sha256 hex) used for session storage.
- */
-export function hashSessionToken(token: string): string {
-  return createHash("sha512-256").update(token, "utf8").digest("base64url");
 }
 
 export function getRequestLogContext(): RequestLogContext {

@@ -1,6 +1,6 @@
 ## Known Limitations
 
-1. **In-memory trial storage** — `storageBackend: "memory"`. Trials and mismatch audits reset on process restart and are not multi-replica safe. Persistence milestone: `server/storage/db/learnAndPlay.ts` + SQL migration (explicit follow-up). **Production default:** Learn & Play APIs and nav are **off** unless `ENABLE_LEARN_AND_PLAY=1` and `VITE_ENABLE_LEARN_AND_PLAY=true`.
+1. **In-memory trial storage** — `storageBackend: "memory"`. Trials and mismatch audits reset on process restart and are not multi-replica safe. Persistence is still required for Learn & Play trials (`server/storage/db/learnAndPlay.ts` + SQL migration). Play-comm tables (`048_play_comm.sql`) are separate. **Production default:** Learn & Play APIs and nav are **off** unless `ENABLE_LEARN_AND_PLAY=1` and `VITE_ENABLE_LEARN_AND_PLAY=true`. **My World** = product language for this Playtime / Learn & Play layer.
 
 2. **Mock CCF snapshots are test/fixture only** — `mockSnapshotsForChild` must not be imported from app or server route files (`scripts/mock-import-allowlist.json` paths is empty). Projection uses in-memory trials only (honest empty when none exist). Tablet galaxy ranks still come from skill-assessment scores, not fixtures.
 

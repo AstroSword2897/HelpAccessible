@@ -36,4 +36,14 @@ describe("mergeQuietModeWithAdaptive", () => {
     expect(merged.talkAccess).toBe(true);
     expect(merged.composeAccess).toBe(true);
   });
+
+  it("ALL_COMMUNICATION_REMAINS_AVAILABLE: Quiet Mode keeps Talk, compose, and more words", () => {
+    const merged = mergeQuietModeWithAdaptive(applyQuietMode("b1"), {
+      audioEnabled: false,
+      visualFeedbackEnabled: false,
+    });
+    expect(merged.talkAccess).toBe(true);
+    expect(merged.composeAccess).toBe(true);
+    expect(merged.moreWordsPathVisible).toBe(true);
+  });
 });

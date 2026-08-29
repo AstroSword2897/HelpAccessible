@@ -6,14 +6,20 @@ import { usePlayCommComposeSlots } from "./usePlayCommComposeSlots";
 function Harness({
   enabled,
   top12,
+  showCore40 = false,
+  composerVisible = true,
 }: {
   enabled: boolean;
   top12?: boolean;
+  showCore40?: boolean;
+  composerVisible?: boolean;
 }) {
   const { composeSlot, core40Slot } = usePlayCommComposeSlots({
     childId: "7",
     sessionId: "sess",
     enabled,
+    showCore40,
+    composerVisible,
     quietModeDelta: top12 ? applyQuietMode("b1") : null,
   });
   return (
@@ -25,8 +31,8 @@ function Harness({
 }
 
 describe("usePlayCommComposeSlots", () => {
-  it("with LAP compose enabled, mounts composer and Core 40", async () => {
-    render(<Harness enabled />);
+  it("with LAP compose enabled, mounts composer when visible", async () => {
+    render(<Harness enabled composerVisible showCore40 />);
     await screen.findByTestId("communication-composer");
     expect(screen.getByTestId("core40-drawer")).toBeInTheDocument();
   });
@@ -37,12 +43,39 @@ describe("usePlayCommComposeSlots", () => {
     expect(screen.queryByTestId("core40-drawer")).toBeNull();
   });
 
+  it("omits Core 40 unless showCore40 is set", () => {
+    render(<Harness enabled composerVisible={false} />);
+    expect(screen.queryByTestId("core40-drawer")).toBeNull();
+  });
+
   it("passes top12Only into the drawer when Quiet Mode uses top12", async () => {
-    render(<Harness enabled top12 />);
+    render(<Harness enabled top12 showCore40 composerVisible={false} />);
     await screen.findByTestId("core40-drawer");
     await waitFor(() => {
       expect(screen.getAllByRole("button").filter((b) => b.getAttribute("data-symbol-id"))).toHaveLength(
         12,
+      );
+    });
+  });
+
+  it("fullVocabulary override shows all 40 symbols during Quiet Mode", async () => {
+    function FullVocab() {
+      const { core40Slot } = usePlayCommComposeSlots({
+        childId: "7",
+        sessionId: "sess",
+        enabled: true,
+        showCore40: true,
+        composerVisible: false,
+        quietModeDelta: applyQuietMode("b1"),
+        fullVocabulary: true,
+      });
+      return <div>{core40Slot}</div>;
+    }
+    render(<FullVocab />);
+    await screen.findByTestId("core40-drawer");
+    await waitFor(() => {
+      expect(screen.getAllByRole("button").filter((b) => b.getAttribute("data-symbol-id"))).toHaveLength(
+        40,
       );
     });
   });

@@ -1,0 +1,182 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommSupportPlanWriteResponse",
+  "definitions": {
+    "PlayCommSupportPlanWriteResponse": {
+      "type": "object",
+      "properties": {
+        "plan": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128
+            },
+            "childId": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "context": {
+              "type": "string",
+              "enum": [
+                "transition",
+                "work_demand",
+                "waiting",
+                "sensory_environment",
+                "peer_interaction",
+                "hygiene",
+                "meal",
+                "community",
+                "custom"
+              ]
+            },
+            "label": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 120
+            },
+            "selectedBy": {
+              "type": "string",
+              "enum": [
+                "child",
+                "caregiver",
+                "teacher",
+                "partner"
+              ]
+            },
+            "reviewedBy": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "default": []
+            },
+            "reviewedAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            },
+            "nextReviewAt": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                {
+                  "type": "string",
+                  "minLength": 1
+                }
+              ]
+            },
+            "approvedResponses": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128
+                  },
+                  "label": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "enabledModalities": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "spoken",
+                        "aac_symbol",
+                        "typed",
+                        "photo",
+                        "gesture",
+                        "manual_sign",
+                        "object",
+                        "partner_assisted",
+                        "precomposed_phrase"
+                      ]
+                    },
+                    "minItems": 1
+                  },
+                  "partnerResponse": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500
+                  },
+                  "priority": {
+                    "type": "string",
+                    "enum": [
+                      "primary",
+                      "secondary"
+                    ]
+                  }
+                },
+                "required": [
+                  "id",
+                  "label",
+                  "enabledModalities",
+                  "partnerResponse",
+                  "priority"
+                ],
+                "additionalProperties": false
+              },
+              "minItems": 4,
+              "maxItems": 10
+            },
+            "preventionSupports": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              },
+              "default": []
+            },
+            "partnerNotes": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "safetyNotes": {
+              "type": "string",
+              "maxLength": 2000
+            },
+            "established": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "id",
+            "childId",
+            "context",
+            "label",
+            "selectedBy",
+            "reviewedAt",
+            "nextReviewAt",
+            "approvedResponses",
+            "established"
+          ],
+          "additionalProperties": false
+        },
+        "reviewQueued": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plan",
+        "reviewQueued"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

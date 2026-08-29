@@ -1,9 +1,5 @@
 import { type CSSProperties, type ReactNode } from "react";
-import {
-  REPAIR_ACTIONS,
-  type QuietModeDelta,
-  quietModeCssVars,
-} from "@shared/learn-and-play/play-comm";
+import { type QuietModeDelta, quietModeCssVars } from "@shared/learn-and-play/play-comm";
 import { FastSupportTray } from "./FastSupportTray";
 
 export interface PlayCommShellProps {
@@ -20,6 +16,10 @@ export interface PlayCommShellProps {
   supportTakeover?: ReactNode;
   onRepairAction?: (actionId: string) => void;
   onFastSupportAction?: (responseId: string) => void;
+  /** Explicit More words — must open full vocabulary, never infer it. */
+  onMoreWords?: () => void;
+  /** Spoken/visible acknowledgement of the last play-comm action. */
+  liveMessage?: string;
   /** Hide tray chrome (e.g. tests). Defaults false. */
   hideTrays?: boolean;
 }
@@ -38,6 +38,8 @@ export function PlayCommShell({
   supportTakeover,
   onRepairAction,
   onFastSupportAction,
+  onMoreWords,
+  liveMessage,
   hideTrays = false,
 }: PlayCommShellProps) {
   const quietStyle: CSSProperties | undefined = quietModeDelta
@@ -46,52 +48,24 @@ export function PlayCommShell({
 
   return (
     <div className="play-comm-shell" style={quietStyle} data-quiet={quietModeDelta ? "1" : "0"}>
-      <div className="play-comm-shell__header">
-        {quietModeControl ?? (
-          <span className="play-comm-shell__quiet-label" aria-live="polite">
-            {quietModeDelta ? "Quiet Mode on" : "Quiet Mode"}
-          </span>
-        )}
-        {quietModeDelta?.moreWordsPathVisible ? (
-          <span className="play-comm-shell__more-words" data-testid="more-words-path">
-            More words
-          </span>
-        ) : null}
-      </div>
-
-      <div className="play-comm-shell__body">
-        <div className="play-comm-shell__main">{children}</div>
-        {composeSlot ? <div className="play-comm-shell__compose">{composeSlot}</div> : null}
-        {core40Slot ? <aside className="play-comm-shell__core40">{core40Slot}</aside> : null}
-      </div>
-
-      {helpMeSayMoreSlot ? (
-        <div className="play-comm-shell__help-me-say-more" data-testid="help_me_say_more">
-          {helpMeSayMoreSlot}
-        </div>
+      {quietModeControl ? (
+        <div className="play-comm-shell__header">{quietModeControl}</div>
       ) : null}
 
-      {!hideTrays ? (
-        <>
-          <nav
-            className="play-comm-shell__repair"
-            aria-label="Repair"
-            data-testid="repair-ribbon"
-          >
-            {REPAIR_ACTIONS.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                className="play-comm-shell__repair-btn"
-                onClick={() => onRepairAction?.(action.id)}
-              >
-                {action.copy}
-              </button>
-            ))}
-          </nav>
+      <div className="play-comm-shell__main">{children}</div>
 
-          <FastSupportTray onSelect={(item) => onFastSupportAction?.(item.id)} />
-        </>
+      <div className="play-comm-shell__chrome-dock" data-testid="play-comm-chrome-dock">
+        {composeSlot ? <div className="play-comm-shell__compose">{composeSlot}</div> : null}
+        {helpMeSayMoreSlot ? (
+          <div className="play-comm-shell__help-me-say-more">{helpMeSayMoreSlot}</div>
+        ) : null}
+        {!hideTrays ? <FastSupportTray onSelect={(item) => onFastSupportAction?.(item.id)} /> : null}
+      </div>
+
+      {liveMessage ? (
+        <p className="play-comm-shell__live" aria-live="polite" data-testid="play-comm-ack">
+          {liveMessage}
+        </p>
       ) : null}
 
       {supportTakeover ? (

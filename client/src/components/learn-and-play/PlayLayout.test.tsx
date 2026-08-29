@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { Router } from "wouter";
 import { PlayLayout } from "./PlayLayout";
 
@@ -23,7 +23,11 @@ vi.mock("@/hooks/use-auth", () => ({
 }));
 
 vi.mock("@/hooks/use-adaptive-state", () => ({
-  useAdaptiveUiContract: () => ({ data: undefined }),
+  useAdaptiveUiContract: () => ({ data: null }),
+}));
+
+vi.mock("@/lib/voiceTts", () => ({
+  speakBrowserText: vi.fn().mockResolvedValue(undefined),
 }));
 
 describe("PlayLayout compose slots", () => {
@@ -33,7 +37,7 @@ describe("PlayLayout compose slots", () => {
     sessionStorage.clear();
   });
 
-  it("with LAP UI enabled and an active child, composer and Core 40 appear in the Play shell", async () => {
+  it("with LAP UI enabled and an active child, Fast Support appears and composer starts closed", async () => {
     render(
       <Router>
         <PlayLayout>
@@ -44,9 +48,10 @@ describe("PlayLayout compose slots", () => {
 
     expect(screen.getByText("galaxy")).toBeInTheDocument();
     await waitFor(() => {
-      expect(screen.getByTestId("communication-composer")).toBeInTheDocument();
+      expect(screen.getByTestId("fast-support-tray")).toBeInTheDocument();
     });
-    expect(screen.getByTestId("core40-drawer")).toBeInTheDocument();
+    expect(screen.queryByTestId("communication-composer")).toBeNull();
+    expect(screen.queryByTestId("core40-drawer")).toBeNull();
   });
 
   it("with LAP disabled, children render without compose slots", () => {
@@ -62,5 +67,45 @@ describe("PlayLayout compose slots", () => {
     expect(screen.getByText("galaxy-only")).toBeInTheDocument();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
     expect(screen.queryByTestId("core40-drawer")).toBeNull();
+  });
+
+  it("the compose toggle hides and restores the composer", async () => {
+    render(
+      <Router>
+        <PlayLayout>
+          <div>galaxy</div>
+        </PlayLayout>
+      </Router>,
+    );
+
+    const toggle = await screen.findByTestId("play-comm-compose-toggle");
+    expect(toggle).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("communication-composer")).toBeNull();
+
+    fireEvent.click(toggle);
+    await screen.findByTestId("communication-composer");
+    expect(toggle).toHaveAttribute("aria-pressed", "true");
+  });
+
+  it("Fast Support Break acknowledges instead of no-op", async () => {
+    render(
+      <Router>
+        <PlayLayout>
+          <div>galaxy</div>
+        </PlayLayout>
+      </Router>,
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId("fast-support-tray")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("play-comm-compose-toggle"));
+    await waitFor(() => {
+      expect(screen.getByTestId("communication-composer")).toBeInTheDocument();
+    });
+    fireEvent.click(within(screen.getByTestId("fast-support-tray")).getByRole("button", { name: /^break$/i }));
+    await waitFor(() => {
+      expect(screen.getByTestId("play-comm-ack")).toHaveTextContent("Break");
+    });
   });
 });

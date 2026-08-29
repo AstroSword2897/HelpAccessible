@@ -3,6 +3,12 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { QuietModeToggle } from "./QuietModeToggle";
 
 describe("QuietModeToggle", () => {
+  it("readOnly shows a calm mode indicator instead of a toggle", () => {
+    render(<QuietModeToggle active readOnly onToggle={vi.fn()} />);
+    expect(screen.getByTestId("quiet-mode-indicator")).toHaveTextContent("Calm mode");
+    expect(screen.queryByTestId("quiet-mode-toggle")).toBeNull();
+  });
+
   it("reports pressed state and fires onToggle", () => {
     const onToggle = vi.fn();
     const { rerender } = render(<QuietModeToggle active={false} onToggle={onToggle} />);

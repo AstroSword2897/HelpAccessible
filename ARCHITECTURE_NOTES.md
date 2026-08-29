@@ -1,6 +1,6 @@
 # Architecture notes (inventory snapshot)
 
-Personal system-map snapshot as of 18 Aug 2026. This is **not** a replacement for [`ARCHITECTURE.md`](ARCHITECTURE.md) (the module contract registry) or [`README.md`](README.md). It records what a walk of the repo actually showed: what runs, what each top-level folder *does*, and how a change in one place hits the rest of the codebase.
+Personal system-map snapshot as of **23 Aug 2026**. This is **not** a replacement for [`ARCHITECTURE.md`](ARCHITECTURE.md) (the module contract registry) or [`README.md`](README.md). It records what a walk of the repo actually showed: what runs, what each top-level folder *does*, and how a change in one place hits the rest of the codebase.
 
 ---
 
@@ -10,13 +10,15 @@ AuXel (repo name HelpAccessible) is a **single Node process** serving a **React 
 
 The child tablet is the primary **event producer**. Talk renders AAC packs from `shared/communicationBoards/` as native tile grids. A tap speaks (browser Web Speech or proxied Coqui if enrolled) and POSTs a `tablet_events` row (`communication_tap` with `boardId`/`tileId`/`text`/`kind`). Mental Health *safety* tiles do not trust the client’s label: the server resolves tile kind from the registry and can fire `POST /api/crisis/child-signal`. Learn and Play on the tablet are *not* the same as the Learn & Play skill-tree product: tablet Learn/Play are assessment-driven prompts/games that emit `tablet_events` and adaptive events. The Learn & Play galaxy (`/play/*`, `/dashboard/learn-and-play`) is a second product surface that was mock-backed; in production it is **off** unless `ENABLE_LEARN_AND_PLAY=1`.
 
+**Play-comm (My World = Playtime)** is an additive layer under those same flags: Quiet Palette shell, Core 40 + typed composer with IndexedDB drafts (`auxel_play_comm_v1`), Fast Support tray, Neutral Stop options, and client Quiet Mode. It must **not** call `storage.createBehaviorEvent`, must **not** emit `SENSORY_OVERLOAD_DETECTED` from Quiet Mode, and Stop must **not** auto-navigate to `/support`. New Fast Support ids POST to `/api/play-comm/events/functional-support` (Postgres). `POST /api/learn-and-play/functional-support-events` is 410. Spec “routes” are overlays on existing tablet/play UI — not a parallel Wouter tree.
+
 Caregivers log **ABC** (`behavior_events`: antecedent, behavior, consequence, severity). Those rows, plus tablet events, feed a **deterministic TypeScript pipeline** in `shared/behavior/engine/` (window → match ~10 pattern IDs → score → infer → recommend → adverse check). No LLM ranks interventions. Recommendations appear on Overview; applying them appends `care_plan_items` and an `outcome_snapshots` row via `behaviorAuditService`. Completing an intervention writes `intervention_completions`. A parallel **adaptive** track (`shared/adaptive/` + `server/adaptiveEngine.ts`) event-sources a per-child UI contract (pace, choice count, landscape). Applying a landscape **must** go through instructional-safety `evaluate` then `commit`; `commit` is the only production writer of `instructional_decisions`. Crisis evaluation (`server/crisisEngine.ts`) is a third parallel path: pattern thresholds, recommendation neglect, caregiver SOS, child safety signal, with Mailgun email retries in-process.
 
 Skill assessment (`/assessment`) scores six ABA domains into a support tier and complexity that **drive tablet UI and adaptive baseline**. Optional OpenAI `aiSummary` is stored on the assessment and rendered in Visit Packet — high-sensitivity derived text, not a diagnosis. Pronunciation overlays (normalize → Postgres exceptions → G2P) sit on the speak path. Mail (Mailgun/SMTP/Resend) is used for password reset OTP and crisis alerts.
 
 Data lives in Postgres via Drizzle (`shared/schema.ts`, ~40 tables) or `MemoryStorage` when `DATABASE_URL` is unset (banned in production). Optional Redis: sessions, API/auth rate limits, behavior-pipeline cache, outbox relay to Streams. Optional `voice-service` for cloned TTS. Optional `mlplatform` consumer is **not** in the request path. The production-readiness bar is still **private-beta**: FERPA/COPPA legal review unrecorded, retention dry-run only, backups untested.
 
-**Blast radius of the monolith:** a change to `shared/schema.ts` or `shared/routes.ts` rebuilds the API contract, client types, contract JSON, and often a migration. A change to `assertOwnsChild` or session cookies hits every child-scoped route. A change to `commit.ts` or the instructional CI greps is a safety-gate change. A change to the AAC registry changes both what the child sees *and* what the server will accept as a tap.
+**Blast radius of the monolith:** a change to `shared/schema.ts` or `shared/routes.ts` rebuilds the API contract, client types, contract JSON, and often a migration. A change to `assertOwnsChild` or session cookies hits every child-scoped route. A change to `commit.ts` or the instructional CI greps is a safety-gate change. A change to the AAC registry changes both what the child sees *and* what the server will accept as a tap. A change to `shared/learn-and-play/play-comm/bannedFields.ts` (or its CI scripts) is a safety contract for play-comm event shapes.
 
 ---
 
@@ -26,11 +28,11 @@ Data lives in Postgres via Drizzle (`shared/schema.ts`, ~40 tables) or `MemorySt
 
 This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It is **not** a separate production process: in development Express mounts Vite middleware (`server/vite.ts`); in production the built files land in `dist/public` and Express serves them (`server/static.ts`). Aliases `@` → `client/src` and `@shared` → `shared` mean the browser **imports the same domain modules the server uses** (board registry, adaptive UI contract, learn-and-play scoring, password policy). That is why a Zod tweak in `shared/routes.ts` typechecks the dashboard fetchers.
 
-**Child path.** `pages/child/ChildTablet.tsx` is the largest product surface: Talk (`TalkModePanel` + board tile grid), Learn (`LearnModePanel`, including the instructional learn-ladder UI), Play (`PlayModePanel` galaxy from *assessment* scores, not mock CCF snapshots). Hooks (`use-tablet-events`, `use-child-profile`, `use-adaptive-state`, `use-instructional-safety`) queue events in `localStorage` and flush to `/api/tablet/events`. If the client emits a tap the registry would reject, the server 400s — the client cannot invent a safety tile.
+**Child path.** `pages/child/ChildTablet.tsx` is the largest product surface: Talk (`TalkModePanel` + board tile grid), Learn (`LearnModePanel`, including the instructional learn-ladder UI), Play (`PlayModePanel` galaxy from *assessment* scores, not mock CCF snapshots). Hooks (`use-tablet-events`, `use-child-profile`, `use-adaptive-state`, `use-instructional-safety`) queue events in `localStorage` and flush to `/api/tablet/events`. If the client emits a tap the registry would reject, the server 400s — the client cannot invent a safety tile. When `VITE_ENABLE_LEARN_AND_PLAY` is on, header Break/Stop and the Play-mode strip share play-comm Fast Support (`dispatchFastSupport`); Stop opens `NeutralStopOptions` only. `/play/*` uses `PlayLayout` → `PlayCommShell` (composer, Core 40, Quiet Mode toggle, Fast Support tray).
 
 **Caregiver path.** `pages/dashboard/*`: Overview (recs, KPIs, crisis banner, instructional review-queue card), Configuration (profile, boards, voice enroll, TTS, instructional coupling disclosure), ABC Log, session Logs, Voice Analytics, Adaptive Explainability (“why this changed”), Visit Packet, Diagnose (visit prep, not a diagnosis), Account (children, therapist invite), plus Learn & Play pages that are **feature-gated** (`isLearnAndPlayUiEnabled`). `DashboardLayout` hides the Learn & Play nav in production builds unless `VITE_ENABLE_LEARN_AND_PLAY` is set.
 
-**Impact on the rest of the repo.** Client bugs that skip `assertOwnsChild` are still blocked server-side *if* the route uses it — but client-only consent (Learn & Play AI toggle in `localStorage`) is **not** a legal control. Tablet event shape is defined in `shared/schema` + `validateTabletEventPayload`; changing a tile in `shared/communicationBoards/` without updating the tablet will either 400 ingest or speak the wrong phrase. Adaptive *display* (choice count, Talk availability) is derived from the server UI contract; the client must not hide Talk locally. Learn & Play pages used to import `mockSnapshotsForChild`; that is now forbidden outside fixtures, so UI that still assumes a full skill tree will show empty L1 defaults when enabled.
+**Impact on the rest of the repo.** Client bugs that skip `assertOwnsChild` are still blocked server-side *if* the route uses it — but client-only consent (Learn & Play AI toggle in `localStorage`) is **not** a legal control. Tablet event shape is defined in `shared/schema` + `validateTabletEventPayload`; changing a tile in `shared/communicationBoards/` without updating the tablet will either 400 ingest or speak the wrong phrase. Adaptive *display* (choice count, Talk availability) is derived from the server UI contract; the client must not hide Talk locally. Learn & Play pages used to import `mockSnapshotsForChild`; that is now forbidden outside fixtures, so UI that still assumes a full skill tree will show empty L1 defaults when enabled. Play-comm Quiet Mode must merge with the adaptive UI contract at **maximum restrictiveness** and must never unmute what adaptive already muted.
 
 ### `server/` (~21k lines) — the trust boundary, the only process that writes
 
@@ -46,7 +48,7 @@ This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It
 - Behavior events, recommendations, care-plan apply, intervention complete, outcomes
 - Assessment (+ optional LLM summary)
 - Mail
-- Learn & Play (404 `FEATURE_DISABLED` when flag off)
+- Learn & Play (404 `FEATURE_DISABLED` when flag off; `POST /functional-support-events` is 410 — play-comm Postgres owns writes)
 - Instructional decisions / review queue
 - Phase-4: therapist invite/link + crisis SOS / child-signal / health
 
@@ -61,16 +63,16 @@ This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It
 This folder is imported by **client and server**. It is the reason the monolith stays one package.
 
 - **`schema.ts`**: Drizzle tables and Zod insert schemas — users, sessions, hashed reset tokens/OTPs, `child_profiles` (JSON communication board + `instructional_support`), `tablet_events`, `behavior_events`, care plan, completions, outcomes, crisis_*, adaptive_*, instructional_decisions / review_queue, voice_* events, pronunciation_overrides, outbox, mail, therapist invites/links, learner_profile, skill_*, retention policy rows. A column change here is a TypeScript change **and** usually a `migrations/*.sql` file.
-- **`routes.ts`**: the HTTP contract — method, path, Zod input/output for every API the client is supposed to call. `scripts/generate-contracts.ts` emits `contracts/http/*.json`. Drift CI fails if code and JSON disagree.
+- **`routes.ts`**: the HTTP contract — method, path, Zod input/output for every API the client is supposed to call. `scripts/generate-contracts.ts` emits the **enumerated** files listed in [`docs/SERVICE_CONTRACTS.md`](docs/SERVICE_CONTRACTS.md), not every `api.*` route.
 - **`communicationBoards/`**: catalog, phrases, layouts, tap validator. Client render and server ingest **must** agree; crisis child-signal kinds are resolved here, not from the POST body.
 - **`behavior/`**: pattern taxonomy, matchers, scoring, inference engine, intervention rules/catalog, care-plan patch, journey (function hypothesis is never `confirmed: true`), analytics. `server/behaviorPhase3.ts` is a thin adapter. Golden tests live here so ranking cannot silently change.
 - **`adaptive/`**: event envelopes, reducer, policies, landscapes, UI contract (`communicate` always available). Policies must not read `interactionTolerance` (CI grep).
 - **`instructional-safety/`**: candidates, `evaluate` (always `applied: false`), `commit` (only writer of applied decisions), strategy registry (all `draft` until dual reviewers), banned explanation strings, ML target denylist, learn ladder. Adaptive and behavior recs are supposed to pass through this gate, not filter themselves a second time.
-- **`learn-and-play/`**: taxonomy, rubric, scoring indices (LPI/SDI/DCS/GR), quest/activity definitions, fixtures. Fixtures (`mockSnapshotsForChild`) are **test-only**; app code importing them fails `check:lap-mock-imports`.
+- **`learn-and-play/`**: taxonomy, rubric, scoring indices (LPI/SDI/DCS/GR), quest/activity definitions, fixtures. Fixtures (`mockSnapshotsForChild`) are **test-only**; app code importing them fails `check:lap-mock-imports`. Subpackage **`play-comm/`**: Quiet Mode engine, Core 40 catalog/ranking, functional-support contexts/plans, `help_me_say_more`, repair actions, event schemas, and **banned scoring-field** guards (CI: `ci-no-play-comm-banned-fields.sh`). Play-comm must stay additive relative to `shared/behavior/**`.
 - **`events/`**: outbox envelope schemas and stream keys consumed conceptually by mlplatform.
 - **`passwordPolicy.ts`**, **`pronunciation/`**, **`sessionLogs/payload.ts`**, **`authSchema.ts`** (reserved auth-schema dual-write columns).
 
-**Impact.** This is the blast radius. Rename a pattern ID → matchers, catalog, Overview copy, evidence map, engine inventory, CI. Add a landscape → instructional allowlist, Talk invariant tests, tablet UI. Relax `evaluate` → every auto-apply. Because the client imports shared, a server-only secret must never land here.
+**Impact.** This is the blast radius. Rename a pattern ID → matchers, catalog, Overview copy, evidence map, engine inventory, CI. Add a landscape → instructional allowlist, Talk invariant tests, tablet UI. Relax `evaluate` → every auto-apply. Because the client imports shared, a server-only secret must never land here. Changing play-comm banned fields or Quiet Mode allowlists is a child-safety contract, not a cosmetic rename.
 
 ### `voice-service/` (~1.3k Python) — optional GPU/CPU sidecar; Node stays the policy layer
 
@@ -98,9 +100,7 @@ Lexical `001`–`046` (indexes, OTPs, voice events, mail, care plan, tablet/beha
 
 ### `contracts/` (~1.5k JSON) — generated freeze of HTTP and events
 
-`contracts/http/` and `contracts/events/` plus `contracts.drift.test.ts`. Source of truth is still Zod in `shared/routes.ts` / event schemas; JSON is the artifact CI diffs.
-
-**Impact.** Change a response field → regenerate (`npm run contracts:generate`) or PR CI (`contracts:check`) fails. External consumers (future auth-service, mlplatform) are supposed to bind to these files, not scrape Express. Stale contracts are how a “small” handler change becomes a silent breaking change.
+`contracts/http/` and `contracts/events/` plus `contracts.drift.test.ts`. Runtime source of truth is Zod in `shared/`. JSON freeze is **only** the artifacts enumerated in [`docs/SERVICE_CONTRACTS.md`](docs/SERVICE_CONTRACTS.md) / `scripts/generate-contracts.ts`. Changing an unlisted `api.*` schema does **not** fail `contracts:check`.
 
 ### `deploy/` (~825 lines) — local observability shape, not a cloud account
 
@@ -114,11 +114,22 @@ Caddyfile + local TLS material, OTEL collector, Prometheus scrape/rules, Grafana
 
 **Impact.** If a safety script is not in `.github/workflows/ci.yml`, it can be skipped on PRs (instructional-all is now a job; GitHub “required check” is still a branch-protection click). `retention-dry-run.ts` is why deletion is not production-ready. Changing `script/build.ts` allowlists can drop a runtime dependency from the bundle and crash boot.
 
-### `auth-service/` — contract for a service that does not exist yet
+### `auth-service/` — verify-only runtime + OpenAPI freeze
 
-OpenAPI 3 for login/logout/session verify, password reset, therapist invites. Spectral lint + baseline diff in npm scripts. ADR-002 dual-write is the migration path **inside the monolith**; this folder does not receive traffic.
+OpenAPI 3 for login/logout/session verify, password reset, therapist invites. Spectral lint + baseline diff in npm scripts. Runtime (Phase 1) implements `GET /health`, `GET /ready`, and `POST /v1/session/verify` only. The monolith remains session write owner. Session verification in the Node process is feature-flagged (`AUTH_VERIFY_VIA_SERVICE`, default off). ADR-002 dual-write stays inside the monolith; ADR-003 authorizes SELECT-only reads of `auth.users` / `auth.sessions` by `auxel_auth_svc`.
 
-**Impact.** Implementing a real auth service without updating every `auxel_session` cookie consumer (`server/sessionStore.ts`, all `requireAuth` routes, client `credentials: include`) would lock everyone out. Isolation script `ci-auth-no-lap-import.sh` exists so the future service cannot import Learn & Play.
+**Impact.** Enabling `AUTH_VERIFY_VIA_SERVICE` without a healthy auth-service yields **503** on `requireAuth` routes (not mass 401). Cookie remains `auxel_session`. Isolation script `ci-auth-no-lap-import.sh` exists so the service cannot import Learn & Play.
+
+### Rollout gates (verify via service)
+
+Enable in development/staging first. Production only after ADR-002 consistency checker reports zero divergence for 48h. Rollback: set `AUTH_VERIFY_VIA_SERVICE=false`. Keep the flag through a 7-day soak; local-read removal is a separate follow-up.
+
+| Gate | Threshold | Rollback |
+|------|-----------|----------|
+| Verify upstream error rate | < 0.1% over 1h | Disable flag |
+| p99 verify latency | < 50ms added vs staging baseline | Disable flag |
+| Contract validation failures | 0 in 24h | Disable flag + fix client/service |
+| Dual-write consistency | `npm run check:auth-dual-write-consistency` zero divergence 48h | Do not enable prod |
 
 ### `test/` (~666 lines here; most tests are colocated)
 
@@ -252,10 +263,10 @@ Test-only `app.listen(0)` omitted.
 | **Node monolith** | **Dev:** `npm run dev` → `tsx --import ./server/instrumentation.ts --env-file=.env server/index.ts`. **Prod:** `npm start` → `node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs`. **Docker:** `CMD node --import ./dist/instrumentation.cjs dist/index.cjs`. | API + SPA + crons. Listen: `server/index.ts`. |
 | **React SPA** | Not a separate process. Dev: Vite via `server/vite.ts`. Prod: `dist/public` via `server/static.ts`. Entry: `client/src/main.tsx`. | Tablet + dashboard. |
 | **Voice worker** | `./scripts/start-voice-service.sh` or `uvicorn main:app --host 127.0.0.1 --port 8080`. Compose profile `voice`. | Coqui XTTS. |
-| **ML consumer** | Manual `python -m mlplatform.etl.event_consumer`. | Streams → `events_raw`. Not in default compose. |
+| **Auth service** | `cd auth-service && npm run dev` (default `127.0.0.1:4001`). | Verify-only: `/health`, `/ready`, `POST /v1/session/verify`. |
 | **Compose sidecars** | `docker compose up -d` redis/caddy/otel/prometheus/grafana/alertmanager/tempo/loki. | Infra. |
 
-**Not running:** `auth-service/` (OpenAPI only). **Build-only:** `script/build.ts`.
+**Optional:** `auth-service/` (verify-only; traffic only when `AUTH_VERIFY_VIA_SERVICE=true`). **Build-only:** `script/build.ts`.
 
 ---
 
@@ -296,6 +307,13 @@ Child tablet tap
   → optional crisis child-signal
   → optional adaptiveEngine → instructional commit → instructional_decisions
   → behavior pipeline on read (Overview recs)
+
+Play-comm Fast Support / Stop (L&P UI on)
+  → dispatchFastSupport
+  → mapped → onLearnerSupport / adaptive BREAK|STOP
+  → new ids → POST /api/play-comm/events/functional-support (not behavior_events)
+  → Stop → resting + NeutralStopOptions (never auto /support)
+  → Quiet Mode → client CSS overlay only (never SENSORY_OVERLOAD_DETECTED)
 
 ABC log
   → behavior_events + outbox

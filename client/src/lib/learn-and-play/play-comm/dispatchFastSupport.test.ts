@@ -36,10 +36,27 @@ describe("dispatchFastSupport", () => {
     });
     expect(kind).toBe("functional_support");
     expect(onLearnerSupport).not.toHaveBeenCalled();
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/play-comm/events/functional-support");
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body.eventType).toBe("functional_support_requested");
     expect(body.responseId).toBe("quiet");
+    expect(body.contextId).toBeUndefined();
     expect(objectHasBannedPlayCommField(body)).toBeNull();
+    vi.unstubAllGlobals();
+  });
+
+  it("includes contextId on Fast Support POSTs when provided", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, status: 201 });
+    vi.stubGlobal("fetch", fetchMock);
+    const quiet = DEFAULT_FAST_SUPPORT_TRAY.find((i) => i.id === "quiet")!;
+    await dispatchFastSupport({
+      item: quiet,
+      childId: "1",
+      sessionId: "s",
+      contextId: "transition",
+    });
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
+    expect(body.contextId).toBe("transition");
     vi.unstubAllGlobals();
   });
 });

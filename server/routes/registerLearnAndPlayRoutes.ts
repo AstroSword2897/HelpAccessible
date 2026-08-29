@@ -23,7 +23,6 @@ import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
-import { functionalSupportEventSchema } from "@shared/learn-and-play/play-comm";
 import type { Request, Response } from "express";
 
 /**
@@ -48,9 +47,6 @@ export interface MismatchOverrideAudit {
 }
 
 const mismatchOverrides: MismatchOverrideAudit[] = [];
-
-/** In-memory functional_support_events only — never written to behavior_events. */
-const functionalSupportEvents: unknown[] = [];
 
 const domainIdSchema = z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]]);
 const subdomainIdSchema = z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]]);
@@ -232,25 +228,12 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     }
   });
 
-  app.post("/api/learn-and-play/functional-support-events", async (req, res) => {
+  app.post("/api/learn-and-play/functional-support-events", (req, res) => {
     if (!requireAuth(req, res)) return;
-    const parsed = functionalSupportEventSchema.safeParse(req.body);
-    if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid event" });
-    }
-    const childId = Number(parsed.data.childId);
-    if (!Number.isInteger(childId) || childId <= 0) {
-      return res.status(400).json({ message: "Invalid childId" });
-    }
-    try {
-      const childProfile = await storage.getChildProfile(childId);
-      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-      if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
-      functionalSupportEvents.push(parsed.data);
-      res.status(201).json({ accepted: 1, eventType: parsed.data.eventType });
-    } catch {
-      res.status(500).json({ message: "Internal Server Error" });
-    }
+    res.status(410).json({
+      code: "GONE",
+      message: "Use POST /api/play-comm/events/functional-support",
+    });
   });
 
   app.post("/api/learn-and-play/trials", async (req, res) => {
@@ -364,5 +347,4 @@ export function __resetLearnAndPlayMemoryForTests() {
   trialById.clear();
   trialsByChild.clear();
   mismatchOverrides.length = 0;
-  functionalSupportEvents.length = 0;
 }

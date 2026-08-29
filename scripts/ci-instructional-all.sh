@@ -27,6 +27,8 @@ bash "$ROOT/scripts/ci-ml-target-labels.sh"
 bash "$ROOT/scripts/ci-no-adaptation-events-name.sh"
 bash "$ROOT/scripts/ci-instructional-strategies.sh"
 bash "$ROOT/scripts/ci-no-interaction-tolerance-policies.sh"
+bash "$ROOT/scripts/ci-no-play-comm-banned-fields.sh"
+bash "$ROOT/scripts/ci-alertmanager-receiver.sh"
 npx tsx "$ROOT/scripts/generate-engine-behavior-inventory.ts"
 git diff --exit-code -- docs/engine-behavior-inventory.md
 

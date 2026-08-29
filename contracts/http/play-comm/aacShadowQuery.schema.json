@@ -1,0 +1,23 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommAacShadowQuery",
+  "definitions": {
+    "PlayCommAacShadowQuery": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "context": {
+          "type": "string",
+          "maxLength": 500
+        }
+      },
+      "required": [
+        "childId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

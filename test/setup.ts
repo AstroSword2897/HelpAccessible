@@ -123,7 +123,63 @@ const adaptiveHandlers = [
   }),
 ];
 
-export const server = setupServer(...authHandlers, ...childProfileHandlers, ...adaptiveHandlers);
+export const server = setupServer(
+  ...authHandlers,
+  ...childProfileHandlers,
+  ...adaptiveHandlers,
+  http.get("/api/play-comm/support-plans/:childId", () =>
+    HttpResponse.json({ childId: 1, plans: [] }, { status: 200 }),
+  ),
+  http.post("/api/play-comm/events/repair", () =>
+    HttpResponse.json({ id: "1", accepted: 1, eventType: "repair_action_used" }, { status: 201 }),
+  ),
+  http.get("/api/play-comm/events/functional-support", () =>
+    HttpResponse.json({ childId: 1, events: [] }, { status: 200 }),
+  ),
+  http.post("/api/play-comm/events/functional-support", () =>
+    HttpResponse.json({ id: "1", accepted: 1, eventType: "functional_support_requested" }, { status: 201 }),
+  ),
+  http.post("/api/play-comm/events/partner-response", () =>
+    HttpResponse.json({ id: "1", accepted: 1, eventType: "partner_response_recorded" }, { status: 201 }),
+  ),
+  http.post("/api/play-comm/messages/draft", async ({ request }) => {
+    const body = (await request.json()) as { id?: string; segments?: unknown[] };
+    const id = typeof body.id === "string" && body.id ? body.id : "draft-1";
+    return HttpResponse.json(
+      {
+        id,
+        childId: "1",
+        sessionId: "s",
+        deviceId: "web",
+        segments: body.segments ?? [],
+        childConfirmed: true,
+        outputMode: "both",
+        createdAt: "2026-08-27T00:00:00.000Z",
+        status: "draft",
+      },
+      { status: body.id ? 200 : 201 },
+    );
+  }),
+  http.post("/api/play-comm/messages/:id/send", ({ params }) =>
+    HttpResponse.json(
+      {
+        id: String(params.id),
+        childId: "1",
+        sessionId: "s",
+        deviceId: "web",
+        segments: [],
+        childConfirmed: true,
+        outputMode: "both",
+        createdAt: "2026-08-27T00:00:00.000Z",
+        status: "sent",
+      },
+      { status: 200 },
+    ),
+  ),
+  http.post("/api/learn-and-play/functional-support-events", () =>
+    HttpResponse.json({ code: "GONE" }, { status: 410 }),
+  ),
+);
 
 beforeAll(() => server.listen({ onUnhandledRequest: "error" }));
 afterEach(() => server.resetHandlers());

@@ -18,6 +18,7 @@ describe("postFunctionalSupportEvent", () => {
     };
     await postFunctionalSupportEvent(event);
 
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/play-comm/events/functional-support");
     const body = JSON.parse(fetchMock.mock.calls[0][1].body as string);
     expect(body).toMatchObject(event);
     expect(objectHasBannedPlayCommField(body)).toBeNull();

@@ -1,8 +1,17 @@
-name: CI deep (main + nightly)
+name: CI deep (PR + main + nightly)
 
 # Deep suite: system tests, auth dual-write DB integration, consistency sample.
-# Not required on PRs — keeps the fast invariant suite under the feedback budget.
+# Runs on every PR so the closed-loop behavior and dual-write write-set are gated
+# before merge, not discovered after. Both jobs provision Postgres and apply the
+# full migration set, so expect several minutes per run.
+#
+# No `paths:` filter on pull_request: a path-filtered required check reports
+# "expected" forever on PRs it skips, which blocks merge instead of gating it.
+#
+# Marking these jobs required is a branch-protection setting on main; adding the
+# trigger here does not make them blocking on its own.
 on:
+  pull_request:
   push:
     branches: [main, master]
   schedule:
@@ -51,6 +60,9 @@ jobs:
         run: |
           set -euo pipefail
           for f in migrations/*.sql; do
+            case "$f" in
+              *_down.sql) echo "Skipping rollback $f"; continue ;;
+            esac
             echo "Applying $f"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
           done
@@ -94,6 +106,9 @@ jobs:
         run: |
           set -euo pipefail
           for f in migrations/*.sql; do
+            case "$f" in
+              *_down.sql) echo "Skipping rollback $f"; continue ;;
+            esac
             echo "Applying $f"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
           done

@@ -9,6 +9,7 @@ PATTERN='engagementScore|complianceFlag|behaviorSeverity|avoidanceDetected|cogni
 ALLOWLIST=(
   "shared/learn-and-play/play-comm/bannedFields.ts"
   "shared/learn-and-play/play-comm/bannedFields.test.ts"
+  "server/routes/registerPlayCommRoutes.test.ts"
 )
 
 # Collect matches under play-comm + server play-comm storage when present.

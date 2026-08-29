@@ -112,39 +112,7 @@ describe("POST /api/learn-and-play/functional-support-events", () => {
     });
   });
 
-  it("rejects banned scoring fields", async () => {
-    const mem = storage as MemoryStorage;
-    const caregiver = await mem.createUser({
-      email: `c-${Date.now()}@example.com`,
-      passwordHash: "x",
-      name: "Caregiver",
-      role: "caregiver",
-    } as Parameters<MemoryStorage["createUser"]>[0]);
-    const child = await mem.createChildProfile({
-      userId: caregiver.id,
-      name: "Kid",
-      avatar: "a.png",
-      theme: "calm",
-      complexityLevel: 1,
-      interfaceType: "hybrid",
-    });
-
-    await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request("POST", "/api/learn-and-play/functional-support-events", {
-        eventType: "functional_support_requested",
-        childId: String(child.id),
-        sessionId: "s",
-        responseId: "quiet",
-        modality: "direct_touch",
-        initiatedBy: "child",
-        timestamp: new Date().toISOString(),
-        engagementScore: 9,
-      });
-      expect(res.status).toBe(400);
-    });
-  });
-
-  it("accepts a valid event without writing behavior scoring fields", async () => {
+  it("returns 410 Gone and does not write play-comm events", async () => {
     const mem = storage as MemoryStorage;
     const caregiver = await mem.createUser({
       email: `c-${Date.now()}@example.com`,
@@ -174,8 +142,10 @@ describe("POST /api/learn-and-play/functional-support-events", () => {
 
     await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
       const res = await request("POST", "/api/learn-and-play/functional-support-events", body);
-      expect(res.status).toBe(201);
-      expect(res.json).toMatchObject({ accepted: 1, eventType: "functional_support_requested" });
+      expect(res.status).toBe(410);
+      expect(res.json).toMatchObject({ code: "GONE" });
+      expect(String(res.json.message)).toContain("/api/play-comm/events/functional-support");
+      expect(await storage.listFunctionalSupportEvents(child.id)).toEqual([]);
     });
   });
 });

@@ -9,6 +9,10 @@ export type { Core40Symbol } from "./catalog";
 
 export {
   AAC_SHADOW_MAX_SLOTS,
+  AAC_SHADOW_W_RECENCY,
+  AAC_SHADOW_W_CORE,
+  recencyInContext,
+  corePriorityWeight,
   rankAacShadowSlots,
 } from "./ranking";
 export type { AacShadowRankingRule, RankAacShadowInput, SymbolRecencyEntry } from "./ranking";

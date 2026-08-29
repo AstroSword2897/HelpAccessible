@@ -1,0 +1,76 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommListFunctionalSupportEventsResponse",
+  "definitions": {
+    "PlayCommListFunctionalSupportEventsResponse": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "events": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1
+              },
+              "childId": {
+                "type": "integer",
+                "exclusiveMinimum": 0
+              },
+              "sessionId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "contextId": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "responseId": {
+                "type": "string",
+                "minLength": 1
+              },
+              "modality": {
+                "type": "string",
+                "minLength": 1
+              },
+              "initiatedBy": {
+                "type": "string",
+                "enum": [
+                  "child",
+                  "partner_assisted"
+                ]
+              },
+              "occurredAt": {
+                "type": "string",
+                "minLength": 1
+              }
+            },
+            "required": [
+              "id",
+              "childId",
+              "sessionId",
+              "contextId",
+              "responseId",
+              "modality",
+              "initiatedBy",
+              "occurredAt"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "childId",
+        "events"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

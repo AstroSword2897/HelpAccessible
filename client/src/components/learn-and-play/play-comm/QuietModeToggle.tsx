@@ -2,12 +2,31 @@ export interface QuietModeToggleProps {
   active: boolean;
   disabled?: boolean;
   onToggle: () => void;
+  /** When true, calm mode is fixed on — render a status label instead of a toggle. */
+  readOnly?: boolean;
 }
 
 /**
- * Quiet Mode toggle — client overlay only. Does not emit adaptive events.
+ * Quiet Mode control — client overlay only. Does not emit adaptive events.
+ * On LAP surfaces calm mode is read-only (always on).
  */
-export function QuietModeToggle({ active, disabled = false, onToggle }: QuietModeToggleProps) {
+export function QuietModeToggle({
+  active,
+  disabled = false,
+  onToggle,
+  readOnly = false,
+}: QuietModeToggleProps) {
+  if (readOnly) {
+    return (
+      <span
+        className="play-comm-quiet-indicator"
+        data-testid="quiet-mode-indicator"
+        aria-live="polite"
+      >
+        Calm mode
+      </span>
+    );
+  }
   return (
     <button
       type="button"

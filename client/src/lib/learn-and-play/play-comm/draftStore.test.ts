@@ -122,4 +122,12 @@ describe("draftStore (real IndexedDB)", () => {
     expect(await readFromIndexedDb("draft:3:s3")).toBeUndefined();
     expect(await loadDraft("3", "s3")).toBeNull();
   });
+
+  it("does not leak drafts across children", async () => {
+    await saveDraftNow({ ...emptyDraft("1", "s1"), typedText: "only-child-1" });
+    resetDraftStoreForTests();
+    expect(await loadDraft("2", "s1")).toBeNull();
+    const loaded = await loadDraft("1", "s1");
+    expect(loaded?.typedText).toBe("only-child-1");
+  });
 });

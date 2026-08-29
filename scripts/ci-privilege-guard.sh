@@ -9,11 +9,12 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 MIG="${PRIVILEGE_GUARD_MIG_DIR:-$ROOT/migrations}"
 RESERVED='auth|aac|voice|assessment|personalization|analytics|crisis|mlplatform'
 ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
+ADR003_MARKER='docs/adr/003-auth-service-verify-reader.md'
 FAILED=0
 
 fail() {
   echo "privilege-guard FAIL: $*" >&2
-  echo "  → add ${ADR002_MARKER} citation in that migration (auth dual-write only) or remove the grant." >&2
+  echo "  → add ${ADR002_MARKER} citation (auth dual-write) or ${ADR003_MARKER} citation (auxel_auth_svc SELECT-only) or remove the grant." >&2
   FAILED=1
 }
 
@@ -21,6 +22,11 @@ has_adr002() {
   local file="$1"
   # Fixed-string match — do not treat dots in the ADR path as regex wildcards.
   rg -F -q "$ADR002_MARKER" "$file"
+}
+
+has_adr003() {
+  local file="$1"
+  rg -F -q "$ADR003_MARKER" "$file"
 }
 
 if ! command -v rg >/dev/null 2>&1; then
@@ -59,7 +65,11 @@ check_grant_target() {
     echo "privilege-guard: allowing ADR-002 dual-write $form on auth to '$role' in $file:$line"
     return 0
   fi
-  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or ADR-002 citation for auth)"
+  if [ "$schema" = "auth" ] && [ "$role" = "auxel_auth_svc" ] && has_adr003 "$file"; then
+    echo "privilege-guard: allowing ADR-003 verify-reader $form on auth to '$role' in $file:$line"
+    return 0
+  fi
+  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, ADR-002 dual-write, or ADR-003 auxel_auth_svc)"
 }
 
 # 3a) GRANT … ON SCHEMA <reserved>

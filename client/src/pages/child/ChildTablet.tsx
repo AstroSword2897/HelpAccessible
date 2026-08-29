@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useSearch } from "wouter";
 import { AnimatePresence } from "framer-motion";
-import { Gamepad2, MessageSquare, ArrowLeft, Star } from "lucide-react";
+import { Gamepad2, MessageSquare, ArrowLeft } from "lucide-react";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { usePrompts } from "@/hooks/use-prompts";
@@ -29,8 +29,7 @@ import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
 import { TalkModePanel } from "./tablet/TalkModePanel";
-import { LearnModePanel } from "./tablet/LearnModePanel";
-import { PlayModePanel } from "./tablet/PlayModePanel";
+import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 import {
@@ -60,16 +59,25 @@ import {
 
 function initialTabletModeFromSearch(search: string): TabletMode {
   const mode = new URLSearchParams(search).get("mode");
-  if (mode === "games" || mode === "play") return "games";
-  if (mode === "prompts" || mode === "learn") return "prompts";
+  // Legacy aliases: Learn and Play were separate tabs before they merged.
+  if (mode === "world" || mode === "games" || mode === "play") return "world";
+  if (mode === "prompts" || mode === "learn") return "world";
   if (mode === "communicate" || mode === "talk") return "communicate";
   return "communicate";
 }
 
 function modeQueryForTabletMode(mode: TabletMode): string {
-  if (mode === "games") return "games";
-  if (mode === "prompts") return "learn";
+  if (mode === "world") return "world";
   return "talk";
+}
+
+/**
+ * The shared adaptive contract has no `world` mode (`adaptiveModeSchema` is
+ * `communicate | prompts | games`), so map before emitting MODE_SWITCH_REQUESTED
+ * or tablet events. My World lands on the galaxy, so it reports as `games`.
+ */
+function adaptiveModeForTabletMode(mode: TabletMode): "communicate" | "games" {
+  return mode === "world" ? "games" : "communicate";
 }
 
 function medianMs(values: number[]): number | null {
@@ -168,16 +176,20 @@ export default function ChildTablet() {
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
-  const effectiveVisibleModes = useMemo(() => {
-    const base =
+  /** Simple profiles never saw the Learn tab; they now see My World without lessons. */
+  const showLessons = profile?.interfaceType !== "simple";
+  const effectiveVisibleModes = useMemo<TabletMode[]>(() => {
+    const adaptiveModes =
       uiContract?.visibleModes ??
       (profile?.interfaceType === "simple"
-        ? (["communicate", "games"] as TabletMode[])
-        : (["communicate", "prompts", "games"] as TabletMode[]));
-    if (profile?.interfaceType === "simple") {
-      return base.filter((mode) => mode !== "prompts");
-    }
-    return base;
+        ? (["communicate", "games"] as const)
+        : (["communicate", "prompts", "games"] as const));
+    const modes: TabletMode[] = [];
+    if (adaptiveModes.includes("communicate")) modes.push("communicate");
+    // Learn + Play are one tab: visible when either underlying mode is allowed.
+    const lessonsVisible = adaptiveModes.includes("prompts") && profile?.interfaceType !== "simple";
+    if (lessonsVisible || adaptiveModes.includes("games")) modes.push("world");
+    return modes;
   }, [uiContract?.visibleModes, profile?.interfaceType]);
 
   const lessonPrompts = useMemo(() => {
@@ -225,7 +237,7 @@ export default function ChildTablet() {
       | { eventType: "PROMPT_COMPLETED"; payload: { correct: boolean; responseTimeMs: number } }
       | { eventType: "GAME_STARTED"; payload: {} }
       | { eventType: "GAME_COMPLETED"; payload: { correct: boolean; responseTimeMs?: number } }
-      | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: TabletMode } }
+      | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: "communicate" | "prompts" | "games" } }
       | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
       | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} }
       | { eventType: "BREAK_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
@@ -479,7 +491,7 @@ export default function ChildTablet() {
       }, PENDING_MODE_SWITCH_TTL_MS);
       toast({
         title: "Confirm switch",
-        description: `Tap ${nextMode === "prompts" ? "Learn" : nextMode === "games" ? "Play" : "Talk"} again to switch modes.`,
+        description: `Tap ${nextMode === "world" ? "Playtime" : "Talk"} again to switch modes.`,
         duration: 1800,
       });
       return;
@@ -491,10 +503,11 @@ export default function ChildTablet() {
     setPendingModeSwitch(null);
     setActiveMode(nextMode);
     setLocation(`/child?mode=${modeQueryForTabletMode(nextMode)}`);
-    tabletEvents.enqueue("mode_switch", { mode: nextMode });
+    const adaptiveMode = adaptiveModeForTabletMode(nextMode);
+    tabletEvents.enqueue("mode_switch", { mode: adaptiveMode });
     await emitAdaptiveEvent({
       eventType: "MODE_SWITCH_REQUESTED",
-      payload: { mode: nextMode },
+      payload: { mode: adaptiveMode },
     });
   }
 
@@ -549,7 +562,18 @@ export default function ChildTablet() {
         setLessonStartedAt(null);
       }
     }
-    announce(action === "break_requested" ? "Break" : action === "stop_requested" ? "Stopped" : "Help");
+    const label =
+      action === "break_requested"
+        ? "Break"
+        : action === "stop_requested"
+          ? "Stopped"
+          : action === "more_time_requested"
+            ? "More time"
+            : "Help";
+    announce(label);
+    if (showFeedback) {
+      toast({ title: label, duration: 2200 });
+    }
   }
 
   /**
@@ -563,13 +587,18 @@ export default function ChildTablet() {
     // Only the functional_support_events path needs an identified child; mapped
     // actions still flow through onLearnerSupport, which reports its own state.
     if (!item.learnerSupportAction && childId == null) return;
-    const source = activeMode === "prompts" ? "learn" : activeMode === "games" ? "play" : "talk";
-    await dispatchFastSupport({
+    const source = activeMode === "world" ? "play" : "talk";
+    // Galaxy has no selected FS context; fingerprint context is "".
+    const kind = await dispatchFastSupport({
       item,
       childId: childId == null ? "" : String(childId),
       sessionId: childId == null ? "" : getOrCreateLapSessionId(childId),
       onLearnerSupport: (action) => void onLearnerSupport(action, source),
     });
+    if (kind === "functional_support") {
+      announce(item.label);
+      toast({ title: item.label, duration: 2200 });
+    }
   }
 
   function onNeutralStopChoose(option: NeutralStopOption) {
@@ -758,27 +787,14 @@ export default function ChildTablet() {
               color="bg-primary text-primary-foreground"
             />
           )}
-          {effectiveVisibleModes.includes("prompts") && (
+          {effectiveVisibleModes.includes("world") && (
             <TabButton
-              active={activeMode === "prompts"}
-              onClick={() => void requestModeSwitch("prompts")}
-              icon={<Star className="w-8 h-8" />}
-              label="Learn"
-              color={
-                hasAssessment && allowedActions.has("startPrompts")
-                  ? "bg-accent text-accent-foreground"
-                  : "bg-slate-400 text-white"
-              }
-            />
-          )}
-          {effectiveVisibleModes.includes("games") && (
-            <TabButton
-              active={activeMode === "games"}
-              onClick={() => void requestModeSwitch("games")}
+              active={activeMode === "world"}
+              onClick={() => void requestModeSwitch("world")}
               icon={<Gamepad2 className="w-8 h-8" />}
-              label="Play"
+              label="Playtime"
               color={
-                allowedActions.has("startGames")
+                allowedActions.has("startGames") || allowedActions.has("startPrompts")
                   ? "bg-secondary text-secondary-foreground"
                   : "bg-slate-400 text-white"
               }
@@ -794,7 +810,7 @@ export default function ChildTablet() {
             data-testid="learner-break"
             disabled={isBusy}
             onClick={() => void onFastSupportById("break")}
-            className="px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
+            className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
           >
             Break
           </button>
@@ -803,7 +819,7 @@ export default function ChildTablet() {
             data-testid="learner-stop"
             disabled={isBusy}
             onClick={() => void onFastSupportById("stop")}
-            className="px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
+            className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
           >
             Stop
           </button>
@@ -898,13 +914,19 @@ export default function ChildTablet() {
             />
           )}
 
-          {activeMode === "prompts" && (
+          {activeMode === "world" && childId != null && (
             <ErrorBoundary
-              fallbackTitle="Learn paused"
+              fallbackTitle="Playtime paused"
               fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
             >
-              <LearnModePanel
+              <MyWorldPanel
                 reduceMotion={reduceMotion}
+                childId={childId}
+                canStartGames={allowedActions.has("startGames")}
+                domainScores={domainScores ?? null}
+                profileComplexity={effectiveComplexity}
+                onDomainSelect={handleGalaxyDomainSelect}
+                showLessons={showLessons}
                 hasAssessment={hasAssessment}
                 lessonActive={lessonActive}
                 activePrompt={activePrompt}
@@ -917,25 +939,8 @@ export default function ChildTablet() {
                 onStartLesson={() => void startLesson()}
                 onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}
                 onAdvance={() => void advanceLesson()}
-                onLearnerSupport={(action) => void onLearnerSupport(action, "learn")}
                 onLadderSkip={(step) => void onLadderSkip(step)}
-              />
-            </ErrorBoundary>
-          )}
-
-          {activeMode === "games" && childId != null && (
-            <ErrorBoundary
-              fallbackTitle="Play paused"
-              fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
-            >
-              <PlayModePanel
-                reduceMotion={reduceMotion}
-                childId={childId}
-                canStartGames={allowedActions.has("startGames")}
-                domainScores={domainScores ?? null}
-                profileComplexity={effectiveComplexity}
-                onDomainSelect={handleGalaxyDomainSelect}
-                onLearnerSupport={(action) => void onLearnerSupport(action, "play")}
+                onLearnerSupport={(action, source) => void onLearnerSupport(action, source)}
               />
             </ErrorBoundary>
           )}

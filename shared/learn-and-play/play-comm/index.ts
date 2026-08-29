@@ -73,9 +73,12 @@ export type { RepairActionId, RepairAction } from "./repairActions";
 
 export {
   HELP_ME_SAY_MORE_EVENT_PREFIX,
+  HELP_ME_SAY_MORE_ANALYTICS_PREFIX,
+  HELP_ME_SAY_MORE_EVENTS,
   buildHelpMeSayMoreSuggestions,
 } from "./helpMeSayMore";
 export type {
+  HelpMeSayMoreEventName,
   HelpMeSayMoreSuggestion,
   HelpMeSayMoreInput,
   HelpMeSayMorePlan,
@@ -89,6 +92,10 @@ export {
   getCore40Symbol,
   core40PriorityTable,
   AAC_SHADOW_MAX_SLOTS,
+  AAC_SHADOW_W_RECENCY,
+  AAC_SHADOW_W_CORE,
+  recencyInContext,
+  corePriorityWeight,
   rankAacShadowSlots,
 } from "./core40";
 export type {
@@ -97,6 +104,24 @@ export type {
   RankAacShadowInput,
   SymbolRecencyEntry,
 } from "./core40";
+
+export {
+  LOW_CONFIDENCE_THRESHOLD,
+  MIC_SILENCE_TIMEOUT_MS,
+  TRANSCRIPT_CHIP_COPY,
+  createSpeechSession,
+  tapMic,
+  speechCaptured,
+  speechCaptureEndedWithoutResult,
+  tapAacSymbol,
+  tapHelpMeSayMore,
+  rejectTranscript,
+  confirmChildSegmentsForSend,
+  clearSpeechSession,
+  latestSpokenSegment,
+  transcriptChipState,
+} from "./speechSession";
+export type { SpeechSession, SpeechSessionState, TranscriptChipState } from "./speechSession";
 
 export {
   FUNCTIONAL_SUPPORT_CONTEXTS,
@@ -117,3 +142,51 @@ export type {
   DefaultSupportResponseId,
   DefaultSupportTrayItem,
 } from "./functionalSupport";
+
+export {
+  PARTNER_PROMPT_BLOCKLIST,
+  STATIC_PARTNER_PROMPTS,
+  promptContainsBlockedLanguage,
+  findMatchingPlanResponse,
+  resolvePartnerMirrorCopy,
+} from "./partnerPrompts";
+export type {
+  PartnerMirrorCopy,
+  PartnerMirrorEvent,
+  PartnerMirrorPlan,
+  PartnerMirrorPlanResponse,
+} from "./partnerPrompts";
+
+export {
+  SAID_WHAT_THEY_MEANT_STORAGE_SUFFIX,
+  SAID_WHAT_THEY_MEANT_VALUES,
+  SAID_WHAT_THEY_MEANT_COMPOSITE_BLOCKLIST,
+  isSaidWhatTheyMeantValue,
+  assertSaidWhatTheyMeantIsolated,
+} from "./saidWhatTheyMeant";
+export type { SaidWhatTheyMeantValue, SaidWhatTheyMeantRating } from "./saidWhatTheyMeant";
+
+export {
+  REVIEW_COPY_INFERENCE_BLOCKLIST,
+  reviewCopyContainsInference,
+  assertObservableReviewCopy,
+} from "./reviewQueueCopy";
+export type { ObservableReviewCopy } from "./reviewQueueCopy";
+
+export {
+  playCommDraftInputSchema,
+  playCommSendInputSchema,
+  playCommAacShadowQuerySchema,
+  playCommAacExpansionsQuerySchema,
+  playCommSupportPlanWriteInputSchema,
+  playCommSupportPlansQuerySchema,
+  playCommDraftResponseSchema,
+  playCommAacShadowResponseSchema,
+  playCommHelpMeSayMoreResponseSchema,
+  playCommEventAcceptedSchema,
+  playCommSupportPlanListResponseSchema,
+  playCommSupportPlanWriteResponseSchema,
+  playCommListFunctionalSupportEventsQuerySchema,
+  playCommListFunctionalSupportEventsResponseSchema,
+} from "./apiContracts";
+export type { PlayCommDraftInput, PlayCommSupportPlanWriteInput } from "./apiContracts";

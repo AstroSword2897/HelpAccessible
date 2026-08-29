@@ -8,11 +8,28 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import type { ZodTypeAny } from "zod";
 import { zodToJsonSchema } from "zod-to-json-schema";
 import { AUXEL_EVENT_TYPES, auxelEventSchema } from "../shared/events/schemas";
 import { behaviorRecommendationsSchema } from "../shared/behavior/recommendations";
 import { outcomeResponseSchema } from "../shared/behavior/phase3Schemas";
 import { crisisEventListResponseSchema } from "../shared/behavior/phase4Schemas";
+import { authErrorSchema, sessionClaimsSchema } from "../shared/auth-service/schemas";
+import {
+  playCommAacExpansionsQuerySchema,
+  playCommAacShadowQuerySchema,
+  playCommAacShadowResponseSchema,
+  playCommDraftInputSchema,
+  playCommDraftResponseSchema,
+  playCommEventAcceptedSchema,
+  playCommHelpMeSayMoreResponseSchema,
+  playCommListFunctionalSupportEventsQuerySchema,
+  playCommListFunctionalSupportEventsResponseSchema,
+  playCommSendInputSchema,
+  playCommSupportPlanListResponseSchema,
+  playCommSupportPlanWriteInputSchema,
+  playCommSupportPlanWriteResponseSchema,
+} from "../shared/learn-and-play/play-comm/apiContracts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.join(__dirname, "..");
@@ -22,19 +39,24 @@ export type ContractArtifact = {
   contents: unknown;
 };
 
+/** $refStrategy "none" inlines nested shapes at every use site — do not switch to "root". */
+function httpSchema(relPath: string, name: string, schema: ZodTypeAny): ContractArtifact {
+  return {
+    relPath,
+    contents: {
+      $schema: "http://json-schema.org/draft-07/schema#",
+      ...zodToJsonSchema(schema, {
+        name,
+        $refStrategy: "none",
+      }),
+    },
+  };
+}
+
 /** Build contract objects in memory (no disk writes). */
 export function buildContractArtifacts(): ContractArtifact[] {
   return [
-    {
-      relPath: "contracts/events/auxelEvent.schema.json",
-      contents: {
-        $schema: "http://json-schema.org/draft-07/schema#",
-        ...zodToJsonSchema(auxelEventSchema, {
-          name: "AuxelEvent",
-          $refStrategy: "none",
-        }),
-      },
-    },
+    httpSchema("contracts/events/auxelEvent.schema.json", "AuxelEvent", auxelEventSchema),
     {
       relPath: "contracts/events/auxelEventTypes.json",
       contents: {
@@ -43,36 +65,80 @@ export function buildContractArtifacts(): ContractArtifact[] {
         types: [...AUXEL_EVENT_TYPES],
       },
     },
-    {
-      relPath: "contracts/http/behaviorRecommendations.schema.json",
-      contents: {
-        $schema: "http://json-schema.org/draft-07/schema#",
-        ...zodToJsonSchema(behaviorRecommendationsSchema, {
-          name: "BehaviorRecommendations",
-          $refStrategy: "none",
-        }),
-      },
-    },
-    {
-      relPath: "contracts/http/outcomeResponse.schema.json",
-      contents: {
-        $schema: "http://json-schema.org/draft-07/schema#",
-        ...zodToJsonSchema(outcomeResponseSchema, {
-          name: "OutcomeResponse",
-          $refStrategy: "none",
-        }),
-      },
-    },
-    {
-      relPath: "contracts/http/crisisEventListResponse.schema.json",
-      contents: {
-        $schema: "http://json-schema.org/draft-07/schema#",
-        ...zodToJsonSchema(crisisEventListResponseSchema, {
-          name: "CrisisEventListResponse",
-          $refStrategy: "none",
-        }),
-      },
-    },
+    httpSchema(
+      "contracts/http/behaviorRecommendations.schema.json",
+      "BehaviorRecommendations",
+      behaviorRecommendationsSchema,
+    ),
+    httpSchema("contracts/http/outcomeResponse.schema.json", "OutcomeResponse", outcomeResponseSchema),
+    httpSchema("contracts/http/auth/sessionClaims.schema.json", "SessionClaims", sessionClaimsSchema),
+    httpSchema("contracts/http/auth/error.schema.json", "AuthError", authErrorSchema),
+    httpSchema(
+      "contracts/http/crisisEventListResponse.schema.json",
+      "CrisisEventListResponse",
+      crisisEventListResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/draftInput.schema.json",
+      "PlayCommDraftInput",
+      playCommDraftInputSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/draftResponse.schema.json",
+      "PlayCommDraftResponse",
+      playCommDraftResponseSchema,
+    ),
+    httpSchema("contracts/http/play-comm/sendInput.schema.json", "PlayCommSendInput", playCommSendInputSchema),
+    httpSchema(
+      "contracts/http/play-comm/aacShadowQuery.schema.json",
+      "PlayCommAacShadowQuery",
+      playCommAacShadowQuerySchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/aacShadowResponse.schema.json",
+      "PlayCommAacShadowResponse",
+      playCommAacShadowResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/aacExpansionsQuery.schema.json",
+      "PlayCommAacExpansionsQuery",
+      playCommAacExpansionsQuerySchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/helpMeSayMoreResponse.schema.json",
+      "PlayCommHelpMeSayMoreResponse",
+      playCommHelpMeSayMoreResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/eventAccepted.schema.json",
+      "PlayCommEventAccepted",
+      playCommEventAcceptedSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/listFunctionalSupportEventsQuery.schema.json",
+      "PlayCommListFunctionalSupportEventsQuery",
+      playCommListFunctionalSupportEventsQuerySchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/listFunctionalSupportEventsResponse.schema.json",
+      "PlayCommListFunctionalSupportEventsResponse",
+      playCommListFunctionalSupportEventsResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/supportPlanWriteInput.schema.json",
+      "PlayCommSupportPlanWriteInput",
+      playCommSupportPlanWriteInputSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/supportPlanListResponse.schema.json",
+      "PlayCommSupportPlanListResponse",
+      playCommSupportPlanListResponseSchema,
+    ),
+    httpSchema(
+      "contracts/http/play-comm/supportPlanWriteResponse.schema.json",
+      "PlayCommSupportPlanWriteResponse",
+      playCommSupportPlanWriteResponseSchema,
+    ),
   ];
 }
 
