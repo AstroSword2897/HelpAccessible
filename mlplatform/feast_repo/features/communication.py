@@ -25,7 +25,7 @@ except ImportError:  # pragma: no cover - optional dependency
             feature_name,
             feature_value
         FROM mlplatform.feature_values_raw
-        WHERE feature_view = 'communication_events_daily'
+        WHERE feature_view IN ('communication_events_daily', 'aac_tile_counts_daily')
     """
 else:
     child = Entity(name="child_id", join_keys=["child_id"])
@@ -38,7 +38,7 @@ else:
             feature_name,
             feature_value
         FROM mlplatform.feature_values_raw
-        WHERE feature_view = 'communication_events_daily'
+        WHERE feature_view IN ('communication_events_daily', 'aac_tile_counts_daily')
     """
 
     source = PostgreSQLSource(
