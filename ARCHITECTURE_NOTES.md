@@ -1,6 +1,16 @@
 # Architecture notes (inventory snapshot)
 
-Personal system-map snapshot as of **29 Aug 2026**. This is **not** a replacement for [`ARCHITECTURE.md`](ARCHITECTURE.md) (the module contract registry) or [`README.md`](README.md). It records what a walk of the repo actually showed: what runs, what each top-level folder *does*, and how a change in one place hits the rest of the codebase.
+Personal system-map snapshot as of **30 Aug 2026**. This is **not** a replacement for [`ARCHITECTURE.md`](ARCHITECTURE.md) (the module contract registry) or [`README.md`](README.md). It records what a walk of the repo actually showed: what runs, what each top-level folder *does*, and how a change in one place hits the rest of the codebase.
+
+**Module-level notes** (same inventory format, deeper per product area):
+
+| Module | Doc |
+|--------|-----|
+| Behavioral Learning | [docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md) — closed loop, pipeline, crisis coupling |
+| Adaptive UI | [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md) — state vector, UI contract, instructional gate |
+| Playtime (play-comm) | [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md) — My World, Quiet Mode, Fast Support, banned fields |
+
+Workflow maps and ADRs remain in [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md), [docs/INSTRUCTIONAL_SAFETY_LAYER.md](docs/INSTRUCTIONAL_SAFETY_LAYER.md), and [docs/PLAY_COMM_PRODUCTION_AUDIT.md](docs/PLAY_COMM_PRODUCTION_AUDIT.md).
 
 ---
 
@@ -101,7 +111,7 @@ FastAPI baseline model server: frequency + Markov predictions, composite confide
 
 ### `docs/` (~3k markdown) — governance that CI actually enforces
 
-Not decorative. `INSTRUCTIONAL_SAFETY_DATA.md` is the FERPA gate (legal review still “not recorded”). ADRs (auth dual-write, mlplatform schema, instructional decision). Runbooks for instructional halt / critical halt / pilot halt. `BEHAVIORAL_LEARNING.md` maps the closed loop. `SECURITY.md` / `OPERATIONS.md` / `REDIS.md` / `EVENTS.md` / `OBSERVABILITY.md` describe boot policy, probes, Alertmanager. `engine-behavior-inventory.md` is generated; `check:engine-inventory` fails on drift.
+Not decorative. `INSTRUCTIONAL_SAFETY_DATA.md` is the FERPA gate (legal review still “not recorded”). ADRs (auth dual-write, mlplatform schema, instructional decision). Runbooks for instructional halt / critical halt / pilot halt. `BEHAVIORAL_LEARNING.md` maps the closed loop; **module inventory snapshots:** `BEHAVIORAL_LEARNING_NOTES.md`, `ADAPTIVE_UI_NOTES.md`, `PLAYTIME_NOTES.md`. `SECURITY.md` / `OPERATIONS.md` / `REDIS.md` / `EVENTS.md` / `OBSERVABILITY.md` describe boot policy, probes, Alertmanager. `engine-behavior-inventory.md` is generated; `check:engine-inventory` fails on drift.
 
 **Impact.** School deploy is blocked by a **sentence in a markdown file** plus process, not a feature flag. Privilege-guard scripts grep SQL for unauthorized GRANTs. If docs and code diverge, reviewers currently have no automated “doc is stale” check except inventory and contracts.
 

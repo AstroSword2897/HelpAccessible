@@ -1,6 +1,6 @@
 # Behavioral Learning Module — End-to-End Analysis
 
-Read-only map of the shipped closed loop (events → patterns → recommendations → care plan → outcomes → crisis/adaptive). This document does **not** authorize refactors. Ownership and extraction rules: [GOVERNANCE.md](./GOVERNANCE.md). Metrics/Grafana gap: [OBSERVABILITY_BEHAVIOR.md](./OBSERVABILITY_BEHAVIOR.md). Evidence citations: [behavior-evidence-map.md](./behavior-evidence-map.md). Component contracts: [ARCHITECTURE.md](../ARCHITECTURE.md) (§ L3–L4, Platform overview § Key data flows).
+Read-only map of the shipped closed loop (events → patterns → recommendations → care plan → outcomes → crisis/adaptive). This document does **not** authorize refactors. **Inventory snapshot** (folder blast radius, coupling): [BEHAVIORAL_LEARNING_NOTES.md](./BEHAVIORAL_LEARNING_NOTES.md). Ownership and extraction rules: [GOVERNANCE.md](./GOVERNANCE.md). Metrics/Grafana gap: [OBSERVABILITY_BEHAVIOR.md](./OBSERVABILITY_BEHAVIOR.md). Evidence citations: [behavior-evidence-map.md](./behavior-evidence-map.md). Component contracts: [ARCHITECTURE.md](../ARCHITECTURE.md) (§ L3–L4, Platform overview § Key data flows).
 
 **Guarantees:** Recommendation ranking is deterministic TypeScript (no LLM). Function hypotheses from the learner journey are never `confirmed: true`. Adaptive UI adaptation is a **parallel** event-sourced track — not the recommendation audit trail.
 

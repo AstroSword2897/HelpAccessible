@@ -8,6 +8,7 @@ This tracks the four-phase My World MVP plan. It is **not** the same axis as
 [PLAY_COMM_PRODUCTION_AUDIT.md](PLAY_COMM_PRODUCTION_AUDIT.md), whose
 percentages track an internal A/B/C delivery plan for the play-comm subsystem.
 Read the audit for subsystem readiness and this file for MVP phase progress.
+Module inventory snapshot: [PLAYTIME_NOTES.md](PLAYTIME_NOTES.md).
 
 ---
 

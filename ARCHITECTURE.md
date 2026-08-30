@@ -1592,6 +1592,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/AAC_CLIENT_FALLBACK.md](docs/AAC_CLIENT_FALLBACK.md) | Client cutover flags and static-registry fallback |
 | [docs/adr/005-aac-inference-confidence.md](docs/adr/005-aac-inference-confidence.md) – [008](docs/adr/008-aac-schema-dual-write.md) | AAC inference confidence, reader role, schema dual-write |
 | [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Folder-level inventory snapshot (not a second registry) |
+| [docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md) | Behavioral Learning module inventory |
+| [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md) | Adaptive UI module inventory |
+| [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md) | Playtime (play-comm) module inventory |
 
 ---
 

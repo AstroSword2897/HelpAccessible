@@ -2,7 +2,7 @@
 
 **Status:** Proposed specification (not implemented).  
 **Date:** 2026-08-16  
-**Related:** [ADR 003](./adr/003-behavior-recommendations-derived.md) (recommendations are derived-only), [Behavioral learning](./BEHAVIORAL_LEARNING.md), [Data retention](./DATA_RETENTION.md).
+**Related:** [ADR 003](./adr/003-behavior-recommendations-derived.md) (recommendations are derived-only), [Behavioral learning](./BEHAVIORAL_LEARNING.md), [Adaptive UI notes](./ADAPTIVE_UI_NOTES.md) (inventory snapshot), [Data retention](./DATA_RETENTION.md).
 
 This document is the implementation spec for a shared permission gate in front of adaptive UI and behavioral recommendations. Engines remain; they emit **candidates**. `evaluate()` / `commit()` decide eligibility. Phase 0 is the first shippable slice (`feat/instructional-safety-p0`).
 

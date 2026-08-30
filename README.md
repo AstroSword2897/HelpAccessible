@@ -6,7 +6,7 @@ Display and interaction adapt from the child profile and assessment — **theme*
 
 This repo: **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** (in-memory fallback for local/tests), optional **Coqui XTTS** voice service, and a **Vitest** suite.
 
-**Contributors:** clone → [Quickstart](#quickstart) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the closed-loop map. Module contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
+**Contributors:** clone → [Quickstart](#quickstart) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Module contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
 
 ---
 
@@ -282,6 +282,9 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | **README.md** (this file) | Product hub, setup, commands |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry (incl. play-comm) |
 | **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)** | Folder-level inventory snapshot |
+| **[docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md)** | Behavioral Learning module inventory |
+| **[docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md)** | Adaptive UI module inventory |
+| **[docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md)** | Playtime (play-comm) module inventory |
 | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Dev lifecycle + docs sync |
 | **[docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)** | Closed-loop map (events → outcomes → crisis) |
 | **[docs/behavior-evidence-map.md](docs/behavior-evidence-map.md)** | Pattern/intervention evidence |
@@ -310,7 +313,7 @@ HelpAccessible/
 ├── server/                 # Express, storage, security, adaptive, crisis, voice proxy
 ├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/
 │   └── learn-and-play/
-│       └── play-comm/      # Quiet Mode, Core 40, functional support, banned-field guards
+│       └── play-comm/      # Quiet Mode, AAC shadow, functional support, banned-field guards
 ├── voice-service/          # FastAPI + Coqui XTTS
 ├── mlplatform/             # Offline ML warehouse scaffold
 ├── scripts/                # Operator + CI scripts (incl. play-comm banned-field checks)

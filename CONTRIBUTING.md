@@ -12,7 +12,7 @@ Before modifying code:
   - Current and supported
   - Experimental
   - Planned / 🚧 unshipped
-- For service boundaries, contracts, DB privileges, and extraction readiness, follow **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)** (ownership, RFC classes, privilege bans, Tempo span attributes). Related: [SERVICE_BOUNDARIES.md](docs/SERVICE_BOUNDARIES.md), [SERVICE_CI.md](docs/SERVICE_CI.md), [SERVICE_CONTRACTS.md](docs/SERVICE_CONTRACTS.md). Behavioral Learning map: [BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md).
+- For service boundaries, contracts, DB privileges, and extraction readiness, follow **[docs/GOVERNANCE.md](docs/GOVERNANCE.md)** (ownership, RFC classes, privilege bans, Tempo span attributes). Related: [SERVICE_BOUNDARIES.md](docs/SERVICE_BOUNDARIES.md), [SERVICE_CI.md](docs/SERVICE_CI.md), [SERVICE_CONTRACTS.md](docs/SERVICE_CONTRACTS.md). Behavioral Learning map: [BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md). Module inventory snapshots: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md).
 
 Avoid introducing new patterns without documenting why they are needed.
 
