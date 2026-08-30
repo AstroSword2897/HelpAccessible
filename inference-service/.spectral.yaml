@@ -1,0 +1,11 @@
+extends:
+  - spectral:oas
+
+rules:
+  operation-operationId: error
+  operation-tags: error
+  oas3-schema: error
+  openapi-tags: warn
+  info-contact: warn
+  operation-description: warn
+  operation-success-response: error
