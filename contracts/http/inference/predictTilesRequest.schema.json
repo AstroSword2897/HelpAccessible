@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PredictTilesRequest",
+  "definitions": {
+    "PredictTilesRequest": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "boardId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "prevTileId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "candidateTileIds": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 80
+          },
+          "minItems": 1
+        },
+        "modelVersion": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": [
+        "childId",
+        "boardId",
+        "candidateTileIds"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

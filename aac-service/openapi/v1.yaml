@@ -1,0 +1,84 @@
+openapi: 3.0.3
+info:
+  title: AuXel AAC Service API
+  version: 1.0.0-draft
+  description: Dual-order boards and tablet-event ingest (ADR 005 / 008).
+  contact:
+    name: AuXel Platform
+
+servers:
+  - url: http://localhost:4002
+    description: Local aac-service
+  - url: https://localhost/aac
+    description: Edge-terminated HTTPS (dev via Caddy)
+
+tags:
+  - name: Boards
+    description: AAC board catalog and ranking
+  - name: TabletEvents
+    description: Tablet event ingest and listing
+  - name: Health
+    description: Liveness and readiness probes
+
+paths:
+  /v1/boards:
+    get:
+      tags: [Boards]
+      operationId: listBoards
+      summary: List boards (deterministic + ranked)
+      description: Returns dual-order board tiles for a child, optionally re-ranked by inference.
+      parameters:
+        - in: query
+          name: childId
+          schema: { type: integer }
+        - in: query
+          name: prevTileId
+          schema: { type: string }
+      responses:
+        "200":
+          description: Dual-order board list
+  /v1/tablet-events:
+    post:
+      tags: [TabletEvents]
+      operationId: ingestTabletEvents
+      summary: Ingest tablet events (idempotent)
+      description: Accepts batched tablet events; replays with the same Idempotency-Key return the original outcome.
+      parameters:
+        - in: header
+          name: Idempotency-Key
+          required: true
+          schema: { type: string }
+      responses:
+        "200":
+          description: Accepted or replay
+    get:
+      tags: [TabletEvents]
+      operationId: listTabletEvents
+      summary: List tablet events
+      description: Returns paginated tablet events for a child.
+      parameters:
+        - in: query
+          name: childId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Event list
+  /health:
+    get:
+      tags: [Health]
+      operationId: health
+      summary: Liveness probe
+      description: Returns 200 when the process is running.
+      responses:
+        "200":
+          description: Liveness
+  /ready:
+    get:
+      tags: [Health]
+      operationId: ready
+      summary: Readiness probe
+      description: Returns 200 when the database connection pool is ready.
+      responses:
+        "200":
+          description: Readiness

@@ -118,12 +118,11 @@ export function usePlayCommChrome({
 
   const supportPlan = useFunctionalSupportPlan(enabled ? childId : null);
 
-  const { composeSlot, core40Slot, helpMeSayMoreSlot } = usePlayCommComposeSlots({
+  const { composeSlot, aacShadowSlot, helpMeSayMoreSlot } = usePlayCommComposeSlots({
     childId: childId != null ? String(childId) : "",
     sessionId,
     enabled: aacEnabled,
     composerVisible,
-    showCore40: false,
     quietModeDelta: quiet.delta,
     fullVocabulary,
     // Discoverability + feedback: a symbol tap reveals the draft it lands in.
@@ -256,7 +255,7 @@ export function usePlayCommChrome({
     composeOpen,
     setComposeOpen,
     composeSlot,
-    core40Slot,
+    aacShadowSlot,
     helpMeSayMoreSlot,
     liveMessage,
     showNeutralStop,

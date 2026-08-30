@@ -10,7 +10,7 @@ export interface PlayCommShellProps {
   quietModeControl?: ReactNode;
   /** Optional compose / Core 40 overlays — siblings of main play content. */
   composeSlot?: ReactNode;
-  core40Slot?: ReactNode;
+  aacShadowSlot?: ReactNode;
   helpMeSayMoreSlot?: ReactNode;
   /** When true, show full-screen support grid takeover (never forced by Stop). */
   supportTakeover?: ReactNode;
@@ -33,7 +33,7 @@ export function PlayCommShell({
   quietModeDelta = null,
   quietModeControl,
   composeSlot,
-  core40Slot,
+  aacShadowSlot,
   helpMeSayMoreSlot,
   supportTakeover,
   onRepairAction,
@@ -56,6 +56,7 @@ export function PlayCommShell({
 
       <div className="play-comm-shell__chrome-dock" data-testid="play-comm-chrome-dock">
         {composeSlot ? <div className="play-comm-shell__compose">{composeSlot}</div> : null}
+        {aacShadowSlot ? <div className="play-comm-shell__aac-shadow">{aacShadowSlot}</div> : null}
         {helpMeSayMoreSlot ? (
           <div className="play-comm-shell__help-me-say-more">{helpMeSayMoreSlot}</div>
         ) : null}

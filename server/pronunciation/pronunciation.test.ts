@@ -1,3 +1,8 @@
+import { vi } from "vitest";
+
+// Unit tests must not hit Postgres when DATABASE_URL is set locally or in CI.
+vi.mock("../db", () => ({ db: null, pool: null, isDatabaseConfigured: false }));
+
 import { describe, expect, it, beforeEach } from "vitest";
 import { prepareSpeakableTextAsync } from "@shared/pronunciation/prepareSpeakableText";
 import {

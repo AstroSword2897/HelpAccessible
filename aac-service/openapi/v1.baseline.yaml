@@ -1,0 +1,23 @@
+openapi: 3.0.3
+info:
+  title: AuXel AAC Service API
+  version: 1.0.0-draft
+  description: Dual-order boards and tablet-event ingest (ADR 005 / 008).
+paths:
+  /v1/boards:
+    get:
+      summary: List boards (deterministic + ranked)
+      responses:
+        "200":
+          description: Dual-order board list
+  /v1/tablet-events:
+    post:
+      summary: Ingest tablet events (idempotent)
+      responses:
+        "200":
+          description: Accepted or replay
+    get:
+      summary: List tablet events
+      responses:
+        "200":
+          description: Event list

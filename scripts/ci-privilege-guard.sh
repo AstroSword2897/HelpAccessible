@@ -10,11 +10,13 @@ MIG="${PRIVILEGE_GUARD_MIG_DIR:-$ROOT/migrations}"
 RESERVED='auth|aac|voice|assessment|personalization|analytics|crisis|mlplatform'
 ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
 ADR003_MARKER='docs/adr/003-auth-service-verify-reader.md'
+ADR007_MARKER='docs/adr/007-inference-service-reader.md'
+ADR008_MARKER='docs/adr/008-aac-schema-dual-write.md'
 FAILED=0
 
 fail() {
   echo "privilege-guard FAIL: $*" >&2
-  echo "  → add ${ADR002_MARKER} citation (auth dual-write) or ${ADR003_MARKER} citation (auxel_auth_svc SELECT-only) or remove the grant." >&2
+  echo "  → add ${ADR002_MARKER} (auth dual-write), ${ADR003_MARKER} (auxel_auth_svc), ${ADR007_MARKER} (auxel_inf_svc), or ${ADR008_MARKER} (aac dual-write / auxel_aac_svc)." >&2
   FAILED=1
 }
 
@@ -27,6 +29,16 @@ has_adr002() {
 has_adr003() {
   local file="$1"
   rg -F -q "$ADR003_MARKER" "$file"
+}
+
+has_adr007() {
+  local file="$1"
+  rg -F -q "$ADR007_MARKER" "$file"
+}
+
+has_adr008() {
+  local file="$1"
+  rg -F -q "$ADR008_MARKER" "$file"
 }
 
 if ! command -v rg >/dev/null 2>&1; then
@@ -69,7 +81,15 @@ check_grant_target() {
     echo "privilege-guard: allowing ADR-003 verify-reader $form on auth to '$role' in $file:$line"
     return 0
   fi
-  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, ADR-002 dual-write, or ADR-003 auxel_auth_svc)"
+  if [ "$schema" = "mlplatform" ] && [ "$role" = "auxel_inf_svc" ] && has_adr007 "$file"; then
+    echo "privilege-guard: allowing ADR-007 inference-reader $form on mlplatform to '$role' in $file:$line"
+    return 0
+  fi
+  if [ "$schema" = "aac" ] && has_adr008 "$file"; then
+    echo "privilege-guard: allowing ADR-008 aac dual-write/service $form on aac to '$role' in $file:$line"
+    return 0
+  fi
+  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or cited ADR-002/003/007/008)"
 }
 
 # 3a) GRANT … ON SCHEMA <reserved>

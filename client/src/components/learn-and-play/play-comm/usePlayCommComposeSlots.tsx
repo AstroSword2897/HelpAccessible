@@ -6,36 +6,22 @@ import {
   type MessageSegment,
   type QuietModeDelta,
 } from "@shared/learn-and-play/play-comm";
-import { draftToMessageSegments } from "@/lib/learn-and-play/play-comm/draftToMessageSegments";
 import { usePlayCommDraft } from "@/hooks/learn-and-play/usePlayCommDraft";
 import { usePlayCommSpeech } from "@/hooks/learn-and-play/usePlayCommSpeech";
 import { useAacShadow } from "@/hooks/learn-and-play/useAacShadow";
-import { CommunicationComposer } from "./CommunicationComposer";
-import { Core40Drawer } from "./Core40Drawer";
 import { AacShadowRow } from "./AacShadowRow";
 import { HelpMeSayMoreTray } from "./HelpMeSayMoreTray";
-import { TranscriptChip } from "./TranscriptChip";
 
 export interface PlayCommComposeSlotsArgs {
   childId: string;
   sessionId: string;
-  /**
-   * AAC gate. When true the Core 40 drawer is returned regardless of composer
-   * visibility (AAC_ALWAYS_AVAILABLE).
-   */
   enabled: boolean;
-  /**
-   * Composer/transcript visibility only. Never gates `core40Slot`.
-   * Defaults to true so existing callers keep their behaviour.
-   */
+  /** @deprecated Compose tile-picker removed (ADR 006). Ignored. */
   composerVisible?: boolean;
   quietModeDelta?: QuietModeDelta | null;
-  /** Explicit More words path — show the full Core 40 while Quiet Mode stays on. */
   fullVocabulary?: boolean;
   activeSupportContext?: string;
   plan?: FunctionalSupportPlan;
-  /** When false, Core 40 is omitted — Fast Support is the always-on surface. */
-  showCore40?: boolean;
   onSymbolTapped?: () => void;
   onSend?: (payload: {
     typedText: string;
@@ -45,26 +31,19 @@ export interface PlayCommComposeSlotsArgs {
 }
 
 /**
- * Shared draft + speech session for compose, Core 40, AAC shadow, and help_me_say_more.
- *
- * The Core 40 drawer is intentionally independent of `composerVisible`: a child
- * must be able to reach vocabulary without first opening the composer.
+ * AAC shadow + help-me-say-more. Compose tile-picker / Core 40 drawer removed (ADR 006).
  */
 export function usePlayCommComposeSlots({
   childId,
   sessionId,
   enabled,
-  composerVisible = true,
   quietModeDelta = null,
   fullVocabulary = false,
   activeSupportContext,
   plan,
-  showCore40 = false,
-  onSymbolTapped,
-  onSend,
 }: PlayCommComposeSlotsArgs): {
   composeSlot: ReactNode;
-  core40Slot: ReactNode;
+  aacShadowSlot: ReactNode;
   helpMeSayMoreSlot: ReactNode;
 } {
   const draftApi = usePlayCommDraft(enabled ? { childId, sessionId, enabled: true } : null);
@@ -95,70 +74,16 @@ export function usePlayCommComposeSlots({
     speech.session.state === "listening" || speech.session.segments.length > 0;
 
   if (!enabled || !draftApi) {
-    return { composeSlot: null, core40Slot: null, helpMeSayMoreSlot: null };
-  }
-
-  const hasChildSpeech = speech.session.segments.some((s) => s.author === "child");
-
-  const core40Slot = showCore40 ? (
-    <Core40Drawer
-      onSelectSymbol={(id) => {
-        // An explicit symbol tap is the child continuing a restored draft, and it
-        // reveals the composer so nothing is appended to an invisible message.
-        if (draftApi.restored) draftApi.continueDraft();
-        onSymbolTapped?.();
-        draftApi.appendSymbol(id);
-        if (speech.session.state !== "idle" || speech.session.segments.length > 0) {
-          speech.tapAac(id);
-        }
-      }}
-      top12Only={top12Only}
-      selectedSymbolIds={draftApi.draft.symbolIds}
-      // Only the pre-load window disables taps; a tap before loadDraft resolves
-      // would be overwritten by the restored draft.
-      disabled={!draftApi.ready}
-    />
-  ) : null;
-
-  if (!composerVisible) {
-    return { composeSlot: null, core40Slot, helpMeSayMoreSlot: null };
+    return { composeSlot: null, aacShadowSlot: null, helpMeSayMoreSlot: null };
   }
 
   return {
-    core40Slot,
-    composeSlot: (
-      <CommunicationComposer
-        draftApi={draftApi}
-        extraSendEnabled={hasChildSpeech}
-        onMic={speech.tapMic}
-        onDiscardExtra={speech.reset}
-        transcriptSlot={
-          showSpeechUi ? (
-            <TranscriptChip
-              state={speech.transcriptState}
-              text={speech.spokenText}
-              onConfirm={() => {
-                speech.confirmForSend();
-              }}
-            />
-          ) : null
-        }
-        aacShadowSlot={
-          showSpeechUi ? (
-            <AacShadowRow symbols={shadowSymbols} onSelect={speech.tapAac} />
-          ) : null
-        }
-        onSend={async (payload) => {
-          const confirmed = speech.confirmForSend();
-          const draftSegs = draftToMessageSegments(payload);
-          const byId = new Map(draftSegs.map((seg) => [seg.id, seg]));
-          for (const seg of confirmed.segments) {
-            if (!byId.has(seg.id)) byId.set(seg.id, seg);
-          }
-          const segments = [...byId.values()];
-          const ok = onSend ? await onSend({ ...payload, segments }) : true;
-          if (ok) speech.reset();
-          return ok;
+    composeSlot: null,
+    aacShadowSlot: (
+      <AacShadowRow
+        symbols={shadowSymbols}
+        onSelect={(id) => {
+          speech.tapAac(id);
         }}
       />
     ),

@@ -1,0 +1,28 @@
+name: inference-service CI
+
+on:
+  pull_request:
+    paths:
+      - "inference-service/**"
+      - "mlplatform/training/**"
+  push:
+    branches: [main, master]
+    paths:
+      - "inference-service/**"
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          pip install -e ./mlplatform
+          pip install -r inference-service/requirements.txt
+      - name: Test
+        working-directory: inference-service
+        run: PYTHONPATH=..:.:$PYTHONPATH python -m pytest tests -q

@@ -100,7 +100,10 @@ export function useTabletEvents(childId: number | null) {
         })),
       });
 
-      await apiFetch(api.tabletEvents.ingest.path, {
+      const ingestPath = import.meta.env.VITE_AAC_VIA_SERVICE === "true" || import.meta.env.VITE_AAC_VIA_SERVICE === "1"
+        ? "/api/aac/v1/tablet-events"
+        : api.tabletEvents.ingest.path;
+      await apiFetch(ingestPath, {
         method: api.tabletEvents.ingest.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

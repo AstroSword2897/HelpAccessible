@@ -10,6 +10,8 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
 import { useTabletEvents } from "@/hooks/use-tablet-events";
+import { resolveActiveBoard, useAacBoards } from "@/hooks/use-aac-boards";
+import { AAC_CATALOG_VERSION } from "@shared/aac-service";
 import { useChildSafetySignal } from "@/hooks/use-child-safety-signal";
 import { usePrefersReducedMotion } from "@/hooks/use-prefers-reduced-motion";
 import { AvatarPicker } from "@/components/child/AvatarPicker";
@@ -146,7 +148,11 @@ export default function ChildTablet() {
     () => board.enabledBoardIds ?? normalizeEnabledBoardIds(undefined),
     [board.enabledBoardIds],
   );
-  const activeBoard = useMemo(() => getAacBoard(activeBoardId), [activeBoardId]);
+  const aacBoards = useAacBoards(childId);
+  const activeBoard = useMemo(
+    () => resolveActiveBoard(activeBoardId, aacBoards.data) ?? getAacBoard(activeBoardId),
+    [activeBoardId, aacBoards.data],
+  );
 
   useEffect(() => {
     if (childId == null) return;
@@ -373,6 +379,7 @@ export default function ChildTablet() {
       page: hotspot.page,
       text: hotspot.speak,
       kind: hotspot.kind,
+      catalogVersion: aacBoards.data?.catalogVersion ?? AAC_CATALOG_VERSION,
       ...(hotspot.painCategory
         ? { painComposition: { [hotspot.painCategory]: hotspot.label } }
         : {}),
