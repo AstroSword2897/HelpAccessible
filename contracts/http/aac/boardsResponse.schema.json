@@ -1,0 +1,381 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/AacBoardsResponse",
+  "definitions": {
+    "AacBoardsResponse": {
+      "type": "object",
+      "properties": {
+        "catalogVersion": {
+          "type": "string",
+          "minLength": 1
+        },
+        "boards": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80
+              },
+              "frequencyTier": {
+                "type": "string",
+                "enum": [
+                  "daily",
+                  "sometimes",
+                  "rare"
+                ]
+              },
+              "owningModule": {
+                "type": "string",
+                "enum": [
+                  "communication",
+                  "crisis",
+                  "behavior",
+                  "health",
+                  "adaptive"
+                ]
+              },
+              "layout": {
+                "type": "string",
+                "enum": [
+                  "image-hotspots",
+                  "tiles",
+                  "pain-composer",
+                  "spell"
+                ]
+              },
+              "pages": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    }
+                  },
+                  "additionalProperties": false
+                },
+                "minItems": 1
+              },
+              "hotspots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tileId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "w": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "speak": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "phrase",
+                        "letter",
+                        "scale-point",
+                        "safety"
+                      ]
+                    },
+                    "routeTo": {
+                      "type": "string",
+                      "enum": [
+                        "crisis"
+                      ]
+                    },
+                    "painCategory": {
+                      "type": "string",
+                      "enum": [
+                        "location",
+                        "quality",
+                        "severity"
+                      ]
+                    },
+                    "adaptiveSignal": {
+                      "type": "string",
+                      "enum": [
+                        "distress",
+                        "regulation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tileId",
+                    "page",
+                    "x",
+                    "y",
+                    "w",
+                    "h",
+                    "label",
+                    "speak",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tilesDeterministic": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tileId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "w": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "speak": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "phrase",
+                        "letter",
+                        "scale-point",
+                        "safety"
+                      ]
+                    },
+                    "routeTo": {
+                      "type": "string",
+                      "enum": [
+                        "crisis"
+                      ]
+                    },
+                    "painCategory": {
+                      "type": "string",
+                      "enum": [
+                        "location",
+                        "quality",
+                        "severity"
+                      ]
+                    },
+                    "adaptiveSignal": {
+                      "type": "string",
+                      "enum": [
+                        "distress",
+                        "regulation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tileId",
+                    "page",
+                    "x",
+                    "y",
+                    "w",
+                    "h",
+                    "label",
+                    "speak",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "tilesRanked": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "tileId": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 80
+                    },
+                    "page": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 4
+                    },
+                    "x": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "y": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "w": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "h": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "speak": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 300
+                    },
+                    "kind": {
+                      "type": "string",
+                      "enum": [
+                        "phrase",
+                        "letter",
+                        "scale-point",
+                        "safety"
+                      ]
+                    },
+                    "routeTo": {
+                      "type": "string",
+                      "enum": [
+                        "crisis"
+                      ]
+                    },
+                    "painCategory": {
+                      "type": "string",
+                      "enum": [
+                        "location",
+                        "quality",
+                        "severity"
+                      ]
+                    },
+                    "adaptiveSignal": {
+                      "type": "string",
+                      "enum": [
+                        "distress",
+                        "regulation"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "tileId",
+                    "page",
+                    "x",
+                    "y",
+                    "w",
+                    "h",
+                    "label",
+                    "speak",
+                    "kind"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "rankingApplied": {
+                "type": "boolean"
+              },
+              "modelVersion": {
+                "type": "string"
+              },
+              "confidence": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1
+              },
+              "fallbackReason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "frequencyTier",
+              "owningModule",
+              "layout",
+              "pages",
+              "hotspots",
+              "tilesDeterministic",
+              "tilesRanked",
+              "rankingApplied"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "catalogVersion",
+        "boards"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

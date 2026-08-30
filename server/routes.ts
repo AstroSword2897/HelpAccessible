@@ -11,6 +11,7 @@ import { registerChildProfileRoutes } from "./routes/registerChildProfileRoutes"
 import { registerVoiceRoutes } from "./routes/registerVoiceRoutes";
 import { registerAdaptiveRoutes } from "./routes/registerAdaptiveRoutes";
 import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoutes";
+import { registerAacProxyRoutes } from "./routes/registerAacProxyRoutes";
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
@@ -35,6 +36,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerChildProfileRoutes(app);
   registerVoiceRoutes(app);
   registerAdaptiveRoutes(app);
+  registerAacProxyRoutes(app);
   registerSessionTabletRoutes(app);
   registerBehaviorRoutes(app);
   registerAssessmentRoutes(app);
