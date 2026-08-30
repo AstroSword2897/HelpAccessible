@@ -151,8 +151,9 @@ describe("AAC_ALWAYS_AVAILABLE", () => {
         </PlayLayout>
       </Router>,
     );
-    expect(screen.getByTestId("play-comm-compose-toggle")).toHaveAttribute("aria-pressed", "false");
+    expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
+    expect(screen.getByTestId("aac-shadow-row")).toBeInTheDocument();
     await expectFastSupportPresentAndInteractive();
   });
 

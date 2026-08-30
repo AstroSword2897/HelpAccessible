@@ -1,8 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { getCore40Symbol } from "@shared/learn-and-play/play-comm";
 import type { UsePlayCommDraftResult } from "@/hooks/learn-and-play/usePlayCommDraft";
-import { ContinueDraftChip } from "./ContinueDraftChip";
-
 export interface CommunicationComposerProps {
   draftApi: UsePlayCommDraftResult;
   /** Called with typed text + symbol ids; resolve true on successful send to clear draft. */
@@ -35,7 +33,6 @@ export function CommunicationComposer({
     restored,
     setTypedText,
     removeLastSymbol,
-    continueDraft,
     discard,
     clearAfterSuccessfulSend,
   } = draftApi;
@@ -70,15 +67,6 @@ export function CommunicationComposer({
 
   return (
     <div className="play-comm-composer" data-testid="communication-composer">
-      <ContinueDraftChip
-        visible={restored}
-        onContinue={continueDraft}
-        onDiscard={() => {
-          onDiscardExtra?.();
-          void discard();
-        }}
-      />
-
       {transcriptSlot}
       {aacShadowSlot}
 
