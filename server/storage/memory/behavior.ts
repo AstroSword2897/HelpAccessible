@@ -76,7 +76,11 @@ import type { MemoryStorage } from "../MemoryStorage";
 export async function listCarePlanItems(store: MemoryStorage, childId: number): Promise<CarePlanItem[]> {
   return store.carePlanItems
     .filter((i) => i.childId === childId)
-    .sort((a, b) => new Date(a.reviewDate as any).getTime() - new Date(b.reviewDate as any).getTime());
+    .sort((a, b) => {
+      const byReview =
+        new Date(a.reviewDate as Date).getTime() - new Date(b.reviewDate as Date).getTime();
+      return byReview !== 0 ? byReview : a.id - b.id;
+    });
 }
 
 export async function replaceCarePlanItems(store: MemoryStorage, childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
@@ -201,10 +205,14 @@ export async function insertOutcomeSnapshot(store: MemoryStorage, childId: numbe
 }
 
 export async function listOutcomeSnapshots(store: MemoryStorage, childId: number, limit = 50): Promise<OutcomeSnapshot[]> {
+  const safeLimit = Math.max(1, Math.min(200, limit));
   return store.outcomeSnapshotsList
     .filter((s) => s.childId === childId)
-    .sort((a, b) => b.snapshotAt.getTime() - a.snapshotAt.getTime())
-    .slice(0, limit)
+    .sort((a, b) => {
+      const byTime = b.snapshotAt.getTime() - a.snapshotAt.getTime();
+      return byTime !== 0 ? byTime : b.id - a.id;
+    })
+    .slice(0, safeLimit)
     .map((s) => ({
       id: s.id,
       childId: s.childId,
@@ -344,7 +352,9 @@ export async function upsertLearnerProfile(store: MemoryStorage,
 }
 
 export async function listSkillTargets(store: MemoryStorage, childId: number): Promise<SkillTargetRow[]> {
-  return store.skillTargetsList.filter((t) => t.childId === childId && !t.archivedAt);
+  return store.skillTargetsList
+    .filter((t) => t.childId === childId && !t.archivedAt)
+    .sort((a, b) => a.id - b.id);
 }
 
 export async function listSkillSessionLogs(store: MemoryStorage, childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
