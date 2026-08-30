@@ -1,10 +1,10 @@
 # AuXel – Architecture & Spectrum-Wide DisplAy
 
-This document describes the intended application architecture and how the app is designed to support **people all over the autism spectrum**—different support levels, sensory needs, and communication abilities.
+This document describes the intended application architecture and how the app is designed to support **people all over the autism spectrum**—different support levels, sensory needs, communication abilities, and caregiver involvement patterns. Design choices (complexity tiers, adaptive UI contracts, board pack selection, pace/choice presets, Quiet Mode overlays, and optional voice cloning) are meant to scale **down** for minimal-demand sessions and **up** for richer communication and Learn & Play surfaces without forking the codebase per profile.
 
-**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with an optional Coqui XTTS voice microservice. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, and a **partial** therapist view (linked therapists are 403 on most caregiver child-scoped APIs — see Phase 4 access rules).
+**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with optional sidecars: Coqui XTTS **voice-service**, **aac-service** (:4002), **inference-service** (:4003), and an offline **mlplatform** training path. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, instructional-safety gating, and a **partial** therapist view (linked therapists are 403 on most caregiver child-scoped APIs — see Phase 4 access rules).
 
-**Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
+**Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass. Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
 
 ## Table of contents
 
@@ -26,7 +26,7 @@ This document describes the intended application architecture and how the app is
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
 | **Task/Activity Interface** | Child Tablet → **Learn** (`LearnModePanel`, instructional learn-ladder candidates) and **Play** (galaxy from **skill-assessment** scores). Distinct from the Learn & Play skill-tree product (`/play/*`, `/dashboard/learn-and-play`), which is **off in production** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`. |
 | **Play-comm (My World = Playtime)** | Additive Learn & Play communication layer (same flags): Quiet Palette `PlayCommShell`, typed speech composer (no symbol tile-picker), **AAC shadow** row (`rankAacShadowSlots`, six slots), **Fast Support** tray, **Neutral Stop** options, client **Quiet Mode** overlay, and `help_me_say_more` suggestions. Spec “routes” are overlays on existing `/child` and `/play/*` — no greenfield Wouter tree. Never writes `behavior_events`; Quiet Mode never emits `SENSORY_OVERLOAD_DETECTED`; Stop never auto-navigates to `/support`. |
-| **AAC boards & tablet events** | Child Tablet Talk packs from [`shared/communicationBoards/`](shared/communicationBoards/) (static fallback) or **`aac-service`** (`GET /v1/boards`, dual-order response) when `VITE_AAC_VIA_SERVICE=1`. Taps ingest via monolith `POST /api/tablet/events` or aac-service `POST /v1/tablet-events` during cutover; **`aac.tablet_events`** shadow when `AAC_SCHEMA_DUAL_WRITE=1`. Optional confidence-gated tile reorder via **`inference-service`** (`POST /v1/predict/tiles`). See ADRs [005](docs/adr/005-aac-inference-confidence.md)–[008](docs/adr/008-aac-schema-dual-write.md). |
+| **AAC boards & tablet events** | Child Tablet Talk packs from [`shared/communicationBoards/`](shared/communicationBoards/) (static fallback, always available offline) or **`aac-service`** (`GET /v1/boards`, dual-order response: `tilesDeterministic` + `tilesRanked`) when `VITE_AAC_VIA_SERVICE=1`. Taps ingest via monolith `POST /api/tablet/events` or aac-service `POST /v1/tablet-events` (idempotent on `Idempotency-Key` / `clientEventId`) during cutover; **`aac.tablet_events`** shadow when `AAC_SCHEMA_DUAL_WRITE=1`. Optional confidence-gated tile reorder via **`inference-service`** (`POST /v1/predict/tiles`) — aac-service applies reorder only when composite confidence ≥ threshold and preserves tier boundaries via pure `reorderTilesWithinTiers`. Monolith proxy: `registerAacProxyRoutes.ts` + `aacServiceClient.ts`. See ADRs [005](docs/adr/005-aac-inference-confidence.md)–[008](docs/adr/008-aac-schema-dual-write.md), [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md). |
 | **Token/Reward Visualization** | Not implemented as a durable module; Learn & Play star economy is localStorage + in-memory trials when the flag is on. |
 | **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
 | **Communication Module** | Session logs + `tablet_events` (and optional `aac.tablet_events` shadow) for AAC taps; play-comm speech/help paths; Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). Offline tap queue in [`use-tablet-events.ts`](client/src/hooks/use-tablet-events.ts). |
@@ -34,9 +34,9 @@ This document describes the intended application architecture and how the app is
 | **Reward System Module** | Still no dedicated reward tables. |
 | **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` (always `applied: false`) then `commit` (only writer of `instructional_decisions`). Talk cannot be hidden; choice floor; registry rows are `draft` until dual reviewers. CI: `npm run check:instructional-all`. ADR 004. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability (“why this changed”); instructional review-queue card on Overview. |
-| **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); public app tables plus reserved **`aac`** schema (boards, partitioned `tablet_events`, dual-write window — see [008](docs/adr/008-aac-schema-dual-write.md)). Core rows: `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, care plan / completions / outcomes, crisis_*, adaptive_*, instructional_*, therapist_*, outbox, voice_*, retention policies. Behavior storage uses transactional replace/ingest and idempotent completion keys ([`server/storage/db/behavior.ts`](server/storage/db/behavior.ts)). Optional object-store voice samples; XTTS latents on voice-service disk. Retention worker is **dry-run only**. |
+| **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); public app tables plus reserved **`aac`** schema (`boards`, partitioned `tablet_events`, `catalog_version`, soft-delete catalog — see [008](docs/adr/008-aac-schema-dual-write.md)) and reserved **`mlplatform`** / **`auth`** schemas for dual-write windows. Core rows: `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, care plan / completions / outcomes, crisis_*, adaptive_*, instructional_*, therapist_*, outbox, voice_*, retention policies. Behavior storage uses transactional replace/ingest, idempotent completion keys, and fail-closed AAC dual-write when shadow schema is present ([`server/storage/db/behavior.ts`](server/storage/db/behavior.ts), [`aacDualWrite.ts`](server/storage/db/aacDualWrite.ts)). Optional object-store voice samples; XTTS latents on voice-service disk. Retention worker is **dry-run only**. |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
-| **ML platform (offline + AAC baseline)** | Reserved `mlplatform` schema (migrations `036`–`038`); Python package with time-decayed communication features, hierarchical backoff, eval-gated tile baseline, and MLflow Staging promotion bars ([ADR 005](docs/adr/005-aac-inference-confidence.md)). Consumes `auxel:events` offline; serves models via **`inference-service`**. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md). |
+| **ML platform (offline + AAC baseline)** | Reserved `mlplatform` schema (migrations `036`–`038`); Python package with time-decayed communication features (`feature_pipeline.py`), HMAC `child_id_hash`, hierarchical backoff for sparse children, eval-gated tile baseline (`eval_tile_baseline.py`), and MLflow Staging promotion bars ([ADR 005](docs/adr/005-aac-inference-confidence.md)). Consumes `auxel:events` offline via Redis Streams; serves trained artifacts to **`inference-service`** (not inline in the Node request path). Training entrypoints: `train_tile_baseline.py`, `bootstrap_events_from_db.py`. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md). |
 | **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge. **`GET /health`** = liveness (no I/O). **`GET /ready`** = Postgres (if `DATABASE_URL`) + Redis PING (if `REDIS_URL`). Alertmanager default receiver is `ops-webhook` → placeholder `http://127.0.0.1:9097/alert-sink` (does not page a human until replaced). ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
 | **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current`; `applyAdaptiveEvent` → instructional `commit` then `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). Unique `eventId` on audits. Read model pairs audit only when `sequenceNumber` matches. |
 | **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner + instructional review queue), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation + complexity→pace/choices disclosure), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. Learn & Play nav **hidden in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set. |
@@ -254,14 +254,14 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Tests:** `client/src/lib/learn-and-play/featureFlag.test.ts` (production hide / explicit enable); `LearnAndPlayUnavailable.test.tsx` (feature-off copy; Play variant has no dashboard sidebar); `registerLearnAndPlayRoutes.test.ts` (production `FEATURE_DISABLED`).
 
 #### Component: Play-comm (My World = Playtime)
-- **Purpose:** Additive communication enhancement under Learn & Play: typed speech composer (symbol tile-picker removed per [ADR 006](docs/adr/006-play-comm-compose-removal.md)), **AAC shadow** row (`rankAacShadowSlots`, six slots), Fast Support tray (mapped ids → existing `onLearnerSupport`; new ids → `functional_support_events` only), Neutral Stop choices, and client-controlled **Quiet Mode** (CSS-variable overlay). Locked: additive only — never `storage.createBehaviorEvent`, never read `behavior_events` / pattern IDs for context selection, never emit `SENSORY_OVERLOAD_DETECTED` from Quiet Mode, never force `/support` on Stop, Talk/speech remain available under Quiet and support contexts. Scoring / inference fields are forbidden on every play-comm payload; the identifier list is owned by `shared/learn-and-play/play-comm/bannedFields.ts` and enforced by `check:play-comm-banned-fields` (not duplicated here, so the lists cannot drift).
-- **Inputs:** Feature flags; `childId` + session id (`getOrCreateLapSessionId`); adaptive UI contract (merged max-restrictive with Quiet); explicit child/partner context selection only for functional-support plans (`SafetyPolicyViolation` otherwise).
-- **Outputs:** Speech composer + **AacShadowRow** UI; Quiet CSS vars on `.lap-play-layout`; Fast Support / Neutral Stop UX; `POST /api/play-comm/events/functional-support` (Postgres; not `behavior_events`). LAP `POST /api/learn-and-play/functional-support-events` is 410.
-- **Owns:** `shared/learn-and-play/play-comm/*` contracts (Quiet engine, **aac-shadow** catalog/ranking, functional-support defaults/contexts/plans, `help_me_say_more`, banned-field guards); tray/stop/quiet controllers, Quiet Palette chrome.
-- **Does not own:** AAC board registry, adaptive policy evaluation, crisis, instructional `commit`, behavior recommendation ranking, greenfield Wouter routes that replace `/child` or `/play/*`.
-- **Dependencies:** `isLearnAndPlayUiEnabled` / `isLearnAndPlayEnabled`, adaptive UI contract hooks, existing `onLearnerSupport` signature on the tablet.
-- **Files:** `shared/learn-and-play/play-comm/**`; `client/src/components/learn-and-play/play-comm/*`; `client/src/lib/learn-and-play/play-comm/*`; `client/src/hooks/learn-and-play/usePlayCommDraft.ts`, `useQuietModeController.ts`; `PlayLayout.tsx` / `PlayCommShell.tsx`; tablet wiring in `ChildTablet.tsx` / `PlayModePanel.tsx`; route hook in `registerLearnAndPlayRoutes.ts`.
-- **Tests:** `stopWorkflow.test.ts` (`STOP_DOES_NOT_FORCE_WORKFLOW`); `dispatchFastSupport.test.ts`; `quietModePersist.test.ts` (`QUIET_MODE_EXACT_RESTORE`); `mergeQuietModeWithAdaptive.test.ts`; `draftStore.test.ts` (real IndexedDB via `fake-indexeddb`); `CommunicationComposer.test.tsx` (ContinueDraftChip); `ChildTablet.headerFastSupport.test.tsx`; CI `check:play-comm-banned-fields` / cognitive-construct allowlist for ban-list definition files.
+- **Purpose:** Additive communication enhancement under Learn & Play: typed speech composer (symbol tile-picker removed per [ADR 006](docs/adr/006-play-comm-compose-removal.md)), **AAC shadow** row (`rankAacShadowSlots`, six slots from `shared/learn-and-play/play-comm/aac-shadow/`), Fast Support tray (mapped ids → existing `onLearnerSupport`; new ids → `functional_support_events` only), Neutral Stop choices, and client-controlled **Quiet Mode** (CSS-variable overlay). Locked invariants: additive only — never `storage.createBehaviorEvent`, never read `behavior_events` / pattern IDs for context selection, never emit `SENSORY_OVERLOAD_DETECTED` from Quiet Mode, never force `/support` on Stop, Talk/speech remain available under Quiet and support contexts. Scoring / inference / adaptive-state vector fields are forbidden on every play-comm payload; the identifier list is owned by `shared/learn-and-play/play-comm/bannedFields.ts` and enforced by `check:play-comm-banned-fields` (not duplicated here, so the lists cannot drift). Server twin: `server/play-comm/shadowRank.ts` re-exports the shared pure ranker — golden test `aac-shadow/ranking.golden.test.ts` asserts client/server identity.
+- **Inputs:** Feature flags (`VITE_ENABLE_LEARN_AND_PLAY` + server `ENABLE_LEARN_AND_PLAY`); `childId` + session id (`getOrCreateLapSessionId`); adaptive UI contract (merged max-restrictive with Quiet via `mergeQuietModeWithAdaptive`); explicit child/partner context selection only for functional-support plans (`SafetyPolicyViolation` otherwise); optional inference canary for shadow symbols (future — shadow row today uses deterministic `rankAacShadowSlots`).
+- **Outputs:** Speech composer + **AacShadowRow** UI; Quiet CSS vars on `.lap-play-layout`; Fast Support / Neutral Stop UX; `POST /api/play-comm/events/functional-support` (Postgres; not `behavior_events`). LAP `POST /api/learn-and-play/functional-support-events` is 410. IndexedDB draft store for composer text (`usePlayCommDraft`, real IndexedDB in tests via `fake-indexeddb`).
+- **Owns:** `shared/learn-and-play/play-comm/*` contracts (Quiet engine, **aac-shadow** catalog/ranking, functional-support defaults/contexts/plans, `help_me_say_more`, repair actions, banned-field guards); tray/stop/quiet controllers, Quiet Palette chrome (`PlayCommShell`).
+- **Does not own:** AAC board registry (Talk tab), adaptive policy evaluation, crisis firing, instructional `commit`, behavior recommendation ranking, greenfield Wouter routes that replace `/child` or `/play/*`, Core40 compose drawer (removed).
+- **Dependencies:** `isLearnAndPlayUiEnabled` / `isLearnAndPlayEnabled`, adaptive UI contract hooks, existing `onLearnerSupport` signature on the tablet, `dispatchFastSupport` / `stopWorkflow`.
+- **Files:** `shared/learn-and-play/play-comm/**`; `client/src/components/learn-and-play/play-comm/*`; `client/src/lib/learn-and-play/play-comm/*`; `client/src/hooks/learn-and-play/usePlayCommDraft.ts`, `useQuietModeController.ts`, `useAacShadow.ts`; `PlayLayout.tsx` / `PlayCommShell.tsx`; tablet wiring in `ChildTablet.tsx` / `PlayModePanel.tsx`; `server/play-comm/shadowRank.ts`; route hook in `registerPlayCommRoutes.ts`.
+- **Tests:** `aac-shadow/ranking.golden.test.ts` (client/server same function ref); `stopWorkflow.test.ts` (`STOP_DOES_NOT_FORCE_WORKFLOW`); `dispatchFastSupport.test.ts`; `quietModePersist.test.ts` (`QUIET_MODE_EXACT_RESTORE`); `mergeQuietModeWithAdaptive.test.ts`; `ChildTablet.headerFastSupport.test.tsx`; CI `check:play-comm-banned-fields`.
 
 ---
 
@@ -489,6 +489,15 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Dependencies:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 - **Files:** `server/voiceTtsProxy.ts`, `server/voiceSamples.ts`, `server/voiceTelemetry.ts`
 - **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (`enrollmentId`) — see [`docs/VOICE.md`](docs/VOICE.md).
+
+#### Component: AAC Service Proxy (monolith cutover adapter)
+- **Purpose:** When `AAC_VIA_SERVICE=1`, forwards board fetch and tablet-event ingest to the aac-service sidecar while preserving monolith auth (`assertOwnsChild`, session cookie). Lets the client use either direct aac-service URLs (`VITE_AAC_VIA_SERVICE`) or same-origin proxy paths during staged cutover.
+- **Inputs:** Authenticated requests with `childId`; board query params (`prevTileId`, enabled boards); tablet-event payloads with optional `Idempotency-Key`.
+- **Outputs:** Proxied `GET /v1/boards` responses (dual-order tiles); proxied `POST/GET /v1/tablet-events`; error mapping when aac-service is unreachable (client falls back to static registry for boards).
+- **Owns:** HTTP client wiring in `aacServiceClient.ts`, route registration in `registerAacProxyRoutes.ts`, env flag gating.
+- **Does not own:** Board catalog seeding (shared registry + aac-service store), inference reorder (aac-service), dual-write to `aac.tablet_events` (behavior storage when `AAC_SCHEMA_DUAL_WRITE=1`).
+- **Dependencies:** `AAC_SERVICE_URL`, aac-service OpenAPI shapes, `@shared/aac-service` Zod parsers.
+- **Files:** `server/aacServiceClient.ts`, `server/routes/registerAacProxyRoutes.ts`, `client/src/lib/aac/viaService.ts`, `client/src/hooks/use-aac-boards.ts`
 
 #### Component: Pronunciation Prepare Service
 - **Purpose:** Authoritative speakable-text preparation for TTS — load child/global overrides from Postgres, apply the shared layered pipeline (normalize → exceptions → G2P → passthrough), and expose CRUD for caregiver overrides.
@@ -749,22 +758,23 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 - **Ops note:** Node must set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080`. First model load can take tens of seconds; Configuration/tablet call `/api/voice/warmup` so Speak is not a cold start.
 
 #### Component: AAC Service (boards + tablet events microservice)
-- **Purpose:** Own AAC board catalog responses and tablet-event ingest/list during service extraction — `GET /v1/boards` (dual-order: `tilesDeterministic` + `tilesRanked`), idempotent `POST /v1/tablet-events`, optional confidence-gated reorder via inference-service.
-- **Inputs:** Session verify (via monolith/gateway), child id, board settings; inference responses when `AAC_INFERENCE_ENABLED=1`.
-- **Outputs:** Board payloads with `catalogVersion`; ranked tiles when confidence ≥ threshold; ingest dedupe on `client_event_id`.
-- **Owns:** `aac-service/src/*`, OpenAPI freeze, circuit breaker to inference, pure `reorderTilesWithinTiers` wiring.
-- **Does not own:** Monolith auth cookies, voice TTS, behavior pipeline, `public.tablet_events` (dual-run until decommission — [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md)).
-- **Dependencies:** `@shared/aac-service`, `shared/communicationBoards` (seed parity), inference-service client, Postgres `aac` schema when dual-write on.
-- **Files:** `aac-service/`, `server/aacServiceClient.ts`, `server/routes/registerAacProxyRoutes.ts`, [ADR 008](docs/adr/008-aac-schema-dual-write.md)
+- **Purpose:** Own AAC board catalog responses and tablet-event ingest/list during service extraction — `GET /v1/boards` returns **dual-order** tiles (`tilesDeterministic` from registry/catalog + `tilesRanked` after optional inference reorder), idempotent `POST /v1/tablet-events` (header `Idempotency-Key`), `GET /v1/tablet-events` for caregiver/debug listing. Runs as Express on **:4002** (compose profile `aac`); Caddy can route `/aac/*` in dev.
+- **Inputs:** Session verify (via monolith/gateway cookie or Bearer), `childId`, `prevTileId`, board settings; inference responses when `AAC_INFERENCE_ENABLED=1` and circuit breaker closed.
+- **Outputs:** Board payloads with `catalogVersion` (bump on catalog soft-delete); ranked tiles when confidence ≥ threshold; ingest dedupe on `client_event_id`; OpenAPI v1 freeze + Spectral lint (`npm run aac:openapi:lint`).
+- **Owns:** `aac-service/src/*` (store, boards route, tabletEvents route, inference client, circuit breaker), Vitest unit tests under `aac-service/tests/`.
+- **Does not own:** Monolith auth cookie issuance, voice TTS, behavior pipeline, crisis eval; **`public.tablet_events`** remains source during dual-run until decommission ([docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md)).
+- **Dependencies:** `@shared/aac-service` (Zod + `reorderTilesWithinTiers`), `shared/communicationBoards` (seed parity), inference-service client, Postgres `aac` schema when dual-write on; monolith cutover via `VITE_AAC_VIA_SERVICE` + `AAC_VIA_SERVICE`.
+- **Files:** `aac-service/`, `server/aacServiceClient.ts`, `server/routes/registerAacProxyRoutes.ts`, `client/src/hooks/use-aac-boards.ts`, `client/src/lib/aac/viaService.ts`, [ADR 008](docs/adr/008-aac-schema-dual-write.md)
+- **Tests:** `npm test -- aac-service`; contracts under `contracts/http/aac/`.
 
 #### Component: Inference Service (tile/symbol prediction microservice)
-- **Purpose:** Serve frequency + Markov baseline predictions for AAC tile ranking and (optional) play-comm shadow symbols — multi-version models, composite confidence (ADR 005), cache, strict candidate validation.
-- **Inputs:** `POST /v1/predict/tiles` / `predict/symbols` with HMAC `child_id_hash`, candidate tile/symbol ids, optional context.
-- **Outputs:** Ranked ids, `confidence`, `modelVersion`, `fallbackReason` when below threshold.
-- **Owns:** `inference-service/main.py`, model store, response cache, `/ready` feature-store check.
-- **Does not own:** Board catalog, tier boundaries (aac-service enforces tier integrity), training (mlplatform offline).
-- **Dependencies:** mlplatform feature tables / artifacts, migration `051_inference_service_reader.sql`, [ADR 005](docs/adr/005-aac-inference-confidence.md), [ADR 007](docs/adr/007-inference-service-reader.md).
-- **Files:** `inference-service/`, `shared/inference-service/schemas.ts`
+- **Purpose:** Serve frequency + Markov baseline predictions for AAC tile ranking and (optional) play-comm shadow symbols — multi-version model store, composite confidence ([ADR 005](docs/adr/005-aac-inference-confidence.md)), in-process response cache with catalog-version invalidation, strict candidate validation (never invent tile ids outside the request set).
+- **Inputs:** `POST /v1/predict/tiles` / `predict/symbols` with HMAC `child_id_hash`, `boardId`, `candidateTileIds`, optional `prevTileId` / `modelVersion`; feature rows from `mlplatform` schema (migration `051` reader role `auxel_inf_svc`).
+- **Outputs:** `rankedTileIds` / `rankedSymbolIds`, `confidence`, `modelVersion`, `fallbackReason` when below threshold; `/health` liveness, `/ready` checks model + feature-store reachability, `/metrics` Prometheus text.
+- **Owns:** `inference-service/main.py`, `model_store.py`, `cache.py`, OpenAPI + Spectral lint; pytest suite (`npm run inference:test` → `scripts/run-inference-pytest.sh`).
+- **Does not own:** Board catalog, tier boundaries (aac-service enforces tier integrity via `reorderTilesWithinTiers`), training (mlplatform offline), instructional or behavior paths.
+- **Dependencies:** mlplatform feature tables / JSON artifacts, migration `051_inference_service_reader.sql`, [ADR 005](docs/adr/005-aac-inference-confidence.md), [ADR 007](docs/adr/007-inference-service-reader.md).
+- **Files:** `inference-service/`, `shared/inference-service/schemas.ts`, `.github/workflows/inference-service-ci.yml`
 
 #### Component: Local Redis (Docker companion)
 - **Purpose:** Dev-stage Redis for sessions + outbox → Streams without a cloud account. Documented hosting path: Docker (today) → Upstash (beta) → ElastiCache (scale).
@@ -1236,7 +1246,7 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - **Talk board packs** are the default way to express needs — phrase tiles with clear labels and monochrome icons in colored orbs (high contrast, large targets).
   - **Board packs** add feelings, pain scale, ICU, mental health, and other grids behind a frequency-grouped dropdown, so caregivers expose only what the child needs.
   - **Alphabet/spell** mode lets the child compose a message letter-by-letter (silent taps) before Message Bar **Speak**.
-  - **Play-comm (when Learn & Play UI is on):** typed + Core 40 compose with drafts that survive reload; Fast Support tray; Quiet Mode as a reversible client overlay (never an overload detection event). All communication modalities stay available under Quiet Mode and under any support context.
+  - **Play-comm (when Learn & Play UI is on):** typed speech composer with IndexedDB drafts that survive reload; **AAC shadow** row (six deterministic symbol slots); Fast Support tray; Quiet Mode as a reversible client overlay (never an overload detection event). All communication modalities stay available under Quiet Mode and under any support context.
   - **Cloned voice (optional):** when enrolled, Speak can use the child’s caregiver-consented voice clone; otherwise device speech — never silent when sound is enabled.
   - **Safety tiles** on the Mental Health board give the child a calm acknowledgement and fire an immediate caregiver alert — with no alarming UI on the tablet.
   - Learn/Play are optional and can be hidden (`interfaceType: 'simple'`) for a communication-only experience.
@@ -1300,6 +1310,8 @@ Express API (server/index.ts → routes.ts orchestrator → server/routes/* + re
     ├── Object store → S3/R2 or uploads/object-store/
     ├── Optional Redis (local: docker compose redis) → sessions + outbox → Streams
     ├── Optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS (voice-service/)
+    ├── Optional AAC_VIA_SERVICE → aac-service (:4002) → boards + tablet-events (+ inference reorder)
+    ├── Optional inference-service (:4003) ← aac-service predict/tiles (confidence-gated)
     └── Optional email → Mailgun → SMTP → Resend
 ```
 
@@ -1310,6 +1322,7 @@ Your computer
  ├── AuXel backend (`npm run dev`) — HTTP :3000
  ├── PostgreSQL (`DATABASE_URL`)
  ├── Redis (`docker compose up -d redis`)  → docs/REDIS.md
+ ├── Optional aac-service (:4002) + inference-service (:4003) — compose profiles `aac`, `inference`
  └── Optional observability + HTTPS edge
      (`docker compose up -d caddy otel-collector prometheus tempo grafana`)
      → docs/OBSERVABILITY.md (Caddy :443 → app; Grafana :3001)
@@ -1334,7 +1347,7 @@ Your computer
 | **L3** | Application services — storage adapters, crisis, voice proxy, journey, audit, instructional HTTP adapter |
 | **L4** | Domain compute in `shared/` — behavior pipeline + adaptive engine + instructional-safety gate (deterministic, no LLM on recs) |
 | **L5–L6** | `IStorage` + PostgreSQL schema (`shared/schema.ts`, `migrations/`) |
-| **L7** | Externals — voice-service, Redis, email, object store, optional OpenAI |
+| **L7** | Externals — voice-service, aac-service, inference-service, Redis, email, object store, optional OpenAI |
 | **L8** | Closed loops — events → patterns → recs → care plan → outcomes; crisis triggers |
 
 ---
@@ -1349,6 +1362,7 @@ Your computer
 | **Auth** | Passport local + HTTP-only `auxel_session`; Redis sessions when `REDIS_URL` set, else DB |
 | **Passwords** | Argon2id (`server/security/password.ts`); legacy scrypt still verifiable; upgrade-on-login after successful verify |
 | **Voice** | Optional Coqui XTTS v2 (`voice-service/`); browser Web Speech fallback |
+| **AAC / inference** | Optional `aac-service` (:4002) + `inference-service` (:4003); monolith proxy + dual-write to `aac` schema; static registry fallback when flags off |
 | **Events** | Transactional outbox (`outbox_events`) → Redis Streams (`auxel:events`); dual-path adaptive/crisis until Phase 6 consumers |
 | **Local Redis** | Docker Compose `auxel-redis` ([docs/REDIS.md](docs/REDIS.md)); beta → Upstash; scale → ElastiCache |
 | **Email** | Mailgun (primary) → SMTP → Resend |
@@ -1373,6 +1387,9 @@ Path aliases: `@/` → `client/src`, `@shared` → `shared/` (`vite.config.ts`).
 | `OPENAI_API_KEY` | Assessment analyze returns deterministic summary |
 | reCAPTCHA keys | **Non-production:** verification skipped. **Production:** boot exits without `RECAPTCHA_SECRET_KEY`; `REQUIRE_CAPTCHA=0` is ignored |
 | `ENABLE_LEARN_AND_PLAY` / `VITE_ENABLE_LEARN_AND_PLAY` | Learn & Play APIs 404 `FEATURE_DISABLED`; dashboard nav hidden (production default) |
+| `VITE_AAC_VIA_SERVICE` / `AAC_VIA_SERVICE` | Client loads boards from aac-service; monolith proxies when set. **Off:** static `shared/communicationBoards/` only (always works offline) |
+| `AAC_INFERENCE_ENABLED` | aac-service calls inference-service for tile reorder. **Off or unhealthy:** deterministic order only (`fallbackReason` logged) |
+| `AAC_SCHEMA_DUAL_WRITE` | Behavior storage writes `public.tablet_events` + `aac.tablet_events` in one txn (fail-closed). **Off:** monolith tables only |
 
 **Background work** (started once via `globalThis.__auxelCronsStarted` in `server/index.ts`):
 
@@ -1443,6 +1460,24 @@ BoardTileGrid tap
   → persist tablet_events (+ outbox communication_tap.logged.v1)
   → Mental Health safety tile → POST /api/crisis/child-signal (kind resolved server-side)
 ```
+
+#### 2c. AAC service cutover (dual-run)
+
+```
+Child Tablet Talk (VITE_AAC_VIA_SERVICE=1)
+  → use-aac-boards → monolith proxy OR direct aac-service GET /v1/boards
+  → tilesDeterministic (registry order) + tilesRanked (inference reorder if confidence OK)
+  → tap → POST /api/tablet/events (monolith) AND/OR aac-service POST /v1/tablet-events
+  → when AAC_SCHEMA_DUAL_WRITE=1: behavior storage writes public.tablet_events + aac.tablet_events (same txn, fail-closed)
+  → npm run check:aac-dual-write-consistency (row-count / checksum parity; skips if shadow schema missing)
+
+Inference path (optional)
+  → aac-service → inference-service POST /v1/predict/tiles
+  → reorderTilesWithinTiers(candidate ids, ranked ids) — tier integrity preserved
+  → on circuit-open / low confidence: deterministic order only (fallbackReason logged)
+```
+
+See [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) for exit criteria before dropping `public.tablet_events`.
 
 #### 2b. Play-comm Fast Support / Stop (feature-gated)
 
@@ -1526,6 +1561,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
 12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. See ADR 004.
+13. **AAC extraction dual-run** — `public.tablet_events` remains authoritative until soak; `aac.tablet_events` shadow must match via fail-closed dual-write; inference reorder is optional and confidence-gated; play-comm shadow uses deterministic `rankAacShadowSlots`, not ML, unless explicitly wired later. Decommission checklist: [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md).
 
 ---
 
@@ -1552,6 +1588,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/runbooks/instructional-pilot-halt.md](docs/runbooks/instructional-pilot-halt.md) | Pilot halt |
 | [docs/runbooks/instructional-safety-critical-halt.md](docs/runbooks/instructional-safety-critical-halt.md) | Safety-critical halt |
 | [docs/LEARN_AND_PLAY_PRIVACY.md](docs/LEARN_AND_PLAY_PRIVACY.md) | Learn & Play privacy notes |
+| [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) | Dual-run soak criteria before dropping `public.tablet_events` |
+| [docs/AAC_CLIENT_FALLBACK.md](docs/AAC_CLIENT_FALLBACK.md) | Client cutover flags and static-registry fallback |
+| [docs/adr/005-aac-inference-confidence.md](docs/adr/005-aac-inference-confidence.md) – [008](docs/adr/008-aac-schema-dual-write.md) | AAC inference confidence, reader role, schema dual-write |
 | [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Folder-level inventory snapshot (not a second registry) |
 
 ---
@@ -1564,7 +1603,10 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Routing regression | `npm run verify:routes` | `/health` is `{ status: "ok" }` with no `checks`; `/ready` includes `checks`; `/api` never returns SPA HTML (`server/routing.test.ts`) |
 | Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; permission log is `instructional_decisions` (not `adaptive_events`); draft strategies; ML label denylist |
 | Learn & Play production gate | included in `npm test` | UI flag (`featureFlag.test.ts`); dashboard nav + unavailable page; API `FEATURE_DISABLED` (`registerLearnAndPlayRoutes.test.ts`) |
-| Play-comm safety | included in `npm test` + CI scripts | Stop never forces workflow; Quiet exact restore; banned fields (`ci-no-play-comm-banned-fields.sh`); draft IndexedDB + ContinueDraftChip; header Fast Support |
+| Play-comm safety | included in `npm test` + CI scripts | Stop never forces workflow; Quiet exact restore; banned fields (`ci-no-play-comm-banned-fields.sh`); draft IndexedDB + ContinueDraftChip; header Fast Support; aac-shadow golden parity |
+| AAC service | `npm run aac-service:test` / `npm test -- aac-service` | Boards route, tablet-events idempotency, tier reorder, circuit breaker |
+| Inference service | `npm run inference:test` | pytest predict/tiles, candidate validation, cache; `npm run inference:openapi:lint` |
+| AAC dual-write | `npm run check:aac-dual-write-consistency` | Row-count / checksum parity public vs `aac.tablet_events` (skips when shadow schema missing) |
 | Talk under overload | included in `npm test` | Engine commit log + tablet Talk tiles (`adaptiveEngine.test.ts`, `ChildTablet.functional.test.tsx`) |
 | Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |
@@ -1590,8 +1632,10 @@ Apply SQL under `migrations/` when upgrading a long-lived Postgres (Drizzle `db:
 | `044_instructional_support.sql` | `child_profiles.instructional_support` JSONB |
 | `045_instructional_review_queue.sql` | Human review queue |
 | `046_instructional_pilot_opt_in.sql` | Per-child instructional pilot flag |
+| `051_inference_service_reader.sql` | Reader role for inference-service on mlplatform features |
+| `052_aac_schema.sql` – `054` | Reserved `aac` schema: boards, partitioned tablet_events, catalog_version |
 
-Without `031`, producers that co-commit outbox rows will fail against a missing table — startup diagnostics report outbox schema status when the DB is connected.
+Without `031`, producers that co-commit outbox rows will fail against a missing table — startup diagnostics report outbox schema status when the DB is connected. Without `052`–`054`, dual-write and aac-service store paths skip or fail-closed depending on env flags.
 
 ---
 

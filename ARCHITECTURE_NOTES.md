@@ -12,7 +12,7 @@ The child tablet is the primary **event producer**. Talk renders AAC packs from 
 
 **Play-comm (My World = Playtime)** is an additive layer under those same flags: Quiet Palette shell, typed speech composer, **AAC shadow** row (`rankAacShadowSlots`, six slots — catalog in `shared/learn-and-play/play-comm/aac-shadow/`), Fast Support tray, Neutral Stop options, and client Quiet Mode. Compose tile-picker (Core 40 drawer, Continue draft chip) was removed per [ADR 006](docs/adr/006-play-comm-compose-removal.md). It must **not** call `storage.createBehaviorEvent`, must **not** emit `SENSORY_OVERLOAD_DETECTED` from Quiet Mode, and Stop must **not** auto-navigate to `/support`. New Fast Support ids POST to `/api/play-comm/events/functional-support` (Postgres). `POST /api/learn-and-play/functional-support-events` is 410. Spec “routes” are overlays on existing tablet/play UI — not a parallel Wouter tree.
 
-**AAC extraction (in progress):** Child Tablet boards can load from **`aac-service`** (`:4002`, `VITE_AAC_VIA_SERVICE`) with static [`shared/communicationBoards/`](shared/communicationBoards/) fallback. Tile reorder is confidence-gated via **`inference-service`** (`:4003`). Monolith dual-writes `public.tablet_events` → `aac.tablet_events` when `AAC_SCHEMA_DUAL_WRITE=1` ([ADR 008](docs/adr/008-aac-schema-dual-write.md)). Dual-run exit criteria: [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md). Do not drop `public.tablet_events` until soak passes.
+**AAC extraction (merged, dual-run):** The full stack landed on `main` (PRs #117–#127, Aug 2026): **`aac-service`** (:4002), **`inference-service`** (:4003), reserved **`aac`** schema (migrations `052`–`054`), monolith proxy routes, and client cutover hooks. Child Tablet boards can load from aac-service when `VITE_AAC_VIA_SERVICE=1` / `AAC_VIA_SERVICE=1`, with static [`shared/communicationBoards/`](shared/communicationBoards/) as the always-available fallback (offline-safe). Tile reorder is confidence-gated via inference-service; aac-service applies reorder only when composite confidence ≥ threshold and preserves tier boundaries via pure `reorderTilesWithinTiers` in `@shared/aac-service`. Monolith dual-writes `public.tablet_events` → `aac.tablet_events` when `AAC_SCHEMA_DUAL_WRITE=1` ([ADR 008](docs/adr/008-aac-schema-dual-write.md)) — fail-closed in the same Postgres transaction. Parity checker: `npm run check:aac-dual-write-consistency` (skips exit 0 when shadow schema missing). **Do not drop `public.tablet_events`** until soak criteria in [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) pass.
 
 Caregivers log **ABC** (`behavior_events`: antecedent, behavior, consequence, severity). Those rows, plus tablet events, feed a **deterministic TypeScript pipeline** in `shared/behavior/engine/` (window → match ~10 pattern IDs → score → infer → recommend → adverse check). No LLM ranks interventions. Recommendations appear on Overview; applying them appends `care_plan_items` and an `outcome_snapshots` row via `behaviorAuditService`. Completing an intervention writes `intervention_completions`. A parallel **adaptive** track (`shared/adaptive/` + `server/adaptiveEngine.ts`) event-sources a per-child UI contract (pace, choice count, landscape). Applying a landscape **must** go through instructional-safety `evaluate` then `commit`; `commit` is the only production writer of `instructional_decisions`. Crisis evaluation (`server/crisisEngine.ts`) is a third parallel path: pattern thresholds, recommendation neglect, caregiver SOS, child safety signal, with Mailgun email retries in-process.
 
@@ -20,7 +20,7 @@ Skill assessment (`/assessment`) scores six ABA domains into a support tier and 
 
 Data lives in Postgres via Drizzle (`shared/schema.ts`, ~40 tables) or `MemoryStorage` when `DATABASE_URL` is unset (banned in production). Optional Redis: sessions, API/auth rate limits, behavior-pipeline cache, outbox relay to Streams. Optional `voice-service` for cloned TTS. Optional `mlplatform` consumer is **not** in the request path. The production-readiness bar is still **private-beta**: FERPA/COPPA legal review unrecorded, retention dry-run only, backups untested.
 
-**Blast radius of the monolith:** a change to `shared/schema.ts` or `shared/routes.ts` rebuilds the API contract, client types, contract JSON, and often a migration. A change to `assertOwnsChild` or session cookies hits every child-scoped route. A change to `commit.ts` or the instructional CI greps is a safety-gate change. A change to the AAC registry changes both what the child sees *and* what the server will accept as a tap. A change to `shared/learn-and-play/play-comm/bannedFields.ts` (or its CI scripts) is a safety contract for play-comm event shapes.
+**Blast radius of the monolith:** a change to `shared/schema.ts` or `shared/routes.ts` rebuilds the API contract, client types, contract JSON, and often a migration. A change to `assertOwnsChild` or session cookies hits every child-scoped route. A change to `commit.ts` or the instructional CI greps is a safety-gate change. A change to the AAC registry changes both what the child sees *and* what the server will accept as a tap — and, during dual-run, must stay consistent with `aac.boards` / catalog version bumps. A change to `@shared/aac-service` or inference OpenAPI schemas affects aac-service, inference-service, contract freeze, and Spectral lint jobs. A change to `shared/learn-and-play/play-comm/bannedFields.ts` (or its CI scripts) is a safety contract for play-comm event shapes. Enabling `VITE_AAC_VIA_SERVICE` without a healthy aac-service falls back to static boards (by design); enabling inference without a healthy inference-service yields deterministic tile order only.
 
 ---
 
@@ -30,7 +30,7 @@ Data lives in Postgres via Drizzle (`shared/schema.ts`, ~40 tables) or `MemorySt
 
 This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It is **not** a separate production process: in development Express mounts Vite middleware (`server/vite.ts`); in production the built files land in `dist/public` and Express serves them (`server/static.ts`). Aliases `@` → `client/src` and `@shared` → `shared` mean the browser **imports the same domain modules the server uses** (board registry, adaptive UI contract, learn-and-play scoring, password policy). That is why a Zod tweak in `shared/routes.ts` typechecks the dashboard fetchers.
 
-**Child path.** `pages/child/ChildTablet.tsx` is the largest product surface: Talk (`TalkModePanel` + board tile grid), Learn (`LearnModePanel`, including the instructional learn-ladder UI), Play (`PlayModePanel` galaxy from *assessment* scores, not mock CCF snapshots). Hooks (`use-tablet-events`, `use-aac-boards` when via-service, `use-child-profile`, `use-adaptive-state`, `use-instructional-safety`) queue events in `localStorage` and flush to `/api/tablet/events` or aac-service during cutover. If the client emits a tap the registry would reject, the server 400s — the client cannot invent a safety tile. When `VITE_ENABLE_LEARN_AND_PLAY` is on, header Break/Stop and the Play-mode strip share play-comm Fast Support (`dispatchFastSupport`); Stop opens `NeutralStopOptions` only. `/play/*` uses `PlayLayout` → `PlayCommShell` (speech composer, AAC shadow row, Quiet Mode toggle, Fast Support tray).
+**Child path.** `pages/child/ChildTablet.tsx` is the largest product surface: Talk (`TalkModePanel` + board tile grid), Learn (`LearnModePanel`, including the instructional learn-ladder UI), Play (`PlayModePanel` galaxy from *assessment* scores, not mock CCF snapshots). Hooks (`use-tablet-events`, `use-aac-boards` when `VITE_AAC_VIA_SERVICE=1`, `use-child-profile`, `use-adaptive-state`, `use-instructional-safety`) queue events in `localStorage` and flush to `/api/tablet/events` or aac-service `POST /v1/tablet-events` during cutover (`client/src/lib/aac/viaService.ts` decides path). `use-aac-boards` merges `tilesDeterministic` + `tilesRanked` from aac-service when via-service is on; otherwise it reads the static registry directly (same tile shapes). If the client emits a tap the registry would reject, the server 400s — the client cannot invent a safety tile. When `VITE_ENABLE_LEARN_AND_PLAY` is on, header Break/Stop and the Play-mode strip share play-comm Fast Support (`dispatchFastSupport`); Stop opens `NeutralStopOptions` only. `/play/*` uses `PlayLayout` → `PlayCommShell` (speech composer, AAC shadow row via `useAacShadow`, Quiet Mode toggle, Fast Support tray). Play-comm shadow ranking is deterministic (`rankAacShadowSlots` from `aac-shadow/`); server twin at `server/play-comm/shadowRank.ts` for golden parity.
 
 **Caregiver path.** `pages/dashboard/*`: Overview (recs, KPIs, crisis banner, instructional review-queue card), Configuration (profile, boards, voice enroll, TTS, instructional coupling disclosure), ABC Log, session Logs, Voice Analytics, Adaptive Explainability (“why this changed”), Visit Packet, Diagnose (visit prep, not a diagnosis), Account (children, therapist invite), plus Learn & Play pages that are **feature-gated** (`isLearnAndPlayUiEnabled`). `DashboardLayout` hides the Learn & Play nav in production builds unless `VITE_ENABLE_LEARN_AND_PLAY` is set.
 
@@ -46,7 +46,8 @@ This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It
 - Child profiles
 - Voice (sample upload, enroll, speak/stream proxy, pronunciation CRUD)
 - Adaptive apply/history
-- Session logs + tablet event ingest
+- Session logs + tablet event ingest (+ optional aac proxy)
+- AAC proxy routes when `AAC_VIA_SERVICE=1` (`registerAacProxyRoutes.ts`, `aacServiceClient.ts`)
 - Behavior events, recommendations, care-plan apply, intervention complete, outcomes
 - Assessment (+ optional LLM summary)
 - Mail
@@ -54,7 +55,7 @@ This is a Vite React app (`client/src/main.tsx` → `App.tsx` wouter routes). It
 - Instructional decisions / review queue
 - Phase-4: therapist invite/link + crisis SOS / child-signal / health
 
-**Storage** is a dual implementation behind `IStorage`: `DatabaseStorage` (Drizzle + SQL, `server/storage/db/*`) vs `MemoryStorage` (`server/storage/memory/*`). Tests use memory; production refuses memory. Adaptive transitions use `pg_advisory_xact_lock(childId)` so two tablet flushes cannot corrupt `adaptive_state_current`. Outbox rows are inserted in the same transaction as the originating event (`FOR UPDATE SKIP LOCKED` on relay).
+**Storage** is a dual implementation behind `IStorage`: `DatabaseStorage` (Drizzle + SQL, `server/storage/db/*`) vs `MemoryStorage` (`server/storage/memory/*`). Tests use memory; production refuses memory. Adaptive transitions use `pg_advisory_xact_lock(childId)` so two tablet flushes cannot corrupt `adaptive_state_current`. Outbox rows are inserted in the same transaction as the originating event (`FOR UPDATE SKIP LOCKED` on relay). **Behavior storage** (`server/storage/db/behavior.ts`) owns tablet-event replace/ingest, idempotent completion keys, and fail-closed AAC dual-write via `aacDualWrite.ts` when `AAC_SCHEMA_DUAL_WRITE=1` and the `aac` schema exists — memory parity in `server/storage/memory/behavior.ts`.
 
 **Engines that are not HTTP.** `adaptiveEngine.ts` reduces events and calls instructional `commit`. `behaviorPhase3.ts` runs the shared pipeline (optional Redis cache). `crisisEngine.ts` evaluates triggers and writes `crisis_events`. `journeyEngine.ts` updates learner journey / skill state. `voiceTtsProxy.ts` multipart-forwards to Python. `crisisAlerts.ts` + `crisisEmail.ts` talk to Mailgun.
 
@@ -71,7 +72,8 @@ This folder is imported by **client and server**. It is the reason the monolith 
 - **`adaptive/`**: event envelopes, reducer, policies, landscapes, UI contract (`communicate` always available). Policies must not read `interactionTolerance` (CI grep).
 - **`instructional-safety/`**: candidates, `evaluate` (always `applied: false`), `commit` (only writer of applied decisions), strategy registry (all `draft` until dual reviewers), banned explanation strings, ML target denylist, learn ladder. Adaptive and behavior recs are supposed to pass through this gate, not filter themselves a second time.
 - **`learn-and-play/`**: taxonomy, rubric, scoring indices (LPI/SDI/DCS/GR), quest/activity definitions, fixtures. Fixtures (`mockSnapshotsForChild`) are **test-only**; app code importing them fails `check:lap-mock-imports`. Subpackage **`play-comm/`**: Quiet Mode engine, **aac-shadow** catalog/ranking (`rankAacShadowSlots`), functional-support contexts/plans, `help_me_say_more`, repair actions, event schemas, and **banned scoring-field** guards (CI: `ci-no-play-comm-banned-fields.sh`). Play-comm must stay additive relative to `shared/behavior/**`.
-- **`aac-service/`** (shared): Zod contracts, `reorderTilesWithinTiers`, `catalogVersion` helper — imported by aac-service process and monolith client during cutover.
+- **`aac-service/`** (shared): Zod contracts, `reorderTilesWithinTiers`, `catalogVersion` helper — imported by aac-service process, monolith proxy, and client during cutover. Contract slice: `CONTRACTS_SLICE=aac` in `scripts/generate-contracts.ts`.
+- **`inference-service/`** (shared): Zod predict request/response schemas — imported by inference-service and contract freeze. Slice: `CONTRACTS_SLICE=inference`.
 - **`events/`**: outbox envelope schemas and stream keys consumed conceptually by mlplatform.
 - **`passwordPolicy.ts`**, **`pronunciation/`**, **`sessionLogs/payload.ts`**, **`authSchema.ts`** (reserved auth-schema dual-write columns).
 
@@ -91,11 +93,11 @@ Reserved Postgres schema (`migrations/036`–`038`: events_raw, feature_values, 
 
 ### `aac-service/` (~400 TypeScript) — boards + tablet ingest (:4002)
 
-Express: `GET /v1/boards`, `POST/GET /v1/tablet-events`, OpenAPI, inference circuit breaker. Monolith proxy when `AAC_VIA_SERVICE=1`. See [docs/AAC_CLIENT_FALLBACK.md](docs/AAC_CLIENT_FALLBACK.md).
+Express sidecar: `GET /v1/boards` (dual-order response), idempotent `POST /v1/tablet-events` (`Idempotency-Key` header), `GET /v1/tablet-events` for listing. OpenAPI v1 freeze + Spectral lint (`npm run aac:openapi:lint`). Inference client with circuit breaker — reorder applied only when confidence ≥ threshold. Monolith proxy when `AAC_VIA_SERVICE=1` (`server/routes/registerAacProxyRoutes.ts`). Postgres store reads/writes `aac` schema when present. Vitest: `npm run aac-service:test` / `npm test -- aac-service`. See [docs/AAC_CLIENT_FALLBACK.md](docs/AAC_CLIENT_FALLBACK.md), [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md).
 
 ### `inference-service/` (~300 Python) — predict/tiles + predict/symbols (:4003)
 
-FastAPI baseline model server; migration `051`; ADRs 005/007. Models failing eval bars register `disabled`; deterministic order preserved.
+FastAPI baseline model server: frequency + Markov predictions, composite confidence (ADR 005), in-process cache with catalog-version invalidation, strict candidate validation (never invent ids). Migration `051` grants reader role `auxel_inf_svc` on `mlplatform` feature tables. `/health`, `/ready` (model + feature store), `/metrics` Prometheus. pytest via `npm run inference:test` (uses `.venv-voice` or `INFERENCE_PYTHON`, `PYTHONPATH=..:.`). OpenAPI Spectral: `npm run inference:openapi:lint`. Models failing eval bars register `disabled`; deterministic order preserved. ADRs [005](docs/adr/005-aac-inference-confidence.md), [007](docs/adr/007-inference-service-reader.md).
 
 ### `docs/` (~3k markdown) — governance that CI actually enforces
 
@@ -121,7 +123,7 @@ Caddyfile + local TLS material, OTEL collector, Prometheus scrape/rules, Grafana
 
 ### `scripts/` + `script/` — CI teeth vs the production bundle
 
-`scripts/` is bash/tsx guards: instructional all-in-one, no banned pace/load identifiers, no permission-log name collision with `adaptive_events`, no interactionTolerance policies, LAP mock-import allowlist (now empty), privilege GRANT guard, auth schema drift, retention **dry-run** (no deletes), engine inventory generator, `start-voice-service.sh`. `script/build.ts` is the **only** production packager: Vite → `dist/public`, esbuild → `dist/index.cjs` + `dist/instrumentation.cjs`.
+`scripts/` is bash/tsx guards: instructional all-in-one, no banned pace/load identifiers, no permission-log name collision with `adaptive_events`, no interactionTolerance policies, LAP mock-import allowlist (now empty), privilege GRANT guard, auth schema drift, AAC dual-write consistency (`check-aac-dual-write-consistency.ts`), retention **dry-run** (no deletes), engine inventory generator, contract generation with slice (`CONTRACTS_SLICE=all|aac|inference`), local PR CI mirror (`run-pr-ci-local.sh`), inference pytest wrapper (`run-inference-pytest.sh`), `start-voice-service.sh`. `script/build.ts` is the **only** production packager: Vite → `dist/public`, esbuild → `dist/index.cjs` + `dist/instrumentation.cjs`.
 
 **Impact.** If a safety script is not in `.github/workflows/ci.yml`, it can be skipped on PRs (instructional-all is now a job; GitHub “required check” is still a branch-protection click). `retention-dry-run.ts` is why deletion is not production-ready. Changing `script/build.ts` allowlists can drop a runtime dependency from the bundle and crash boot.
 
@@ -152,7 +154,7 @@ Vitest configs for system (behavior closed-loop against Postgres), stress (50k i
 
 `ci.yml`: tsc, unit tests, schema-drift, contracts, privilege-guard, lap-mock-import-guard, **instructional-safety**, migration-validate (Postgres 15 service). `ci-deep.yml` is not required on PRs. `auth-service-openapi.yml` lints the freeze.
 
-**Impact.** Branch protection must list job name `instructional-safety` as required or the YAML job is advisory. `drizzle-kit push --force` in migration-validate is a CI convenience, not a prod migrate command.
+**Impact.** Branch protection must list job name `instructional-safety` as required or the YAML job is advisory. `drizzle-kit push --force` in migration-validate is a CI convenience, not a prod migrate command. Separate workflows lint aac-service and inference-service OpenAPI (`aac-service-openapi.yml`, `inference-service-ci.yml`); contract slices in `generate-contracts.ts` allow stacked PRs to freeze only the slice they own.
 
 ### `attached_assets/` and `uploads/`
 
@@ -191,6 +193,8 @@ SUM: 721 files, 73,818 code lines
 | `voice-service/` | 1,259 | Python |
 | `scripts/` | 1,154 | TypeScript / shell |
 | `mlplatform/` | 900 | Python |
+| `aac-service/` | ~400 | TypeScript |
+| `inference-service/` | ~300 | Python |
 | `deploy/` | 825 | JSON / YAML |
 | `test/` | 666 | TypeScript |
 | `auth-service/` | 658 | YAML |
@@ -208,6 +212,9 @@ Caches, `node_modules`, `.venv*`, `dist`, `uploads`, and `attached_assets` omitt
 ├── .github/
 │   ├── PULL_REQUEST_TEMPLATE/
 │   └── workflows/
+├── aac-service/
+│   ├── src/
+│   └── tests/
 ├── auth-service/
 │   └── openapi/
 ├── client/
@@ -231,6 +238,8 @@ Caches, `node_modules`, `.venv*`, `dist`, `uploads`, and `attached_assets` omitt
 │   ├── adr/
 │   ├── runbooks/
 │   └── samples/
+├── inference-service/
+│   └── tests/
 ├── migrations/
 ├── mlplatform/
 │   ├── etl/
@@ -250,9 +259,11 @@ Caches, `node_modules`, `.venv*`, `dist`, `uploads`, and `attached_assets` omitt
 │       ├── db/
 │       └── memory/
 ├── shared/
+│   ├── aac-service/
 │   ├── adaptive/
 │   ├── behavior/
 │   ├── communicationBoards/
+│   ├── inference-service/
 │   ├── instructional-safety/
 │   └── learn-and-play/
 ├── test/
@@ -275,6 +286,8 @@ Test-only `app.listen(0)` omitted.
 | **React SPA** | Not a separate process. Dev: Vite via `server/vite.ts`. Prod: `dist/public` via `server/static.ts`. Entry: `client/src/main.tsx`. | Tablet + dashboard. |
 | **Voice worker** | `./scripts/start-voice-service.sh` or `uvicorn main:app --host 127.0.0.1 --port 8080`. Compose profile `voice`. | Coqui XTTS. |
 | **Auth service** | `cd auth-service && npm run dev` (default `127.0.0.1:4001`). | Verify-only: `/health`, `/ready`, `POST /v1/session/verify`. |
+| **AAC service** | `cd aac-service && npm run dev` (default `127.0.0.1:4002`). Compose profile `aac`. | Boards + tablet-event ingest; optional inference reorder. |
+| **Inference service** | `cd inference-service && uvicorn main:app --host 127.0.0.1 --port 4003` (or `npm run inference:test` for pytest). Compose profile `inference`. | Tile/symbol predictions; mlplatform reader. |
 | **Compose sidecars** | `docker compose up -d` redis/caddy/otel/prometheus/grafana/alertmanager/tempo/loki. | Infra. |
 
 **Optional:** `auth-service/` (verify-only; traffic only when `AUTH_VERIFY_VIA_SERVICE=true`). **Build-only:** `script/build.ts`.
@@ -292,6 +305,8 @@ npm run db:push
 npm run dev                 # http://localhost:3000 — API + Vite
 # optional:
 ./scripts/start-voice-service.sh
+cd aac-service && npm run dev          # :4002 when testing VITE_AAC_VIA_SERVICE
+cd inference-service && uvicorn main:app --host 127.0.0.1 --port 4003
 docker compose up -d redis
 ```
 
@@ -314,10 +329,17 @@ Production **exits** without `PUBLIC_APP_URL=https://…`, `DATABASE_URL`, and `
 Child tablet tap
   → shared/communicationBoards (validate)
   → POST /api/tablet/events (assertOwnsChild)
-  → tablet_events + outbox
+  → tablet_events (+ aac.tablet_events when AAC_SCHEMA_DUAL_WRITE=1, same txn)
+  → outbox communication_tap.logged.v1
   → optional crisis child-signal
   → optional adaptiveEngine → instructional commit → instructional_decisions
   → behavior pipeline on read (Overview recs)
+
+AAC via-service cutover (VITE_AAC_VIA_SERVICE=1)
+  → use-aac-boards → GET /v1/boards (tilesDeterministic + tilesRanked)
+  → optional inference-service predict/tiles → reorderTilesWithinTiers
+  → tap may also POST aac-service /v1/tablet-events (Idempotency-Key)
+  → npm run check:aac-dual-write-consistency (parity soak)
 
 Play-comm Fast Support / Stop (L&P UI on)
   → dispatchFastSupport
@@ -325,6 +347,7 @@ Play-comm Fast Support / Stop (L&P UI on)
   → new ids → POST /api/play-comm/events/functional-support (not behavior_events)
   → Stop → resting + NeutralStopOptions (never auto /support)
   → Quiet Mode → client CSS overlay only (never SENSORY_OVERLOAD_DETECTED)
+  → AAC shadow row → rankAacShadowSlots (deterministic, shared/server golden)
 
 ABC log
   → behavior_events + outbox
@@ -343,6 +366,7 @@ Speak
 ## Open questions
 
 - Where does a real environment run, and with how many app replicas (Redis becomes mandatory >1)?
+- Has the **AAC extraction stack** been soak-tested in staging with `AAC_SCHEMA_DUAL_WRITE=1` and zero parity drift for 48h+?
 - Has `mlplatform` or `auth-service` ever received production traffic?
 - Backups/PITR: enabled? last restore drill?
 - Who receives Alertmanager after replacing `http://127.0.0.1:9097/alert-sink`?
