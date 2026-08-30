@@ -1,0 +1,24 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommListFunctionalSupportEventsQuery",
+  "definitions": {
+    "PlayCommListFunctionalSupportEventsQuery": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": [
+        "childId"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

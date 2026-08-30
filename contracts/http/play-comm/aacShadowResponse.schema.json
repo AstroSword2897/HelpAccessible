@@ -1,0 +1,55 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommAacShadowResponse",
+  "definitions": {
+    "PlayCommAacShadowResponse": {
+      "type": "object",
+      "properties": {
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "maxSlots": {
+          "type": "number",
+          "const": 6
+        },
+        "symbols": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "corePriority": {
+                "type": "number"
+              },
+              "tags": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "corePriority",
+              "tags"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "childId",
+        "maxSlots",
+        "symbols"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

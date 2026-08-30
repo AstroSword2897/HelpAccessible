@@ -1,0 +1,48 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$ref": "#/definitions/PlayCommHelpMeSayMoreResponse",
+  "definitions": {
+    "PlayCommHelpMeSayMoreResponse": {
+      "type": "object",
+      "properties": {
+        "eventType": {
+          "type": "string",
+          "const": "help_me_say_more"
+        },
+        "childId": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+        },
+        "suggestions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string"
+              },
+              "fromFunctionalSupport": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "text",
+              "fromFunctionalSupport"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "eventType",
+        "childId",
+        "suggestions"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

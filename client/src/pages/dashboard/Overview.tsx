@@ -18,6 +18,7 @@ import {
 } from "@/hooks/use-behavior-phase3";
 import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
+import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
@@ -363,28 +364,16 @@ export default function Overview() {
           </p>
           <ul className="mt-4 space-y-3">
             {reviewQueue.map((item) => (
-              <li key={item.id} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <div className="font-medium text-foreground">{item.kind.replaceAll("_", " ")}</div>
-                    <p className="text-sm text-muted-foreground">Status: {item.status}</p>
-                  </div>
-                  {item.status === "open" ? (
-                    <div className="flex flex-wrap gap-2">
-                      {(["approved", "edited", "declined", "contact_professional"] as const).map((status) => (
-                        <button
-                          key={status}
-                          type="button"
-                          className="rounded-lg border px-3 py-1 text-sm font-medium"
-                          disabled={decideReview.isPending}
-                          onClick={() => decideReview.mutate({ id: item.id, status })}
-                        >
-                          {status.replaceAll("_", " ")}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-                </div>
+              <li key={item.id}>
+                <ReviewQueueCard
+                  item={item}
+                  pending={decideReview.isPending}
+                  onDecide={
+                    item.status === "open"
+                      ? (status) => decideReview.mutate({ id: item.id, status })
+                      : undefined
+                  }
+                />
               </li>
             ))}
           </ul>

@@ -6,6 +6,10 @@ Placeholder for retention/consent policy. Product rule: **game progress = clinic
 
 HTTP responses include `storageBackend: "memory"`. Trials and mismatch audits are **in-process only** until a DB migration lands (`server/storage/db/learnAndPlay.ts`). Do not treat memory data as durable or multi-instance safe.
 
+**Persistence is still required for Learn & Play trials** before production traffic: play-comm messages/plans/events now have Postgres tables (`migrations/048_play_comm.sql`), but LAP skill-tree trials remain memory-backed.
+
+**My World** is product language for Playtime / Learn & Play — not a separate app or data plane.
+
 ## Learner API allowlist
 
 | Endpoint | Returns |

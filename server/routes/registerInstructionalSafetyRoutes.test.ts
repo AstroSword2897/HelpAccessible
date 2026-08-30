@@ -186,3 +186,79 @@ describe("adaptive engine commit log", () => {
     expect(decisions.every((row) => typeof row.decision.reason === "string")).toBe(true);
   });
 });
+
+describe("play-comm review queue decide", () => {
+  function fourResponses() {
+    return ["break", "help", "quiet", "space"].map((id, i) => ({
+      id,
+      label: id,
+      enabledModalities: ["typed" as const],
+      partnerResponse: `Acknowledge ${id}`,
+      priority: i === 0 ? ("primary" as const) : ("secondary" as const),
+    }));
+  }
+
+  it("does not establish a plan when approving play_comm_pattern", async () => {
+    const { user, child } = await seed();
+    await storage.upsertFunctionalSupportPlan({
+      id: "plan-pattern",
+      childId: child.id,
+      context: "transition",
+      label: "Transition",
+      selectedBy: "caregiver",
+      reviewedBy: [],
+      reviewedAt: new Date(),
+      nextReviewAt: new Date(),
+      approvedResponses: fourResponses(),
+      preventionSupports: [],
+      established: false,
+    });
+    const queued = await storage.insertInstructionalReviewQueueItem({
+      childId: child.id,
+      kind: "play_comm_pattern",
+      payload: { source: "play_comm_triage", fingerprint: "transition::quiet" },
+    });
+    await withApp({ id: user.id, email: user.email, name: user.name, role: "caregiver" }, async (request) => {
+      const decided = await request({
+        method: "POST",
+        path: `/api/instructional/review-queue/${queued.id}/decide`,
+        body: { status: "approved" },
+      });
+      expect(decided.status).toBe(200);
+    });
+    const plan = await storage.getFunctionalSupportPlan("plan-pattern");
+    expect(plan?.established).toBe(false);
+  });
+
+  it("establishes a plan when approving functional_support_plan with planId", async () => {
+    const { user, child } = await seed();
+    await storage.upsertFunctionalSupportPlan({
+      id: "plan-approve",
+      childId: child.id,
+      context: "transition",
+      label: "Transition",
+      selectedBy: "caregiver",
+      reviewedBy: [],
+      reviewedAt: new Date(),
+      nextReviewAt: new Date(),
+      approvedResponses: fourResponses(),
+      preventionSupports: [],
+      established: false,
+    });
+    const queued = await storage.insertInstructionalReviewQueueItem({
+      childId: child.id,
+      kind: "functional_support_plan",
+      payload: { planId: "plan-approve" },
+    });
+    await withApp({ id: user.id, email: user.email, name: user.name, role: "caregiver" }, async (request) => {
+      const decided = await request({
+        method: "POST",
+        path: `/api/instructional/review-queue/${queued.id}/decide`,
+        body: { status: "approved" },
+      });
+      expect(decided.status).toBe(200);
+    });
+    const plan = await storage.getFunctionalSupportPlan("plan-approve");
+    expect(plan?.established).toBe(true);
+  });
+});

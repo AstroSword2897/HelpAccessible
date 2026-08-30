@@ -1,19 +1,34 @@
 global:
   resolve_timeout: 5m
 
-# Default route pages ops. Replace the webhook URL with PagerDuty / Slack / email
-# before a real environment. Do not set route.receiver back to "null" in production.
+# LOCAL DEVELOPMENT CONFIG ONLY.
+#
+# Receivers here intentionally point at the loopback alert-sink so `docker compose`
+# works with no secrets on disk. Do not deploy this file. Real environments use
+# `alertmanager.prod.yml`, which routes by severity to PagerDuty + Slack and is
+# verified by `scripts/ci-alertmanager-receiver.sh`.
+#
+# The route tree below mirrors production so severity labels and grouping are
+# exercised locally: a rule that never matches a route here will not match there.
 route:
-  receiver: ops-webhook
+  receiver: local-sink
   group_by: ["alertname"]
   group_wait: 10s
   group_interval: 30s
   repeat_interval: 4h
+  routes:
+    # Child-safety and data-integrity paths page immediately in production.
+    - matchers:
+        - severity = "critical"
+      receiver: local-sink
+      group_wait: 0s
+      repeat_interval: 30m
+    - matchers:
+        - severity = "warning"
+      receiver: local-sink
 
 receivers:
-  - name: ops-webhook
+  - name: local-sink
     webhook_configs:
       - url: "http://127.0.0.1:9097/alert-sink"
         send_resolved: true
-  # Local mute only — unused unless you change route.receiver.
-  - name: "null"

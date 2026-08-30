@@ -9,6 +9,7 @@ import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
+import * as playComm from "./db/playComm";
 import * as synthetics from "./db/synthetics";
 
 export class DatabaseStorage implements IStorage {
@@ -86,6 +87,19 @@ export class DatabaseStorage implements IStorage {
   listInstructionalReviewQueue = instructionalSafety.listInstructionalReviewQueue;
   getInstructionalReviewQueueItem = instructionalSafety.getInstructionalReviewQueueItem;
   decideInstructionalReviewQueueItem = instructionalSafety.decideInstructionalReviewQueueItem;
+  upsertPlayCommDraft = playComm.upsertPlayCommDraft;
+  getPlayCommMessage = playComm.getPlayCommMessage;
+  sendPlayCommMessage = playComm.sendPlayCommMessage;
+  deletePlayCommDraft = playComm.deletePlayCommDraft;
+  insertFunctionalSupportEvent = playComm.insertFunctionalSupportEvent;
+  getFunctionalSupportEvent = playComm.getFunctionalSupportEvent;
+  listFunctionalSupportEvents = playComm.listFunctionalSupportEvents;
+  listRepairEvents = playComm.listRepairEvents;
+  insertPartnerResponseEvent = playComm.insertPartnerResponseEvent;
+  insertRepairEvent = playComm.insertRepairEvent;
+  listFunctionalSupportPlans = playComm.listFunctionalSupportPlans;
+  getFunctionalSupportPlan = playComm.getFunctionalSupportPlan;
+  upsertFunctionalSupportPlan = playComm.upsertFunctionalSupportPlan;
   getLatestSkillAssessment = assessment.getLatestSkillAssessment;
   updateLatestSkillAssessmentAiSummary = assessment.updateLatestSkillAssessmentAiSummary;
   createSkillAssessment = assessment.createSkillAssessment;

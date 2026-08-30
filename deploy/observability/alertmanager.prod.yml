@@ -1,0 +1,62 @@
+global:
+  resolve_timeout: 5m
+
+# PRODUCTION ALERTING CONFIG.
+#
+# Mount this instead of `alertmanager.yml` in any real environment:
+#   -v ./deploy/observability/alertmanager.prod.yml:/etc/alertmanager/alertmanager.yml:ro
+#
+# Secrets are read from files, never inlined, so this file is safe to commit:
+#   /etc/alertmanager/secrets/pagerduty_routing_key   (PagerDuty Events v2 routing key)
+#   /etc/alertmanager/secrets/slack_api_url           (Slack incoming webhook URL)
+#
+# Alertmanager refuses to start if a referenced *_file is missing. That is
+# deliberate: a deploy without a real destination should fail loudly rather than
+# silently drop pages. `scripts/ci-alertmanager-receiver.sh` fails the build if
+# this file regresses to a loopback or placeholder receiver.
+route:
+  receiver: slack-ops
+  group_by: ["alertname"]
+  group_wait: 10s
+  group_interval: 30s
+  repeat_interval: 4h
+  routes:
+    # Critical: child-safety, instructional-safety, and data-integrity paths.
+    # Pages a human with no group_wait delay.
+    - matchers:
+        - severity = "critical"
+      receiver: pagerduty-critical
+      group_wait: 0s
+      repeat_interval: 30m
+      continue: true
+    # Mirror criticals into Slack so the team sees them without opening PagerDuty.
+    - matchers:
+        - severity = "critical"
+      receiver: slack-ops
+    - matchers:
+        - severity = "warning"
+      receiver: slack-ops
+
+receivers:
+  - name: pagerduty-critical
+    pagerduty_configs:
+      - routing_key_file: /etc/alertmanager/secrets/pagerduty_routing_key
+        severity: critical
+        description: "{{ .CommonAnnotations.summary }}"
+        send_resolved: true
+
+  - name: slack-ops
+    slack_configs:
+      - api_url_file: /etc/alertmanager/secrets/slack_api_url
+        channel: "#auxel-alerts"
+        title: "[{{ .Status | toUpper }}] {{ .CommonLabels.alertname }}"
+        text: "{{ .CommonAnnotations.description }}"
+        send_resolved: true
+
+inhibit_rules:
+  # A critical alert suppresses the warning-level duplicate for the same alertname.
+  - source_matchers:
+      - severity = "critical"
+    target_matchers:
+      - severity = "warning"
+    equal: ["alertname"]

@@ -228,6 +228,14 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     }
   });
 
+  app.post("/api/learn-and-play/functional-support-events", (req, res) => {
+    if (!requireAuth(req, res)) return;
+    res.status(410).json({
+      code: "GONE",
+      message: "Use POST /api/play-comm/events/functional-support",
+    });
+  });
+
   app.post("/api/learn-and-play/trials", async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = trialSchema.safeParse(req.body);

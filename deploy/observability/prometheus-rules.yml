@@ -91,6 +91,106 @@ groups:
           summary: Crisis evaluation span errors
           description: crisis.evaluate spans reporting errors (may be absent until span metrics enabled).
 
+      - alert: CrisisEvaluationsSilent
+        expr: |
+          (max_over_time(auxel_crisis_evaluations_total[6h]) - min_over_time(auxel_crisis_evaluations_total[6h])) == 0
+          and sum(rate(http_server_duration_milliseconds_count[6h])) > 0
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          summary: Crisis engine has not evaluated in 6h despite API traffic
+          description: >
+            crisis.evaluations flat for 6h while the API served requests. ABC creates and the
+            6-hourly sweep should both increment it. A silent crisis engine looks identical to
+            "no crises" — check server/crisisEngine.ts wiring and the cron before assuming calm.
+            Tune the window to real traffic volume after first live scrape.
+
+  - name: auxel.adaptive
+    rules:
+      - alert: AdaptiveSnapshotConflicts
+        expr: rate(auxel_adaptive_snapshot_conflict_count_total[10m]) > 0.1
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Adaptive snapshot write conflicts elevated
+          description: >
+            Sustained adaptive_state_current conflicts. pg_advisory_xact_lock(childId) should make
+            these rare; a steady rate suggests concurrent tablet flushes bypassing the lock path.
+
+      - alert: AdaptiveReducerStalled
+        expr: |
+          (max_over_time(auxel_adaptive_events_inserted_total[30m]) - min_over_time(auxel_adaptive_events_inserted_total[30m])) > 0
+          and (max_over_time(auxel_adaptive_snapshots_written_total[30m]) - min_over_time(auxel_adaptive_snapshots_written_total[30m])) == 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: Adaptive events ingested but no snapshot written
+          description: >
+            adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m.
+            The tablet UI contract is frozen at a stale snapshot, so pace and choice-count changes
+            are not reaching the child. Check the reducer and instructional commit path.
+
+  - name: auxel.instructional
+    rules:
+      - alert: InstructionalSafetyCriticalApplied
+        expr: increase(auxel_instructional_safety_critical_applied_total[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Safety-critical instructional decision applied
+          description: >
+            A safety-critical landscape was committed. Follow the instructional halt runbook and
+            confirm dual review before leaving it in place.
+
+      - alert: InstructionalSafetyCriticalHaltActive
+        expr: increase(auxel_instructional_safety_critical_halt_active_total[15m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Instructional safety-critical halt active
+          description: Critical halt engaged; instructional commits are being refused. See the halt runbook.
+
+      - alert: InstructionalAdverseLandscapeFlip
+        expr: increase(auxel_instructional_adverse_landscape_flip_total[30m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Adverse landscape flip recorded
+          description: >
+            An applied landscape was reversed after an adverse outcome check. Treat as a child-impact
+            event: identify the child, the decision, and whether the reversal reached the tablet.
+
+      - alert: InstructionalTalkInvariantReject
+        expr: rate(auxel_instructional_talk_invariant_reject_total[10m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Talk-availability invariant rejecting decisions
+          description: >
+            Something is repeatedly proposing a landscape that would remove Talk. The invariant is
+            holding, but the caller should not be generating these candidates.
+
+      - alert: InstructionalChoiceFloorReject
+        expr: rate(auxel_instructional_choice_floor_reject_total[10m]) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Choice-floor invariant rejecting decisions
+          description: Repeated candidates below the choice floor; check policy inputs and profile complexity.
+
+      - alert: InstructionalPilotHaltActive
+        expr: increase(auxel_instructional_pilot_halt_active_total[30m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: Instructional pilot halt active
+          description: Pilot halt engaged for at least one cohort; see the pilot halt runbook.
+
   - name: auxel.otel
     rules:
       - alert: OTelExporterFailures
@@ -101,6 +201,28 @@ groups:
         annotations:
           summary: OpenTelemetry collector export failures
           description: Collector failed to export spans or metrics to a backend.
+
+      - alert: AuxelAppMetricsAbsent
+        expr: |
+          max(up{job="otel-collector"}) == 1
+          and (
+            absent(auxel_crisis_evaluations_total)
+            or absent(auxel_adaptive_events_inserted_total)
+            or absent(auxel_adaptive_snapshots_written_total)
+            or absent(auxel_instructional_decision_committed_total)
+          )
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: AuXel domain metrics never reached Prometheus
+          description: >
+            otel-collector is up but one or more app counters are absent.
+            Set OTEL_EXPORTER_OTLP_ENDPOINT on the Node process (docs/OBSERVABILITY.md).
+            Existing engine alerts cannot fire until these series exist.
+            Note: a collector restart can transiently re-trigger this before app
+            metrics re-scrape; if it doesn't self-clear within one scrape interval
+            past the 15m window, treat it as real and escalate.
 
   - name: auxel.voice
     rules:

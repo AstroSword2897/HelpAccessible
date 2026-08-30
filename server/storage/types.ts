@@ -64,6 +64,11 @@ import type {
   SkillTargetRow,
   SkillSessionLogRow,
   SyntheticAccountRow,
+  CommunicationMessageRow,
+  FunctionalSupportPlanRow,
+  FunctionalSupportEventRow,
+  PartnerResponseEventRow,
+  RepairEventRow,
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
@@ -238,6 +243,65 @@ export interface IStorage {
     decidedBy: string;
     note?: string;
   }): Promise<import("@shared/instructional-safety").InstructionalReviewQueueRow | undefined>;
+
+  upsertPlayCommDraft(input: {
+    id: string;
+    childId: number;
+    sessionId: string;
+    deviceId: string;
+    segments: CommunicationMessageRow["segments"];
+    outputMode: CommunicationMessageRow["outputMode"];
+    childConfirmed: boolean;
+  }): Promise<CommunicationMessageRow>;
+  getPlayCommMessage(id: string): Promise<CommunicationMessageRow | undefined>;
+  sendPlayCommMessage(id: string): Promise<CommunicationMessageRow | undefined>;
+  deletePlayCommDraft(id: string): Promise<CommunicationMessageRow | undefined>;
+  insertFunctionalSupportEvent(row: {
+    childId: number;
+    sessionId: string;
+    contextId?: string | null;
+    responseId: string;
+    modality: string;
+    initiatedBy: "child" | "partner_assisted";
+    occurredAt: Date;
+  }): Promise<FunctionalSupportEventRow>;
+  getFunctionalSupportEvent(id: number): Promise<FunctionalSupportEventRow | undefined>;
+  listFunctionalSupportEvents(
+    childId: number,
+    options?: { since?: Date },
+  ): Promise<FunctionalSupportEventRow[]>;
+  listRepairEvents(childId: number, options?: { since?: Date }): Promise<RepairEventRow[]>;
+  insertPartnerResponseEvent(row: {
+    functionalSupportEventId: number;
+    actionId: string;
+    recordedBy: "caregiver" | "teacher" | "clinician";
+    occurredAt: Date;
+  }): Promise<PartnerResponseEventRow>;
+  insertRepairEvent(row: {
+    actionId: string;
+    childId: number;
+    sessionId: string;
+    priorMessageId?: string | null;
+    newSegmentId?: string | null;
+    occurredAt: Date;
+  }): Promise<RepairEventRow>;
+  listFunctionalSupportPlans(childId: number): Promise<FunctionalSupportPlanRow[]>;
+  getFunctionalSupportPlan(id: string): Promise<FunctionalSupportPlanRow | undefined>;
+  upsertFunctionalSupportPlan(row: {
+    id: string;
+    childId: number;
+    context: FunctionalSupportPlanRow["context"];
+    label: string;
+    selectedBy: FunctionalSupportPlanRow["selectedBy"];
+    reviewedBy: string[];
+    reviewedAt: Date;
+    nextReviewAt: Date;
+    approvedResponses: FunctionalSupportPlanRow["approvedResponses"];
+    preventionSupports: string[];
+    partnerNotes?: string | null;
+    safetyNotes?: string | null;
+    established: boolean;
+  }): Promise<FunctionalSupportPlanRow>;
 
   
   getPrompts(): Promise<Prompt[]>;

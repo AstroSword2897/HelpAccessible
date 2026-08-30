@@ -15,6 +15,9 @@ export const instructionalReviewQueueKindSchema = z.enum([
   "safety_disclosure",
   "emerging_strategy",
   "accommodation_ineffective",
+  "functional_support_plan",
+  "play_comm_pattern",
+  "vocabulary",
 ]);
 export type InstructionalReviewQueueKind = z.infer<typeof instructionalReviewQueueKindSchema>;
 

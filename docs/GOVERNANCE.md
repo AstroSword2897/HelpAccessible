@@ -68,9 +68,10 @@ END $$;
 ```
 
 - Schemas: `CREATE SCHEMA IF NOT EXISTS`.  
-- Roles: `NOLOGIN` only in this phase; no passwords in git; LOGIN roles only via RFC + secrets manager.  
+- Roles: `NOLOGIN` only in this phase **except** LOGIN `auxel_auth_svc` authorized by [ADR 003](./adr/003-auth-service-verify-reader.md); no passwords in git; other LOGIN roles only via RFC + secrets manager.  
 - Least privilege: `USAGE` + `CREATE` on own schema; `REVOKE ALL ON SCHEMA public FROM auxel_<schema>`; no `SUPERUSER` / `CREATEDB` / `BYPASSRLS`.  
 - App `DATABASE_URL` role remains on `public` until extraction RFC.  
+- LOGIN role `auxel_auth_svc` is authorized by [ADR 003](./adr/003-auth-service-verify-reader.md) for SELECT-only verify; no password in git.  
 - CI `migration-validate` re-applies `035` twice to prove idempotency.  
 - Dropping roles/schemas in prod requires RFC.
 

@@ -2,10 +2,27 @@
  * Analytics / UI event family name — never call this tray "corrections",
  * "fixes", or "improvements".
  *
- * Structural plan types are local so this module does not depend on
- * functionalSupport/ (that package lands in a later stacked PR).
+ * Structural plan types are duck-typed so this module does not depend on
+ * functionalSupport/. Callers must pass only an established plan (tablet via
+ * useFunctionalSupportPlan.activePlan; GET /api/play-comm/aac/expansions already
+ * filters item.established in registerPlayCommRoutes).
  */
 export const HELP_ME_SAY_MORE_EVENT_PREFIX = "help_me_say_more" as const;
+
+/** Every analytics event for this tray starts with this prefix. */
+export const HELP_ME_SAY_MORE_ANALYTICS_PREFIX = "help_me_say_more_" as const;
+
+export const HELP_ME_SAY_MORE_EVENTS = {
+  /** Chips rendered for the child. */
+  shown: "help_me_say_more_shown",
+  /** First tap — an unconfirmed system_suggestion is offered. */
+  offered: "help_me_say_more_offered",
+  /** Second explicit tap — the suggestion is confirmed. */
+  confirmed: "help_me_say_more_confirmed",
+} as const;
+
+export type HelpMeSayMoreEventName =
+  (typeof HELP_ME_SAY_MORE_EVENTS)[keyof typeof HELP_ME_SAY_MORE_EVENTS];
 
 export interface HelpMeSayMoreSuggestion {
   id: string;
@@ -61,6 +78,8 @@ export function buildHelpMeSayMoreSuggestions(input: HelpMeSayMoreInput): HelpMe
         fromFunctionalSupport: true,
       });
     }
+    // FUNCTIONAL_RESPONSE_REQUIRES_NO_EXPANSION: never pad with language expansions.
+    return out;
   }
 
   if (out.length < max) {

@@ -5,7 +5,16 @@
 }
 
 localhost, auxel.localhost {
-  reverse_proxy host.docker.internal:3000
+  # /ready is the dependency probe (Postgres + optional Redis) and returns 503 when a
+  # dependency is down. Active health checks on it stop the edge from routing traffic to
+  # an instance that would 500 every API call. /health stays the liveness probe used by
+  # the container healthcheck — do not swap them.
+  reverse_proxy host.docker.internal:3000 {
+    health_uri /ready
+    health_interval 10s
+    health_timeout 3s
+    health_status 2xx
+  }
 }
 
 grafana.localhost {

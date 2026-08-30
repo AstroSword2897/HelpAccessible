@@ -1,0 +1,45 @@
+name: Auth Service CI
+
+on:
+  push:
+    paths:
+      - "auth-service/**"
+      - "shared/authSchema.ts"
+      - "shared/auth-service/**"
+      - "shared/identityTableColumns.ts"
+      - "scripts/ci-auth-no-lap-import.sh"
+      - ".github/workflows/auth-service-ci.yml"
+      - ".github/workflows/service-ci-template.yml"
+  pull_request:
+    paths:
+      - "auth-service/**"
+      - "shared/authSchema.ts"
+      - "shared/auth-service/**"
+      - "shared/identityTableColumns.ts"
+      - "scripts/ci-auth-no-lap-import.sh"
+      - ".github/workflows/auth-service-ci.yml"
+      - ".github/workflows/service-ci-template.yml"
+
+concurrency:
+  group: auth-service-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  isolation:
+    name: auth isolation (no Learn & Play imports)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
+      - name: Auth isolation
+        run: bash scripts/ci-auth-no-lap-import.sh
+
+  service:
+    uses: ./.github/workflows/service-ci-template.yml
+    with:
+      working-directory: auth-service
+      node-version: "20"

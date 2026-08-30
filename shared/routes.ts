@@ -47,7 +47,26 @@ import {
 } from './instructional-safety/instructionalDecisions';
 import { instructionalSafetyCandidateSchema } from './instructional-safety/candidate';
 import { instructionalSafetyDecisionSchema } from './instructional-safety/decision';
+import {
+  playCommDraftInputSchema,
+  playCommSendInputSchema,
+  playCommAacShadowQuerySchema,
+  playCommAacExpansionsQuerySchema,
+  playCommSupportPlanWriteInputSchema,
+  playCommDraftResponseSchema,
+  playCommAacShadowResponseSchema,
+  playCommHelpMeSayMoreResponseSchema,
+  playCommEventAcceptedSchema,
+  playCommSupportPlanListResponseSchema,
+  playCommSupportPlanWriteResponseSchema,
+  playCommListFunctionalSupportEventsQuerySchema,
+  playCommListFunctionalSupportEventsResponseSchema,
+  functionalSupportEventSchema,
+  partnerResponseEventSchema,
+  repairActionUsedEventSchema,
+} from './learn-and-play/play-comm';
 
+// Make this more preminent
 export const errorSchemas = {
   validation: z.object({
     message: z.string(),
@@ -746,6 +765,124 @@ export const api = {
       }),
       responses: {
         201: instructionalSafetyDecisionSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  playComm: {
+    draft: {
+      method: "POST" as const,
+      path: "/api/play-comm/messages/draft" as const,
+      input: playCommDraftInputSchema,
+      responses: {
+        200: playCommDraftResponseSchema,
+        201: playCommDraftResponseSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    send: {
+      method: "POST" as const,
+      path: "/api/play-comm/messages/:id/send" as const,
+      input: playCommSendInputSchema,
+      responses: {
+        200: playCommDraftResponseSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    discardDraft: {
+      method: "DELETE" as const,
+      path: "/api/play-comm/messages/:id/draft" as const,
+      responses: {
+        204: z.void(),
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+        409: errorSchemas.validation,
+      },
+    },
+    aacShadow: {
+      method: "GET" as const,
+      path: "/api/play-comm/aac/shadow" as const,
+      query: playCommAacShadowQuerySchema,
+      responses: {
+        200: playCommAacShadowResponseSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    aacExpansions: {
+      method: "GET" as const,
+      path: "/api/play-comm/aac/expansions" as const,
+      query: playCommAacExpansionsQuerySchema,
+      responses: {
+        200: playCommHelpMeSayMoreResponseSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    repairEvent: {
+      method: "POST" as const,
+      path: "/api/play-comm/events/repair" as const,
+      input: repairActionUsedEventSchema,
+      responses: {
+        201: playCommEventAcceptedSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    functionalSupportEvent: {
+      method: "POST" as const,
+      path: "/api/play-comm/events/functional-support" as const,
+      input: functionalSupportEventSchema,
+      responses: {
+        201: playCommEventAcceptedSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    listFunctionalSupportEvents: {
+      method: "GET" as const,
+      path: "/api/play-comm/events/functional-support" as const,
+      query: playCommListFunctionalSupportEventsQuerySchema,
+      responses: {
+        200: playCommListFunctionalSupportEventsResponseSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    partnerResponseEvent: {
+      method: "POST" as const,
+      path: "/api/play-comm/events/partner-response" as const,
+      input: partnerResponseEventSchema,
+      responses: {
+        201: playCommEventAcceptedSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    listSupportPlans: {
+      method: "GET" as const,
+      path: "/api/play-comm/support-plans/:childId" as const,
+      responses: {
+        200: playCommSupportPlanListResponseSchema,
+        403: errorSchemas.forbidden,
+        404: errorSchemas.notFound,
+      },
+    },
+    writeSupportPlan: {
+      method: "POST" as const,
+      path: "/api/play-comm/support-plans" as const,
+      input: playCommSupportPlanWriteInputSchema,
+      responses: {
+        201: playCommSupportPlanWriteResponseSchema,
+        400: errorSchemas.validation,
         403: errorSchemas.forbidden,
         404: errorSchemas.notFound,
       },
