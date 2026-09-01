@@ -15,6 +15,7 @@ import {
 } from "../../server/storage";
 import { clearIdempotencyMemory } from "../../server/behaviorAuditService";
 import { DuplicateApplyIdempotencyError } from "../../server/storage/duplicateApply";
+import { registerBehaviorRoutes } from "../../server/routes/registerBehaviorRoutes";
 
 const hasDb = Boolean(process.env.DATABASE_URL?.trim());
 const describeSystem = hasDb ? describe : describe.skip;
