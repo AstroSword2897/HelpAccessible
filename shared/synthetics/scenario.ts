@@ -38,7 +38,12 @@ export const syntheticScenarioSchema = z.object({
       url: z.string().optional(),
     })).optional(),
     backend: z.array(z.object({
-      kind: z.enum(["child_profile_exists", "session_logs_nonempty", "auth_me"]),
+      kind: z.enum([
+        "child_profile_exists",
+        "session_logs_nonempty",
+        "auth_me",
+        "behavior_recommendations_ok",
+      ]),
     })).optional(),
   }).default({ http_5xx: 0, console_errors: 0 }),
 });

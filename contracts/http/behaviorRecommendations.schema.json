@@ -367,6 +367,48 @@
             "patternCount": {
               "type": "integer",
               "minimum": 0
+            },
+            "severityCounts": {
+              "type": "object",
+              "properties": {
+                "low": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "medium": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "high": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "low",
+                "medium",
+                "high"
+              ],
+              "additionalProperties": false
+            },
+            "eventsTruncated": {
+              "type": "boolean"
+            },
+            "eventsLoadedAbc": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "eventsInWindowAbc": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "eventsLoadedTablet": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "eventsInWindowTablet": {
+              "type": "integer",
+              "minimum": 0
             }
           },
           "required": [
@@ -376,12 +418,19 @@
           ],
           "additionalProperties": false
         },
+        "clinicianReviewRequired": {
+          "type": "boolean"
+        },
         "engineTrace": {
           "type": "object",
           "properties": {
             "stageDurationsMs": {
               "type": "object",
               "properties": {
+                "b1_metrics": {
+                  "type": "number",
+                  "minimum": 0
+                },
                 "b1_windowing": {
                   "type": "number",
                   "minimum": 0
@@ -408,6 +457,7 @@
                 }
               },
               "required": [
+                "b1_metrics",
                 "b1_windowing",
                 "b2_patternMatch",
                 "b3_scoring",
@@ -588,7 +638,8 @@
         "recommendations",
         "suppressed",
         "trace",
-        "metricsDigest"
+        "metricsDigest",
+        "clinicianReviewRequired"
       ],
       "additionalProperties": false
     }

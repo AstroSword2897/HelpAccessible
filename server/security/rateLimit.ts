@@ -80,10 +80,12 @@ export function rateLimit(opts: {
   keyPrefix?: string;
   /** When true, Redis missing/errors → 503 (no in-process fallback). */
   requireRedis?: boolean;
+  keyFn?: (req: Request) => string;
 }) {
   return async (req: Request, res: Response, next: NextFunction) => {
-    const ip = getIP(req);
-    const key = `${opts.keyPrefix ?? "rl"}:${ip}`;
+    const key = opts.keyFn
+      ? opts.keyFn(req)
+      : `${opts.keyPrefix ?? "rl"}:${getIP(req)}`;
     const result = await consumeRateLimit(key, opts.windowMs, opts.max, Boolean(opts.requireRedis));
 
     if ("unavailable" in result) {
@@ -118,4 +120,41 @@ export const apiRateLimit = rateLimit({
   windowMs: 60 * 1000,
   max: 300,
   keyPrefix: "api",
+});
+
+function behaviorUserKey(prefix: string) {
+  return (req: Request) => {
+    const uid = req.sessionUser?.id;
+    if (uid != null) return `${prefix}:u:${uid}`;
+    return `${prefix}:ip:${getIP(req)}`;
+  };
+}
+
+const testOrVitest = process.env.NODE_ENV === "test" || Boolean(process.env.VITEST);
+
+/** ABC writes — Redis-required in production; keyed by userId. */
+export const behaviorAbcWriteLimit = rateLimit({
+  windowMs: 60_000,
+  max: Number(process.env.BEHAVIOR_ABC_RATE_LIMIT_PER_MINUTE) > 0
+    ? Number(process.env.BEHAVIOR_ABC_RATE_LIMIT_PER_MINUTE)
+    : testOrVitest
+      ? 10_000
+      : 30,
+  keyPrefix: "behavior:write",
+  keyFn: behaviorUserKey("behavior:write"),
+  requireRedis: !testOrVitest,
+  message: "Too many behavior writes. Please wait and try again.",
+});
+
+export const behaviorReadRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: Number(process.env.BEHAVIOR_RECOMMENDATION_RATE_LIMIT_PER_MINUTE) > 0
+    ? Number(process.env.BEHAVIOR_RECOMMENDATION_RATE_LIMIT_PER_MINUTE)
+    : testOrVitest
+      ? 10_000
+      : 120,
+  keyPrefix: "behavior:read",
+  keyFn: behaviorUserKey("behavior:read"),
+  requireRedis: !testOrVitest,
+  message: "Too many recommendation requests. Please wait and try again.",
 });

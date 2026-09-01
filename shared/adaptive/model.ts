@@ -121,6 +121,31 @@ function invertSupportScore(score: number): number {
   return clampAdaptiveValue((4 - score) / 3);
 }
 
+export function reconcileAdaptiveStateWithBaseline(
+  current: AdaptiveStateVector,
+  baselineInput: AdaptiveBaselineInput,
+): AdaptiveStateVector {
+  const fromBaseline = deriveAdaptiveStateFromBaseline(baselineInput);
+  return adaptiveStateVectorSchema.parse({
+    ...current,
+    presentationPacePreset: fromBaseline.presentationPacePreset,
+    executiveFunctionSupportNeed: fromBaseline.executiveFunctionSupportNeed,
+    communicationAccess: fromBaseline.communicationAccess,
+    supports: { ...fromBaseline.supports },
+    sensoryLoad: {
+      sound: Math.max(current.sensoryLoad.sound, fromBaseline.sensoryLoad.sound),
+      visual: Math.max(current.sensoryLoad.visual, fromBaseline.sensoryLoad.visual),
+      haptic: Math.max(current.sensoryLoad.haptic, fromBaseline.sensoryLoad.haptic),
+    },
+    sessionDemand: current.sessionDemand,
+    regulationStability: current.regulationStability,
+    interactionTolerance: current.interactionTolerance,
+    transitionReadiness: clampAdaptiveValue(
+      (current.transitionReadiness + fromBaseline.transitionReadiness) / 2,
+    ),
+  });
+}
+
 export function deriveAdaptiveStateFromBaseline(
   baselineInput: AdaptiveBaselineInput,
 ): AdaptiveStateVector {

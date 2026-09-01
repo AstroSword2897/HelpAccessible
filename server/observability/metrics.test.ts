@@ -17,6 +17,18 @@ import {
   recordInstructionalReviewOpen,
   recordInstructionalPilotHaltActive,
   recordInstructionalAdverseLandscapeFlip,
+  recordBehaviorPipelineRun,
+  recordBehaviorPipelineError,
+  recordBehaviorPipelineDuration,
+  recordBehaviorPipelineCacheHit,
+  recordBehaviorPipelineCacheMiss,
+  recordBehaviorEventsTruncated,
+  recordBehaviorAbcCreated,
+  recordBehaviorInterventionCompleted,
+  recordBehaviorApplyDuplicate,
+  recordBehaviorApplyTotal,
+  recordCrisisEvalTruncatedInput,
+  recordBehaviorCacheRedisUnavailable,
   setOutboxStuckCount,
   setOutboxQueueDepth,
   setRedisPublisherUp,
@@ -70,6 +82,18 @@ describe("observability metrics helpers", () => {
       recordInstructionalReviewOpen();
       recordInstructionalPilotHaltActive();
       recordInstructionalAdverseLandscapeFlip();
+      recordBehaviorPipelineRun();
+      recordBehaviorPipelineError();
+      recordBehaviorPipelineDuration(12);
+      recordBehaviorPipelineCacheHit();
+      recordBehaviorPipelineCacheMiss();
+      recordBehaviorEventsTruncated();
+      recordBehaviorAbcCreated("high");
+      recordBehaviorInterventionCompleted();
+      recordBehaviorApplyDuplicate();
+      recordBehaviorApplyTotal();
+      recordCrisisEvalTruncatedInput();
+      recordBehaviorCacheRedisUnavailable();
     }).not.toThrow();
   });
 
@@ -86,6 +110,21 @@ describe("observability metrics helpers", () => {
       "instructional.adverse_landscape_flip",
       "auth.verify_via_service_total",
       "auth.verify_via_service_duration_seconds",
+      "behavior.pipeline.runs",
+      "behavior.pipeline.errors",
+      "behavior.pipeline.duration_ms",
+      "behavior.pipeline.cache_hit",
+      "behavior.pipeline.cache_miss",
+      "behavior.pipeline.events_truncated",
+      "behavior.abc.created",
+      "behavior.intervention.completed",
+      "behavior.apply.duplicate",
+      "behavior.apply.total",
+      "behavior.loader.shadow.pattern_diff_count",
+      "behavior.loader.shadow.recommendation_diff_count",
+      "behavior.cache.redis_unavailable",
+      "behavior.retention.domain_blocked_total",
+      "crisis.eval.truncated_input",
     ]) {
       expect(src).toContain(name);
     }

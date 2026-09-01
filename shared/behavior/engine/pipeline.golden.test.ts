@@ -51,4 +51,17 @@ describe("golden master — pipeline determinism", () => {
     );
     expect(a).toEqual(b);
   });
+
+  it("caregiver golden projection excludes clinicianReviewRequired", () => {
+    const fixture = GOLDEN_MASTER_FIXTURES[0];
+    const result = runBehaviorPipeline({
+      childId: 1,
+      behaviorEvents: fixture.behaviorEvents,
+      tabletEvents: fixture.tabletEvents,
+      now: FIXED_NOW,
+    });
+    const golden = pipelineResultForGoldenMaster(result);
+    expect(result.clinicianReviewRequired).toBeDefined();
+    expect(golden).not.toHaveProperty("clinicianReviewRequired");
+  });
 });

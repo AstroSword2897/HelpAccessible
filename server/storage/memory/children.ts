@@ -122,6 +122,8 @@ export async function createChildProfile(store: MemoryStorage, profile: InsertCh
     communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
     instructionalSupport: (profile.instructionalSupport as InstructionalSupport | undefined) ?? DEFAULT_INSTRUCTIONAL_SUPPORT,
     instructionalPilotOptIn: profile.instructionalPilotOptIn ?? false,
+    dateOfBirth: profile.dateOfBirth ?? null,
+    behaviorDataRevision: 0,
   };
   store.childProfiles.set(newProfile.id, newProfile);
   return newProfile;

@@ -1,25 +1,32 @@
 // Evidence: data_quality_mismatch — see docs/behavior-evidence-map.md
 import type { AnalyticsConfig } from "../../analytics/config";
+import { recoveryConfidenceMultiplier } from "../../analytics/config";
+import { confidenceFromCount } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
-import { detectedPatternSchema } from "../../patternTaxonomy";
+import { detectedPatternSchema, PATTERN_TAXONOMY_META } from "../../patternTaxonomy";
 import type { PatternMatcher } from "./types";
 
-export function matchEngagementGap(metrics: PatternDetectionMetrics, _config: AnalyticsConfig) {
+export function matchEngagementGap(metrics: PatternDetectionMetrics, config: AnalyticsConfig) {
   const { windowDays } = metrics;
 
-  if (metrics.abcEventCount >= 3 && metrics.tabletEngagement.communicationTaps === 0) {
+  if (
+    metrics.abcEventCount >= config.interactionGapMinAbcCount &&
+    metrics.tabletEngagement.communicationTaps === 0
+  ) {
     const nearMiss = metrics.nearMissCommunicationTaps > 0;
     return detectedPatternSchema.parse({
       patternId: "INTERACTION_DATA_GAP",
       severity: "info",
-      confidence: nearMiss ? 0.375 : 0.75,
-      title: "Tablet and ABC logs do not overlap in this window",
+      confidence: nearMiss
+        ? config.interactionGapNearMissConfidence
+        : config.interactionGapFullConfidence,
+      title: PATTERN_TAXONOMY_META.INTERACTION_DATA_GAP.label,
       summary: nearMiss
         ? "Behavior logs and tablet taps do not overlap in this window. Older taps exist outside the window. Check whether the learner used speech, paper, or another device."
         : "Behavior logs and tablet taps do not overlap in this window. Check whether the learner used speech, paper, or another device.",
       evidence: {
         count: metrics.abcEventCount,
-        threshold: 3,
+        threshold: config.interactionGapMinAbcCount,
         windowDays,
         nearMissLookback: nearMiss,
       },

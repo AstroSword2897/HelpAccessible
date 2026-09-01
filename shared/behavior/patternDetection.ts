@@ -1,5 +1,5 @@
 import type { BehaviorEvent, TabletEvent } from "../schema";
-import { mergeAnalyticsConfig, type AnalyticsConfig } from "./analytics/config";
+import { mergeAnalyticsConfig, recoveryConfidenceMultiplier, type AnalyticsConfig } from "./analytics/config";
 import { resolveConflictingPatterns } from "./conflicts";
 import { displayLabel, normalizeLabel, normalizeTag, toMs } from "./normalize";
 import { deriveRecoveryConfidence } from "./recoveryConfidence";
@@ -8,6 +8,8 @@ import {
   type DetectedPattern,
   type BehaviorPatternSeverity,
   detectedPatternSchema,
+  LEGACY_INSIGHT_CATEGORY_BY_PATTERN,
+  PATTERN_TAXONOMY_META,
 } from "./patternTaxonomy";
 import {
   computeWindowBounds,
@@ -16,6 +18,7 @@ import {
   partitionEventsByWindow,
   type SkippedEvent,
 } from "./windowing";
+import { countAbcSeverityInWindow, type AbcSeverityCounts } from "./engine/severityCounts";
 
 export type RecoveryStats = {
   recoveryRate: number;
@@ -63,6 +66,9 @@ export type PatternDetectionMetrics = {
   abcEventCount: number;
   nearMissCommunicationTaps: number;
   skippedEvents: SkippedEvent[];
+  severityCounts: AbcSeverityCounts;
+  tabletEventCountInWindow: number;
+  skippedEventCount: number;
 };
 
 /**
@@ -123,6 +129,10 @@ export function computeRecoveryStats(
   const matchedGapsMs: number[] = [];
   let matchedCount = 0;
 
+  // Greedy one-to-one matcher: each intensity episode consumes the earliest eligible
+  // communication tap within maxRecoveryWindowMs. Later taps cannot match an earlier episode.
+  // This avoids double-counting one tap as recovery for multiple episodes but may leave a
+  // closer later tap unused if an earlier episode already claimed the nearest tap.
   for (const { ms: abcMs } of intensityEpisodes) {
     let bestIdx = -1;
     let bestGap = Infinity;
@@ -235,7 +245,11 @@ function buildContextTags(
     .slice(0, 6);
 }
 
-function countAbcInHalfOpen(events: BehaviorEvent[], startMs: number, endMs: number): {
+function countAbcInHalfOpen(
+  events: BehaviorEvent[],
+  startMs: number,
+  endMs: number,
+): {
   total: number;
   high: number;
 } {
@@ -245,7 +259,7 @@ function countAbcInHalfOpen(events: BehaviorEvent[], startMs: number, endMs: num
     const ms = toMs(e.occurredAt);
     if (ms == null || !inHalfOpenInterval(ms, startMs, endMs)) continue;
     total += 1;
-    if (e.severity === "high") high += 1;
+    if (behaviorEventInScope(e, { kind: "high_severity_only" })) high += 1;
   }
   return { total, high };
 }
@@ -254,6 +268,7 @@ function avgCommunicationsPerDay(
   tabletInWindow: TabletEvent[],
   recentStartMs: number,
   nowMs: number,
+  config: AnalyticsConfig,
 ): number | null {
   const commEvents = tabletInWindow.filter((e) => {
     const ms = toMs(e.occurredAt);
@@ -267,8 +282,7 @@ function avgCommunicationsPerDay(
   }, nowMs);
 
   const spanDays = Math.max(1, (nowMs - firstMs) / MS_DAY);
-  // Denominator: min(7, days since first comm in sub-window) — avoids penalizing short data spans.
-  const denominator = Math.min(7, spanDays);
+  const denominator = Math.min(config.avgCommDenominatorCapDays, spanDays);
   return commEvents.length / denominator;
 }
 
@@ -306,8 +320,8 @@ export function computePatternMetrics(input: {
     recentAbc.total > 0 ? recentAbc.high / recentAbc.total : null;
   const priorHighRate = priorAbc.total > 0 ? priorAbc.high / priorAbc.total : null;
 
-  const recentAvgCommunicationsPerDay = avgCommunicationsPerDay(tabletForTrend, recentStartMs, nowMs);
-  const priorAvgCommunicationsPerDay = avgCommunicationsPerDay(tabletForTrend, priorStartMs, recentStartMs);
+  const recentAvgCommunicationsPerDay = avgCommunicationsPerDay(tabletForTrend, recentStartMs, nowMs, config);
+  const priorAvgCommunicationsPerDay = avgCommunicationsPerDay(tabletForTrend, priorStartMs, recentStartMs, config);
 
   const nearMissStart = nowMs - config.windowDays * config.engagementGapNearMissLookbackMultiplier * MS_DAY;
   const nearMissCommunicationTaps = input.tabletEvents.filter((e) => {
@@ -327,6 +341,10 @@ export function computePatternMetrics(input: {
     nearMissCommunicationTaps,
     windowDays: config.windowDays,
   });
+
+  const severityCounts = countAbcSeverityInWindow(abcInWindow);
+  const tabletEventCountInWindow = tabletInWindow.length;
+  const skippedEventCount = skippedEvents.length;
 
   return {
     windowDays: config.windowDays,
@@ -360,13 +378,17 @@ export function computePatternMetrics(input: {
     abcEventCount: abcInWindow.length,
     nearMissCommunicationTaps,
     skippedEvents,
+    severityCounts,
+    tabletEventCountInWindow,
+    skippedEventCount,
   };
 }
 
 /**
  * True escape-loop detection would require consequence classification, negative reinforcement
  * evidence, temporal chains, and a confirmed function hypothesis from formal FBA.
- * Current detection is A→B co-occurrence only (renamed A_B_HIGH_CORRELATION).
+ * Current detection is A→B co-occurrence only (renamed A_B_HIGH_CORRELATION): repeated
+ * antecedent+behavior labels in-window, not temporal ordering, function, or reinforcement.
  */
 export function detectBehaviorPatterns(
   metrics: PatternDetectionMetrics,
@@ -385,19 +407,20 @@ export function detectBehaviorPatterns(
     const loop = topLoops[index];
     const highFraction = loop.count > 0 ? loop.highCount / loop.count : 0;
     const isEscalating =
-      loop.count >= 3 && highFraction >= config.escalatingHighSeverityFraction;
+      loop.count >= config.correlationEscalatingMinCount &&
+      highFraction >= config.escalatingHighSeverityFraction;
 
     if (isEscalating) {
       patterns.push(
         detectedPatternSchema.parse({
           patternId: "A_B_HIGH_CORRELATION_ESCALATING",
           severity: "action",
-          confidence: confidenceFromCount(loop.count, 3, refScale),
-          title: "Escalating antecedent → behavior correlation",
+          confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
+          title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
           summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days; ${Math.round(highFraction * 100)}% high severity).`,
           evidence: {
             count: loop.count,
-            threshold: 3,
+            threshold: config.correlationEscalatingMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
@@ -410,12 +433,12 @@ export function detectBehaviorPatterns(
         detectedPatternSchema.parse({
           patternId: "A_B_HIGH_CORRELATION",
           severity: "watch",
-          confidence: confidenceFromCount(loop.count, 2, refScale),
-          title: "Recurring antecedent → behavior correlation",
+          confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
+          title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
           summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days).`,
           evidence: {
             count: loop.count,
-            threshold: 2,
+            threshold: config.correlationLoopMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
@@ -465,8 +488,8 @@ export function detectBehaviorPatterns(
       detectedPatternSchema.parse({
         patternId: "SEVERITY_EASING",
         severity: "info",
-        confidence: 0.7,
-        title: "Easing high-severity rate",
+        confidence: config.severityEasingConfidence,
+        title: PATTERN_TAXONOMY_META.SEVERITY_EASING.label,
         summary: `High-severity rate eased from ${(metrics.priorHighRate * 100).toFixed(0)}% to ${(metrics.recentHighRate * 100).toFixed(0)}%.`,
         evidence: {
           count: metrics.recentHigh,
@@ -482,18 +505,21 @@ export function detectBehaviorPatterns(
     );
   }
 
-  const qualifyingTags = metrics.topContextTags.filter((t) => t.highSeverityCount >= 2);
+  const qualifyingTags = metrics.topContextTags.filter(
+    (t) => t.highSeverityCount >= config.contextTagIntensityMinCount,
+  );
   for (const tagRow of qualifyingTags) {
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "HIGH_CONTEXT_TAG_LOAD",
-        severity: tagRow.highSeverityCount >= 3 ? "watch" : "info",
-        confidence: confidenceFromCount(tagRow.highSeverityCount, 2, refScale),
+        severity:
+          tagRow.highSeverityCount >= config.contextTagWatchIntensityMinCount ? "watch" : "info",
+        confidence: confidenceFromCount(tagRow.highSeverityCount, config.contextTagIntensityMinCount, refScale),
         title: `Context signal: ${tagRow.tag}`,
         summary: `The "${tagRow.tag}" tag appears in ${tagRow.highSeverityCount} high-severity entries.`,
         evidence: {
           count: tagRow.highSeverityCount,
-          threshold: 2,
+          threshold: config.contextTagIntensityMinCount,
           windowDays,
           sampleLabels: [tagRow.tag],
           instanceKey: `tag-${tagRow.tag}`,
@@ -511,8 +537,7 @@ export function detectBehaviorPatterns(
       (medianMin != null && medianMin >= config.recoveryMedianMinutesThreshold);
 
     if (shouldFire) {
-      const confidenceScale =
-        rs.recoveryConfidence === "low" ? 0.75 : rs.recoveryConfidence === "medium" ? 0.9 : 1;
+      const confidenceScale = recoveryConfidenceMultiplier(rs.recoveryConfidence, config);
       patterns.push(
         detectedPatternSchema.parse({
           patternId: "LOW_RECOVERY_RATE",
@@ -537,35 +562,41 @@ export function detectBehaviorPatterns(
   }
 
   const { promptStarts, promptCompletions } = metrics.tabletEngagement;
-  if (promptStarts >= 3 && promptCompletions / Math.max(promptStarts, 1) < 0.5) {
+  if (
+    promptStarts >= config.promptStartsMinCount &&
+    promptCompletions / Math.max(promptStarts, 1) < config.promptCompletionRatioMax
+  ) {
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "HIGH_PROMPT_DEPENDENCY",
         severity: "watch",
-        confidence: confidenceFromCount(promptStarts, 3, refScale),
-        title: "Lessons started more than completed",
+        confidence: confidenceFromCount(promptStarts, config.promptStartsMinCount, refScale),
+        title: PATTERN_TAXONOMY_META.HIGH_PROMPT_DEPENDENCY.label,
         summary: `${promptStarts} lesson starts vs ${promptCompletions} completions in ${windowDays} days.`,
-        evidence: { count: promptStarts, threshold: 3, windowDays },
+        evidence: { count: promptStarts, threshold: config.promptStartsMinCount, windowDays },
       }),
     );
   }
 
-  if (metrics.abcEventCount >= 3 && metrics.tabletEngagement.communicationTaps === 0) {
+  if (
+    metrics.abcEventCount >= config.interactionGapMinAbcCount &&
+    metrics.tabletEngagement.communicationTaps === 0
+  ) {
     const nearMiss = metrics.nearMissCommunicationTaps > 0;
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "INTERACTION_DATA_GAP",
         severity: "info",
-        confidence: nearMiss ? 0.375 : 0.75,
-      title: nearMiss
-        ? "Tablet and ABC logs do not overlap in this window"
-        : "Tablet and ABC logs do not overlap in this window",
-      summary: nearMiss
-        ? "Behavior logs and tablet taps do not overlap in this window. Older taps exist outside the window. Check whether the learner used speech, paper, or another device."
-        : "Behavior logs and tablet taps do not overlap in this window. Check whether the learner used speech, paper, or another device.",
+        confidence: nearMiss
+          ? config.interactionGapNearMissConfidence
+          : config.interactionGapFullConfidence,
+        title: PATTERN_TAXONOMY_META.INTERACTION_DATA_GAP.label,
+        summary: nearMiss
+          ? "Behavior logs and tablet taps do not overlap in this window. Older taps exist outside the window. Check whether the learner used speech, paper, or another device."
+          : "Behavior logs and tablet taps do not overlap in this window. Check whether the learner used speech, paper, or another device.",
         evidence: {
           count: metrics.abcEventCount,
-          threshold: 3,
+          threshold: config.interactionGapMinAbcCount,
           windowDays,
           nearMissLookback: nearMiss,
         },
@@ -573,35 +604,39 @@ export function detectBehaviorPatterns(
     );
   } else if (
     metrics.tabletEngagement.avgCommunicationsPerDay != null &&
-    metrics.tabletEngagement.avgCommunicationsPerDay >= 2
+    metrics.tabletEngagement.avgCommunicationsPerDay >= config.steadyCommunicationPerDayMin
   ) {
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "ENGAGEMENT_STEADY",
         severity: "info",
-        confidence: 0.8,
-        title: "Steady tablet communication",
+        confidence: config.engagementSteadyConfidence,
+        title: PATTERN_TAXONOMY_META.ENGAGEMENT_STEADY.label,
         summary: `Averaging ${metrics.tabletEngagement.avgCommunicationsPerDay.toFixed(1)} communication taps per day.`,
         evidence: {
           count: Math.round(metrics.tabletEngagement.avgCommunicationsPerDay),
-          threshold: 2,
+          threshold: config.steadyCommunicationPerDayMin,
           windowDays,
         },
       }),
     );
   }
 
-  if (metrics.tabletEngagement.regulationRequests >= 2) {
+  if (metrics.tabletEngagement.regulationRequests >= config.regulationRequestsMinCount) {
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "REGULATION_REQUESTS_FREQUENT",
         severity: "info",
-        confidence: confidenceFromCount(metrics.tabletEngagement.regulationRequests, 2, refScale),
-        title: "Frequent regulation mode use",
+        confidence: confidenceFromCount(
+          metrics.tabletEngagement.regulationRequests,
+          config.regulationRequestsMinCount,
+          refScale,
+        ),
+        title: PATTERN_TAXONOMY_META.REGULATION_REQUESTS_FREQUENT.label,
         summary: `${metrics.tabletEngagement.regulationRequests} regulation enter/exit requests on the tablet.`,
         evidence: {
           count: metrics.tabletEngagement.regulationRequests,
-          threshold: 2,
+          threshold: config.regulationRequestsMinCount,
           windowDays,
         },
       }),
@@ -613,7 +648,7 @@ export function detectBehaviorPatterns(
 
 /** Backward-compatible insight shape keyed by stable pattern IDs. */
 export function patternsToLegacyInsights(patterns: DetectedPattern[]): Array<{
-  id: string;
+  id: DetectedPattern["patternId"];
   category: "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality";
   title: string;
   summary: string;
@@ -621,27 +656,10 @@ export function patternsToLegacyInsights(patterns: DetectedPattern[]): Array<{
   evidence: DetectedPattern["evidence"];
   patternId: DetectedPattern["patternId"];
 }> {
-  const categoryByPattern: Record<
-    DetectedPattern["patternId"],
-    "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality"
-  > = {
-    A_B_HIGH_CORRELATION: "trigger_loop",
-    A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
-    SEVERITY_RISING: "severity_trend",
-    SEVERITY_EASING: "severity_trend",
-    HIGH_CONTEXT_TAG_LOAD: "context",
-    LOW_RECOVERY_RATE: "regulation",
-    HIGH_PROMPT_DEPENDENCY: "engagement",
-    ENGAGEMENT_GAP: "data_quality",
-    INTERACTION_DATA_GAP: "data_quality",
-    ENGAGEMENT_STEADY: "engagement",
-    REGULATION_REQUESTS_FREQUENT: "regulation",
-  };
-
   return patterns.map((p) => ({
     id: p.patternId,
     patternId: p.patternId,
-    category: categoryByPattern[p.patternId],
+    category: LEGACY_INSIGHT_CATEGORY_BY_PATTERN[p.patternId],
     title: p.title,
     summary: p.summary,
     severity: p.severity,

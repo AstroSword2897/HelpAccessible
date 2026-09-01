@@ -64,7 +64,7 @@ import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/int
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
+import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey, invalidatePipelineCache } from "../behaviorPhase3";
 import { applyRecommendationsWithAudit } from "../behaviorAuditService";
 import { assessLearnerJourney } from "../journeyEngine";
 import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
@@ -174,6 +174,7 @@ export function registerSessionTabletRoutes(app: Express): void {
         }
       }
       const result = await storage.ingestTabletEvents(childId, events);
+      await invalidatePipelineCache(childId).catch(() => undefined);
       runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
         console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),
       );

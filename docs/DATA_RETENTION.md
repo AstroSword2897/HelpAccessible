@@ -13,6 +13,11 @@ Seeded in `data_retention_policies` by migration `042_storage_indexes_and_retent
 | `crisis_events` | safety_audit | 730 | **Do not auto-purge** without legal review |
 | `instructional_decisions` | behavioral | 365 | Append-only permission log; child-scoped |
 | `instructional_review_queue` | behavioral | 365 after `decided_at`; open rows `wouldDelete: false` | Human review queue |
+| `behavior_events` | behavioral | pending review | See [`BEHAVIOR_DATA_RETENTION_GATE.md`](BEHAVIOR_DATA_RETENTION_GATE.md) |
+| `care_plan_items` | behavioral | pending review | Gate doc required before purge |
+| `outcome_snapshots` | behavioral | pending review | Gate doc required before purge |
+| `intervention_completions` | behavioral | pending review | Gate doc required before purge |
+| `care_plan_replace_audit` | safety_audit | purge_blocked | Do not auto-purge without legal review |
 
 ## Worker
 

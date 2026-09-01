@@ -21,7 +21,7 @@ Related: [BEHAVIORAL_LEARNING.md](./BEHAVIORAL_LEARNING.md), [OBSERVABILITY.md](
 | `voice.tts_failed` / `voice.tts_fallback_used` | counters | TTS ops alerts (see [runbooks/tts-failure-alerts.md](./runbooks/tts-failure-alerts.md)) |
 | HTTP + Node runtime | auto-instrumentation | API / process health |
 
-Manual spans: `crisis.evaluate*` (attribute `"child.id"` — see GOVERNANCE G6), `outbox.relay.tick`.
+Manual spans: `crisis.evaluate*` (attribute `"child.id"` — see GOVERNANCE G6), `outbox.relay.tick`, `behavior.pipeline.run`.
 
 Grafana dashboards under `deploy/observability/grafana/provisioning/dashboards/json/`:
 
@@ -29,42 +29,44 @@ Grafana dashboards under `deploy/observability/grafana/provisioning/dashboards/j
 |-----------|---------|-------------------------|
 | `auxel-api` | HTTP rate / 5xx / latency | No |
 | `auxel-crisis` | Eval / fired / suppressed | Partial (safety only) |
+| `auxel-behavior` | Pipeline cache / duration / truncation / ABC / apply | Partial (ops, not clinical outcomes) |
 | `auxel-outbox` | Queue / publish / Redis up | Indirect |
 | `auxel-runtime` | Memory / event loop | No |
 
-**Verdict:** Infrastructure observability is solid. **Behavioral learning effectiveness is not visible in Prometheus/Grafana.** Adherence, pattern confidence, ABC trends, and intervention completions are computed in-process and/or stored in Postgres, then returned via API—not emitted as time series.
+**Verdict:** Infrastructure observability is solid. Behavioral pipeline **compute, cache, truncation, ABC ingest, intervention completion, and apply** counters now exist in `metrics.ts` and Grafana `auxel-behavior`. Adherence, pattern confidence, and per-child trends remain API/Postgres — not time series (cardinality).
+
+## What exists today — behavioral pipeline (added)
+
+| OTEL instrument | Typical Prometheus name | Purpose |
+|-----------------|-------------------------|---------|
+| `behavior.pipeline.runs` / `errors` / `duration_ms` | `auxel_behavior_pipeline_*` | Cache-miss compute |
+| `behavior.pipeline.cache_hit` / `cache_miss` | `*_cache_hit_total` / `*_cache_miss_total` | Soft Redis cache |
+| `behavior.pipeline.events_truncated` | `*_events_truncated_total` | Cap hit |
+| `behavior.abc.created` | `auxel_behavior_abc_created_total` | ABC ingest (label `severity`) |
+| `behavior.intervention.completed` | `*_intervention_completed_total` | Completions |
+| `behavior.apply.total` / `duplicate` | `auxel_behavior_apply_total_total` / `*_duplicate_total` | Apply + 409 |
+| `behavior.loader.shadow.*` | `*_shadow_*_diff_count_total` | Shadow vs legacy |
+| `behavior.cache.redis_unavailable` | `*_redis_unavailable_total` | Cache Redis errors |
+| `crisis.eval.truncated_input` | `auxel_crisis_eval_truncated_input_total` | Crisis on truncated recs |
+
+Grafana: `deploy/observability/grafana/provisioning/dashboards/json/auxel-behavior.json`. Alerts: `auxel.behavior` in `prometheus-rules.yml`. Triage: [runbooks/behavior-pipeline-alerts.md](./runbooks/behavior-pipeline-alerts.md).
+
+Manual span: `behavior.pipeline.run` (attributes `child.id`, `window_days`, `cache_hit`, `events_truncated`).
 
 ## Computed but not time-series
 
 | Signal | Code | Persisted? | Grafana? |
 |--------|------|------------|----------|
-| Adherence 7d | `shared/behavior/outcomes.ts` | `outcome_snapshots.adherence_7d` | No |
+| Adherence 7d | `shared/behavior/outcomes.ts` | `outcome_snapshots.adherence_7d` | No (cardinality) |
 | Pattern confidence | pipeline / scorePatterns | API body | No |
 | ABC frequency trend | `computeFrequencyTrend` | Request-time | No |
-| Intervention completions | storage | DB rows | No counter |
-| Pipeline latency | — | — | No span/histogram |
 | Regulation / recovery | outcomes / recoveryConfidence | API | No |
 | Journey gates | `journey/progression.ts` | API | No |
 
-## Recommended future dashboard (spec only)
+## Remaining gaps
 
-Do **not** implement in this phase. Backlog name: `auxel-behavior-learning.json`.
+1. Aggregate adherence gauge (RFC for labels)  
+2. Pattern confidence histogram  
+3. Clinical-effectiveness dashboard `auxel-behavior-learning.json` (not ops pipeline)
 
-Suggested panels (after metrics exist, cardinality-safe):
-
-1. ABC ingest rate by severity  
-2. Intervention completions rate  
-3. Aggregate adherence (no high-cardinality `child_id` labels without RFC)  
-4. Pattern confidence histogram  
-5. Behavior pipeline duration histogram  
-
-## Ranked gaps (future metrics phase)
-
-1. Span `behavior.pipeline.run` + histogram `auxel_behavior_pipeline_duration_ms`  
-2. Counter `auxel_abc_events_total` labeled by severity  
-3. Counter `auxel_intervention_completions_total`  
-4. Aggregate adherence gauge (RFC for labels)  
-5. Pattern confidence histogram  
-6. Dashboard + alerts for (1)–(3)  
-
-Alertmanager currently uses a **null** receiver—do not assume production paging.
+Alertmanager default receiver may still be a placeholder — do not assume production paging. See [runbooks/behavior-pipeline-alerts.md](./runbooks/behavior-pipeline-alerts.md).

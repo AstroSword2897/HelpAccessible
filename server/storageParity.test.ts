@@ -141,6 +141,44 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect(memPayload.payload?.observedBehavior).toBe("Crying");
   });
 
+  it("keeps behavior event list ordering aligned (occurredAt DESC, id DESC)", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-abc-order");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const shared = new Date("2026-07-15T10:00:00.000Z");
+    const specs = [
+      { antecedent: "A1", behavior: "Oldest", consequence: "C", occurredAt: new Date("2026-07-10T10:00:00.000Z") },
+      { antecedent: "A2", behavior: "SharedB", consequence: "C", occurredAt: shared },
+      { antecedent: "A3", behavior: "SharedA", consequence: "C", occurredAt: shared },
+      { antecedent: "A4", behavior: "Newest", consequence: "C", occurredAt: new Date("2026-07-20T10:00:00.000Z") },
+    ];
+
+    for (const spec of specs) {
+      await db.createBehaviorEvent({
+        ...spec,
+        childId: dbChild.id,
+        severity: "medium",
+        contextTags: [],
+      });
+      await mem.createBehaviorEvent({
+        ...spec,
+        childId: memChild.id,
+        severity: "medium",
+        contextTags: [],
+      });
+    }
+
+    const dbListed = await db.listBehaviorEvents(dbChild.id, { limit: 10 });
+    const memListed = await mem.listBehaviorEvents(memChild.id, { limit: 10 });
+    expect(dbListed.map((e) => e.behavior)).toEqual(["Newest", "SharedA", "SharedB", "Oldest"]);
+    expect(memListed.map((e) => e.behavior)).toEqual(dbListed.map((e) => e.behavior));
+  });
+
   it("keeps care-plan append + intervention completion aligned", async () => {
     const db = new DatabaseStorage();
     const mem = new MemoryStorage();

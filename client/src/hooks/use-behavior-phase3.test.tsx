@@ -102,7 +102,9 @@ describe("useApplyCarePlanRecommendations", () => {
       await result.current.mutateAsync({ childId: 1, recommendationRanks: [1] });
     });
 
-    expect(body).toEqual({ childId: 1, recommendationRanks: [1] });
+    expect(body).toEqual(
+      expect.objectContaining({ childId: 1, recommendationRanks: [1] }),
+    );
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorRecommendations", 1] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorOutcomes", 1] });
   });

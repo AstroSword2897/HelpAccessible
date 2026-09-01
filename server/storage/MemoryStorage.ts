@@ -72,7 +72,7 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { IStorage } from "./types";
+import type { BehaviorEventListOptions, IStorage } from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
 import * as mail from "./memory/mail";
@@ -130,6 +130,18 @@ export class MemoryStorage implements IStorage {
   nextSkillAssessmentId = 1;
   carePlanItems: CarePlanItem[] = [];
   nextCarePlanItemId = 1;
+  applyIdempotencyKeys = new Map<string, Date>();
+  carePlanReplaceAuditList: Array<{
+    id: number;
+    childId: number;
+    actorUserId: number;
+    replacedAt: Date;
+    priorItemCount: number;
+    newItemCount: number;
+    priorItemsJson: unknown[];
+    newItemsJson: unknown[];
+  }> = [];
+  nextCarePlanReplaceAuditId = 1;
   interventionCompletionsList: InterventionCompletion[] = [];
   nextInterventionCompletionId = 1;
   outcomeSnapshotsList: Array<{
@@ -640,8 +652,12 @@ export class MemoryStorage implements IStorage {
     return behavior.listCarePlanItems(this, childId);
   }
 
-  async replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
-    return behavior.replaceCarePlanItems(this, childId, items);
+  async replaceCarePlanItems(
+    childId: number,
+    items: InsertCarePlanItem[],
+    audit?: { actorUserId: number },
+  ): Promise<CarePlanItem[]> {
+    return behavior.replaceCarePlanItems(this, childId, items, audit);
   }
 
   async appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]> {
@@ -652,8 +668,9 @@ export class MemoryStorage implements IStorage {
     childId: number,
     items: CarePlanPatchItem[],
     snapshot: InsertOutcomeSnapshot,
+    options?: { idempotencyKey?: string },
   ): Promise<CarePlanItem[]> {
-    return behavior.applyCarePlanWithOutcomeSnapshot(this, childId, items, snapshot);
+    return behavior.applyCarePlanWithOutcomeSnapshot(this, childId, items, snapshot, options);
   }
 
   async recordInterventionCompletion(
@@ -685,7 +702,7 @@ export class MemoryStorage implements IStorage {
 
   async listTabletEvents(
     childId: number,
-    options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+    options?: BehaviorEventListOptions & { eventType?: TabletEvent["eventType"] },
   ): Promise<TabletEvent[]> {
     return behavior.listTabletEvents(this, childId, options);
   }
@@ -696,9 +713,25 @@ export class MemoryStorage implements IStorage {
 
   async listBehaviorEvents(
     childId: number,
-    options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+    options?: BehaviorEventListOptions & { severity?: BehaviorEvent["severity"] },
   ): Promise<BehaviorEvent[]> {
     return behavior.listBehaviorEvents(this, childId, options);
+  }
+
+  async countBehaviorEventsInWindow(childId: number, since: Date, until: Date): Promise<number> {
+    return behavior.countBehaviorEventsInWindow(this, childId, since, until);
+  }
+
+  async countTabletEventsInWindow(childId: number, since: Date, until: Date): Promise<number> {
+    return behavior.countTabletEventsInWindow(this, childId, since, until);
+  }
+
+  async deleteBehaviorDataForChild(childId: number): Promise<void> {
+    return behavior.deleteBehaviorDataForChild(this, childId);
+  }
+
+  async cleanupExpiredApplyIdempotency(olderThan: Date): Promise<number> {
+    return behavior.cleanupExpiredApplyIdempotency(this, olderThan);
   }
 
   async createTherapistInvite(row: Parameters<IStorage["createTherapistInvite"]>[0]): Promise<TherapistInvite> {

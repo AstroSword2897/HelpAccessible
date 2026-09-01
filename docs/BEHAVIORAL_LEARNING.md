@@ -71,7 +71,7 @@ Implemented in [`shared/behavior/engine/pipeline.ts`](../shared/behavior/engine/
 
 **Registry vs legacy matchers** (`engine/matchers/registry.ts`): when `usePatternRegistry=true` (API default), dedicated matchers run for `SEVERITY_RISING`, A→B correlation (+ escalating), `LOW_RECOVERY_RATE`, `ENGAGEMENT_GAP`; remaining taxonomy IDs still come from legacy `detectBehaviorPatterns`. Equivalence tests: `matchers.equivalence.test.ts`, golden master: `pipeline.golden.test.ts`.
 
-Server cache: [`server/behaviorPipelineCache.ts`](../server/behaviorPipelineCache.ts) keys by `(childId, max(occurredAt))`; invalidate on new ABC/tablet writes when wired through Phase-3 loaders.
+Server cache: [`server/behaviorPipelineCache.ts`](../server/behaviorPipelineCache.ts) keys by `(childId, behaviorDataRevision, windowDays, dimensions hash)` — not only `max(occurredAt)`. Invalidate on ABC/tablet/apply/complete/profile writes; revision bump is the SoT identity.
 
 ---
 

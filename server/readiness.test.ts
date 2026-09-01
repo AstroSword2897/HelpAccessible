@@ -23,6 +23,19 @@ describe("evaluateReadiness", () => {
     });
     expect(result.status).toBe("fail");
     expect(result.checks.postgres).toBe("fail");
+    expect(result.checks.redis).toBe("fail");
+  });
+
+  it("fails production without REDIS_URL even when postgres is ok", async () => {
+    const result = await evaluateReadiness({
+      databaseConfigured: true,
+      checkDatabase: async () => true,
+      redisUrl: "",
+      isProduction: true,
+    });
+    expect(result.status).toBe("fail");
+    expect(result.checks.postgres).toBe("ok");
+    expect(result.checks.redis).toBe("fail");
   });
 
   it("fails when postgres ping fails", async () => {

@@ -42,6 +42,10 @@ import {
 } from './behavior/phase3Schemas';
 import type { LearnerJourneyResult } from './behavior/journey/types';
 import {
+  learnerProfileInputSchema,
+  learnerProfileResponseSchema,
+} from './behavior/learnerProfileSchema';
+import {
   instructionalDecisionRowSchema,
   instructionalReviewQueueRowSchema,
 } from './instructional-safety/instructionalDecisions';
@@ -363,6 +367,9 @@ export const api = {
         occurredAt: z.coerce.date(),
         contextTags: z.array(z.string()).optional(),
         notes: z.string().max(2000).optional(),
+        antecedent: z.string().min(1).max(4000),
+        behavior: z.string().min(1).max(4000),
+        consequence: z.string().min(1).max(4000),
       }),
       responses: {
         201: z.custom<typeof behaviorEvents.$inferSelect>(),
@@ -382,6 +389,29 @@ export const api = {
         .optional(),
       responses: {
         200: behaviorPatternSummarySchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    export: {
+      method: "GET" as const,
+      path: "/api/behavior/export" as const,
+      query: z
+        .object({
+          childId: z.coerce.number().int().positive().optional(),
+          windowDays: z.coerce.number().int().min(7).max(90).default(28),
+        })
+        .partial()
+        .optional(),
+      responses: {
+        200: z.object({
+          exportedAt: z.string().datetime(),
+          childId: z.number().int().positive(),
+          windowDays: z.number().int().positive(),
+          behaviorEvents: z.array(z.custom<typeof behaviorEvents.$inferSelect>()),
+          carePlanItems: z.array(z.custom<typeof carePlanItems.$inferSelect>()),
+          interventionCompletions: z.array(z.unknown()),
+          outcomeSnapshots: z.array(z.unknown()),
+        }),
         404: errorSchemas.notFound,
       },
     },
@@ -451,6 +481,27 @@ export const api = {
         .optional(),
       responses: {
         200: z.custom<LearnerJourneyResult>(),
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  learnerProfile: {
+    get: {
+      method: "GET" as const,
+      path: "/api/behavior/learner-profile" as const,
+      query: childContextQuerySchema.optional(),
+      responses: {
+        200: learnerProfileResponseSchema.nullable(),
+        404: errorSchemas.notFound,
+      },
+    },
+    upsert: {
+      method: "PUT" as const,
+      path: "/api/behavior/learner-profile" as const,
+      input: learnerProfileInputSchema,
+      responses: {
+        200: learnerProfileResponseSchema,
+        400: errorSchemas.validation,
         404: errorSchemas.notFound,
       },
     },
@@ -1002,6 +1053,8 @@ export type VoiceAnalyticsSummaryResponse = z.infer<typeof voiceAnalyticsSummary
 export type BehaviorPatternSummaryResponse = z.infer<typeof behaviorPatternSummarySchema>;
 export type BehaviorRecommendationsResponse = z.infer<typeof behaviorRecommendationsSchema>;
 export type LearnerJourneyResponse = LearnerJourneyResult;
+export type LearnerProfileResponse = z.infer<typeof api.learnerProfile.get.responses[200]>;
+export type LearnerProfileInput = z.infer<typeof api.learnerProfile.upsert.input>;
 export type AdaptiveReadModelResponse = z.infer<typeof adaptiveReadModelSchema>;
 export type AdaptiveApplyEventInput = z.infer<typeof api.adaptive.applyEvent.input>;
 export type AdaptiveHistoryResponse = z.infer<typeof api.adaptive.listHistory.responses[200]>;

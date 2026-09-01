@@ -53,6 +53,81 @@ export const detectedPatternSchema = z.object({
 
 export type DetectedPattern = z.infer<typeof detectedPatternSchema>;
 
+/** Legacy insight categories for API consumers (ABC Log, visit packet). */
+export const LEGACY_INSIGHT_CATEGORY_BY_PATTERN: Record<
+  BehaviorPatternId,
+  "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality"
+> = {
+  A_B_HIGH_CORRELATION: "trigger_loop",
+  A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
+  SEVERITY_RISING: "severity_trend",
+  SEVERITY_EASING: "severity_trend",
+  HIGH_CONTEXT_TAG_LOAD: "context",
+  LOW_RECOVERY_RATE: "regulation",
+  HIGH_PROMPT_DEPENDENCY: "engagement",
+  ENGAGEMENT_GAP: "data_quality",
+  INTERACTION_DATA_GAP: "data_quality",
+  ENGAGEMENT_STEADY: "engagement",
+  REGULATION_REQUESTS_FREQUENT: "regulation",
+};
+
+/** Pattern-specific evidence fields (all patterns share windowDays; others vary by patternId). */
+export type PatternEvidence =
+  | {
+      kind: "correlation";
+      count: number;
+      threshold: number;
+      windowDays: number;
+      sampleLabels: string[];
+      antecedents: string[];
+      instanceKey: string;
+    }
+  | {
+      kind: "severity_trend";
+      count: number;
+      windowDays: number;
+      highRate?: number;
+      priorHighRate?: number;
+      rawHighCount?: number;
+      priorRawHighCount?: number;
+      totalCount?: number;
+      priorTotalCount?: number;
+      threshold?: number | string;
+    }
+  | {
+      kind: "context_tag";
+      count: number;
+      threshold: number;
+      windowDays: number;
+      sampleLabels: string[];
+      instanceKey: string;
+    }
+  | {
+      kind: "recovery";
+      count: number;
+      threshold: number;
+      windowDays: number;
+      recoveryRate?: number;
+      medianRecoveryMs?: number;
+      unrecoveredCount?: number;
+      recoveryConfidence?: "low" | "medium" | "high";
+      recoveryConfidenceRuleId?: string;
+      recoveryConfidenceRationale?: string;
+    }
+  | {
+      kind: "tablet_engagement";
+      count: number;
+      threshold: number;
+      windowDays: number;
+    }
+  | {
+      kind: "data_gap";
+      count: number;
+      threshold: number;
+      windowDays: number;
+      nearMissLookback: boolean;
+    };
+
 export const PATTERN_TAXONOMY_META: Record<
   BehaviorPatternId,
   { category: "trigger" | "severity" | "regulation" | "engagement" | "learning" | "data_quality"; label: string }
@@ -77,6 +152,7 @@ export const PATTERN_TAXONOMY_META: Record<
 export const LEGACY_PATTERN_ID_ALIASES: Record<string, BehaviorPatternId> = {
   A_B_ESCAPE_LOOP: "A_B_HIGH_CORRELATION",
   A_B_ESCAPE_LOOP_ESCALATING: "A_B_HIGH_CORRELATION_ESCALATING",
+  ENGAGEMENT_GAP: "INTERACTION_DATA_GAP",
 };
 
 export function normalizePatternId(id: string): BehaviorPatternId | null {

@@ -1,8 +1,9 @@
 // Evidence: recovery_regulation — see docs/behavior-evidence-map.md
 import type { AnalyticsConfig } from "../../analytics/config";
+import { recoveryConfidenceMultiplier } from "../../analytics/config";
 import { confidenceFromCount } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
-import { detectedPatternSchema } from "../../patternTaxonomy";
+import { detectedPatternSchema, PATTERN_TAXONOMY_META } from "../../patternTaxonomy";
 import type { PatternMatcher } from "./types";
 
 export function matchLowRecoveryRate(metrics: PatternDetectionMetrics, config: AnalyticsConfig) {
@@ -19,14 +20,13 @@ export function matchLowRecoveryRate(metrics: PatternDetectionMetrics, config: A
 
   if (!shouldFire) return null;
 
-  const confidenceScale =
-    rs.recoveryConfidence === "low" ? 0.75 : rs.recoveryConfidence === "medium" ? 0.9 : 1;
+  const confidenceScale = recoveryConfidenceMultiplier(rs.recoveryConfidence, config);
 
   return detectedPatternSchema.parse({
     patternId: "LOW_RECOVERY_RATE",
     severity: "watch",
     confidence: confidenceFromCount(rs.totalHighEvents, 2, refScale) * confidenceScale,
-    title: "Slow or incomplete return to communication after intensity",
+    title: PATTERN_TAXONOMY_META.LOW_RECOVERY_RATE.label,
     summary: `${rs.matchedCount}/${rs.totalHighEvents} intensity episodes followed by tablet communication within window; ${rs.unrecoveredCount} unrecovered${medianMin != null ? `; median gap ~${medianMin} min when matched` : ""}${rs.recoveryConfidenceRationale ? ` (${rs.recoveryConfidenceRationale})` : ""}.`,
     evidence: {
       count: rs.matchedCount,

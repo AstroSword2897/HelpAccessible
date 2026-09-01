@@ -75,6 +75,17 @@ import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import type { SyntheticPersona } from "@shared/synthetics/scenario";
 
+/** Cursor pagination: ORDER BY occurred_at DESC, id DESC. Exclusive cursor. */
+export type BehaviorEventListOptions = {
+  limit?: number;
+  offset?: number;
+  since?: Date;
+  until?: Date;
+  forPipeline?: boolean;
+  cursorOccurredAt?: Date;
+  cursorId?: number;
+};
+
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
@@ -312,12 +323,17 @@ export interface IStorage {
   updateLatestSkillAssessmentAiSummary(childId: number, aiSummary: string): Promise<SkillAssessment | undefined>;
 
   listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
-  replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]>;
+  replaceCarePlanItems(
+    childId: number,
+    items: InsertCarePlanItem[],
+    audit?: { actorUserId: number },
+  ): Promise<CarePlanItem[]>;
   appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]>;
   applyCarePlanWithOutcomeSnapshot(
     childId: number,
     items: CarePlanPatchItem[],
     snapshot: InsertOutcomeSnapshot,
+    options?: { idempotencyKey?: string },
   ): Promise<CarePlanItem[]>;
   recordInterventionCompletion(
     childId: number,
@@ -331,14 +347,19 @@ export interface IStorage {
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(
     childId: number,
-    options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+    options?: BehaviorEventListOptions & { eventType?: TabletEvent["eventType"] },
   ): Promise<TabletEvent[]>;
 
   createBehaviorEvent(event: InsertBehaviorEvent): Promise<BehaviorEvent>;
   listBehaviorEvents(
     childId: number,
-    options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+    options?: BehaviorEventListOptions & { severity?: BehaviorEvent["severity"] },
   ): Promise<BehaviorEvent[]>;
+  countBehaviorEventsInWindow(childId: number, since: Date, until: Date): Promise<number>;
+  countTabletEventsInWindow(childId: number, since: Date, until: Date): Promise<number>;
+  /** Data-subject deletion for non-audit behavior tables (excludes crisis/audit). */
+  deleteBehaviorDataForChild(childId: number): Promise<void>;
+  cleanupExpiredApplyIdempotency(olderThan: Date): Promise<number>;
 
   getLearnerProfile(childId: number): Promise<import("@shared/schema").LearnerProfileRow | undefined>;
   upsertLearnerProfile(

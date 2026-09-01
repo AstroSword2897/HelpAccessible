@@ -35,7 +35,7 @@ import {
   listPronunciationOverrides,
   upsertPronunciationOverride,
 } from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
+import { applyAdaptiveEvent, getAdaptiveReadModel, reconcileAdaptiveBaseline } from "../adaptiveEngine";
 import { getRuntimeSessionStore } from "../sessionStore";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
@@ -105,6 +105,13 @@ export function registerAssessmentRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const assessment = await storage.createSkillAssessment({ ...input, childId });
+
+      try {
+        await reconcileAdaptiveBaseline(storage, childId, "caregiver");
+      } catch (e) {
+        console.error("[skill-assessment] adaptive reconcile failed (non-fatal)", e);
+      }
+
       res.status(201).json(assessment);
     } catch (err) {
       if (err instanceof z.ZodError) {

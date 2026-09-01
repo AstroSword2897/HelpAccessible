@@ -69,6 +69,10 @@ export function applyOutcomeFeedbackToPattern(input: OutcomeFeedbackInput): Outc
   return { engineConfidence: confidence, impacts };
 }
 
+/**
+ * Observational signal only — recorded in outcomeImpacts / engine trace.
+ * Does not alter scoring, ranking, confidence, suppression, or recommendation visibility.
+ */
 export function detectPossibleAdverse(input: {
   priorSnapshotHighCount?: number;
   currentHighCount?: number;

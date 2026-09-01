@@ -23,7 +23,20 @@ export const behaviorRecommendationsSchema = z.object({
     abcEventCount: z.number().int().nonnegative(),
     tabletEventCount: z.number().int().nonnegative(),
     patternCount: z.number().int().nonnegative(),
+    severityCounts: z
+      .object({
+        low: z.number().int().nonnegative(),
+        medium: z.number().int().nonnegative(),
+        high: z.number().int().nonnegative(),
+      })
+      .optional(),
+    eventsTruncated: z.boolean().optional(),
+    eventsLoadedAbc: z.number().int().nonnegative().optional(),
+    eventsInWindowAbc: z.number().int().nonnegative().optional(),
+    eventsLoadedTablet: z.number().int().nonnegative().optional(),
+    eventsInWindowTablet: z.number().int().nonnegative().optional(),
   }),
+  clinicianReviewRequired: z.boolean(),
   /** Present when requested via ?trace=1 or includeEngineTrace */
   engineTrace: behaviorEngineTraceSchema.optional(),
 });
@@ -61,6 +74,7 @@ export function computeBehaviorRecommendations(input: {
     suppressed: pipelineResult.suppressed,
     trace: pipelineResult.recommendationTrace,
     metricsDigest: pipelineResult.metricsDigest,
+    clinicianReviewRequired: pipelineResult.clinicianReviewRequired,
     ...(input.includeEngineTrace ? { engineTrace: pipelineResult.engineTrace } : {}),
   });
 }

@@ -1,6 +1,8 @@
 import { z } from "zod";
 import type { BehaviorEvent, TabletEvent } from "./schema";
 import { analyzeChild } from "./behavior/analytics";
+import { behaviorEventInScope } from "./behavior/severityScope";
+import { patternsToLegacyInsights } from "./behavior/patternDetection";
 import { behaviorPatternIdSchema } from "./behavior/patternTaxonomy";
 import { detectedPatternSchema } from "./behavior/patternTaxonomy";
 import { inferenceSchema } from "./behavior/analytics/types";
@@ -115,32 +117,7 @@ function inWindow(ms: number | null, startMs: number, endMs: number): boolean {
 function legacyInsightsFromPatterns(
   patterns: z.infer<typeof detectedPatternSchema>[],
 ): BehaviorPatternInsight[] {
-  const categoryByPattern: Record<
-    z.infer<typeof behaviorPatternIdSchema>,
-    BehaviorPatternInsight["category"]
-  > = {
-    A_B_HIGH_CORRELATION: "trigger_loop",
-    A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
-    SEVERITY_RISING: "severity_trend",
-    SEVERITY_EASING: "severity_trend",
-    HIGH_CONTEXT_TAG_LOAD: "context",
-    LOW_RECOVERY_RATE: "regulation",
-    HIGH_PROMPT_DEPENDENCY: "engagement",
-    ENGAGEMENT_GAP: "data_quality",
-    INTERACTION_DATA_GAP: "data_quality",
-    ENGAGEMENT_STEADY: "engagement",
-    REGULATION_REQUESTS_FREQUENT: "regulation",
-  };
-
-  return patterns.map((p) => ({
-    id: p.patternId,
-    patternId: p.patternId,
-    category: categoryByPattern[p.patternId],
-    title: p.title,
-    summary: p.summary,
-    severity: p.severity,
-    evidence: p.evidence,
-  }));
+  return patternsToLegacyInsights(patterns);
 }
 
 export function computeBehaviorPatterns(input: {
@@ -185,7 +162,7 @@ export function computeBehaviorPatterns(input: {
     return {
       weekLabel: bucket.label,
       count: inBucket.length,
-      highCount: inBucket.filter((e) => e.severity === "high").length,
+      highCount: inBucket.filter((e) => behaviorEventInScope(e, { kind: "high_severity_only" })).length,
     };
   });
 

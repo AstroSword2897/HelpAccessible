@@ -23,8 +23,9 @@ export function useBehaviorOutcomes(childId?: number | null, windowDays = 28) {
 export function useApplyCarePlanRecommendations() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (body: { childId?: number; recommendationRanks?: number[] }) => {
-      const validated = api.carePlanApplyRecommendations.input.parse(body);
+    mutationFn: async (body: { childId?: number; recommendationRanks?: number[]; idempotencyKey?: string }) => {
+      const idempotencyKey = body.idempotencyKey ?? crypto.randomUUID();
+      const validated = api.carePlanApplyRecommendations.input.parse({ ...body, idempotencyKey });
       const res = await fetch(api.carePlanApplyRecommendations.path, {
         method: api.carePlanApplyRecommendations.method,
         headers: { "Content-Type": "application/json" },

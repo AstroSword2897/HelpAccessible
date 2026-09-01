@@ -35,7 +35,7 @@ import {
   listPronunciationOverrides,
   upsertPronunciationOverride,
 } from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
+import { applyAdaptiveEvent, getAdaptiveReadModel, reconcileAdaptiveBaseline } from "../adaptiveEngine";
 import { getRuntimeSessionStore } from "../sessionStore";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
@@ -110,6 +110,13 @@ export function registerChildProfileRoutes(app: Express): void {
       }
       const profile = await storage.updateChildProfile(childId, payload);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
+
+      try {
+        await reconcileAdaptiveBaseline(storage, childId, "caregiver");
+      } catch (e) {
+        console.error("[child-profile] adaptive reconcile failed (non-fatal)", e);
+      }
+
       res.json(profile);
     } catch (err) {
       if (err instanceof z.ZodError) {

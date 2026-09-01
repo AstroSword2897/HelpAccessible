@@ -3,17 +3,32 @@
  *
  * Recommendations are **derived** from SoT inputs (behavior_events, tablet_events,
  * care-plan completions, etc.). Redis must never be treated as the system of record.
- * See docs/adr/003-behavior-recommendations-derived.md.
  * On cache miss, `runBehaviorPipeline` recomputes from inputs.
  */
 import Redis from "ioredis";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineInput } from "@shared/behavior/engine/types";
-import { runBehaviorPipeline } from "@shared/behavior/engine/pipeline";
+import { buildPipelineCacheKey } from "@shared/behavior/engine/pipelineCacheIdentity";
 import type { PipelineResult } from "@shared/behavior/engine/types";
+import {
+  parseCachedPipelineResult,
+  serializeCachedPipelineResult,
+} from "@shared/behavior/engine/pipelineCacheEnvelope";
+import { runBehaviorPipeline } from "@shared/behavior/engine/pipeline";
+import {
+  recordBehaviorPipelineCacheHit,
+  recordBehaviorPipelineCacheMiss,
+  recordBehaviorPipelineDuration,
+  recordBehaviorPipelineError,
+  recordBehaviorPipelineRun,
+  recordBehaviorEventsTruncated,
+  recordBehaviorCacheRedisUnavailable,
+  withSpan,
+} from "./observability/metrics";
 
 const REDIS_PREFIX = process.env.REDIS_PREFIX?.trim() || "auxel";
-const DEFAULT_TTL_SEC = Number(process.env.PIPELINE_CACHE_TTL_SEC ?? 600);
+export const DEFAULT_PIPELINE_CACHE_TTL_SEC = 600;
+const DEFAULT_TTL_SEC = Number(process.env.PIPELINE_CACHE_TTL_SEC ?? DEFAULT_PIPELINE_CACHE_TTL_SEC);
 
 let redisClient: Redis | null | undefined;
 
@@ -31,8 +46,14 @@ function getRedis(): Redis | null {
   return redisClient;
 }
 
-function cacheKey(childId: number, maxOccurredAtMs: number): string {
-  return `${REDIS_PREFIX}:pipeline:${childId}:${maxOccurredAtMs}`;
+export function pipelineCacheKeyForInput(input: PipelineInput): string {
+  return buildPipelineCacheKey({
+    prefix: REDIS_PREFIX,
+    childId: input.childId,
+    behaviorDataRevision: input.behaviorDataRevision ?? 0,
+    windowDays: input.windowDays ?? 28,
+    input,
+  });
 }
 
 export function maxOccurredAtMs(
@@ -47,25 +68,22 @@ export function maxOccurredAtMs(
   return max;
 }
 
-export async function getCachedPipelineResult(
-  childId: number,
-  maxAt: number,
-): Promise<PipelineResult | null> {
+export async function getCachedPipelineResult(key: string): Promise<PipelineResult | null> {
   const redis = getRedis();
   if (!redis) return null;
   try {
     if (redis.status !== "ready") await redis.connect();
-    const raw = await redis.get(cacheKey(childId, maxAt));
+    const raw = await redis.get(key);
     if (!raw) return null;
-    return JSON.parse(raw) as PipelineResult;
+    return parseCachedPipelineResult(raw);
   } catch {
+    recordBehaviorCacheRedisUnavailable();
     return null;
   }
 }
 
 export async function setCachedPipelineResult(
-  childId: number,
-  maxAt: number,
+  key: string,
   result: PipelineResult,
   ttlSec = DEFAULT_TTL_SEC,
 ): Promise<void> {
@@ -73,9 +91,9 @@ export async function setCachedPipelineResult(
   if (!redis) return;
   try {
     if (redis.status !== "ready") await redis.connect();
-    await redis.set(cacheKey(childId, maxAt), JSON.stringify(result), "EX", ttlSec);
+    await redis.set(key, serializeCachedPipelineResult(result), "EX", ttlSec);
   } catch {
-    /* no-op */
+    recordBehaviorCacheRedisUnavailable();
   }
 }
 
@@ -92,18 +110,35 @@ export async function invalidatePipelineCache(childId: number): Promise<void> {
       if (keys.length > 0) await redis.del(...keys);
     } while (cursor !== "0");
   } catch {
-    /* no-op */
+    recordBehaviorCacheRedisUnavailable();
   }
 }
 
 export async function runBehaviorPipelineCached(input: PipelineInput): Promise<PipelineResult> {
-  const maxAt = maxOccurredAtMs(input.behaviorEvents, input.tabletEvents);
-  const cached = await getCachedPipelineResult(input.childId, maxAt);
-  if (cached) return cached;
-
-  const result = runBehaviorPipeline(input);
-  await setCachedPipelineResult(input.childId, maxAt, result);
-  return result;
+  const key = pipelineCacheKeyForInput(input);
+  const cached = await getCachedPipelineResult(key);
+  if (cached) {
+    recordBehaviorPipelineCacheHit();
+    return cached;
+  }
+  recordBehaviorPipelineCacheMiss();
+  recordBehaviorPipelineRun();
+  const started = performance.now();
+  try {
+    const result = await withSpan("behavior.pipeline.run", {
+      "child.id": String(input.childId),
+      window_days: String(input.windowDays ?? 28),
+      cache_hit: "false",
+      events_truncated: String(Boolean(input.loadMeta?.eventsTruncated)),
+    }, async () => runBehaviorPipeline(input));
+    recordBehaviorPipelineDuration(performance.now() - started);
+    if (input.loadMeta?.eventsTruncated) recordBehaviorEventsTruncated();
+    await setCachedPipelineResult(key, result);
+    return result;
+  } catch (error) {
+    recordBehaviorPipelineError();
+    throw error;
+  }
 }
 
 export function pipelineResultToRecommendations(
@@ -119,6 +154,7 @@ export function pipelineResultToRecommendations(
     suppressed: result.suppressed,
     trace: result.recommendationTrace,
     metricsDigest: result.metricsDigest,
+    clinicianReviewRequired: result.clinicianReviewRequired,
     ...(includeEngineTrace ? { engineTrace: result.engineTrace } : {}),
   };
 }
