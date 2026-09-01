@@ -1,6 +1,6 @@
 export * from "./types";
 export * from "./evidenceMeta";
 export * from "./outcomeCalibration";
-export * from "./pipeline";
+export * from "./pipelineCacheIdentity";
 export * from "./scorePatterns";
 export * from "./matchers/registry";

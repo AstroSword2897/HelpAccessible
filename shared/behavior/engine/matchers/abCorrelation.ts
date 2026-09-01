@@ -2,7 +2,7 @@
 import type { AnalyticsConfig } from "../../analytics/config";
 import { confidenceFromCount } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
-import { detectedPatternSchema, type DetectedPattern } from "../../patternTaxonomy";
+import { detectedPatternSchema, PATTERN_TAXONOMY_META, type DetectedPattern } from "../../patternTaxonomy";
 
 export function matchAbCorrelation(
   metrics: PatternDetectionMetrics,
@@ -17,19 +17,20 @@ export function matchAbCorrelation(
     const loop = topLoops[index];
     const highFraction = loop.count > 0 ? loop.highCount / loop.count : 0;
     const isEscalating =
-      loop.count >= 3 && highFraction >= config.escalatingHighSeverityFraction;
+      loop.count >= config.correlationEscalatingMinCount &&
+      highFraction >= config.escalatingHighSeverityFraction;
 
     if (isEscalating) {
       patterns.push(
         detectedPatternSchema.parse({
           patternId: "A_B_HIGH_CORRELATION_ESCALATING",
           severity: "action",
-          confidence: confidenceFromCount(loop.count, 3, refScale),
-          title: "Escalating antecedent → behavior correlation",
+          confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
+          title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
           summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days; ${Math.round(highFraction * 100)}% high severity).`,
           evidence: {
             count: loop.count,
-            threshold: 3,
+            threshold: config.correlationEscalatingMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
@@ -42,12 +43,12 @@ export function matchAbCorrelation(
         detectedPatternSchema.parse({
           patternId: "A_B_HIGH_CORRELATION",
           severity: "watch",
-          confidence: confidenceFromCount(loop.count, 2, refScale),
-          title: "Recurring antecedent → behavior correlation",
+          confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
+          title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
           summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days).`,
           evidence: {
             count: loop.count,
-            threshold: 2,
+            threshold: config.correlationLoopMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],

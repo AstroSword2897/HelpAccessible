@@ -14,6 +14,7 @@ import {
   storage,
 } from "../../server/storage";
 import { clearIdempotencyMemory } from "../../server/behaviorAuditService";
+import { DuplicateApplyIdempotencyError } from "../../server/storage/duplicateApply";
 import { registerBehaviorRoutes } from "../../server/routes/registerBehaviorRoutes";
 
 const hasDb = Boolean(process.env.DATABASE_URL?.trim());
@@ -177,6 +178,22 @@ describeSystem("behavior closed-loop system (Postgres)", () => {
     // Durability: fresh request path still sees ABC rows in DB
     const durable = await storage.listBehaviorEvents(child.id, { limit: 50 });
     expect(durable.length).toBeGreaterThanOrEqual(5);
+
+    const snapshot = {
+      windowDays: 28,
+      patternIds: [] as string[],
+      severityCounts: { low: 0, medium: 0, high: 0 },
+      abcEventCount: durable.length,
+      recommendationIds: [] as string[],
+      adherence7d: null,
+    };
+    const key = `system-idempotency-${stamp}`;
+    await expect(
+      storage.applyCarePlanWithOutcomeSnapshot(child.id, [], snapshot, { idempotencyKey: key }),
+    ).resolves.toEqual([]);
+    await expect(
+      storage.applyCarePlanWithOutcomeSnapshot(child.id, [], snapshot, { idempotencyKey: key }),
+    ).rejects.toBeInstanceOf(DuplicateApplyIdempotencyError);
   });
 });
 

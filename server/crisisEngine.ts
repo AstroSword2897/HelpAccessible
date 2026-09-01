@@ -1,10 +1,10 @@
 import type { CrisisSeverity, CrisisTriggerType } from "@shared/schema";
-import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
-import { loadBehaviorRecommendations } from "./behaviorPhase3";
+import { loadCrisisPatternInput, type CrisisPatternInput } from "./crisisBehaviorInput";
 import type { IStorage } from "./storage";
 import {
   recordCrisisEvaluation,
   recordCrisisOutcome,
+  recordCrisisEvalTruncatedInput,
   withSpan,
 } from "./observability/metrics";
 import { crisisChildSpanAttrs } from "./observability/telemetryIds";
@@ -99,17 +99,17 @@ async function recordSignalSnapshot(
   storage: IStorage,
   childId: number,
   source: CrisisEvaluationSource,
-  recs: BehaviorRecommendations,
+  input: CrisisPatternInput,
 ): Promise<void> {
-  const actionPatternIds = recs.patterns.filter((p) => p.severity === "action").map((p) => p.patternId);
+  const actionPatternIds = input.patterns.filter((p) => p.severity === "action").map((p) => p.patternId);
   await storage.insertCrisisSignalSnapshot({
     childId,
     source,
     windowDays: WINDOW_DAYS,
-    patternIds: recs.patterns.map((p) => p.patternId),
+    patternIds: input.patterns.map((p) => p.patternId),
     actionPatternIds,
-    recommendationIds: recs.recommendations.map((r) => r.interventionId),
-    abcEventCount: recs.metricsDigest.abcEventCount,
+    recommendationIds: [],
+    abcEventCount: input.metricsDigest.abcEventCount,
     tabletSummary: {},
   });
 }
@@ -158,7 +158,7 @@ async function evaluateCrisisTriggersInner(
   const suppressed: SuppressedTrigger[] = [];
   const evaluated: CrisisEvaluationResult["evaluated"] = [];
 
-  const { activeSuppression, outcomeSnapshots, signalSnapshots, lastCompletions, recs } =
+  const { activeSuppression, outcomeSnapshots, signalSnapshots, lastCompletions, crisisInput } =
     await withSpan("crisis.evaluate.load", crisisChildSpanAttrs(childId), async () => {
       const suppressionRules = await storage.getCrisisSuppressionRules(childId);
       const active = new Map(
@@ -169,15 +169,26 @@ async function evaluateCrisisTriggersInner(
       const outcomes = await storage.listOutcomeSnapshots(childId, 8);
       const signals = await storage.listCrisisSignalSnapshots(childId, 8);
       const completions = await storage.getLastCompletionsByChild(childId);
-      const recommendations = await loadBehaviorRecommendations(storage, childId, WINDOW_DAYS);
+      const patternInput = await loadCrisisPatternInput(storage, childId, WINDOW_DAYS, now);
       return {
         activeSuppression: active,
         outcomeSnapshots: outcomes,
         signalSnapshots: signals,
         lastCompletions: completions,
-        recs: recommendations,
+        crisisInput: patternInput,
       };
     });
+
+  const recs = crisisInput;
+
+  if (recs.metricsDigest.eventsTruncated) {
+    recordCrisisEvalTruncatedInput();
+    evaluated.push({
+      triggerType: "pattern_threshold",
+      checked: true,
+      reason: `Pipeline input truncated (${recs.metricsDigest.eventsLoadedAbc ?? "?"}/${recs.metricsDigest.eventsInWindowAbc ?? "?"} ABC)`,
+    });
+  }
 
   await withSpan("crisis.evaluate.pattern_threshold", crisisChildSpanAttrs(childId), async () => {
     const triggerType: CrisisTriggerType = "pattern_threshold";
@@ -349,8 +360,8 @@ export async function runCrisisEvaluationForChild(
   source: CrisisEvaluationSource = "sweep",
   onInserted?: (event: Awaited<ReturnType<IStorage["insertCrisisEvent"]>>) => Promise<void>,
 ): Promise<number> {
-  const recs = await loadBehaviorRecommendations(storage, childId, WINDOW_DAYS);
-  await recordSignalSnapshot(storage, childId, source, recs);
+  const crisisInput = await loadCrisisPatternInput(storage, childId, WINDOW_DAYS);
+  await recordSignalSnapshot(storage, childId, source, crisisInput);
   const result = await evaluateCrisisTriggers({ childId }, storage);
   return persistNewCrisisTriggers(childId, result, storage, onInserted);
 }

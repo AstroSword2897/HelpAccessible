@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "./storage";
-import { getAdaptiveReadModel, applyAdaptiveEvent } from "./adaptiveEngine";
+import { getAdaptiveReadModel, applyAdaptiveEvent, reconcileAdaptiveBaseline } from "./adaptiveEngine";
 import { ADAPTIVE_EVENT_SCHEMA_VERSION, ADAPTIVE_STATE_SCHEMA_VERSION } from "@shared/adaptive/constants";
 import { ADAPTIVE_POLICY_RULES, compileAdaptivePolicies } from "@shared/adaptive/policies";
 import { replayAdaptiveEventStream } from "@shared/adaptive/replay";
@@ -49,6 +49,30 @@ describe("adaptive engine", () => {
     expect(model.snapshot.lastEventType).toBe("BASELINE_INITIALIZED");
     expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
     expect(model.uiContract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+  });
+
+  it("reconciles baseline after profile changes while keeping persisted sequence", async () => {
+    const { storage, child } = await createChildFixture();
+
+    await applyAdaptiveEvent(storage, {
+      eventId: "adaptive-prompt-evt-01",
+      childId: child.id,
+      schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+      origin: "ui",
+      eventType: "PROMPT_STARTED",
+      payload: { promptKind: "lesson" },
+    });
+
+    const before = await getAdaptiveReadModel(storage, child.id);
+    const sessionDemandBefore = before.snapshot.state.sessionDemand;
+
+    await storage.updateChildProfile(child.id, { complexityLevel: 3 });
+    await reconcileAdaptiveBaseline(storage, child.id, "caregiver");
+
+    const after = await getAdaptiveReadModel(storage, child.id);
+    expect(after.snapshot.lastEventType).toBe("BASELINE_RECONCILED");
+    expect(after.snapshot.state.sessionDemand).toBe(sessionDemandBefore);
+    expect(after.snapshot.sequenceNumber).toBeGreaterThan(before.snapshot.sequenceNumber);
   });
 
   it("enforces minimal overload invariants under critical sensory load", async () => {

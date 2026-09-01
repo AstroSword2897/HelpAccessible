@@ -33,6 +33,9 @@ function baseMetrics(overrides: Partial<PatternDetectionMetrics> = {}): PatternD
     abcEventCount: 0,
     nearMissCommunicationTaps: 0,
     skippedEvents: [],
+    severityCounts: Object.freeze({ low: 0, medium: 0, high: 0 }),
+    tabletEventCountInWindow: 0,
+    skippedEventCount: 0,
     ...overrides,
   };
 }
@@ -207,7 +210,7 @@ describe("matchEngagementGap", () => {
       config,
     );
     expect(result?.patternId).toBe("INTERACTION_DATA_GAP");
-    expect(result?.confidence).toBe(0.75);
+    expect(result?.confidence).toBe(config.interactionGapFullConfidence);
     expect(result?.evidence.nearMissLookback).toBe(false);
   });
 
@@ -219,13 +222,13 @@ describe("matchEngagementGap", () => {
       }),
       config,
     );
-    expect(result?.confidence).toBe(0.375);
+    expect(result?.confidence).toBe(config.interactionGapNearMissConfidence);
     expect(result?.evidence.nearMissLookback).toBe(true);
     expect(result?.title).toContain("do not overlap");
   });
 
-  it("returns null when abc count is below 3 or taps exist", () => {
-    expect(matchEngagementGap(baseMetrics({ abcEventCount: 2 }), config)).toBeNull();
+  it("returns null when abc count is below threshold or taps exist", () => {
+    expect(matchEngagementGap(baseMetrics({ abcEventCount: config.interactionGapMinAbcCount - 1 }), config)).toBeNull();
     expect(
       matchEngagementGap(
         baseMetrics({

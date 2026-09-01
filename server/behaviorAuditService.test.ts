@@ -3,7 +3,6 @@ import { MemoryStorage } from "./storage";
 import {
   applyRecommendationsWithAudit,
   clearIdempotencyMemory,
-  checkIdempotencyDuplicate,
 } from "./behaviorAuditService";
 import { FIXED_NOW } from "@shared/behavior/engine/fixtures/goldenMaster";
 
@@ -33,7 +32,7 @@ describe("BehaviorAuditService", () => {
         recommendationIds: ["ENABLE_REGULATION_MODE"],
         adherence7d: null,
       },
-      idempotencyKey: "test-key-1",
+      idempotencyKey: "test-key-1-xxxxxxxx",
     });
 
     expect(result.ok).toBe(true);
@@ -43,8 +42,7 @@ describe("BehaviorAuditService", () => {
     expect(snapshots.length).toBe(1);
   });
 
-  it("rejects duplicate idempotency key", async () => {
-    clearIdempotencyMemory();
+  it("rejects duplicate idempotency key across calls (storage-backed)", async () => {
     const storage = new MemoryStorage();
     const input = {
       childId: 1,
@@ -57,10 +55,11 @@ describe("BehaviorAuditService", () => {
         recommendationIds: [],
         adherence7d: null,
       },
-      idempotencyKey: "dup-key",
+      idempotencyKey: "dup-key-xxxxxxxx",
     };
 
-    await applyRecommendationsWithAudit(storage, input);
+    const first = await applyRecommendationsWithAudit(storage, input);
+    expect(first.ok).toBe(true);
     const second = await applyRecommendationsWithAudit(storage, input);
     expect(second.ok).toBe(false);
     if (second.ok) return;
@@ -68,7 +67,6 @@ describe("BehaviorAuditService", () => {
   });
 
   it("rollback leaves no orphan snapshot on apply failure", async () => {
-    clearIdempotencyMemory();
     const storage = new MemoryStorage();
     vi.spyOn(storage, "insertOutcomeSnapshot").mockRejectedValueOnce(new Error("snapshot fail"));
 
@@ -94,7 +92,7 @@ describe("BehaviorAuditService", () => {
         recommendationIds: ["ENABLE_REGULATION_MODE"],
         adherence7d: null,
       },
-      idempotencyKey: "rollback-test",
+      idempotencyKey: "rollback-test-xxxx",
     });
 
     expect(result.ok).toBe(false);
@@ -103,12 +101,5 @@ describe("BehaviorAuditService", () => {
     const snapshots = await storage.listOutcomeSnapshots(1);
     expect(snapshots).toHaveLength(0);
     vi.restoreAllMocks();
-  });
-});
-
-describe("idempotency memory", () => {
-  it("tracks keys per child", () => {
-    clearIdempotencyMemory();
-    expect(checkIdempotencyDuplicate("k1", 1)).toBe(false);
   });
 });

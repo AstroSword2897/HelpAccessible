@@ -46,7 +46,7 @@ import {
   SUPPRESSION_AFTER_RESOLUTION,
 } from "./crisisEngine";
 import { sendTherapistInviteEmail } from "./crisisEmail";
-import { loadBehaviorRecommendations } from "./behaviorPhase3";
+import { loadBehaviorRecommendations, loadBehaviorEventsForWindow } from "./behaviorPhase3";
 import { computeAdherence7d, computeFrequencyTrend } from "@shared/behavior/outcomes";
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { getRuntimeSessionStore } from "./sessionStore";
@@ -128,7 +128,7 @@ async function buildTherapistSummary(storage: IStorage, therapistId: number, chi
   const recs = await loadBehaviorRecommendations(storage, childId, 28);
   const carePlanItems = await storage.listCarePlanItems(childId);
   const completions = await storage.getCompletionsSince(childId, addDays(new Date(), -28));
-  const abcEvents = await storage.listBehaviorEvents(childId, { limit: 200 });
+  const { behaviorEvents: abcEvents } = await loadBehaviorEventsForWindow(storage, childId, 28);
   const assessment = await storage.getLatestSkillAssessment(childId);
   const crises = await storage.listCrisisEventsForChild(childId);
 
@@ -430,7 +430,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
     if (!child || !summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
 
-    const abcEvents = await storage.listBehaviorEvents(childId, { limit: 200 });
+    const { behaviorEvents: abcEvents } = await loadBehaviorEventsForWindow(storage, childId, 28);
     const completions = await storage.getCompletionsSince(childId, addDays(new Date(), -28));
     const logs = await storage.getSessionLogs(childId, { limit: 200 });
     const recs = await loadBehaviorRecommendations(storage, childId, 28);

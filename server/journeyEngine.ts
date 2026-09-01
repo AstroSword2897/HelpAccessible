@@ -2,6 +2,7 @@ import type { IStorage } from "./storage";
 import { isInstructionalAutoProgressionEnabled } from "./storage/instructionalSafetyFlags";
 import { buildLearnerJourneyResult } from "@shared/behavior/journey";
 import type { LearnerProfile, SkillSessionLog, SkillTarget } from "@shared/behavior/journey/types";
+import { loadBehaviorEventsForWindow } from "./behaviorPhase3";
 
 export async function assessLearnerJourney(
   storage: IStorage,
@@ -11,14 +12,15 @@ export async function assessLearnerJourney(
   const windowDays = options?.windowDays ?? 28;
   const now = options?.now ?? new Date();
 
-  const [behaviorEvents, tabletEvents, sessions, targets, profileRow, reviewQueue] = await Promise.all([
-    storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-    storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+  const [windowed, sessions, targets, profileRow, reviewQueue] = await Promise.all([
+    loadBehaviorEventsForWindow(storage, childId, windowDays, now),
     storage.listSkillSessionLogs(childId, { limit: 200 }),
     storage.listSkillTargets(childId),
     storage.getLearnerProfile(childId),
     storage.listInstructionalReviewQueue(childId),
   ]);
+
+  const { behaviorEvents, tabletEvents } = windowed;
 
   const learnerProfile: LearnerProfile | null = profileRow
     ? {

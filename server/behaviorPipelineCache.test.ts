@@ -57,7 +57,7 @@ describe("maxOccurredAtMs", () => {
 describe("runBehaviorPipelineCached without REDIS_URL", () => {
   it("succeeds on two consecutive calls (cache bypass)", async () => {
     expect(process.env.REDIS_URL).toBeUndefined();
-    const { runBehaviorPipelineCached } = await import("./behaviorPipelineCache");
+    const { runBehaviorPipelineCached, pipelineCacheKeyForInput } = await import("./behaviorPipelineCache");
 
     const input = {
       childId: 42,
@@ -72,6 +72,9 @@ describe("runBehaviorPipelineCached without REDIS_URL", () => {
 
     expect(first.childId).toBe(42);
     expect(second.childId).toBe(42);
+    expect(pipelineCacheKeyForInput({ ...input, windowDays: 28 })).not.toBe(
+      pipelineCacheKeyForInput({ ...input, windowDays: 90 }),
+    );
     expect(first.computedAt).toBeTruthy();
     expect(second.computedAt).toBeTruthy();
     expect(Array.isArray(first.patterns)).toBe(true);
@@ -92,6 +95,7 @@ describe("pipelineResultToRecommendations", () => {
         recentStartMs: 0,
         priorStartMs: -1,
       },
+      clinicianReviewRequired: false,
       metrics: {} as PipelineResult["metrics"],
       patterns: [],
       scoredPatterns: [],
@@ -108,12 +112,13 @@ describe("pipelineResultToRecommendations", () => {
       ],
       engineTrace: {
         stageDurationsMs: {
+          b1_metrics: 1,
           b1_windowing: 1,
           b2_patternMatch: 1,
           b3_scoring: 1,
           b4_inference: 1,
           b6_recommendations: 1,
-          total: 5,
+          total: 6,
         },
         patternSteps: [],
         recommendationSteps: [],
@@ -152,5 +157,45 @@ describe("pipelineResultToRecommendations", () => {
     const { pipelineResultToRecommendations } = await import("./behaviorPipelineCache");
     const recs = pipelineResultToRecommendations(minimalResult(), false);
     expect(recs).not.toHaveProperty("engineTrace");
+  });
+});
+
+describe("cached pipeline envelope", () => {
+  it("round-trips through serialize and parse", async () => {
+    const { serializeCachedPipelineResult, parseCachedPipelineResult } = await import(
+      "@shared/behavior/engine/pipelineCacheEnvelope"
+    );
+    const { runBehaviorPipeline } = await import("@shared/behavior/engine/pipeline");
+    const result = runBehaviorPipeline({
+      childId: 1,
+      behaviorEvents: [],
+      tabletEvents: [],
+      now: new Date("2026-05-28T12:00:00.000Z"),
+    });
+    const raw = serializeCachedPipelineResult(result);
+    const parsed = parseCachedPipelineResult(raw);
+    expect(parsed?.childId).toBe(result.childId);
+    expect(parsed?.clinicianReviewRequired).toBe(result.clinicianReviewRequired);
+    expect(parsed?.engineTrace.stageDurationsMs.b1_metrics).toBe(
+      result.engineTrace.stageDurationsMs.b1_metrics,
+    );
+  });
+
+  it("returns null for legacy naked JSON and version mismatch", async () => {
+    const { parseCachedPipelineResult } = await import(
+      "@shared/behavior/engine/pipelineCacheEnvelope"
+    );
+    expect(parseCachedPipelineResult('{"childId":1}')).toBeNull();
+    expect(
+      parseCachedPipelineResult(
+        JSON.stringify({
+          cacheSchemaVersion: 1,
+          pipelineOutputVersion: "old",
+          computedAt: "2026-01-01T00:00:00.000Z",
+          payload: {},
+        }),
+      ),
+    ).toBeNull();
+    expect(parseCachedPipelineResult("not-json")).toBeNull();
   });
 });

@@ -1,6 +1,9 @@
-import type { DetectedPattern } from "../patternTaxonomy";
 import type { Inference } from "../analytics/types";
 import type { BehaviorEngineTrace, PipelineInput, PipelineResult, ScoredPattern } from "./types";
+import {
+  interventionEvidenceMeta,
+  scoredPatternToDetected,
+} from "./types";
 import { computeWindowBounds } from "../windowing";
 import { mergeAnalyticsConfig } from "../analytics/config";
 import { computePatternMetrics } from "../patternDetection";
@@ -14,51 +17,94 @@ import {
 import { evaluateInterventionRecommendations } from "../interventionRules";
 import { scorePatterns } from "./scorePatterns";
 import { detectPossibleAdverse } from "./outcomeCalibration";
-import { INTERVENTION_EVIDENCE_META, PATTERN_EVIDENCE_META } from "./evidenceMeta";
-import type { BehaviorPatternId } from "../patternTaxonomy";
-import type { InterventionId } from "../interventionCatalog";
+import { PATTERN_EVIDENCE_META, INTERVENTION_EVIDENCE_META } from "./evidenceMeta";
+import { isLearnerProfileComplete } from "../learnerProfileSchema";
+import { resolveWindowDays } from "./resolveWindowDays";
+import {
+  buildPipelineWarnings,
+  serializePipelineWarnings,
+} from "./warningCodes";
+import { computeClinicianReviewRequired } from "./clinicianReview";
+
+const SEVERITY_RANK: Record<ScoredPattern["severity"], number> = {
+  action: 3,
+  watch: 2,
+  info: 1,
+};
+
+function compareScoredPatterns(a: ScoredPattern, b: ScoredPattern): number {
+  const rankDiff = SEVERITY_RANK[b.severity] - SEVERITY_RANK[a.severity];
+  if (rankDiff !== 0) return rankDiff;
+  const confDiff = b.engineConfidence - a.engineConfidence;
+  if (confDiff !== 0) return confDiff;
+  return a.title.localeCompare(b.title, "en");
+}
+
+function pickHighestSeverityPattern(
+  scoredPatterns: readonly ScoredPattern[],
+): ScoredPattern | null {
+  if (scoredPatterns.length === 0) return null;
+  return [...scoredPatterns].sort(compareScoredPatterns)[0] ?? null;
+}
 
 function buildHumanSummary(input: {
-  patternTitles: string[];
-  patternCount: number;
+  scoredPatterns: ScoredPattern[];
   recommendations: PipelineResult["recommendations"];
   inferences: Inference[];
   clinicianReviewRequired: boolean;
 }): string {
   const parts: string[] = [];
-  if (input.patternCount === 0) {
+
+  const urgent = input.inferences.filter((i) => i.priority === 0);
+  if (urgent.length > 0) {
+    parts.push(`Clinical review suggested: ${urgent[0].summary}`);
+  }
+
+  // Bulk list: first three in scored pipeline order (not re-sorted by severity).
+  const bulkTitles = input.scoredPatterns.slice(0, 3).map((s) => s.title);
+  const highest = pickHighestSeverityPattern(input.scoredPatterns);
+
+  if (input.scoredPatterns.length === 0) {
     parts.push("No behavior patterns met thresholds in this window.");
   } else {
-    parts.push(`Detected ${input.patternCount} pattern(s): ${input.patternTitles.join("; ")}.`);
+    parts.push(
+      `Detected ${input.scoredPatterns.length} pattern(s): ${bulkTitles.join("; ")}.`,
+    );
+    if (highest && !bulkTitles.includes(highest.title)) {
+      parts.push(`Highest-severity pattern: ${highest.title}.`);
+    }
   }
+
   if (input.recommendations.length > 0) {
     parts.push(
       `Top recommendation: ${input.recommendations[0].title} (rank ${input.recommendations[0].rank}).`,
     );
   }
-  const urgent = input.inferences.filter((i) => i.priority === 0);
-  if (urgent.length > 0) {
-    parts.push(`Clinical review suggested: ${urgent[0].summary}`);
-  }
+
   if (input.clinicianReviewRequired) {
     parts.push("Clinician review required before acting on high-priority items.");
   }
-  return parts.join(" ");
+
+  const seen = new Set<string>();
+  return parts
+    .filter((part) => {
+      if (seen.has(part)) return false;
+      seen.add(part);
+      return true;
+    })
+    .join(" ");
 }
 
 function buildEngineTrace(input: {
   stageDurationsMs: BehaviorEngineTrace["stageDurationsMs"];
   scoredPatterns: ScoredPattern[];
   recommendations: PipelineResult["recommendations"];
-  warnings: string[];
+  warningCodes: string[];
   outcomeImpacts: BehaviorEngineTrace["outcomeImpacts"];
   inferences: Inference[];
   possibleAdverse: boolean;
+  clinicianReviewRequired: boolean;
 }): BehaviorEngineTrace {
-  const actionPatterns = input.scoredPatterns.filter((p) => p.severity === "action");
-  const priorityZero = input.inferences.some((i) => i.priority === 0);
-  const clinicianReviewRequired = actionPatterns.length > 0 || priorityZero;
-
   const patternSteps = input.scoredPatterns.map((p) => ({
     stage: "B2" as const,
     patternId: p.patternId,
@@ -72,14 +118,14 @@ function buildEngineTrace(input: {
 
   const recommendationSteps = input.recommendations.flatMap((rec) =>
     rec.trace.map((step) => {
-      const meta = INTERVENTION_EVIDENCE_META[rec.interventionId as InterventionId];
+      const meta = interventionEvidenceMeta(rec.interventionId);
       return {
         stage: "B6" as const,
         ruleId: step.ruleId,
         patternIds: rec.triggeredByPatterns,
         interventionId: rec.interventionId,
-        evidenceLevel: meta?.evidenceLevel ?? "emerging",
-        citationKey: meta?.citationKey ?? "pending_review",
+        evidenceLevel: meta.evidenceLevel,
+        citationKey: meta.citationKey,
         message: step.message,
       };
     }),
@@ -90,15 +136,14 @@ function buildEngineTrace(input: {
     patternSteps,
     recommendationSteps,
     humanSummary: buildHumanSummary({
-      patternTitles: input.scoredPatterns.slice(0, 3).map((s) => s.title),
-      patternCount: input.scoredPatterns.length,
+      scoredPatterns: input.scoredPatterns,
       recommendations: input.recommendations,
       inferences: input.inferences,
-      clinicianReviewRequired,
+      clinicianReviewRequired: input.clinicianReviewRequired,
     }),
-    warnings: input.warnings,
+    warnings: input.warningCodes,
     outcomeImpacts: input.outcomeImpacts,
-    clinicianReviewRequired,
+    clinicianReviewRequired: input.clinicianReviewRequired,
     possibleAdverse: input.possibleAdverse || undefined,
   };
 }
@@ -106,7 +151,15 @@ function buildEngineTrace(input: {
 export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
   const t0 = performance.now();
   const now = input.now ?? new Date();
-  const config = mergeAnalyticsConfig({ windowDays: input.windowDays ?? 28, ...input.config });
+  const resolvedWindowDays = resolveWindowDays({
+    explicit: input.windowDays,
+    config: input.config?.windowDays,
+    fallback: 28,
+  });
+  const config = mergeAnalyticsConfig({
+    ...input.config,
+    windowDays: resolvedWindowDays,
+  });
   const { windowStartMs, nowMs, recentStartMs, priorStartMs } = computeWindowBounds(
     config.windowDays,
     now,
@@ -135,18 +188,9 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     applyOutcomeFeedback,
   );
 
-  const patternsForRecs = (
-    applyOutcomeFeedback
-      ? scoredPatterns.map((s) => ({
-          patternId: s.patternId as DetectedPattern["patternId"],
-          severity: s.severity,
-          confidence: s.engineConfidence,
-          title: s.title,
-          summary: s.summary,
-          evidence: { ...s.evidence, windowDays: metrics.windowDays },
-        }))
-      : patterns
-  ) as DetectedPattern[];
+  const patternsForRecs = applyOutcomeFeedback
+    ? scoredPatterns.map((s) => scoredPatternToDetected(s, metrics.windowDays))
+    : patterns;
 
   const t4 = performance.now();
 
@@ -156,13 +200,12 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     nowMs,
   );
 
-  const warnings: string[] = [];
-  if (input.learnerProfile === null || input.learnerProfile === undefined) {
-    warnings.push("PROFILE_INCOMPLETE");
-  }
-  if (metrics.skippedEvents.length > 0) {
-    warnings.push(`${metrics.skippedEvents.length} event(s) skipped due to invalid timestamps`);
-  }
+  const structuredWarnings = buildPipelineWarnings({
+    profileIncomplete: !isLearnerProfileComplete(input.learnerProfile),
+    eventsSkipped: metrics.skippedEventCount,
+    eventsTruncated: Boolean(input.loadMeta?.eventsTruncated),
+  });
+  const warningCodes = serializePipelineWarnings(structuredWarnings);
 
   const rules = input.inferenceRulesPhase4b
     ? enableInferenceRulesPhase4b(INFERENCE_RULES)
@@ -192,6 +235,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     input.engineContext?.lastCompletedAtByIntervention &&
       Object.keys(input.engineContext.lastCompletedAtByIntervention).length > 0,
   );
+  // Observational only — does not alter scoring, ranking, or suppression (see detectPossibleAdverse JSDoc).
   const possibleAdverse = detectPossibleAdverse({
     priorSnapshotHighCount: input.outcomeContext?.priorSnapshotHighCount,
     currentHighCount: input.outcomeContext?.currentHighCount,
@@ -208,8 +252,10 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     });
   }
 
+  const metricsDurationMs = t2 - t1;
   const stageDurationsMs = {
-    b1_windowing: t2 - t1,
+    b1_metrics: metricsDurationMs,
+    b1_windowing: metricsDurationMs,
     b2_patternMatch: t3 - t2,
     b3_scoring: t4 - t3,
     b4_inference: t5 - t4,
@@ -217,20 +263,18 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     total: t6 - t0,
   };
 
+  const clinicianReviewRequired = computeClinicianReviewRequired(scoredPatterns, inferences);
+
   const engineTrace = buildEngineTrace({
     stageDurationsMs,
     scoredPatterns,
     recommendations,
-    warnings,
+    warningCodes,
     outcomeImpacts,
     inferences,
     possibleAdverse,
+    clinicianReviewRequired,
   });
-
-  const tabletEventCount = input.tabletEvents.filter((e) => {
-    const ms = new Date(String(e.occurredAt ?? "")).getTime();
-    return Number.isFinite(ms) && ms >= windowStartMs && ms <= nowMs;
-  }).length;
 
   const analysis = {
     childId: input.childId,
@@ -243,8 +287,8 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
       windowEnd: now.toISOString(),
       totalEventsProcessed:
         input.behaviorEvents.length + input.tabletEvents.length - metrics.skippedEvents.length,
-      skippedEventCount: metrics.skippedEvents.length,
-      warnings,
+      skippedEventCount: metrics.skippedEventCount,
+      warnings: warningCodes,
     },
     metrics,
   };
@@ -268,16 +312,43 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     suppressed,
     recommendationTrace,
     engineTrace,
+    clinicianReviewRequired,
     metricsDigest: {
       abcEventCount: metrics.abcEventCount,
-      tabletEventCount,
+      tabletEventCount: metrics.tabletEventCountInWindow,
       patternCount: patternsForRecs.length,
+      severityCounts: metrics.severityCounts,
+      ...(input.loadMeta
+        ? {
+            eventsTruncated: input.loadMeta.eventsTruncated,
+            eventsLoadedAbc: input.loadMeta.eventsLoadedAbc,
+            eventsInWindowAbc: input.loadMeta.eventsInWindowAbc,
+            eventsLoadedTablet: input.loadMeta.eventsLoadedTablet,
+            eventsInWindowTablet: input.loadMeta.eventsInWindowTablet,
+          }
+        : {}),
     },
   };
 }
 
-/** Strip engine-only fields for golden-master comparison (stable API surface). */
-export function pipelineResultForGoldenMaster(result: PipelineResult) {
+/** Caregiver-visible stable surface for golden-master comparison. */
+export type CaregiverPipelineSurface = Pick<
+  PipelineResult,
+  | "childId"
+  | "computedAt"
+  | "windowDays"
+  | "patterns"
+  | "recommendations"
+  | "suppressed"
+  | "recommendationTrace"
+  | "metricsDigest"
+>;
+
+/**
+ * Golden-master projection — caregiver-facing fields only.
+ * Intentionally omits scoredPatterns, engineTrace, analysis, inferences, clinicianReviewRequired.
+ */
+export function pipelineResultForGoldenMaster(result: PipelineResult): CaregiverPipelineSurface {
   return {
     childId: result.childId,
     computedAt: result.computedAt,

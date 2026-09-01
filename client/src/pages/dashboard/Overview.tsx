@@ -269,15 +269,19 @@ export default function Overview() {
         {activeChildId != null && (
           <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
             <label className="flex-1 text-sm">
-              <span className="sr-only">Optional SOS note</span>
+              <span className="mb-1 block text-muted-foreground">Optional note for SOS</span>
               <input
                 type="text"
                 className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-                placeholder="Optional note (what's happening?)"
+                placeholder="What's happening? (sent with SOS)"
                 value={sosNote}
                 onChange={(e) => setSosNote(e.target.value)}
                 maxLength={500}
+                aria-describedby="sos-note-hint"
               />
+              <span id="sos-note-hint" className="sr-only">
+                Included in the caregiver SOS alert when you press SOS — need help now
+              </span>
             </label>
             <button
               type="button"
@@ -386,6 +390,13 @@ export default function Overview() {
         <div className="mb-8 rounded-2xl border border-sky-200/80 bg-sky-50/50 p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
           <h2 className="text-lg font-semibold text-foreground">Learner journey</h2>
           <p className="mt-1 text-sm text-muted-foreground">{journey?.feedback.windowSummary}</p>
+          {journey?.feedback.windowSummary?.includes("Complete the learner profile") ? (
+            <p className="mt-2 text-sm">
+              <Link href="/dashboard/config" className="text-primary font-medium underline-offset-2 hover:underline">
+                Open Configuration → Learner profile
+              </Link>
+            </p>
+          ) : null}
           {journey?.feedback.journeyStats ? (
             <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
               <div>

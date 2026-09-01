@@ -8,7 +8,8 @@ import type { PatternDetectionMetrics } from "../patternDetection";
 import type { AnalyticsConfig } from "../analytics/config";
 import type { LearnerProfile } from "../journey/types";
 import type { SkillStateMap } from "../journey/skillState";
-import { PATTERN_EVIDENCE_META } from "./evidenceMeta";
+import { PATTERN_EVIDENCE_META, INTERVENTION_EVIDENCE_META } from "./evidenceMeta";
+import type { InterventionId } from "../interventionCatalog";
 
 export const evidenceLevelSchema = z.enum(["strong", "moderate", "emerging"]);
 export type EvidenceLevel = z.infer<typeof evidenceLevelSchema>;
@@ -78,6 +79,8 @@ export type OutcomeImpact = z.infer<typeof outcomeImpactSchema>;
 
 export const behaviorEngineTraceSchema = z.object({
   stageDurationsMs: z.object({
+    b1_metrics: z.number().nonnegative(),
+    /** @deprecated Use b1_metrics — dual-written for one release window */
     b1_windowing: z.number().nonnegative(),
     b2_patternMatch: z.number().nonnegative(),
     b3_scoring: z.number().nonnegative(),
@@ -104,6 +107,14 @@ export type OutcomeContext = {
   recentCompletionsByIntervention?: Partial<Record<string, string[]>>;
 };
 
+export type PipelineLoadMeta = {
+  eventsTruncated: boolean;
+  eventsLoadedAbc: number;
+  eventsInWindowAbc: number;
+  eventsLoadedTablet: number;
+  eventsInWindowTablet: number;
+};
+
 export type PipelineInput = {
   childId: number;
   behaviorEvents: BehaviorEvent[];
@@ -120,6 +131,10 @@ export type PipelineInput = {
   usePatternRegistry?: boolean;
   /** Phase C: apply outcome feedback to confidence (default false — zero change in Phase A) */
   applyOutcomeFeedback?: boolean;
+  /** Per-child revision from child_profiles.behavior_data_revision (cache key). */
+  behaviorDataRevision?: number;
+  /** Loader truncation metadata; does not change ranking/confidence formulas. */
+  loadMeta?: PipelineLoadMeta;
 };
 
 export type PipelineResult = {
@@ -135,10 +150,17 @@ export type PipelineResult = {
   suppressed: SuppressionEntry[];
   recommendationTrace: RecommendationTraceStep[];
   engineTrace: BehaviorEngineTrace;
+  clinicianReviewRequired: boolean;
   metricsDigest: {
     abcEventCount: number;
     tabletEventCount: number;
     patternCount: number;
+    severityCounts?: { low: number; medium: number; high: number };
+    eventsTruncated?: boolean;
+    eventsLoadedAbc?: number;
+    eventsInWindowAbc?: number;
+    eventsLoadedTablet?: number;
+    eventsInWindowTablet?: number;
   };
 };
 
@@ -160,4 +182,33 @@ export function detectedPatternToInstance(
     evidenceLevel: meta?.evidenceLevel ?? "emerging",
     citationKey: meta?.citationKey ?? "pending_review",
   };
+}
+
+/** Map scored pipeline output back to recommendation-layer DetectedPattern. */
+export function scoredPatternToDetected(
+  scored: ScoredPattern,
+  windowDays: number,
+): DetectedPattern {
+  const evidence = {
+    ...(scored.evidence as Record<string, unknown>),
+    windowDays,
+  };
+  return {
+    patternId: scored.patternId as BehaviorPatternId,
+    severity: scored.severity,
+    confidence: scored.engineConfidence,
+    title: scored.title,
+    summary: scored.summary,
+    evidence: evidence as DetectedPattern["evidence"],
+  };
+}
+
+const DEFAULT_INTERVENTION_META = {
+  evidenceLevel: "emerging" as const,
+  citationKey: "pending_review",
+};
+
+export function interventionEvidenceMeta(interventionId: string) {
+  const meta = INTERVENTION_EVIDENCE_META[interventionId as InterventionId];
+  return meta ?? DEFAULT_INTERVENTION_META;
 }

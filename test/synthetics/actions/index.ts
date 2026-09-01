@@ -101,6 +101,42 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
     expect(res.ok(), `session-logs ${res.status()}`).toBeTruthy();
     const logs = (await res.json()) as unknown[];
     expect(logs.length).toBeGreaterThan(0);
+    return;
+  }
+  if (kind === "behavior_recommendations_ok") {
+    const profile = await ctx.request.get(`${ctx.baseUrl}/api/child-profile`, { headers });
+    expect(profile.ok(), `child-profile ${profile.status()}`).toBeTruthy();
+    const child = (await profile.json()) as { id?: number };
+    expect(child.id).toBeGreaterThan(0);
+    const res = await ctx.request.get(
+      `${ctx.baseUrl}/api/behavior/recommendations?childId=${child.id}&windowDays=28&trace=1`,
+      { headers },
+    );
+    expect(res.ok(), `behavior/recommendations ${res.status()}`).toBeTruthy();
+    const body = (await res.json()) as {
+      clinicianReviewRequired?: boolean;
+      engineTrace?: {
+        clinicianReviewRequired?: boolean;
+        warnings?: string[];
+        stageDurationsMs?: { b1_metrics?: number; b1_windowing?: number };
+      };
+      metricsDigest?: { severityCounts?: { low: number; medium: number; high: number } };
+    };
+    expect(typeof body.clinicianReviewRequired).toBe("boolean");
+    expect(body.engineTrace?.clinicianReviewRequired).toBe(body.clinicianReviewRequired);
+    expect(typeof body.engineTrace?.stageDurationsMs?.b1_metrics).toBe("number");
+    expect(typeof body.engineTrace?.stageDurationsMs?.b1_windowing).toBe("number");
+    const allowed = new Set(["PROFILE_INCOMPLETE", "EVENTS_SKIPPED", "EVENTS_TRUNCATED"]);
+    for (const code of body.engineTrace?.warnings ?? []) {
+      expect(allowed.has(code), `unexpected warning code: ${code}`).toBeTruthy();
+    }
+    if (body.metricsDigest?.severityCounts) {
+      expect(body.metricsDigest.severityCounts).toMatchObject({
+        low: expect.any(Number),
+        medium: expect.any(Number),
+        high: expect.any(Number),
+      });
+    }
   }
 }
 

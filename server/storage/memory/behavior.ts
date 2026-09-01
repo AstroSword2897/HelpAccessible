@@ -71,6 +71,66 @@ import {
 import type { IStorage } from "../types";
 import { outboxClaimLeaseMs, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents } from "../helpers";
 import type { MemoryStorage } from "../MemoryStorage";
+import type { BehaviorEventListOptions } from "../types";
+import { DuplicateApplyIdempotencyError } from "../duplicateApply";
+import { getBehaviorPipelineMaxEvents } from "../../behaviorSafetyFlags";
+import { recordBehaviorAbcCreated, recordBehaviorInterventionCompleted } from "../../observability/metrics";
+
+/** Match DatabaseStorage: ORDER BY occurred_at DESC, id DESC */
+function occurredAtMs(value: unknown): number {
+  const ms = new Date(String(value ?? "")).getTime();
+  return Number.isFinite(ms) ? ms : 0;
+}
+
+export function sortByOccurredAtDescIdDesc<T extends { occurredAt: unknown; id: number }>(
+  rows: readonly T[],
+): T[] {
+  return [...rows].sort((a, b) => {
+    const byTime = occurredAtMs(b.occurredAt) - occurredAtMs(a.occurredAt);
+    if (byTime !== 0) return byTime;
+    return b.id - a.id;
+  });
+}
+
+function listLimit(options?: BehaviorEventListOptions): number {
+  const max = options?.forPipeline ? getBehaviorPipelineMaxEvents() : 200;
+  const fallback = options?.forPipeline ? Math.min(200, max) : 50;
+  return Math.max(1, Math.min(max, options?.limit ?? fallback));
+}
+
+export function bumpMemoryBehaviorDataRevision(store: MemoryStorage, childId: number): void {
+  const child = store.childProfiles.get(childId);
+  if (!child) return;
+  child.behaviorDataRevision = (child.behaviorDataRevision ?? 0) + 1;
+}
+
+function inWindow(occurredAt: unknown, since?: Date, until?: Date): boolean {
+  const ms = occurredAtMs(occurredAt);
+  if (since && ms < since.getTime()) return false;
+  if (until && ms > until.getTime()) return false;
+  return true;
+}
+
+function afterCursor(
+  row: { occurredAt: unknown; id: number },
+  cursorOccurredAt?: Date,
+  cursorId?: number,
+): boolean {
+  if (cursorOccurredAt == null || cursorId == null) return true;
+  const ms = occurredAtMs(row.occurredAt);
+  const cursorMs = cursorOccurredAt.getTime();
+  return ms < cursorMs || (ms === cursorMs && row.id < cursorId);
+}
+
+function carePlanAuditSnapshot(items: CarePlanItem[]) {
+  return items.map((item) => ({
+    id: item.id,
+    interventionId: item.interventionId,
+    goalText: item.goalText,
+    sourceRuleId: item.sourceRuleId,
+    source: item.source,
+  }));
+}
 
 // Domain: behavior (MemoryStorage)
 export async function listCarePlanItems(store: MemoryStorage, childId: number): Promise<CarePlanItem[]> {
@@ -83,28 +143,67 @@ export async function listCarePlanItems(store: MemoryStorage, childId: number): 
     });
 }
 
-export async function replaceCarePlanItems(store: MemoryStorage, childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
-  store.carePlanItems = store.carePlanItems.filter((i) => i.childId !== childId);
+export async function replaceCarePlanItems(
+  store: MemoryStorage,
+  childId: number,
+  items: InsertCarePlanItem[],
+  audit?: { actorUserId: number },
+): Promise<CarePlanItem[]> {
+  const snapshot = {
+    items: [...store.carePlanItems],
+    audit: [...store.carePlanReplaceAuditList],
+    nextItemId: store.nextCarePlanItemId,
+    nextAuditId: store.nextCarePlanReplaceAuditId,
+    revision: store.childProfiles.get(childId)?.behaviorDataRevision,
+  };
+  try {
+    const prior = store.carePlanItems.filter((i) => i.childId === childId);
+    store.carePlanItems = store.carePlanItems.filter((i) => i.childId !== childId);
 
-  const now = new Date();
-  const inserted: CarePlanItem[] = items.map((item) => ({
-    id: store.nextCarePlanItemId++,
-    childId,
-    goalText: item.goalText,
-    reviewDate: item.reviewDate as any,
-    notes: item.notes ?? null,
-    status: item.status ?? "active",
-    interventionId: null,
-    sourcePatternId: null,
-    sourceRuleId: null,
-    appliedAt: null,
-    source: "manual",
-    createdAt: now,
-    updatedAt: now,
-  }));
+    const now = new Date();
+    const inserted: CarePlanItem[] = items.map((item) => ({
+      id: store.nextCarePlanItemId++,
+      childId,
+      goalText: item.goalText,
+      reviewDate: item.reviewDate as any,
+      notes: item.notes ?? null,
+      status: item.status ?? "active",
+      interventionId: (item as CarePlanItem).interventionId ?? null,
+      sourcePatternId: (item as CarePlanItem).sourcePatternId ?? null,
+      sourceRuleId: (item as CarePlanItem).sourceRuleId ?? null,
+      appliedAt: null,
+      source: item.source ?? "manual",
+      createdAt: now,
+      updatedAt: now,
+    }));
 
-  store.carePlanItems.push(...inserted);
-  return inserted;
+    store.carePlanItems.push(...inserted);
+    if (audit) {
+      if (!Number.isInteger(audit.actorUserId) || audit.actorUserId < 1) {
+        throw new Error("care_plan_replace_audit_actor_required");
+      }
+      store.carePlanReplaceAuditList.push({
+        id: store.nextCarePlanReplaceAuditId++,
+        childId,
+        actorUserId: audit.actorUserId,
+        replacedAt: now,
+        priorItemCount: prior.length,
+        newItemCount: inserted.length,
+        priorItemsJson: carePlanAuditSnapshot(prior),
+        newItemsJson: carePlanAuditSnapshot(inserted),
+      });
+    }
+    bumpMemoryBehaviorDataRevision(store, childId);
+    return inserted;
+  } catch (err) {
+    store.carePlanItems = snapshot.items;
+    store.carePlanReplaceAuditList = snapshot.audit;
+    store.nextCarePlanItemId = snapshot.nextItemId;
+    store.nextCarePlanReplaceAuditId = snapshot.nextAuditId;
+    const child = store.childProfiles.get(childId);
+    if (child && snapshot.revision != null) child.behaviorDataRevision = snapshot.revision;
+    throw err;
+  }
 }
 
 export async function appendCarePlanItems(store: MemoryStorage, childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]> {
@@ -133,14 +232,26 @@ export async function applyCarePlanWithOutcomeSnapshot(store: MemoryStorage,
   childId: number,
   items: CarePlanPatchItem[],
   snapshot: InsertOutcomeSnapshot,
+  options?: { idempotencyKey?: string },
 ): Promise<CarePlanItem[]> {
+  if (options?.idempotencyKey) {
+    const key = `${childId}:${options.idempotencyKey}`;
+    if (store.applyIdempotencyKeys.has(key)) {
+      throw new DuplicateApplyIdempotencyError(options.idempotencyKey);
+    }
+    store.applyIdempotencyKeys.set(key, new Date());
+  }
   const inserted = await store.appendCarePlanItems(childId, items);
   try {
     await store.insertOutcomeSnapshot(childId, snapshot);
+    bumpMemoryBehaviorDataRevision(store, childId);
     return inserted;
   } catch (err) {
     const insertedIds = new Set(inserted.map((i) => i.id));
     store.carePlanItems = store.carePlanItems.filter((i) => !insertedIds.has(i.id));
+    if (options?.idempotencyKey) {
+      store.applyIdempotencyKeys.delete(`${childId}:${options.idempotencyKey}`);
+    }
     throw err;
   }
 }
@@ -169,6 +280,8 @@ export async function recordInterventionCompletion(store: MemoryStorage,
     createdAt: new Date(),
   };
   store.interventionCompletionsList.push(row);
+  bumpMemoryBehaviorDataRevision(store, childId);
+  recordBehaviorInterventionCompleted();
   return row;
 }
 
@@ -265,17 +378,26 @@ export async function ingestTabletEvents(store: MemoryStorage, childId: number, 
       throw err;
     }
   }
+  if (accepted > 0) bumpMemoryBehaviorDataRevision(store, childId);
   return { accepted, deduped };
 }
 
 export async function listTabletEvents(store: MemoryStorage, 
   childId: number,
-  options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+  options?: BehaviorEventListOptions & { eventType?: TabletEvent["eventType"] },
 ): Promise<TabletEvent[]> {
-  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
-  const offset = Math.max(0, options?.offset ?? 0);
+  const limit = listLimit(options);
+  const offset = options?.cursorOccurredAt ? 0 : Math.max(0, options?.offset ?? 0);
   const eventType = options?.eventType ?? null;
-  const list = store.tabletEvents.filter((row) => row.childId === childId && (!eventType || row.eventType === eventType));
+  const list = sortByOccurredAtDescIdDesc(
+    store.tabletEvents.filter(
+      (row) =>
+        row.childId === childId &&
+        (!eventType || row.eventType === eventType) &&
+        inWindow(row.occurredAt, options?.since, options?.until) &&
+        afterCursor(row, options?.cursorOccurredAt, options?.cursorId),
+    ),
+  );
   return list.slice(offset, offset + limit);
 }
 
@@ -307,6 +429,8 @@ export async function createBehaviorEvent(store: MemoryStorage, event: InsertBeh
     store.behaviorEvents.unshift(row);
     const { insert } = buildBehaviorCreatedOutbox(row);
     store.outboxEventsList.push(store.toOutboxRow(insert));
+    bumpMemoryBehaviorDataRevision(store, event.childId);
+    recordBehaviorAbcCreated(row.severity);
     return row;
   } catch (err) {
     store.behaviorEvents = snapshot.behavior;
@@ -319,15 +443,57 @@ export async function createBehaviorEvent(store: MemoryStorage, event: InsertBeh
 
 export async function listBehaviorEvents(store: MemoryStorage, 
   childId: number,
-  options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+  options?: BehaviorEventListOptions & { severity?: BehaviorEvent["severity"] },
 ): Promise<BehaviorEvent[]> {
-  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
-  const offset = Math.max(0, options?.offset ?? 0);
+  const limit = listLimit(options);
+  const offset = options?.cursorOccurredAt ? 0 : Math.max(0, options?.offset ?? 0);
   const severity = options?.severity ?? null;
-  const list = store.behaviorEvents.filter(
-    (row) => row.childId === childId && (!severity || row.severity === severity),
+  const list = sortByOccurredAtDescIdDesc(
+    store.behaviorEvents.filter(
+      (row) =>
+        row.childId === childId &&
+        (!severity || row.severity === severity) &&
+        inWindow(row.occurredAt, options?.since, options?.until) &&
+        afterCursor(row, options?.cursorOccurredAt, options?.cursorId),
+    ),
   );
   return list.slice(offset, offset + limit);
+}
+
+export async function countBehaviorEventsInWindow(
+  store: MemoryStorage,
+  childId: number,
+  since: Date,
+  until: Date,
+): Promise<number> {
+  return store.behaviorEvents.filter(
+    (row) => row.childId === childId && inWindow(row.occurredAt, since, until),
+  ).length;
+}
+
+export async function countTabletEventsInWindow(
+  store: MemoryStorage,
+  childId: number,
+  since: Date,
+  until: Date,
+): Promise<number> {
+  return store.tabletEvents.filter(
+    (row) => row.childId === childId && inWindow(row.occurredAt, since, until),
+  ).length;
+}
+
+export async function cleanupExpiredApplyIdempotency(
+  store: MemoryStorage,
+  olderThan: Date,
+): Promise<number> {
+  let removed = 0;
+  for (const [key, at] of store.applyIdempotencyKeys.entries()) {
+    if (at < olderThan) {
+      store.applyIdempotencyKeys.delete(key);
+      removed += 1;
+    }
+  }
+  return removed;
 }
 
 export async function getLearnerProfile(store: MemoryStorage, childId: number): Promise<LearnerProfileRow | undefined> {
@@ -348,6 +514,7 @@ export async function upsertLearnerProfile(store: MemoryStorage,
     updatedAt: new Date(),
   };
   store.learnerProfilesMap.set(childId, row);
+  bumpMemoryBehaviorDataRevision(store, childId);
   return row;
 }
 
@@ -589,6 +756,14 @@ export async function updateCrisisAlertDelivery(store: MemoryStorage,
     if (attemptCount != null) row.attemptCount = attemptCount;
     if (lastAttemptAt !== undefined) row.lastAttemptAt = lastAttemptAt;
   }
+}
+
+export async function deleteBehaviorDataForChild(store: MemoryStorage, childId: number): Promise<void> {
+  store.behaviorEvents = store.behaviorEvents.filter((e) => e.childId !== childId);
+  store.carePlanItems = store.carePlanItems.filter((e) => e.childId !== childId);
+  store.outcomeSnapshotsList = store.outcomeSnapshotsList.filter((e) => e.childId !== childId);
+  store.interventionCompletionsList = store.interventionCompletionsList.filter((e) => e.childId !== childId);
+  store.tabletEvents = store.tabletEvents.filter((e) => e.childId !== childId);
 }
 
 export async function listFailedCrisisEmailDeliveries(store: MemoryStorage) {

@@ -7,6 +7,7 @@ import {
   integer,
   boolean,
   timestamp,
+  date,
   jsonb,
   index,
   uniqueIndex,
@@ -238,6 +239,10 @@ export const childProfiles = pgTable(
       .$type<InstructionalSupport>()
       .default(DEFAULT_INSTRUCTIONAL_SUPPORT),
     instructionalPilotOptIn: boolean("instructional_pilot_opt_in").notNull().default(false),
+    /** Optional; required before age_based retention purge can be authorized. */
+    dateOfBirth: date("date_of_birth"),
+    /** Bumped on ABC/tablet/completion/profile/care-plan mutations for pipeline cache identity. */
+    behaviorDataRevision: bigint("behavior_data_revision", { mode: "number" }).notNull().default(0),
   },
   (t) => ({
     childProfilesUserIdIdx: index("idx_child_profiles_user_id").on(t.userId),
@@ -732,13 +737,27 @@ export const adaptiveStateCheckpoints = pgTable(
   }),
 );
 
+export type RetentionPolicyKind =
+  | "pending_review"
+  | "fixed_duration"
+  | "age_based"
+  | "legal_hold"
+  | "clinical_hold"
+  | "purge_blocked";
+
 export const dataRetentionPolicies = pgTable(
   "data_retention_policies",
   {
     id: serial("id").primaryKey(),
     domain: text("domain").notNull(),
     privacyClass: text("privacy_class").notNull(),
-    retainDays: integer("retain_days").notNull(),
+    retainDays: integer("retain_days"),
+    policyKind: text("policy_kind").$type<RetentionPolicyKind>().notNull().default("pending_review"),
+    policySpec: jsonb("policy_spec").$type<Record<string, unknown>>(),
+    purgeAuthorized: boolean("purge_authorized").notNull().default(false),
+    reviewedBy: text("reviewed_by"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }),
+    reviewRef: text("review_ref"),
     description: text("description"),
     enabled: boolean("enabled").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
@@ -749,7 +768,14 @@ export const dataRetentionPolicies = pgTable(
       t.domain,
       t.privacyClass,
     ),
-    dataRetentionPoliciesRetainChk: check("data_retention_policies_retain_days_check", sql`${t.retainDays} > 0`),
+    dataRetentionPoliciesRetainChk: check(
+      "data_retention_policies_retain_days_check",
+      sql`${t.retainDays} IS NULL OR ${t.retainDays} > 0`,
+    ),
+    dataRetentionPoliciesPolicyKindChk: check(
+      "data_retention_policies_policy_kind_check",
+      sql`${t.policyKind} IN ('pending_review', 'fixed_duration', 'age_based', 'legal_hold', 'clinical_hold', 'purge_blocked')`,
+    ),
   }),
 );
 
@@ -946,7 +972,10 @@ export const insertUserSchema = createInsertSchema(users, {
   role: userRoleSchema.optional(),
 }).omit({ id: true, createdAt: true });
 export const insertSessionSchema = createInsertSchema(sessions).omit({ id: true, createdAt: true });
-export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({ id: true });
+export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({
+  id: true,
+  behaviorDataRevision: true,
+});
 export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id: true, createdAt: true });
 export const insertVoiceUsageEventSchema = createInsertSchema(voiceUsageEvents).omit({ id: true, createdAt: true });
 export const insertVoiceSystemEventSchema = createInsertSchema(voiceSystemEvents).omit({ id: true, createdAt: true });
@@ -1428,6 +1457,44 @@ export const learnerProfiles = pgTable("learner_profile", {
 
 export type LearnerProfileRow = typeof learnerProfiles.$inferSelect;
 export type InsertLearnerProfile = typeof learnerProfiles.$inferInsert;
+
+export const behaviorApplyIdempotency = pgTable(
+  "behavior_apply_idempotency",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    idempotencyKey: text("idempotency_key").notNull(),
+    appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    behaviorApplyIdempotencyUnique: uniqueIndex("behavior_apply_idempotency_child_key").on(
+      t.childId,
+      t.idempotencyKey,
+    ),
+    behaviorApplyIdempotencyAppliedAtIdx: index("idx_bai_applied_at").on(t.appliedAt),
+  }),
+);
+
+export type BehaviorApplyIdempotencyRow = typeof behaviorApplyIdempotency.$inferSelect;
+
+export const carePlanReplaceAudit = pgTable(
+  "care_plan_replace_audit",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    actorUserId: integer("actor_user_id").notNull(),
+    replacedAt: timestamp("replaced_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    priorItemCount: integer("prior_item_count").notNull(),
+    newItemCount: integer("new_item_count").notNull(),
+    priorItemsJson: jsonb("prior_items_json").$type<unknown[]>().notNull().default([]),
+    newItemsJson: jsonb("new_items_json").$type<unknown[]>().notNull().default([]),
+  },
+  (t) => ({
+    carePlanReplaceAuditChildIdx: index("idx_cpra_child_replaced").on(t.childId, t.replacedAt),
+  }),
+);
+
+export type CarePlanReplaceAuditRow = typeof carePlanReplaceAudit.$inferSelect;
 export type SkillTargetRow = typeof skillTargets.$inferSelect;
 export type SkillSessionLogRow = typeof skillSessionLogs.$inferSelect;
 

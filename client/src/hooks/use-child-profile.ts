@@ -81,9 +81,9 @@ export function useUpdateChildProfile() {
       }
     },
     onSettled: (_data, _error, updates) => {
-      queryClient.invalidateQueries({
-        queryKey: childProfileQueryKey((updates as { childId?: number } | undefined)?.childId ?? null),
-      });
+      const childId = (updates as { childId?: number } | undefined)?.childId ?? null;
+      queryClient.invalidateQueries({ queryKey: childProfileQueryKey(childId) });
+      queryClient.invalidateQueries({ queryKey: ["adaptiveState", childId] });
     },
   });
 }

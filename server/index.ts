@@ -19,6 +19,8 @@ import { clientErrorMessage } from "./security/clientErrorMessage";
 import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
+import { assertRedisPolicy } from "./security/redisPolicy";
+import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 
 export { log };
 
@@ -125,6 +127,10 @@ const SENSITIVE_LOG_KEYS = new Set([
   "authorization",
   "cookie",
   "secret",
+  "antecedent",
+  "behavior",
+  "consequence",
+  "notes",
 ]);
 
 function redactForLog(value: unknown): unknown {
@@ -195,6 +201,7 @@ app.get("/ready", readinessHandler);
   try {
     assertTransportPolicy();
     assertStoragePolicy();
+    assertRedisPolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
   } catch (err) {
@@ -242,6 +249,11 @@ app.get("/ready", readinessHandler);
         .catch(() => {
           // ignore cleanup errors
         });
+    }, 60 * 60 * 1000);
+
+    setInterval(() => {
+      const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+      storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
     }, 60 * 60 * 1000);
 
     if (process.env.NODE_ENV !== "test") {

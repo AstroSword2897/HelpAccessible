@@ -33,6 +33,10 @@
 - Use staging with synthetic data where possible.
 - Do not record PHI in public issue trackers — use private channels.
 
+## Behavioral learning (household beta)
+
+When enabling ABC logging, recommendations, and care-plan apply for real families, follow **[deploy/runbooks/household-beta-behavior.md](../deploy/runbooks/household-beta-behavior.md)** (Postgres + Redis required, loader shadow soak, retention gate unsigned until clinical/legal sign-off).
+
 ## Feedback template
 
 | Area | Question |

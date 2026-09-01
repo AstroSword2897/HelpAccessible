@@ -36,6 +36,7 @@ export function useSubmitSkillAssessment() {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: [api.skillAssessment.getLatest.path] });
+      queryClient.invalidateQueries({ queryKey: ["adaptiveState"] });
     },
   });
 }

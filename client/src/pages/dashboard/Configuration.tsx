@@ -8,6 +8,7 @@ import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
+import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle } from "lucide-react";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
@@ -1031,6 +1032,25 @@ export default function Configuration() {
 
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-sky-500/10 flex items-center justify-center">
+                <UserCircle className="text-sky-600 w-5 h-5" strokeWidth={1.8} />
+              </div>
+              <div>
+                <h2 className="font-semibold text-lg">Learner profile</h2>
+                <p className="text-xs text-muted-foreground">Powers journey personalization and behavior inference</p>
+              </div>
+            </div>
+            <div className="p-6">
+              {activeChildId != null ? (
+                <LearnerProfilePanel childId={activeChildId} />
+              ) : (
+                <p className="text-sm text-muted-foreground">Select a child to edit the learner profile.</p>
+              )}
+            </div>
+          </div>
+
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
+            <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <BrainCircuit className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
@@ -1039,8 +1059,8 @@ export default function Configuration() {
             <div className="p-6 space-y-5">
               <p className="text-sm text-muted-foreground">
                 Theme, sensory preferences, interface complexity, and the skill assessment seed the adaptive model as
-                baseline inputs. They do not directly decide tablet behavior. The live tablet behavior is generated from
-                the current derived UI contract.
+                baseline inputs. Saving profile, assessment, or learner profile above reconciles the live tablet
+                contract while preserving in-session regulation signals.
               </p>
 
               {!adaptiveState ? (

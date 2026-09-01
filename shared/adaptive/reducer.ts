@@ -108,6 +108,9 @@ export function reduceAdaptiveState(
         next.interactionTolerance = clampAdaptiveValue(event.payload.interactionTolerance);
       }
       break;
+    case "BASELINE_RECONCILED":
+      // Merged in adaptiveEngine.applyAdaptiveEvent — reducer no-op here.
+      break;
   }
 
   return freezeAdaptiveValue(adaptiveStateVectorSchema.parse(next));

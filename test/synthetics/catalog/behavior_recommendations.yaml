@@ -1,0 +1,15 @@
+id: caregiver.behavior_recommendations
+name: Behavior recommendations (pipeline v3.2)
+persona: returning
+goal: Authenticated caregiver can load behavior recommendations with stable trace codes and dual-write timers.
+severity: major
+timeout_ms: 90000
+schedule: hourly
+steps:
+  - action: login
+  - action: assert_dashboard
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - kind: behavior_recommendations_ok

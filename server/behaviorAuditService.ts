@@ -4,8 +4,8 @@ import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { InsertOutcomeSnapshot } from "@shared/schema";
 import type { CarePlanItem } from "@shared/schema";
 import type { IStorage } from "./storage";
-
-const idempotencyMemory = new Map<string, { appliedAt: string; childId: number }>();
+import { DuplicateApplyIdempotencyError } from "./storage/duplicateApply";
+import { recordBehaviorApplyDuplicate, recordBehaviorApplyTotal } from "./observability/metrics";
 
 export function buildRecommendationsIdempotencyKey(
   childId: number,
@@ -21,15 +21,6 @@ export function buildRecommendationsIdempotencyKey(
   return `hash:${childId}:${createHash("sha256").update(payload).digest("hex").slice(0, 32)}`;
 }
 
-export function checkIdempotencyDuplicate(key: string, childId: number): boolean {
-  const existing = idempotencyMemory.get(key);
-  return existing != null && existing.childId === childId;
-}
-
-export function recordIdempotencyKey(key: string, childId: number): void {
-  idempotencyMemory.set(key, { appliedAt: new Date().toISOString(), childId });
-}
-
 export type ApplyRecommendationsAuditInput = {
   childId: number;
   items: CarePlanPatchItem[];
@@ -43,7 +34,7 @@ export type ApplyRecommendationsAuditResult =
   | { ok: false; reason: "transaction_failed"; error: unknown };
 
 /**
- * Atomic care-plan append + outcome snapshot. Rolls back both on failure.
+ * Atomic care-plan append + outcome snapshot + idempotency claim.
  */
 export async function applyRecommendationsWithAudit(
   storage: IStorage,
@@ -52,24 +43,25 @@ export async function applyRecommendationsWithAudit(
   const idempotencyKey =
     input.idempotencyKey ?? `apply:${input.childId}:${Date.now()}`;
 
-  if (checkIdempotencyDuplicate(idempotencyKey, input.childId)) {
-    return { ok: false, reason: "duplicate", idempotencyKey };
-  }
-
+  recordBehaviorApplyTotal();
   try {
     const inserted = await storage.applyCarePlanWithOutcomeSnapshot(
       input.childId,
       input.items,
       input.snapshot,
+      { idempotencyKey },
     );
-    recordIdempotencyKey(idempotencyKey, input.childId);
     return { ok: true, inserted, idempotencyKey };
   } catch (error) {
+    if (error instanceof DuplicateApplyIdempotencyError) {
+      recordBehaviorApplyDuplicate();
+      return { ok: false, reason: "duplicate", idempotencyKey };
+    }
     return { ok: false, reason: "transaction_failed", error };
   }
 }
 
-/** Test helper */
+/** @deprecated In-process map removed; idempotency lives in storage. Kept for test imports. */
 export function clearIdempotencyMemory(): void {
-  idempotencyMemory.clear();
+  /* no-op */
 }

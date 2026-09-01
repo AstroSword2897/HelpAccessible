@@ -27,6 +27,7 @@ const REDUCER_CASES = [
   "STOP_REQUESTED",
   "SENSORY_OVERLOAD_DETECTED",
   "STABILITY_SIGNAL_RECORDED",
+  "BASELINE_RECONCILED",
 ];
 
 function reducerCasesFromSource(): string[] {

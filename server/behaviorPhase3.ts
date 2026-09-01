@@ -1,14 +1,45 @@
-import type { BehaviorEvent } from "@shared/schema";
+import type { BehaviorEvent, TabletEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
+import type { PipelineLoadMeta } from "@shared/behavior/engine/types";
 import {
   runBehaviorPipelineCached,
   pipelineResultToRecommendations,
+  invalidatePipelineCache,
 } from "./behaviorPipelineCache";
 import { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
 import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
+import type { LearnerProfile } from "@shared/behavior/journey/types";
+import { isLearnerProfileComplete } from "@shared/behavior/learnerProfileSchema";
 import type { IStorage } from "./storage";
+import {
+  getBehaviorPipelineMaxEvents,
+  getBehaviorWindowLoaderMode,
+} from "./behaviorSafetyFlags";
+import {
+  recordBehaviorShadowPatternDiff,
+  recordBehaviorShadowRecommendationDiff,
+} from "./observability/metrics";
+
+const PIPELINE_PAGE_SIZE = 200;
+
+async function loadLearnerProfileForPipeline(
+  storage: IStorage,
+  childId: number,
+): Promise<LearnerProfile | null> {
+  const row = await storage.getLearnerProfile(childId);
+  if (!row) return null;
+  return {
+    childId,
+    reinforcerCategories: row.reinforcerCategories,
+    regulationStrategies: row.regulationStrategies,
+    knownDifficultyContexts: row.knownDifficultyContexts,
+    availableSettings: row.availableSettings,
+    highAversionTriggers: row.highAversionTriggers,
+    updatedAt: row.updatedAt,
+  };
+}
 
 export function severityCountsFromAbcEvents(events: readonly BehaviorEvent[]): {
   low: number;
@@ -63,6 +94,129 @@ export async function buildRecommendationEngineContext(
   };
 }
 
+async function paginateWindow<T extends { occurredAt: unknown; id: number }>(
+  fetchPage: (cursor?: { occurredAt: Date; id: number }) => Promise<T[]>,
+  cap: number,
+  pageSize: number,
+): Promise<{ rows: T[]; truncated: boolean }> {
+  const rows: T[] = [];
+  let cursor: { occurredAt: Date; id: number } | undefined;
+  let lastBatchLen = 0;
+  while (rows.length < cap) {
+    const batch = await fetchPage(cursor);
+    lastBatchLen = batch.length;
+    if (batch.length === 0) break;
+    rows.push(...batch);
+    const last = batch[batch.length - 1];
+    cursor = { occurredAt: new Date(String(last.occurredAt)), id: last.id };
+    if (batch.length < pageSize) break;
+  }
+  let truncated = rows.length > cap;
+  if (rows.length > cap) {
+    rows.length = cap;
+  } else if (rows.length === cap && lastBatchLen >= pageSize && cursor) {
+    const peek = await fetchPage(cursor);
+    truncated = peek.length > 0;
+  }
+  return { rows, truncated };
+}
+
+export async function loadPipelineEvents(
+  storage: IStorage,
+  childId: number,
+  windowDays: number,
+  now: Date,
+  options?: { cap?: number; pageSize?: number },
+): Promise<{
+  behaviorEvents: BehaviorEvent[];
+  tabletEvents: TabletEvent[];
+  loadMeta: PipelineLoadMeta;
+}> {
+  const cap = options?.cap ?? getBehaviorPipelineMaxEvents();
+  const pageSize = options?.pageSize ?? PIPELINE_PAGE_SIZE;
+  const since = addDays(now, -windowDays);
+  const until = now;
+
+  const [abcPage, tabletPage, abcInWindow, tabletInWindow] = await Promise.all([
+    paginateWindow(
+      (cursor) =>
+        storage.listBehaviorEvents(childId, {
+          since,
+          until,
+          forPipeline: true,
+          limit: pageSize,
+          cursorOccurredAt: cursor?.occurredAt,
+          cursorId: cursor?.id,
+        }),
+      cap,
+      pageSize,
+    ),
+    paginateWindow(
+      (cursor) =>
+        storage.listTabletEvents(childId, {
+          since,
+          until,
+          forPipeline: true,
+          limit: pageSize,
+          cursorOccurredAt: cursor?.occurredAt,
+          cursorId: cursor?.id,
+        }),
+      cap,
+      pageSize,
+    ),
+    storage.countBehaviorEventsInWindow(childId, since, until),
+    storage.countTabletEventsInWindow(childId, since, until),
+  ]);
+
+  const eventsTruncated = abcPage.truncated || tabletPage.truncated;
+  return {
+    behaviorEvents: abcPage.rows,
+    tabletEvents: tabletPage.rows,
+    loadMeta: {
+      eventsTruncated,
+      eventsLoadedAbc: abcPage.rows.length,
+      eventsInWindowAbc: abcInWindow,
+      eventsLoadedTablet: tabletPage.rows.length,
+      eventsInWindowTablet: tabletInWindow,
+    },
+  };
+}
+
+export async function loadBehaviorEventsForWindow(
+  storage: IStorage,
+  childId: number,
+  windowDays: number,
+  now = new Date(),
+): Promise<{
+  behaviorEvents: BehaviorEvent[];
+  tabletEvents: TabletEvent[];
+  loadMeta?: PipelineLoadMeta;
+}> {
+  const mode = getBehaviorWindowLoaderMode();
+  if (mode === "legacy") {
+    const legacy = await loadLegacyEvents(storage, childId);
+    return legacy;
+  }
+  const windowed = await loadPipelineEvents(storage, childId, windowDays, now);
+  return {
+    behaviorEvents: windowed.behaviorEvents,
+    tabletEvents: windowed.tabletEvents,
+    loadMeta: windowed.loadMeta,
+  };
+}
+
+async function loadLegacyEvents(storage: IStorage, childId: number) {
+  const [behaviorEvents, tabletEvents] = await Promise.all([
+    storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
+    storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+  ]);
+  return { behaviorEvents, tabletEvents };
+}
+
+function top3Ids(recs: BehaviorRecommendations): string[] {
+  return recs.recommendations.slice(0, 3).map((r) => r.interventionId);
+}
+
 export async function loadBehaviorRecommendations(
   storage: IStorage,
   childId: number,
@@ -71,32 +225,67 @@ export async function loadBehaviorRecommendations(
 ): Promise<BehaviorRecommendations> {
   const now = new Date();
   const engineContext = await buildRecommendationEngineContext(storage, childId, windowDays, now);
+  const child = await storage.getChildProfile(childId);
+  const behaviorDataRevision = child?.behaviorDataRevision ?? 0;
+  const learnerProfile = await loadLearnerProfileForPipeline(storage, childId);
+  const snapshots = await storage.listOutcomeSnapshots(childId, 2);
+  const mode = getBehaviorWindowLoaderMode();
 
-  const [behaviorEvents, tabletEvents, snapshots] = await Promise.all([
-    storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-    storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
-    storage.listOutcomeSnapshots(childId, 2),
-  ]);
+  const run = async (
+    behaviorEvents: BehaviorEvent[],
+    tabletEvents: TabletEvent[],
+    loadMeta?: PipelineLoadMeta,
+  ) => {
+    const currentHigh = behaviorEvents.filter((e) => e.severity === "high").length;
+    const pipelineResult = await runBehaviorPipelineCached({
+      childId,
+      behaviorEvents,
+      tabletEvents,
+      windowDays,
+      now,
+      engineContext,
+      learnerProfile,
+      inferenceRulesPhase4b: isLearnerProfileComplete(learnerProfile),
+      applyOutcomeFeedback: options?.applyOutcomeFeedback ?? true,
+      usePatternRegistry: options?.usePatternRegistry ?? true,
+      behaviorDataRevision,
+      loadMeta,
+      outcomeContext: {
+        priorSnapshotHighCount: snapshots[1]?.severityCounts?.high,
+        currentHighCount: currentHigh,
+      },
+    });
+    return pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace);
+  };
 
-  const priorSnapshot = snapshots[1];
-  const currentHigh = behaviorEvents.filter((e) => e.severity === "high").length;
+  if (mode === "legacy") {
+    const legacy = await loadLegacyEvents(storage, childId);
+    return run(legacy.behaviorEvents, legacy.tabletEvents);
+  }
 
-  const pipelineResult = await runBehaviorPipelineCached({
-    childId,
-    behaviorEvents,
-    tabletEvents,
-    windowDays,
-    now,
-    engineContext,
-    applyOutcomeFeedback: options?.applyOutcomeFeedback ?? true,
-    usePatternRegistry: options?.usePatternRegistry ?? true,
-    outcomeContext: {
-      priorSnapshotHighCount: priorSnapshot?.severityCounts?.high,
-      currentHighCount: currentHigh,
-    },
-  });
+  const windowed = await loadPipelineEvents(storage, childId, windowDays, now);
 
-  return pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace);
+  if (mode === "shadow") {
+    const legacy = await loadLegacyEvents(storage, childId);
+    const [served, shadow] = await Promise.all([
+      run(legacy.behaviorEvents, legacy.tabletEvents),
+      run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta),
+    ]);
+    const servedPatterns = new Set(served.patterns.map((p) => p.patternId));
+    const shadowPatterns = new Set(shadow.patterns.map((p) => p.patternId));
+    if (
+      servedPatterns.size !== shadowPatterns.size ||
+      [...servedPatterns].some((id) => !shadowPatterns.has(id))
+    ) {
+      recordBehaviorShadowPatternDiff();
+    }
+    if (top3Ids(served).join(",") !== top3Ids(shadow).join(",")) {
+      recordBehaviorShadowRecommendationDiff();
+    }
+    return served;
+  }
+
+  return run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta);
 }
 
-export { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
+export { buildRecommendationsIdempotencyKey, invalidatePipelineCache };

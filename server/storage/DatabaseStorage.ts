@@ -116,6 +116,10 @@ export class DatabaseStorage implements IStorage {
   listTabletEvents = behavior.listTabletEvents;
   createBehaviorEvent = behavior.createBehaviorEvent;
   listBehaviorEvents = behavior.listBehaviorEvents;
+  countBehaviorEventsInWindow = behavior.countBehaviorEventsInWindow;
+  countTabletEventsInWindow = behavior.countTabletEventsInWindow;
+  deleteBehaviorDataForChild = behavior.deleteBehaviorDataForChild;
+  cleanupExpiredApplyIdempotency = behavior.cleanupExpiredApplyIdempotency;
   getLearnerProfile = behavior.getLearnerProfile;
   upsertLearnerProfile = behavior.upsertLearnerProfile;
   listSkillTargets = behavior.listSkillTargets;

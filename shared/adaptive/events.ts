@@ -28,6 +28,7 @@ export const adaptiveEventTypeSchema = z.enum([
   "STOP_REQUESTED",
   "SENSORY_OVERLOAD_DETECTED",
   "STABILITY_SIGNAL_RECORDED",
+  "BASELINE_RECONCILED",
 ]);
 export type AdaptiveEventType = z.infer<typeof adaptiveEventTypeSchema>;
 
@@ -138,6 +139,11 @@ export const adaptiveEventEnvelopeSchema = z.discriminatedUnion("eventType", [
       transitionReadiness: adaptiveScalarSchema.optional(),
       interactionTolerance: adaptiveScalarSchema.optional(),
     }),
+  }),
+  z.object({
+    ...commonAdaptiveEventFields,
+    eventType: z.literal("BASELINE_RECONCILED"),
+    payload: z.object({}),
   }),
 ]);
 export type AdaptiveEventEnvelope = z.infer<typeof adaptiveEventEnvelopeSchema>;

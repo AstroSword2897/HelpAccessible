@@ -195,7 +195,7 @@ describe("POST /api/behavior-events", () => {
     });
   });
 
-  it("maps sensory tag to visual channel", async () => {
+  it("maps sensory tag to visual channel for intensity-scoped ABC rows", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
       const res = await request({
@@ -207,7 +207,7 @@ describe("POST /api/behavior-events", () => {
           behavior: "squint",
           consequence: "dimmed",
           severity: "medium",
-          contextTags: ["sensory"],
+          contextTags: ["meltdown", "sensory"],
           occurredAt: new Date().toISOString(),
         },
       });
@@ -216,6 +216,28 @@ describe("POST /api/behavior-events", () => {
         payload: { channel: string };
       };
       expect(adaptiveArg.payload.channel).toBe("visual");
+    });
+  });
+
+  it("does not push adaptive events for routine low-severity ABC rows", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    applyAdaptiveEvent.mockClear();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior-events",
+        body: {
+          childId: child.id,
+          antecedent: "transition",
+          behavior: "pause",
+          consequence: "wait",
+          severity: "low",
+          contextTags: [],
+          occurredAt: new Date().toISOString(),
+        },
+      });
+      expect(res.status).toBe(201);
+      expect(applyAdaptiveEvent).not.toHaveBeenCalled();
     });
   });
 
@@ -329,6 +351,23 @@ describe("GET /api/behavior-events", () => {
       const list = res.json as Array<{ severity: string }>;
       expect(list.length).toBe(1);
       expect(list[0].severity).toBe("high");
+    });
+  });
+
+  it("returns 403 when listing another caregiver's child", async () => {
+    const { child } = await seedCaregiverChild();
+    const other = await (storage as MemoryStorage).createUser({
+      email: "list-idor@example.com",
+      passwordHash: "x",
+      name: "Other",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    await withBehaviorApp({ ...other, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "GET",
+        path: `/api/behavior-events?childId=${child.id}`,
+      });
+      expect(res.status).toBe(403);
     });
   });
 
@@ -639,6 +678,26 @@ describe("care-plan items", () => {
       });
       expect(list.status).toBe(200);
       expect((list.json as unknown[]).length).toBe(1);
+    });
+  });
+
+  it("replace returns 403 for therapist role", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "therapist" }, async (request) => {
+      const replace = await request({
+        method: "POST",
+        path: "/api/care-plan/items",
+        body: {
+          childId: child.id,
+          items: [
+            {
+              goalText: "Should not persist",
+              reviewDate: daysAgo(0).slice(0, 10),
+            },
+          ],
+        },
+      });
+      expect(replace.status).toBe(403);
     });
   });
 });

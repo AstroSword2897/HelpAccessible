@@ -21,6 +21,7 @@ import {
   type AdaptiveStateSnapshot,
 } from "@shared/adaptive/snapshots";
 import { createAdaptiveStateVector, reduceAdaptiveState } from "@shared/adaptive/reducer";
+import { reconcileAdaptiveStateWithBaseline } from "@shared/adaptive/model";
 import { commit } from "@shared/instructional-safety/commit";
 import type { InstructionalSafetyContext } from "@shared/instructional-safety/context";
 import { resolveGatedAdaptiveView } from "@shared/instructional-safety/gate";
@@ -229,7 +230,10 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
           serverTimestampMs,
         };
 
-        const nextState = reduceAdaptiveState(previous.state, eventRecord);
+        const nextState =
+          event.eventType === "BASELINE_RECONCILED"
+            ? reconcileAdaptiveStateWithBaseline(previous.state, baseline)
+            : reduceAdaptiveState(previous.state, eventRecord);
         const ctx = safetyContextFor(event.childId, nextState.supports.choiceLimitCap, learnerOptIn);
         const rawEvaluation = evaluateCompiledPolicies(compiledAdaptivePolicyEngine, nextState);
         const gated = resolveGatedAdaptiveView({
@@ -290,4 +294,20 @@ export async function applyAdaptiveEvent(storage: IStorage, eventInput: Adaptive
     }
     throw err;
   }
+}
+
+/** Refresh config/assessment-driven adaptive dimensions while preserving live session signals. */
+export async function reconcileAdaptiveBaseline(
+  storage: IStorage,
+  childId: number,
+  origin: AdaptiveEventEnvelope["origin"] = "caregiver",
+): Promise<ReturnType<typeof applyAdaptiveEvent>> {
+  return applyAdaptiveEvent(storage, {
+    eventId: `baseline-reconcile-${childId}-${Date.now()}`,
+    childId,
+    schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+    origin,
+    eventType: "BASELINE_RECONCILED",
+    payload: {},
+  });
 }

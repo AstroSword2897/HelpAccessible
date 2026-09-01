@@ -36,6 +36,8 @@ export async function evaluateReadiness(opts?: {
   let redis: ReadinessCheck = "skipped";
   if (redisUrl) {
     redis = (await ping(redisUrl)) ? "ok" : "fail";
+  } else if (isProduction) {
+    redis = "fail";
   }
 
   const status = postgres === "fail" || redis === "fail" ? "fail" : "ok";

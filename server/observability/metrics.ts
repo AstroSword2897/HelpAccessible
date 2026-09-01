@@ -51,6 +51,21 @@ let instructionalChoiceFloorReject: Counter | null = null;
 let instructionalReviewOpen: Counter | null = null;
 let instructionalPilotHaltActive: Counter | null = null;
 let instructionalAdverseLandscapeFlip: Counter | null = null;
+let behaviorPipelineRuns: Counter | null = null;
+let behaviorPipelineErrors: Counter | null = null;
+let behaviorPipelineDuration: Histogram | null = null;
+let behaviorPipelineCacheHits: Counter | null = null;
+let behaviorPipelineCacheMisses: Counter | null = null;
+let behaviorEventsTruncated: Counter | null = null;
+let behaviorAbcCreated: Counter | null = null;
+let behaviorInterventionCompleted: Counter | null = null;
+let behaviorApplyDuplicates: Counter | null = null;
+let behaviorApplyTotal: Counter | null = null;
+let behaviorShadowPatternDiff: Counter | null = null;
+let behaviorShadowRecommendationDiff: Counter | null = null;
+let behaviorCacheRedisUnavailable: Counter | null = null;
+let behaviorRetentionDomainBlocked: Counter | null = null;
+let crisisEvalTruncatedInput: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -178,6 +193,52 @@ function ensureInstruments(): void {
   });
   instructionalAdverseLandscapeFlip = m.createCounter("instructional.adverse_landscape_flip", {
     description: "Unexpected landscape flips during a consented pilot",
+  });
+  behaviorPipelineRuns = m.createCounter("behavior.pipeline.runs", {
+    description: "Behavior pipeline compute runs (cache miss)",
+  });
+  behaviorPipelineErrors = m.createCounter("behavior.pipeline.errors", {
+    description: "Behavior pipeline compute exceptions",
+  });
+  behaviorPipelineDuration = m.createHistogram("behavior.pipeline.duration_ms", {
+    description: "Behavior pipeline compute duration",
+    unit: "ms",
+  });
+  behaviorPipelineCacheHits = m.createCounter("behavior.pipeline.cache_hit", {
+    description: "Behavior pipeline Redis cache hits",
+  });
+  behaviorPipelineCacheMisses = m.createCounter("behavior.pipeline.cache_miss", {
+    description: "Behavior pipeline Redis cache misses",
+  });
+  behaviorEventsTruncated = m.createCounter("behavior.pipeline.events_truncated", {
+    description: "Pipeline loads that hit BEHAVIOR_PIPELINE_MAX_EVENTS",
+  });
+  behaviorAbcCreated = m.createCounter("behavior.abc.created", {
+    description: "ABC events created (label severity)",
+  });
+  behaviorInterventionCompleted = m.createCounter("behavior.intervention.completed", {
+    description: "Intervention completions recorded",
+  });
+  behaviorApplyDuplicates = m.createCounter("behavior.apply.duplicate", {
+    description: "Care-plan apply rejected as duplicate idempotency key",
+  });
+  behaviorApplyTotal = m.createCounter("behavior.apply.total", {
+    description: "Care-plan apply attempts that reached audit",
+  });
+  behaviorShadowPatternDiff = m.createCounter("behavior.loader.shadow.pattern_diff_count", {
+    description: "Shadow loader pattern-set mismatches vs legacy",
+  });
+  behaviorShadowRecommendationDiff = m.createCounter("behavior.loader.shadow.recommendation_diff_count", {
+    description: "Shadow loader top-3 intervention mismatches vs legacy",
+  });
+  behaviorCacheRedisUnavailable = m.createCounter("behavior.cache.redis_unavailable", {
+    description: "Pipeline cache Redis get/set failures (graceful miss)",
+  });
+  behaviorRetentionDomainBlocked = m.createCounter("behavior.retention.domain_blocked_total", {
+    description: "Retention purge skipped per domain (labels: domain, reason)",
+  });
+  crisisEvalTruncatedInput = m.createCounter("crisis.eval.truncated_input", {
+    description: "Crisis evaluations whose recommendation input was truncated",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -382,6 +443,84 @@ export function recordInstructionalPilotHaltActive(): void {
 export function recordInstructionalAdverseLandscapeFlip(): void {
   ensureInstruments();
   instructionalAdverseLandscapeFlip!.add(1);
+}
+
+export function recordBehaviorPipelineRun(): void {
+  ensureInstruments();
+  behaviorPipelineRuns!.add(1);
+}
+
+export function recordBehaviorPipelineError(): void {
+  ensureInstruments();
+  behaviorPipelineErrors!.add(1);
+}
+
+export function recordBehaviorPipelineDuration(ms: number): void {
+  ensureInstruments();
+  behaviorPipelineDuration!.record(Math.max(0, ms));
+}
+
+export function recordBehaviorPipelineCacheHit(): void {
+  ensureInstruments();
+  behaviorPipelineCacheHits!.add(1);
+}
+
+export function recordBehaviorPipelineCacheMiss(): void {
+  ensureInstruments();
+  behaviorPipelineCacheMisses!.add(1);
+}
+
+export function recordBehaviorEventsTruncated(): void {
+  ensureInstruments();
+  behaviorEventsTruncated!.add(1);
+}
+
+export function recordBehaviorAbcCreated(severity: string): void {
+  ensureInstruments();
+  behaviorAbcCreated!.add(1, { severity: severity.slice(0, 16) });
+}
+
+export function recordBehaviorInterventionCompleted(): void {
+  ensureInstruments();
+  behaviorInterventionCompleted!.add(1);
+}
+
+export function recordBehaviorApplyDuplicate(): void {
+  ensureInstruments();
+  behaviorApplyDuplicates!.add(1);
+}
+
+export function recordBehaviorApplyTotal(): void {
+  ensureInstruments();
+  behaviorApplyTotal!.add(1);
+}
+
+export function recordBehaviorShadowPatternDiff(): void {
+  ensureInstruments();
+  behaviorShadowPatternDiff!.add(1);
+}
+
+export function recordBehaviorShadowRecommendationDiff(): void {
+  ensureInstruments();
+  behaviorShadowRecommendationDiff!.add(1);
+}
+
+export function recordBehaviorCacheRedisUnavailable(): void {
+  ensureInstruments();
+  behaviorCacheRedisUnavailable!.add(1);
+}
+
+export function recordBehaviorRetentionDomainBlocked(domain: string, reason: string): void {
+  ensureInstruments();
+  behaviorRetentionDomainBlocked!.add(1, {
+    domain: domain.slice(0, 48),
+    reason: reason.slice(0, 48),
+  });
+}
+
+export function recordCrisisEvalTruncatedInput(): void {
+  ensureInstruments();
+  crisisEvalTruncatedInput!.add(1);
 }
 
 export function recordInstructionalDecisionMetrics(decision: {

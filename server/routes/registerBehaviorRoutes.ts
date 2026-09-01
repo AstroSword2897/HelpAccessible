@@ -16,7 +16,7 @@ import {
   getPasswordResetMailServiceStatus,
   sendPasswordResetOtpEmail,
 } from "../passwordResetEmail";
-import { authRateLimit } from "../security/rateLimit";
+import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
@@ -35,7 +35,10 @@ import {
   listPronunciationOverrides,
   upsertPronunciationOverride,
 } from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
+import { applyAdaptiveEvent, getAdaptiveReadModel, reconcileAdaptiveBaseline } from "../adaptiveEngine";
+import { applyInterventionAdaptiveEffects } from "@shared/behavior/adaptiveBridge";
+import { learnerProfileInputSchema } from "@shared/behavior/learnerProfileSchema";
+import { behaviorEventInScope } from "@shared/behavior/severityScope";
 import { getRuntimeSessionStore } from "../sessionStore";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
@@ -64,9 +67,10 @@ import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/int
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
+import { loadBehaviorRecommendations, loadBehaviorEventsForWindow, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
 import { applyRecommendationsWithAudit } from "../behaviorAuditService";
 import { assessLearnerJourney } from "../journeyEngine";
+import { invalidatePipelineCache } from "../behaviorPipelineCache";
 import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
 import { requireCaregiver } from "../phase4Middleware";
 import {
@@ -82,7 +86,7 @@ import {
 
 export function registerBehaviorRoutes(app: Express): void {
   // —— Behavior events (ABC/FBA logging) ——
-  app.get(api.behaviorEvents.list.path, async (req, res) => {
+  app.get(api.behaviorEvents.list.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.behaviorEvents.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
@@ -100,7 +104,7 @@ export function registerBehaviorRoutes(app: Express): void {
     res.json(events);
   });
 
-  app.post(api.behaviorEvents.create.path, async (req, res) => {
+  app.post(api.behaviorEvents.create.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -118,22 +122,23 @@ export function registerBehaviorRoutes(app: Express): void {
         occurredAt: input.occurredAt as any,
       });
 
-      // Passive signal → adaptive state (deterministic, non-diagnostic).
-      // Severity is interpreted as a regulation load proxy; tags hint at channel/context.
+      // Passive signal → adaptive state (intensity episodes only; not every ABC row).
       try {
-        const tags = new Set((row.contextTags ?? []) as string[]);
-        const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
-        const intensity =
-          row.severity === "high" ? 0.85 : row.severity === "low" ? 0.35 : 0.6;
+        if (behaviorEventInScope(row, { kind: "intensity_episode" })) {
+          const tags = new Set((row.contextTags ?? []) as string[]);
+          const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
+          const intensity =
+            row.severity === "high" ? 0.85 : row.severity === "low" ? 0.35 : 0.6;
 
-        await applyAdaptiveEvent(storage, {
-          eventId: `abc-${row.id}-sensory`,
-          childId,
-          schemaVersion: 1,
-          origin: "caregiver",
-          eventType: "SENSORY_OVERLOAD_DETECTED",
-          payload: { channel, intensity },
-        });
+          await applyAdaptiveEvent(storage, {
+            eventId: `abc-${row.id}-sensory`,
+            childId,
+            schemaVersion: 1,
+            origin: "caregiver",
+            eventType: "SENSORY_OVERLOAD_DETECTED",
+            payload: { channel, intensity },
+          });
+        }
       } catch (e) {
         // Do not fail ABC logging if adaptive update fails.
         console.error("[behavior-events] adaptive update failed (non-fatal)", e);
@@ -142,6 +147,8 @@ export function registerBehaviorRoutes(app: Express): void {
       runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
         console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
       );
+
+      await invalidatePipelineCache(childId).catch(() => undefined);
 
       res.status(201).json(row);
     } catch (err) {
@@ -153,7 +160,7 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
-  app.get(api.behaviorEvents.patterns.path, async (req, res) => {
+  app.get(api.behaviorEvents.patterns.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const parsed = api.behaviorEvents.patterns.query?.safeParse(req.query);
@@ -166,10 +173,8 @@ export function registerBehaviorRoutes(app: Express): void {
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
-      const [behaviorEventsList, tabletEventsList] = await Promise.all([
-        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-        storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
-      ]);
+      const { behaviorEvents: behaviorEventsList, tabletEvents: tabletEventsList } =
+        await loadBehaviorEventsForWindow(storage, childId, windowDays);
 
       const summary = computeBehaviorPatterns({
         childId,
@@ -184,7 +189,44 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
-  app.get(api.behaviorRecommendations.get.path, async (req, res) => {
+  app.get(api.behaviorEvents.export.path, behaviorReadRateLimit, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.behaviorEvents.export.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
+      const now = new Date();
+      const since = addDays(now, -windowDays);
+      const [windowed, carePlanItemsList, completions, snapshots] = await Promise.all([
+        loadBehaviorEventsForWindow(storage, childId, windowDays, now),
+        storage.listCarePlanItems(childId),
+        storage.getCompletionsSince(childId, since),
+        storage.listOutcomeSnapshots(childId, 100),
+      ]);
+
+      res.json({
+        exportedAt: now.toISOString(),
+        childId,
+        windowDays,
+        behaviorEvents: windowed.behaviorEvents,
+        carePlanItems: carePlanItemsList,
+        interventionCompletions: completions,
+        outcomeSnapshots: snapshots,
+      });
+    } catch (err) {
+      console.error("[behavior/export]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.behaviorRecommendations.get.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const parsed = api.behaviorRecommendations.get.query?.safeParse(req.query);
@@ -208,7 +250,7 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
-  app.get(api.behaviorJourney.get.path, async (req, res) => {
+  app.get(api.behaviorJourney.get.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const parsed = api.behaviorJourney.get.query?.safeParse(req.query);
@@ -231,8 +273,59 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
+  app.get(api.learnerProfile.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const parsed = api.learnerProfile.get.query?.safeParse(req.query);
+      if (parsed && !parsed.success) {
+        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      }
+      const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const row = await storage.getLearnerProfile(childId);
+      res.json(row ?? null);
+    } catch (err) {
+      console.error("[behavior/learner-profile]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.put(api.learnerProfile.upsert.path, behaviorAbcWriteLimit, async (req, res) => {
+    try {
+      if (!requireAuth(req, res)) return;
+      if (!requireCaregiver(req, res)) return;
+      const input = api.learnerProfile.upsert.input.parse(req.body);
+      const childId = await resolveRequestedChildId(req, input.childId);
+      const childProfile = await storage.getChildProfile(childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+
+      const { childId: _ignored, ...profileFields } = input;
+      const row = await storage.upsertLearnerProfile(childId, profileFields);
+
+      try {
+        await reconcileAdaptiveBaseline(storage, childId, "caregiver");
+      } catch (e) {
+        console.error("[behavior/learner-profile] adaptive reconcile failed (non-fatal)", e);
+      }
+
+      await invalidatePipelineCache(childId).catch(() => undefined);
+
+      res.json(row);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+      }
+      console.error("[behavior/learner-profile]", err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
   // —— Phase 3: care plan binding + completion + outcomes ——
-  app.post(api.carePlanApplyRecommendations.path, async (req, res) => {
+  app.post(api.carePlanApplyRecommendations.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -246,7 +339,8 @@ export function registerBehaviorRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
-      const recs = await loadBehaviorRecommendations(storage, childId, 28);
+      const windowDays = 28;
+      const recs = await loadBehaviorRecommendations(storage, childId, windowDays);
 
       if (recs.recommendations.length === 0) {
         const existing = await storage.listCarePlanItems(childId);
@@ -273,9 +367,9 @@ export function registerBehaviorRoutes(app: Express): void {
         return res.status(400).json({ message: patchResult.error.code });
       }
 
-      const [abcEvents] = await Promise.all([
-        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-      ]);
+      const severityCounts =
+        recs.metricsDigest.severityCounts ??
+        ({ low: 0, medium: 0, high: 0 } as const);
 
       let inserted: import("@shared/schema").CarePlanItem[] = [];
       if (patchResult.value.append.length > 0) {
@@ -283,9 +377,9 @@ export function registerBehaviorRoutes(app: Express): void {
           childId,
           items: patchResult.value.append,
           snapshot: {
-            windowDays: 28,
+            windowDays,
             patternIds: recs.patterns.map((p) => p.patternId),
-            severityCounts: severityCountsFromAbcEvents(abcEvents),
+            severityCounts,
             abcEventCount: recs.metricsDigest.abcEventCount,
             recommendationIds: recs.recommendations.map((r) => r.interventionId),
             adherence7d: null,
@@ -328,7 +422,7 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
-  app.post(api.behaviorInterventionComplete.path, async (req, res) => {
+  app.post(api.behaviorInterventionComplete.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -367,6 +461,17 @@ export function registerBehaviorRoutes(app: Express): void {
         notes: parsed.data.notes ?? null,
       });
 
+      try {
+        await applyInterventionAdaptiveEffects(storage, childId, parsed.data.interventionId, {
+          reconcileAdaptiveBaseline,
+          applyAdaptiveEvent,
+        });
+      } catch (e) {
+        console.error("[behavior/interventions/complete] adaptive bridge failed (non-fatal)", e);
+      }
+
+      await invalidatePipelineCache(childId).catch(() => undefined);
+
       const isDuplicate = before.some(
         (r) =>
           r.interventionId === parsed.data.interventionId &&
@@ -401,7 +506,7 @@ export function registerBehaviorRoutes(app: Express): void {
     }
   });
 
-  app.get(api.behaviorOutcomes.get.path, async (req, res) => {
+  app.get(api.behaviorOutcomes.get.path, behaviorReadRateLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       const parsed = outcomesQuerySchema.safeParse(req.query);
@@ -418,12 +523,12 @@ export function registerBehaviorRoutes(app: Express): void {
       const now = new Date();
       const since7d = addDays(now, -7);
 
-      const [abcEvents, tabletEvents, completions7d, lastCompletions] = await Promise.all([
-        storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-        storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+      const [windowed, completions7d, lastCompletions] = await Promise.all([
+        loadBehaviorEventsForWindow(storage, childId, windowDays, now),
         storage.getCompletionsSince(childId, since7d),
         storage.getLastCompletionsByChild(childId),
       ]);
+      const { behaviorEvents: abcEvents, tabletEvents } = windowed;
 
       const recs = await loadBehaviorRecommendations(storage, childId, windowDays);
 
@@ -521,9 +626,10 @@ export function registerBehaviorRoutes(app: Express): void {
     res.json(items);
   });
 
-  app.post(api.carePlanItems.replace.path, async (req, res) => {
+  app.post(api.carePlanItems.replace.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
+      if (!requireCaregiver(req, res)) return;
       const input = api.carePlanItems.replace.input.parse(req.body);
 
       const childProfile = await storage.getChildProfile(input.childId);
@@ -531,7 +637,10 @@ export function registerBehaviorRoutes(app: Express): void {
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const itemsWithChildId = input.items.map((item) => ({ ...item, childId: input.childId }));
-      const saved = await storage.replaceCarePlanItems(input.childId, itemsWithChildId);
+      const saved = await storage.replaceCarePlanItems(input.childId, itemsWithChildId, {
+        actorUserId: req.sessionUser.id,
+      });
+      await invalidatePipelineCache(input.childId).catch(() => undefined);
       res.status(201).json(saved);
     } catch (err) {
       if (err instanceof z.ZodError) {

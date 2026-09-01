@@ -107,6 +107,31 @@ jobs:
       - name: Ban new mockSnapshotsForChild imports (allowlist)
         run: bash scripts/ci-no-lap-mock-imports.sh
 
+  behavior-gates:
+    name: behavior-gates
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install ripgrep
+        uses: taiki-e/install-action@v2
+        with:
+          tool: ripgrep
+      - name: Install dependencies
+        run: npm ci
+      - name: Behavior recommendations SOT
+        run: npm run check:behavior-recs-sot
+      - name: Pipeline cache identity
+        run: npx vitest run shared/behavior/engine/pipelineInput.cacheIdentity.test.ts
+      - name: Retention gate (unsigned doc)
+        run: bash scripts/ci-retention-gate.sh
+      - name: Retention gate regression test
+        run: bash scripts/ci-retention-gate.test.sh
+
   migration-validate:
     name: migration-validate + grant-smoke (auth dual-write)
     runs-on: ubuntu-latest
@@ -159,3 +184,7 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
       - name: Auth dual-write grant smoke
         run: bash scripts/ci-auth-dual-write-grants.sh
+      - name: Storage parity (Postgres)
+        run: npm test -- server/storageParity.test.ts
+      - name: Behavior window pagination (DatabaseStorage)
+        run: npm test -- server/storage/db/behavior.window-pagination.test.ts

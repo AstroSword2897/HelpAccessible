@@ -7,6 +7,9 @@ import {
   learnerProfiles,
   skillTargets,
   skillSessionLogs,
+  childProfiles,
+  behaviorApplyIdempotency,
+  carePlanReplaceAudit,
   type LearnerProfileRow,
   type InsertLearnerProfile,
   type SkillTargetRow,
@@ -29,7 +32,7 @@ import {
   crisisEvents,
 } from "@shared/schema";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, asc, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import * as phase4Db from "../../phase4StorageCore";
 import {
@@ -37,9 +40,39 @@ import {
   buildCommunicationTapOutbox,
   buildCrisisFiredOutbox,
 } from "../../events/outboxEnvelopes";
-import type { IStorage } from "../types";
+import type { BehaviorEventListOptions, IStorage } from "../types";
 import { requireDatabase } from "../helpers";
 import { catalogVersionFromPayload, withAacShadow } from "./aacDualWrite";
+import { DuplicateApplyIdempotencyError } from "../duplicateApply";
+import { BEHAVIOR_MAINTENANCE_ADVISORY_NS, getBehaviorPipelineMaxEvents } from "../../behaviorSafetyFlags";
+import { recordBehaviorAbcCreated, recordBehaviorInterventionCompleted } from "../../observability/metrics";
+
+function listLimit(options?: BehaviorEventListOptions): number {
+  const max = options?.forPipeline ? getBehaviorPipelineMaxEvents() : 200;
+  const fallback = options?.forPipeline ? Math.min(200, max) : 50;
+  return Math.max(1, Math.min(max, options?.limit ?? fallback));
+}
+
+function carePlanAuditSnapshot(items: CarePlanItem[]) {
+  return items.map((item) => ({
+    id: item.id,
+    interventionId: item.interventionId,
+    goalText: item.goalText,
+    sourceRuleId: item.sourceRuleId,
+    source: item.source,
+  }));
+}
+
+async function bumpBehaviorDataRevision(
+  tx: Pick<ReturnType<typeof requireDatabase>, "update">,
+  childId: number,
+): Promise<void> {
+  await tx
+    .update(childProfiles)
+    .set({ behaviorDataRevision: sql`${childProfiles.behaviorDataRevision} + 1` })
+    .where(eq(childProfiles.id, childId));
+}
+
 // Domain: behavior (DatabaseStorage)
 export async function listCarePlanItems(childId: number): Promise<CarePlanItem[]> {
   const database = requireDatabase();
@@ -50,15 +83,37 @@ export async function listCarePlanItems(childId: number): Promise<CarePlanItem[]
     .orderBy(asc(carePlanItems.reviewDate), asc(carePlanItems.id));
 }
 
-export async function replaceCarePlanItems(childId: number, items: InsertCarePlanItem[]): Promise<CarePlanItem[]> {
+export async function replaceCarePlanItems(
+  childId: number,
+  items: InsertCarePlanItem[],
+  audit?: { actorUserId: number },
+): Promise<CarePlanItem[]> {
   const database = requireDatabase();
   return await database.transaction(async (tx) => {
+    const prior = await tx.select().from(carePlanItems).where(eq(carePlanItems.childId, childId));
     await tx.delete(carePlanItems).where(eq(carePlanItems.childId, childId));
-    if (items.length === 0) return [];
-    return tx
-      .insert(carePlanItems)
-      .values(items.map((item) => ({ ...item, childId })))
-      .returning();
+    let inserted: CarePlanItem[] = [];
+    if (items.length > 0) {
+      inserted = await tx
+        .insert(carePlanItems)
+        .values(items.map((item) => ({ ...item, childId })))
+        .returning();
+    }
+    if (audit) {
+      if (!Number.isInteger(audit.actorUserId) || audit.actorUserId < 1) {
+        throw new Error("care_plan_replace_audit_actor_required");
+      }
+      await tx.insert(carePlanReplaceAudit).values({
+        childId,
+        actorUserId: audit.actorUserId,
+        priorItemCount: prior.length,
+        newItemCount: inserted.length,
+        priorItemsJson: carePlanAuditSnapshot(prior),
+        newItemsJson: carePlanAuditSnapshot(inserted),
+      });
+    }
+    await bumpBehaviorDataRevision(tx, childId);
+    return inserted;
   });
 }
 
@@ -92,9 +147,22 @@ export async function applyCarePlanWithOutcomeSnapshot(
   childId: number,
   items: CarePlanPatchItem[],
   snapshot: InsertOutcomeSnapshot,
+  options?: { idempotencyKey?: string },
 ): Promise<CarePlanItem[]> {
   const database = requireDatabase();
   return await database.transaction(async (tx) => {
+    if (options?.idempotencyKey) {
+      const claimed = await tx
+        .insert(behaviorApplyIdempotency)
+        .values({ childId, idempotencyKey: options.idempotencyKey })
+        .onConflictDoNothing({
+          target: [behaviorApplyIdempotency.childId, behaviorApplyIdempotency.idempotencyKey],
+        })
+        .returning({ id: behaviorApplyIdempotency.id });
+      if (claimed.length === 0) {
+        throw new DuplicateApplyIdempotencyError(options.idempotencyKey);
+      }
+    }
     let inserted: CarePlanItem[] = [];
     if (items.length > 0) {
       const now = new Date();
@@ -127,6 +195,7 @@ export async function applyCarePlanWithOutcomeSnapshot(
       recommendationIds: snapshot.recommendationIds,
       adherence7d: snapshot.adherence7d ?? null,
     });
+    await bumpBehaviorDataRevision(tx, childId);
     return inserted;
   });
 }
@@ -137,42 +206,50 @@ export async function recordInterventionCompletion(
 ): Promise<InterventionCompletion> {
   const database = requireDatabase();
   const completedAt = completion.completedAt ?? new Date();
-  const [inserted] = await database
-    .insert(interventionCompletions)
-    .values({
-      childId,
-      interventionId: completion.interventionId,
-      completedAt,
-      source: completion.source ?? "manual",
-      carePlanItemId: completion.carePlanItemId ?? null,
-      notes: completion.notes ?? null,
-    })
-    .onConflictDoNothing({
-      target: [
-        interventionCompletions.childId,
-        interventionCompletions.interventionId,
-        interventionCompletions.completedAt,
-      ],
-    })
-    .returning();
+  return await database.transaction(async (tx) => {
+    const [inserted] = await tx
+      .insert(interventionCompletions)
+      .values({
+        childId,
+        interventionId: completion.interventionId,
+        completedAt,
+        source: completion.source ?? "manual",
+        carePlanItemId: completion.carePlanItemId ?? null,
+        notes: completion.notes ?? null,
+      })
+      .onConflictDoNothing({
+        target: [
+          interventionCompletions.childId,
+          interventionCompletions.interventionId,
+          interventionCompletions.completedAt,
+        ],
+      })
+      .returning();
 
-  if (inserted) return inserted;
-
-  const [existing] = await database
-    .select()
-    .from(interventionCompletions)
-    .where(
-      and(
-        eq(interventionCompletions.childId, childId),
-        eq(interventionCompletions.interventionId, completion.interventionId),
-        eq(interventionCompletions.completedAt, completedAt),
-      ),
-    )
-    .limit(1);
-  if (!existing) {
-    throw new Error("Completion insert conflicted but no existing completion was found.");
-  }
-  return existing;
+    const row = inserted
+      ? inserted
+      : (
+          await tx
+            .select()
+            .from(interventionCompletions)
+            .where(
+              and(
+                eq(interventionCompletions.childId, childId),
+                eq(interventionCompletions.interventionId, completion.interventionId),
+                eq(interventionCompletions.completedAt, completedAt),
+              ),
+            )
+            .limit(1)
+        )[0];
+    if (!row) {
+      throw new Error("Completion insert conflicted but no existing completion was found.");
+    }
+    if (inserted) {
+      await bumpBehaviorDataRevision(tx, childId);
+      recordBehaviorInterventionCompleted();
+    }
+    return row;
+  });
 }
 
 export async function getLastCompletionsByChild(childId: number): Promise<Record<string, Date>> {
@@ -272,27 +349,38 @@ export async function ingestTabletEvents(childId: number, events: InsertTabletEv
       });
     }
 
+    if (accepted > 0) {
+      await bumpBehaviorDataRevision(tx, childId);
+    }
     return { accepted, deduped };
   });
 }
 
 export async function listTabletEvents(
   childId: number,
-  options?: { limit?: number; offset?: number; eventType?: TabletEvent["eventType"] },
+  options?: BehaviorEventListOptions & { eventType?: TabletEvent["eventType"] },
 ): Promise<TabletEvent[]> {
   const database = requireDatabase();
-  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
-  const offset = Math.max(0, options?.offset ?? 0);
+  const limit = listLimit(options);
+  const offset = options?.cursorOccurredAt ? 0 : Math.max(0, options?.offset ?? 0);
   const eventType = options?.eventType ?? null;
 
-  const whereClause = eventType
-    ? and(eq(tabletEvents.childId, childId), eq(tabletEvents.eventType, eventType))
-    : eq(tabletEvents.childId, childId);
+  const filters = [eq(tabletEvents.childId, childId)];
+  if (eventType) filters.push(eq(tabletEvents.eventType, eventType));
+  if (options?.since) filters.push(gte(tabletEvents.occurredAt, options.since));
+  if (options?.until) filters.push(lte(tabletEvents.occurredAt, options.until));
+  if (options?.cursorOccurredAt != null && options.cursorId != null) {
+    const cursor = or(
+      lt(tabletEvents.occurredAt, options.cursorOccurredAt),
+      and(eq(tabletEvents.occurredAt, options.cursorOccurredAt), lt(tabletEvents.id, options.cursorId)),
+    );
+    if (cursor) filters.push(cursor);
+  }
 
   return await database
     .select()
     .from(tabletEvents)
-    .where(whereClause)
+    .where(and(...filters))
     .orderBy(desc(tabletEvents.occurredAt), desc(tabletEvents.id))
     .limit(limit)
     .offset(offset);
@@ -321,30 +409,103 @@ export async function createBehaviorEvent(event: InsertBehaviorEvent): Promise<B
       .returning();
     const { insert } = buildBehaviorCreatedOutbox(row);
     await tx.insert(outboxEvents).values(insert);
+    await bumpBehaviorDataRevision(tx, event.childId);
+    recordBehaviorAbcCreated(row.severity);
     return row;
   });
 }
 
 export async function listBehaviorEvents(
   childId: number,
-  options?: { limit?: number; offset?: number; severity?: BehaviorEvent["severity"] },
+  options?: BehaviorEventListOptions & { severity?: BehaviorEvent["severity"] },
 ): Promise<BehaviorEvent[]> {
   const database = requireDatabase();
-  const limit = Math.max(1, Math.min(200, options?.limit ?? 50));
-  const offset = Math.max(0, options?.offset ?? 0);
+  const limit = listLimit(options);
+  const offset = options?.cursorOccurredAt ? 0 : Math.max(0, options?.offset ?? 0);
   const severity = options?.severity ?? null;
 
-  const whereClause = severity
-    ? and(eq(behaviorEvents.childId, childId), eq(behaviorEvents.severity, severity))
-    : eq(behaviorEvents.childId, childId);
+  const filters = [eq(behaviorEvents.childId, childId)];
+  if (severity) filters.push(eq(behaviorEvents.severity, severity));
+  if (options?.since) filters.push(gte(behaviorEvents.occurredAt, options.since));
+  if (options?.until) filters.push(lte(behaviorEvents.occurredAt, options.until));
+  if (options?.cursorOccurredAt != null && options.cursorId != null) {
+    const cursor = or(
+      lt(behaviorEvents.occurredAt, options.cursorOccurredAt),
+      and(eq(behaviorEvents.occurredAt, options.cursorOccurredAt), lt(behaviorEvents.id, options.cursorId)),
+    );
+    if (cursor) filters.push(cursor);
+  }
 
   return await database
     .select()
     .from(behaviorEvents)
-    .where(whereClause)
+    .where(and(...filters))
     .orderBy(desc(behaviorEvents.occurredAt), desc(behaviorEvents.id))
     .limit(limit)
     .offset(offset);
+}
+
+export async function countBehaviorEventsInWindow(
+  childId: number,
+  since: Date,
+  until: Date,
+): Promise<number> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select({ count: sql<number>`count(*)::int` })
+    .from(behaviorEvents)
+    .where(
+      and(
+        eq(behaviorEvents.childId, childId),
+        gte(behaviorEvents.occurredAt, since),
+        lte(behaviorEvents.occurredAt, until),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+export async function countTabletEventsInWindow(
+  childId: number,
+  since: Date,
+  until: Date,
+): Promise<number> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select({ count: sql<number>`count(*)::int` })
+    .from(tabletEvents)
+    .where(
+      and(
+        eq(tabletEvents.childId, childId),
+        gte(tabletEvents.occurredAt, since),
+        lte(tabletEvents.occurredAt, until),
+      ),
+    );
+  return row?.count ?? 0;
+}
+
+function pgLockAcquired(raw: unknown): boolean {
+  const rows = Array.isArray(raw)
+    ? (raw as Array<Record<string, unknown>>)
+    : ((raw as { rows?: Array<Record<string, unknown>> }).rows ?? []);
+  const value = rows[0]?.locked;
+  return value === true || value === "t" || value === "true";
+}
+
+export async function cleanupExpiredApplyIdempotency(olderThan: Date): Promise<number> {
+  const database = requireDatabase();
+  const lockRaw = await database.execute(
+    sql`SELECT pg_try_advisory_lock(${BEHAVIOR_MAINTENANCE_ADVISORY_NS}, 1) AS locked`,
+  );
+  if (!pgLockAcquired(lockRaw)) return 0;
+  try {
+    const deleted = await database
+      .delete(behaviorApplyIdempotency)
+      .where(lt(behaviorApplyIdempotency.appliedAt, olderThan))
+      .returning({ id: behaviorApplyIdempotency.id });
+    return deleted.length;
+  } finally {
+    await database.execute(sql`SELECT pg_advisory_unlock(${BEHAVIOR_MAINTENANCE_ADVISORY_NS}, 1)`);
+  }
 }
 
 export async function getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {
@@ -366,6 +527,10 @@ export async function upsertLearnerProfile(
       set: { ...profile, updatedAt: new Date() },
     })
     .returning();
+  await database
+    .update(childProfiles)
+    .set({ behaviorDataRevision: sql`${childProfiles.behaviorDataRevision} + 1` })
+    .where(eq(childProfiles.id, childId));
   return row;
 }
 
@@ -499,6 +664,15 @@ export async function updateCrisisAlertDelivery(
     attemptCount,
     lastAttemptAt,
   );
+}
+
+export async function deleteBehaviorDataForChild(childId: number) {
+  const db = requireDatabase();
+  await db.delete(interventionCompletions).where(eq(interventionCompletions.childId, childId));
+  await db.delete(outcomeSnapshots).where(eq(outcomeSnapshots.childId, childId));
+  await db.delete(carePlanItems).where(eq(carePlanItems.childId, childId));
+  await db.delete(behaviorEvents).where(eq(behaviorEvents.childId, childId));
+  await db.delete(tabletEvents).where(eq(tabletEvents.childId, childId));
 }
 
 export async function listFailedCrisisEmailDeliveries() {

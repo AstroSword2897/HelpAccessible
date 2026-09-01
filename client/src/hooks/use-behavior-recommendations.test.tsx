@@ -30,12 +30,13 @@ const emptyRecs = {
     tabletEventCount: 0,
     patternCount: 0,
   },
+  clinicianReviewRequired: false,
 };
 
 describe("useBehaviorRecommendations", () => {
   beforeEach(() => {
     server.use(
-      http.get("/api/behavior/recommendations", () => HttpResponse.json(emptyRecs, { status: 200 })),
+      http.get("/api/behavior/recommendations*", () => HttpResponse.json(emptyRecs, { status: 200 })),
     );
   });
 
