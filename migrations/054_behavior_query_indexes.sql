@@ -8,8 +8,16 @@ CREATE INDEX IF NOT EXISTS idx_tablet_events_child_occurred_id
 CREATE INDEX IF NOT EXISTS idx_care_plan_items_child_review_id
   ON care_plan_items (child_id, review_date, id);
 
-CREATE INDEX IF NOT EXISTS idx_skill_targets_child_id
-  ON skill_targets (child_id, id);
+DO $$
+BEGIN
+  IF to_regclass('public.skill_targets') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_skill_targets_child_id
+      ON public.skill_targets (child_id, id);
+  ELSIF to_regclass('assessment.skill_targets') IS NOT NULL THEN
+    CREATE INDEX IF NOT EXISTS idx_skill_targets_child_id
+      ON assessment.skill_targets (child_id, id);
+  END IF;
+END $$;
 
 CREATE INDEX IF NOT EXISTS idx_ic_child_completed_at
   ON intervention_completions (child_id, completed_at DESC);
