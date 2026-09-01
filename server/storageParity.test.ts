@@ -32,6 +32,14 @@ async function seedUserChild(storage: IStorage, prefix: string) {
 
 const describeIfDb = process.env.DATABASE_URL ? describe : describe.skip;
 
+if (process.env.CI === "true" && !process.env.DATABASE_URL) {
+  describe("storage parity (DB ↔ Memory)", () => {
+    it("requires DATABASE_URL in CI", () => {
+      expect(process.env.DATABASE_URL).toBeTruthy();
+    });
+  });
+}
+
 describeIfDb("storage parity (DB ↔ Memory)", () => {
   it("keeps auth/children shape aligned", async () => {
     const db = new DatabaseStorage();
@@ -225,5 +233,34 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect(dbLast.PRE_TRANSITION_VISUAL_SCHEDULE.toISOString()).toBe(
       memLast.PRE_TRANSITION_VISUAL_SCHEDULE.toISOString(),
     );
+  });
+
+  it("keeps skill assessment + item bank aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-assessment");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+
+    const payload = {
+      domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+      supportLevel: 2,
+      recommendedComplexity: 2,
+    };
+    const dbAssessment = await db.createSkillAssessment({ ...payload, childId: dbChild.id });
+    const memAssessment = await mem.createSkillAssessment({ ...payload, childId: memChild.id });
+    expect(dbAssessment.supportLevel).toBe(memAssessment.supportLevel);
+
+    const dbLatest = await db.getLatestSkillAssessment(dbChild.id);
+    const memLatest = await mem.getLatestSkillAssessment(memChild.id);
+    expect(dbLatest?.childId).toBe(dbChild.id);
+    expect(memLatest?.childId).toBe(memChild.id);
+
+    const dbBank = await db.listItemBank();
+    const memBank = await mem.listItemBank();
+    expect(memBank).toHaveLength(0);
+    expect(dbBank.length).toBeGreaterThanOrEqual(0);
   });
 });

@@ -281,7 +281,7 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 |-----|----------|
 | **README.md** (this file) | Product hub, setup, commands |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry (incl. play-comm) |
-| **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)** | Folder-level inventory snapshot |
+| **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)** | Archived folder-level inventory (see ARCHITECTURE.md for current contract) |
 | **[docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md)** | Behavioral Learning module inventory |
 | **[docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md)** | Adaptive UI module inventory |
 | **[docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md)** | Playtime (play-comm) module inventory |
@@ -294,6 +294,7 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | **[docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)** / **[docs/OBSERVABILITY_BEHAVIOR.md](docs/OBSERVABILITY_BEHAVIOR.md)** | OTEL, Grafana |
 | **[docs/ML_PLATFORM.md](docs/ML_PLATFORM.md)** | Offline ML warehouse (`mlplatform`) |
 | **[docs/SERVICE_CI.md](docs/SERVICE_CI.md)** / **[docs/SERVICE_CONTRACTS.md](docs/SERVICE_CONTRACTS.md)** / **[docs/SERVICE_BOUNDARIES.md](docs/SERVICE_BOUNDARIES.md)** | CI, contracts, schemas |
+| **[docs/MAPS_SYNTHETIC_TESTING.md](docs/MAPS_SYNTHETIC_TESTING.md)** | MAPS synthetic tester orchestrator (adversarial catalog, nightly campaigns) |
 | **[docs/TESTING.md](docs/TESTING.md)** | Vitest, stress, functional logs |
 | **[docs/VOICE.md](docs/VOICE.md)** / **[docs/VOICE_COQUI_STACK.md](docs/VOICE_COQUI_STACK.md)** | Voice enrollment + Coqui ops |
 | **[docs/SECURITY.md](docs/SECURITY.md)** / **[docs/OPERATIONS.md](docs/OPERATIONS.md)** | Security levels, host ops |

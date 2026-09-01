@@ -40,6 +40,8 @@ export const LADDER_STRATEGY_MAP: Record<string, StrategyId> = {
   "ladder-offer-simplify": "sensory_reduction",
   "ladder-offer-break": "break_offer",
   "ladder-record-for-review": "generalization_probe",
+  proposeTransition: "generalization_probe",
+  "heuristic-progression-proposal": "generalization_probe",
 };
 
 /** Caregiver logging aid — display only; exempt from unmapped_strategy. */

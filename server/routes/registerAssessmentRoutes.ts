@@ -18,6 +18,7 @@ import {
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
+import { assertChildAccess } from "../security/childAccess";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
@@ -91,7 +92,11 @@ export function registerAssessmentRoutes(app: Express): void {
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+    if (
+      !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))
+    ) {
+      return;
+    }
     const latest = await storage.getLatestSkillAssessment(childId);
     res.json(latest ?? null);
   });
@@ -132,7 +137,11 @@ export function registerAssessmentRoutes(app: Express): void {
 
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      if (
+        !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))
+      ) {
+        return;
+      }
 
       const apiKey = process.env.OPENAI_API_KEY;
       let summary: string;
@@ -196,5 +205,12 @@ export function registerAssessmentRoutes(app: Express): void {
       console.error("[assessment/analyze]", err);
       res.status(500).json({ message });
     }
+  });
+
+  app.get("/api/assessment/item-bank", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const domain = typeof req.query.domain === "string" ? req.query.domain : undefined;
+    const rows = await storage.listItemBank(domain);
+    res.json(rows);
   });
 }

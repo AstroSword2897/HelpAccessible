@@ -5,6 +5,8 @@
 **Live identity:** synthetics pool `SU-008` / `su-008@synthetic.auxel.test` / child `76` against `https://localhost` (Caddy → Node `:5001`)  
 **Status vocabulary:** Pass / Fail / Blocked only. Claims require file, test, grep, git, or HTTP evidence.
 
+**Post-audit update (Sep 2026):** Play-comm **write paths now persist to Postgres** (`048_play_comm.sql`) — composer send, functional-support events, and support plans. The Sev-1 “in-memory write path” gaps listed in [Remediation after audit](#remediation-after-audit) are **closed**. Remaining Fail items in this document (UI flag gating, context picker, triage, etc.) may still apply — re-run the audit checklist before a production gate.
+
 **Related:** this document tracks the internal A/B/C delivery plan for the play-comm subsystem. For progress against the four-phase My World MVP plan, and for the named `AAC_ALWAYS_AVAILABLE` invariant, see [MY_WORLD_PHASE_STATUS.md](MY_WORLD_PHASE_STATUS.md). The two use different axes; do not read one's percentages as the other's.
 
 ## Verdict

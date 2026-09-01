@@ -1,7 +1,8 @@
 import { ADAPTIVE_POLICY_RULES } from "../shared/adaptive/policies";
 import { INTERVENTION_CATALOG } from "../shared/behavior/interventionCatalog";
 import { POLICY_STRATEGY_MAP, INTERVENTION_STRATEGY_MAP } from "../shared/instructional-safety/strategyMaps";
-import { STRATEGY_REGISTRY } from "../shared/instructional-safety/strategyRegistry";
+import { POLICY_STRATEGY_MAP, LADDER_STRATEGY_MAP, AUTO_LANDSCAPE_ACTION_IDS, AUTO_PROGRESSION_ACTION_IDS } from "../shared/instructional-safety/strategyMaps";
+import { STRATEGY_REGISTRY, lookupStrategy } from "../shared/instructional-safety/strategyRegistry";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
@@ -49,6 +50,22 @@ for (const row of STRATEGY_REGISTRY) {
     if (row.evidenceTier === "insufficient" && row.requiresHumanReview === false) {
       errors.push(`${row.strategyId} insufficient must require human review`);
     }
+  }
+}
+
+function strategyForAutoApply(actionId: string) {
+  return POLICY_STRATEGY_MAP[actionId] ?? LADDER_STRATEGY_MAP[actionId];
+}
+
+for (const actionId of [...AUTO_LANDSCAPE_ACTION_IDS, ...AUTO_PROGRESSION_ACTION_IDS]) {
+  const strategyId = strategyForAutoApply(actionId);
+  if (!strategyId) {
+    errors.push(`Auto-apply action ${actionId} has no strategy mapping`);
+    continue;
+  }
+  const row = lookupStrategy(strategyId);
+  if (!row || row.reviewState === "draft") {
+    errors.push(`Auto-apply ${actionId} → ${strategyId} is not registry-approved`);
   }
 }
 

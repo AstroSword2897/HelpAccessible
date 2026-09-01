@@ -2,7 +2,7 @@
 
 This document describes the intended application architecture and how the app is designed to support **people all over the autism spectrum**—different support levels, sensory needs, communication abilities, and caregiver involvement patterns. Design choices (complexity tiers, adaptive UI contracts, board pack selection, pace/choice presets, Quiet Mode overlays, and optional voice cloning) are meant to scale **down** for minimal-demand sessions and **up** for richer communication and Learn & Play surfaces without forking the codebase per profile.
 
-**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with optional sidecars: Coqui XTTS **voice-service**, **aac-service** (:4002), **inference-service** (:4003), and an offline **mlplatform** training path. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, instructional-safety gating, and a **partial** therapist view (linked therapists are 403 on most caregiver child-scoped APIs — see Phase 4 access rules).
+**AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with optional sidecars: Coqui XTTS **voice-service**, **aac-service** (:4002), **inference-service** (:4003), and an offline **mlplatform** training path. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, instructional-safety gating, and a **partial** therapist view: linked therapists have **read** access on an expanding set of child-scoped APIs via [`assertChildAccess`](server/security/childAccess.ts) (behavior recommendations, crisis list/health, skill-assessment read, assessment analyze); **write** paths remain caregiver-owner only.
 
 **Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass. Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
 
@@ -27,14 +27,14 @@ This document describes the intended application architecture and how the app is
 | **Task/Activity Interface** | Child Tablet → **Learn** (`LearnModePanel`, instructional learn-ladder candidates) and **Play** (galaxy from **skill-assessment** scores). Distinct from the Learn & Play skill-tree product (`/play/*`, `/dashboard/learn-and-play`), which is **off in production** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`. |
 | **Play-comm (My World = Playtime)** | Additive Learn & Play communication layer (same flags): Quiet Palette `PlayCommShell`, typed speech composer (no symbol tile-picker), **AAC shadow** row (`rankAacShadowSlots`, six slots), **Fast Support** tray, **Neutral Stop** options, client **Quiet Mode** overlay, and `help_me_say_more` suggestions. Spec “routes” are overlays on existing `/child` and `/play/*` — no greenfield Wouter tree. Never writes `behavior_events`; Quiet Mode never emits `SENSORY_OVERLOAD_DETECTED`; Stop never auto-navigates to `/support`. |
 | **AAC boards & tablet events** | Child Tablet Talk packs from [`shared/communicationBoards/`](shared/communicationBoards/) (static fallback, always available offline) or **`aac-service`** (`GET /v1/boards`, dual-order response: `tilesDeterministic` + `tilesRanked`) when `VITE_AAC_VIA_SERVICE=1`. Taps ingest via monolith `POST /api/tablet/events` or aac-service `POST /v1/tablet-events` (idempotent on `Idempotency-Key` / `clientEventId`) during cutover; **`aac.tablet_events`** shadow when `AAC_SCHEMA_DUAL_WRITE=1`. Optional confidence-gated tile reorder via **`inference-service`** (`POST /v1/predict/tiles`) — aac-service applies reorder only when composite confidence ≥ threshold and preserves tier boundaries via pure `reorderTilesWithinTiers`. Monolith proxy: `registerAacProxyRoutes.ts` + `aacServiceClient.ts`. See ADRs [005](docs/adr/005-aac-inference-confidence.md)–[008](docs/adr/008-aac-schema-dual-write.md), [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md). |
-| **Token/Reward Visualization** | Not implemented as a durable module; Learn & Play star economy is localStorage + in-memory trials when the flag is on. |
+| **Token/Reward Visualization** | Learn & Play **star jar** UI; durable balance via `lap_star_ledger` + `GET /api/learn-and-play/stars` when Postgres is configured (localStorage remains a client fallback). LAP **trials** are still in-memory until a dedicated trials migration ships. |
 | **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
-| **Communication Module** | Session logs + `tablet_events` (and optional `aac.tablet_events` shadow) for AAC taps; play-comm speech/help paths; Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). Offline tap queue in [`use-tablet-events.ts`](client/src/hooks/use-tablet-events.ts). |
+| **Communication Module** | Session logs + `tablet_events` (and optional `aac.tablet_events` shadow) for AAC taps; play-comm speech/help paths; Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres `048_play_comm.sql`). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). Offline tap queue in [`use-tablet-events.ts`](client/src/hooks/use-tablet-events.ts). |
 | **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
-| **Reward System Module** | Still no dedicated reward tables. |
-| **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` (always `applied: false`) then `commit` (only writer of `instructional_decisions`). Talk cannot be hidden; choice floor; registry rows are `draft` until dual reviewers. CI: `npm run check:instructional-all`. ADR 004. |
+| **Reward System Module** | Append-only `lap_star_ledger` (migration `062`); not a full token economy or routine-reward module. |
+| **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` then `commit` (only writer of applied `instructional_decisions`). Talk cannot be hidden; choice floor; strategy registry rows are **`approved`** with dual reviewers (CI blocks draft strategies on auto-apply paths). CI: `npm run check:instructional-all`. ADR 004. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability (“why this changed”); instructional review-queue card on Overview. |
-| **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); public app tables plus reserved **`aac`** schema (`boards`, partitioned `tablet_events`, `catalog_version`, soft-delete catalog — see [008](docs/adr/008-aac-schema-dual-write.md)) and reserved **`mlplatform`** / **`auth`** schemas for dual-write windows. Core rows: `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, care plan / completions / outcomes, crisis_*, adaptive_*, instructional_*, therapist_*, outbox, voice_*, retention policies. Behavior storage uses transactional replace/ingest, idempotent completion keys, and fail-closed AAC dual-write when shadow schema is present ([`server/storage/db/behavior.ts`](server/storage/db/behavior.ts), [`aacDualWrite.ts`](server/storage/db/aacDualWrite.ts)). Optional object-store voice samples; XTTS latents on voice-service disk. Retention worker is **dry-run only**. |
+| **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); **`assessment`** schema (`item_bank` 3PL, `skill_assessments`, `skill_targets`, `skill_session_logs` — ADR [009](docs/adr/009-assessment-schema-extraction.md)); public app tables plus reserved **`aac`**, **`auth`**, and **`mlplatform`** schemas for dual-write windows. Core rows: `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, care plan / completions / outcomes, crisis_*, adaptive_*, instructional_*, therapist_* + `therapist_access_log`, play-comm tables, `lap_star_ledger`, outbox, voice_*, retention policies. Production boot requires `REDIS_URL` and `OBJECT_STORE_BUCKET` ([`redisPolicy`](server/security/redisPolicy.ts), [`objectStorePolicy`](server/security/objectStorePolicy.ts)). Behavior storage uses transactional replace/ingest, idempotent completion keys, and fail-closed AAC dual-write when shadow schema is present. Retention **live purge** is gated on legal sign-off — worker and schedule exist; execution remains unsigned ([`docs/BEHAVIOR_DATA_RETENTION_GATE.md`](docs/BEHAVIOR_DATA_RETENTION_GATE.md)). |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
 | **ML platform (offline + AAC baseline)** | Reserved `mlplatform` schema (migrations `036`–`038`); Python package with time-decayed communication features (`feature_pipeline.py`), HMAC `child_id_hash`, hierarchical backoff for sparse children, eval-gated tile baseline (`eval_tile_baseline.py`), and MLflow Staging promotion bars ([ADR 005](docs/adr/005-aac-inference-confidence.md)). Consumes `auxel:events` offline via Redis Streams; serves trained artifacts to **`inference-service`** (not inline in the Node request path). Training entrypoints: `train_tile_baseline.py`, `bootstrap_events_from_db.py`. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md). |
 | **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge. **`GET /health`** = liveness (no I/O). **`GET /ready`** = Postgres (if `DATABASE_URL`) + Redis PING (if `REDIS_URL`). Alertmanager default receiver is `ops-webhook` → placeholder `http://127.0.0.1:9097/alert-sink` (does not page a human until replaced). ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
@@ -91,7 +91,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Board-selection UI, tile-grid layout/CSS classes (`.aac-icon-orb`, `.aac-letter-key`), compose-bar state, pain-scale selection state.
 - **Does not own:** Board data/tiles (registry), event ingest, crisis logic (delegated to `use-child-safety-signal`), TTS orchestration.
 - **Dependencies:** `@shared/communicationBoards`, `aacTileIcons`, hosted by `ChildTablet`.
-- **Files:** `client/src/components/child/{BoardPicker,BoardTileGrid,MessageBar,PainScaleComposer,PronunciationFeedback}.tsx` (legacy `BoardImageRenderer.tsx` retained unused after PNG removal)
+- **Files:** `client/src/components/child/{BoardPicker,BoardTileGrid,MessageBar,PainScaleComposer,PronunciationFeedback}.tsx`
 
 #### Component: Voice Enrollment Wizard
 - **Purpose:** Guided multi-clip caregiver enrollment — record calibration phrases, gate clip quality (duration/RMS), preview playback, upload base64 clips, then pick default speaking tone.
@@ -109,7 +109,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Feedback prompt UX; overrides panel form state.
 - **Does not own:** Prepare pipeline math, G2P engine, TTS.
 - **Dependencies:** pronunciation override APIs in `@shared/routes`, hosted by Child Tablet / Configuration.
-- **Files:** `client/src/components/child/PronunciationFeedback.tsx`, `client/src/components/voice/PronunciationOverridesPanel.tsx`
+- **Files:** `client/src/components/child/PronunciationFeedback.tsx`, `client/src/components/child/PronunciationFeedback.test.tsx`, `client/src/components/voice/PronunciationOverridesPanel.tsx`
 
 ---
 
@@ -247,7 +247,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** Optional second product surface — caregiver Learn & Play dashboard, child `/play/*` galaxy, routine editor/runtime, “why this” disclosure, and (when UI flag on) the play-comm shell overlays. **Off in production** unless `ENABLE_LEARN_AND_PLAY=1` (API) and `VITE_ENABLE_LEARN_AND_PLAY=true` (UI). Mock CCF snapshots (`mockSnapshotsForChild`) are **test-only**; app/server imports fail `check:lap-mock-imports`. Not a durable reward/routine module.
 - **Inputs:** Feature flags; child id; Learn & Play taxonomy/scoring from `shared/learn-and-play/` (empty L1 defaults when no real snapshots).
 - **Outputs:** Skill-tree / activity / routine UI; play-comm chrome when enabled; API 404 `{ code: "FEATURE_DISABLED" }` when the server flag is off.
-- **Owns:** Feature-gated routes and localStorage star economy when enabled; hosts `PlayLayout` / `PlayCommShell` for `/play/*`.
+- **Owns:** Feature-gated routes; star balance from API + `lap_star_ledger` when Postgres is set (localStorage fallback in UI); hosts `PlayLayout` / `PlayCommShell` for `/play/*`.
 - **Does not own:** Tablet Learn/Play assessment modes (`LearnModePanel` / `PlayModePanel`) as a product replacement, instructional `commit`, Postgres skill-tree persistence, behavior pipeline ranking.
 - **Dependencies:** `isLearnAndPlayUiEnabled`, `WhyThisDrawer`, `recommendationDisclosure`, `registerLearnAndPlayRoutes`, play-comm modules below.
 - **Files:** `client/src/pages/learn-and-play/*`, `client/src/pages/dashboard/CaregiverLearnPlay.tsx`, `client/src/components/learn-and-play/WhyThisDrawer.tsx`, `client/src/components/learn-and-play/PlayLayout.tsx`, `client/src/lib/recommendationDisclosure.ts`, `server/routes/registerLearnAndPlayRoutes.ts`
@@ -469,7 +469,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Higher-level crisis logic, route composition.
 - **Dependencies:** `db`, `shared/schema`.
 - **Files:** `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
-- **Access rules:** `assertTherapistAccessToChild` requires an **active** link. Caregiver revoke: `DELETE /api/therapist/invites/:inviteId` (invite + matching link). Invites use `expiresAt` (`expiresInDays` 1–30, default 3); accept marks late tokens `expired`. **Gap:** no durable audit log of therapist reads.
+- **Access rules:** `assertTherapistAccessToChild` requires an **active** link. Read paths increasingly use [`assertChildAccess`](server/security/childAccess.ts) (caregiver owner **or** active therapist link); therapist reads are appended to `therapist_access_log`. Caregiver revoke: `DELETE /api/therapist/invites/:inviteId` (invite + matching link). Invites use `expiresAt` (`expiresInDays` 1–30, default 3); accept marks late tokens `expired`.
 
 #### Component: Therapist Auth
 - **Purpose:** Generates and verifies hashed therapist invite tokens.
@@ -520,9 +520,9 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Security Middleware
 - **Purpose:** Auth/ownership middleware, rate limiting (global + auth + OTP), and token/OTP hashing utilities.
 - **Inputs:** Requests, tokens, email addresses.
-- **Outputs:** `requireAuth`/`assertOwnsChild`, `apiRateLimit`/`authRateLimit`/`rateLimit`, `checkOtpSendRateLimit`, `generateToken`/`hashToken`/`generatePasswordResetOtp`.
-- **Owns:** Rate-limit windows (300/min API, 10/15min auth, 3/10min OTP), IDOR ownership assertion (**owner-only**: child’s `userId` must equal the session user), token hashing.
-- **Does not own:** Business logic, session storage, therapist-link checks (`assertTherapistAccessToChild` lives in Phase 4). Linked therapists are **403** on tablet, instructional, and most behavior routes that use `assertOwnsChild`.
+- **Outputs:** `requireAuth`/`assertOwnsChild`/`assertChildAccess`, `apiRateLimit`/`authRateLimit`/`rateLimit`, `checkOtpSendRateLimit`, `generateToken`/`hashToken`/`generatePasswordResetOtp`.
+- **Owns:** Rate-limit windows (300/min API, 10/15min auth, 3/10min OTP), IDOR ownership assertion for caregivers, therapist read helper with audit logging.
+- **Does not own:** Business logic, session storage. Tablet ingest, instructional writes, and ABC create remain caregiver-write; therapist write → 403. Rollout of `assertChildAccess` on additional read routes is ongoing — do not assume every `childId` route allows therapists yet.
 - **Dependencies:** Express, `crypto`.
 - **Files:** `server/security/authMiddleware.ts`, `rateLimit.ts`, `otpSendRateLimit.ts`, `token.ts`, `password.ts`
 
@@ -717,11 +717,11 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 #### Component: Database Schema (Drizzle + Zod)
 - **Purpose:** Defines all **~40** PostgreSQL tables, their constraints/indexes, insert schemas, enums, and inferred types. Count is approximate (mlplatform reserved schema + public app tables); this document is not a complete inventory.
 - **Inputs:** None (declarations).
-- **Outputs:** Drizzle tables (users, sessions, child_profiles incl. `instructional_support` JSONB + `instructional_pilot_opt_in`, session_logs, prompts, skill_assessments, tablet_events, behavior_events, care_plan_items, intervention_completions, outcome_snapshots, therapist_invites/links, crisis_* tables, adaptive snapshots/audit/`adaptive_events`/`adaptive_state_current`, **instructional_decisions**, **instructional_review_queue**, mail_*/email_* tables, skill_targets, skill_session_logs, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, **outbox_events**, **data_retention_policies**, …); insert schemas; enum schemas; domain types.
+- **Outputs:** Drizzle tables (users, sessions, child_profiles incl. `instructional_support` JSONB + `instructional_pilot_opt_in`, session_logs, prompts, **`assessment` schema** skill tables + `item_bank`, tablet_events, behavior_events, care plan / completions / outcomes, therapist_invites/links, `therapist_access_log`, crisis_* tables, adaptive snapshots/audit/`adaptive_events`/`adaptive_state_current`, **instructional_decisions**, **instructional_review_queue**, play-comm tables, `lap_star_ledger`, mail_*/email_* tables, learner_profile, pronunciation_overrides, voice_usage_events, voice_system_events, **outbox_events**, **data_retention_policies**, …); insert schemas; enum schemas; domain types.
 - **Owns:** The entire relational schema and derived types, incl. the `child_safety_signal` crisis trigger type, the `communicationBoard` settings shape (`enabledBoardIds`, `activeBoardId`, voice enrollment fields), privacy-safe voice telemetry event types, outbox payload shapes, unique `(childId, sequenceNumber)` on adaptive snapshots, unique `eventId` on adaptive audits / outbox rows, and the instructional permission log (distinct from `adaptive_events`; see ADR 004).
-- **Does not own:** Business logic, routing, retention *execution* (worker is dry-run only).
+- **Does not own:** Business logic, routing, retention *live execution* (unsigned until legal gate — scripts and runbook exist).
 - **Dependencies:** `drizzle-orm`, `drizzle-zod`, `zod`, `adaptive/snapshots`.
-- **Files:** `shared/schema.ts`, `drizzle.config.ts`, `migrations/*.sql`
+- **Files:** `shared/schema.ts`, `shared/assessmentSchema.ts`, `drizzle.config.ts`, `migrations/*.sql`
 - **Notable migrations:** `031_outbox_events.sql`, `032_outbox_claimed_at.sql`, `033_adaptive_audit_event_id_unique.sql`, `043_instructional_decisions.sql`, `044_instructional_support.sql`, `045_instructional_review_queue.sql`, `046_instructional_pilot_opt_in.sql` — apply on existing DBs that predate these tables/indexes.
 
 #### Component: Storage Abstraction
@@ -835,7 +835,7 @@ The answers below are grouped by the same layers as the Component Registry above
 1. **Why:** Optional skill-tree / routine surface for pilots; must not ship as a production default.
 2. **Called by:** Router at `/play/*` and `/dashboard/learn-and-play` when `VITE_ENABLE_LEARN_AND_PLAY` is set; nav omitted otherwise.
 3. **Calls:** Learn & Play APIs (`registerLearnAndPlayRoutes`), `WhyThisDrawer`, `shared/learn-and-play` scoring (no `mockSnapshotsForChild` in app code), `PlayLayout` / play-comm shell when UI flag on.
-4. **Owns:** Feature-gated presentation and localStorage star economy when enabled.
+4. **Owns:** Feature-gated presentation; star balance from API/`lap_star_ledger` when Postgres is configured.
 5. **Fails:** Production without flags → UI hidden + API 404 `FEATURE_DISABLED`; missing snapshots → empty L1 defaults, not mock trees.
 
 #### Play-comm (My World = Playtime) — `shared/learn-and-play/play-comm/*`, `client/.../play-comm/*`
@@ -1258,8 +1258,8 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - Play-comm Stop shows only neutral options (`stay_quietly` | `go_home` | `open_support` | `close_app`) — never auto-opens a support workflow.
   - Display should still scale: from single-step “one thing now” to multi-step routines, depending on profile/assessment — that durable module is not shipped.
 
-- **Rewards (not a durable module)**
-  - Learn & Play may show a localStorage star economy when the flag is on; there are no reward tables.
+- **Rewards (partial)**
+  - Learn & Play shows a star jar; balance is durable in `lap_star_ledger` when `DATABASE_URL` is set (`GET /api/learn-and-play/stars`). Client may still read localStorage as a fallback until fully migrated.
   - Avoid flashing or automatic animation; prefer caregiver-controlled or low-motion feedback.
 
 ### 2. **Caregiver dashboard**
@@ -1284,8 +1284,8 @@ The app serves users across the full autism spectrum. **How we display and adapt
   - Ordering of content by domain (e.g. more support in communication → communication-first prompts).
   - Recommended complexity level used across the tablet until the caregiver changes it.
 
-- **Future: tasks, routines, rewards**  
-  Durable Task/Activity, Routine Builder, and Reward tables are **not implemented**. When they are, they should:
+- **Future: routines and full reward economy**  
+  Durable routine builder and a complete token/reward module are **not shipped**. `lap_star_ledger` records star balance only. When full routines/rewards land, they should:
   - Read/write through the same data layer (DB).
   - Respect the same profile and assessment settings (complexity, sensory, interface type).
   - Expose only the level of structure (e.g. number of steps, tokens) appropriate to the child’s assessed level.

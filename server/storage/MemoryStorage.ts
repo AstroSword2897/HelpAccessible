@@ -85,6 +85,7 @@ import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
 import * as synthetics from "./memory/synthetics";
+import * as lapStars from "./memory/lapStars";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -142,6 +143,8 @@ export class MemoryStorage implements IStorage {
     newItemsJson: unknown[];
   }> = [];
   nextCarePlanReplaceAuditId = 1;
+  lapStarLedger: import("@shared/schema").LapStarLedgerRow[] = [];
+  nextLapStarLedgerId = 1;
   interventionCompletionsList: InterventionCompletion[] = [];
   nextInterventionCompletionId = 1;
   outcomeSnapshotsList: Array<{
@@ -855,6 +858,22 @@ export class MemoryStorage implements IStorage {
 
   async listSkillSessionLogs(childId: number, options?: { limit?: number }): Promise<SkillSessionLogRow[]> {
     return behavior.listSkillSessionLogs(this, childId, options);
+  }
+
+  async logTherapistAccess(): Promise<void> {
+    /* no-op in memory */
+  }
+
+  async listItemBank(): Promise<import("@shared/assessmentSchema").ItemBankRow[]> {
+    return [];
+  }
+
+  async getLapStarBalance(childId: number) {
+    return lapStars.getLapStarBalance(this, childId);
+  }
+
+  async recordLapStarDelta(input: { childId: number; delta: number; reason: string }) {
+    return lapStars.recordLapStarDelta(this, input);
   }
 
   async provisionSyntheticPool(password: string) {

@@ -12,11 +12,12 @@ ADR002_MARKER='docs/adr/002-auth-schema-dual-write.md'
 ADR003_MARKER='docs/adr/003-auth-service-verify-reader.md'
 ADR007_MARKER='docs/adr/007-inference-service-reader.md'
 ADR008_MARKER='docs/adr/008-aac-schema-dual-write.md'
+ADR009_MARKER='docs/adr/009-assessment-schema-extraction.md'
 FAILED=0
 
 fail() {
   echo "privilege-guard FAIL: $*" >&2
-  echo "  → add ${ADR002_MARKER} (auth dual-write), ${ADR003_MARKER} (auxel_auth_svc), ${ADR007_MARKER} (auxel_inf_svc), or ${ADR008_MARKER} (aac dual-write / auxel_aac_svc)." >&2
+  echo "  → add ${ADR002_MARKER} (auth dual-write), ${ADR003_MARKER} (auxel_auth_svc), ${ADR007_MARKER} (auxel_inf_svc), ${ADR008_MARKER} (aac dual-write / auxel_aac_svc), or ${ADR009_MARKER} (assessment extraction)." >&2
   FAILED=1
 }
 
@@ -41,6 +42,11 @@ has_adr008() {
   rg -F -q "$ADR008_MARKER" "$file"
 }
 
+has_adr009() {
+  local file="$1"
+  rg -F -q "$ADR009_MARKER" "$file"
+}
+
 if ! command -v rg >/dev/null 2>&1; then
   echo "privilege-guard: ripgrep (rg) is required" >&2
   exit 1
@@ -51,10 +57,15 @@ if [ ! -d "$MIG" ]; then
   exit 1
 fi
 
-# 1) Ban table moves into reserved schemas
-if rg -n --ignore-case 'SET[[:space:]]+SCHEMA' "$MIG" --glob '*.sql'; then
-  fail "SET SCHEMA is banned until an extraction RFC (migrations/**/*.sql)"
-fi
+# 1) Ban table moves into reserved schemas unless cited ADR-009 (assessment extraction)
+while IFS=: read -r file line _content; do
+  [ -z "${file:-}" ] && continue
+  if has_adr009 "$file"; then
+    echo "privilege-guard: allowing ADR-009 SET SCHEMA in $file:$line"
+    continue
+  fi
+  fail "SET SCHEMA is banned until an extraction RFC ($file:$line)"
+done < <(rg -n --ignore-case 'SET[[:space:]]+SCHEMA' "$MIG" --glob '*.sql' || true)
 
 # 2) Every CREATE ROLE must sit near a pg_roles existence check (DO-block idempotency)
 while IFS= read -r file; do
@@ -89,7 +100,11 @@ check_grant_target() {
     echo "privilege-guard: allowing ADR-008 aac dual-write/service $form on aac to '$role' in $file:$line"
     return 0
   fi
-  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or cited ADR-002/003/007/008)"
+  if [ "$schema" = "assessment" ] && has_adr009 "$file"; then
+    echo "privilege-guard: allowing ADR-009 assessment extraction $form on assessment to '$role' in $file:$line"
+    return 0
+  fi
+  fail "$file:$line: $form schema=$schema to role='$role' (expected '$expected' only, or cited ADR-002/003/007/008/009)"
 }
 
 # 3a) GRANT … ON SCHEMA <reserved>
