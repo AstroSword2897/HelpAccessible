@@ -1046,40 +1046,18 @@ export type InsertPrompt = z.infer<typeof insertPromptSchema>;
 export type UpdateChildProfileRequest = Partial<Omit<InsertChildProfile, "userId">>;
 
 // ABA-aligned skill assessment: core + physical + advanced; support tier is descriptive
-export type AssessmentDomainScores = {
-  communication: number;
-  social: number;
-  adaptive: number;
-  play: number;
-  physical?: number;  // motor, sensory-motor
-  advanced?: number; // executive function, academic readiness
-};
-
-export const skillAssessments = pgTable(
-  "skill_assessments",
-  {
-    id: serial("id").primaryKey(),
-    childId: integer("child_id").notNull(),
-    domainScores: jsonb("domain_scores").$type<AssessmentDomainScores>().notNull(),
-    supportLevel: integer("support_level").notNull(),
-    recommendedComplexity: integer("recommended_complexity").notNull().default(1),
-    freeResponseData: jsonb("free_response_data").$type<Record<string, string>>(),
-    aiSummary: text("ai_summary"),
-    completedAt: timestamp("completed_at").defaultNow(),
-  },
-  (t) => ({
-    skillAssessmentsChildIdIdx: index("idx_skill_assessments_child_id").on(t.childId),
-    skillAssessmentsCompletedAtIdx: index("idx_skill_assessments_completed_at").on(t.completedAt),
-  }),
-);
-
-export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).omit({
-  id: true,
-  completedAt: true,
-});
-
-export type SkillAssessment = typeof skillAssessments.$inferSelect;
-export type InsertSkillAssessment = z.infer<typeof insertSkillAssessmentSchema>;
+export type { AssessmentDomainScores } from "./assessmentSchema";
+export {
+  skillAssessments,
+  insertSkillAssessmentSchema,
+  type SkillAssessment,
+  type InsertSkillAssessment,
+  itemBank,
+  itemBank3plSchema,
+  type ItemBankRow,
+  type ItemBankStatus,
+  threePlProbability,
+} from "./assessmentSchema";
 
 export const carePlanItems = pgTable("care_plan_items", {
   id: serial("id").primaryKey(),
@@ -1236,6 +1214,28 @@ export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
 
 export type TherapistInvite = typeof therapistInvites.$inferSelect;
 export type TherapistChildLink = typeof therapistChildLinks.$inferSelect;
+
+export const therapistAccessLog = pgTable(
+  "therapist_access_log",
+  {
+    id: serial("id").primaryKey(),
+    therapistId: integer("therapist_id").notNull(),
+    childId: integer("child_id").notNull(),
+    route: text("route").notNull(),
+    method: text("method").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    requestId: text("request_id"),
+  },
+  (t) => ({
+    therapistAccessChildIdx: index("idx_therapist_access_log_therapist_child").on(
+      t.therapistId,
+      t.childId,
+      t.occurredAt,
+    ),
+  }),
+);
+
+export type TherapistAccessLogRow = typeof therapistAccessLog.$inferSelect;
 export type CrisisSignalSnapshot = typeof crisisSignalSnapshots.$inferSelect;
 export type CrisisEvent = typeof crisisEvents.$inferSelect;
 export type CrisisAlertDelivery = typeof crisisAlertDeliveries.$inferSelect;
@@ -1405,45 +1405,16 @@ export type InsertOutboxEvent = {
   lastError?: string | null;
 };
 
-export const skillDomainSchema = z.enum([
-  "communication",
-  "self-regulation",
-  "social",
-  "adaptive",
-  "academic",
-  "motor",
-]);
-export type SkillDomain = z.infer<typeof skillDomainSchema>;
-
-export const promptLevelSchema = z.enum(["full", "partial", "gesture", "independent"]);
-export type PromptLevel = z.infer<typeof promptLevelSchema>;
-
-export const skillTargets = pgTable("skill_targets", {
-  id: serial("id").primaryKey(),
-  childId: integer("child_id").notNull(),
-  domain: text("domain").$type<SkillDomain>().notNull(),
-  label: text("label").notNull(),
-  masteryCriteriaJson: jsonb("mastery_criteria_json")
-    .$type<{ consecutiveSessions: number; accuracyThreshold: number; promptLevel: PromptLevel }>()
-    .notNull(),
-  maintainedSince: timestamp("maintained_since", { withTimezone: true, mode: "date" }),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-  archivedAt: timestamp("archived_at", { withTimezone: true, mode: "date" }),
-});
-
-export const skillSessionLogs = pgTable("skill_session_logs", {
-  id: serial("id").primaryKey(),
-  childId: integer("child_id").notNull(),
-  skillTargetId: integer("skill_target_id").notNull(),
-  occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).notNull(),
-  promptLevel: text("prompt_level").$type<PromptLevel>().notNull().default("full"),
-  responseCorrect: boolean("response_correct").notNull(),
-  settingFamiliarity: text("setting_familiarity").$type<Familiarity>().notNull().default("known"),
-  personFamiliarity: text("person_familiarity").$type<Familiarity>().notNull().default("known"),
-  reinforcerUsed: text("reinforcer_used"),
-  notes: text("notes"),
-  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-});
+export {
+  skillDomainSchema,
+  type SkillDomain,
+  promptLevelSchema,
+  type PromptLevel,
+  skillTargets,
+  skillSessionLogs,
+  type SkillTargetRow,
+  type SkillSessionLogRow,
+} from "./assessmentSchema";
 
 export const learnerProfiles = pgTable("learner_profile", {
   childId: integer("child_id").primaryKey(),
@@ -1495,8 +1466,22 @@ export const carePlanReplaceAudit = pgTable(
 );
 
 export type CarePlanReplaceAuditRow = typeof carePlanReplaceAudit.$inferSelect;
-export type SkillTargetRow = typeof skillTargets.$inferSelect;
-export type SkillSessionLogRow = typeof skillSessionLogs.$inferSelect;
+
+export const lapStarLedger = pgTable(
+  "lap_star_ledger",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    delta: integer("delta").notNull(),
+    reason: text("reason").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    lapStarLedgerChildIdx: index("idx_lap_star_ledger_child").on(t.childId, t.occurredAt),
+  }),
+);
+
+export type LapStarLedgerRow = typeof lapStarLedger.$inferSelect;
 
 export const syntheticAccountStatusSchema = z.enum(["idle", "leased", "failed", "quarantine"]);
 export type SyntheticAccountStatus = z.infer<typeof syntheticAccountStatusSchema>;

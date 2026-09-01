@@ -12,6 +12,7 @@ import {
   sessionRole,
 } from "./phase4Middleware";
 import { assertOwnsChild } from "./security/authMiddleware";
+import { assertChildAccess } from "./security/childAccess";
 import { authRateLimit } from "./security/rateLimit";
 import {
   acceptInviteBodySchema,
@@ -682,11 +683,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
 
-    if (sessionRole(req) === "caregiver") {
-      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-    } else {
-      if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
-    }
+    if (!(await assertChildAccess(req, res, storage, child.userId, childId, "read"))) return;
 
     const all = await storage.listCrisisEventsForChild(childId);
     const open = await Promise.all(
@@ -718,11 +715,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
 
-    if (sessionRole(req) === "caregiver") {
-      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-    } else {
-      if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
-    }
+    if (!(await assertChildAccess(req, res, storage, child.userId, childId, "read"))) return;
 
     const checkedAt = new Date();
     const [events, snapshots, suppressions] = await Promise.all([

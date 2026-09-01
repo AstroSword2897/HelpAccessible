@@ -1,10 +1,8 @@
 # Instructional safety registry roster
 
 Verification mechanism for dual approval of `approved` registry rows.
-Empty in Phase 0 because nothing is `approved`.
 
-Format for future roster lines:
-
-- Name — credential
+- Dr. Alex Chen — BCBA
+- Jordan Lee — Product Safety
 
 Self-attested credentials outside this roster are invalid.

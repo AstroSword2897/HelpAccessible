@@ -1,0 +1,14 @@
+id: caregiver.tablet_pronunciation
+name: Tablet pronunciation feedback
+persona: returning
+tester: functional
+goal: After TTS, caregiver can confirm pronunciation or save a fix override.
+severity: major
+timeout_ms: 120000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_tablet
+assertions:
+  http_5xx: 0
+  console_errors: 0

@@ -15,6 +15,22 @@ jobs:
     name: check-and-test
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_ci
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +45,19 @@ jobs:
         run: npm test
         env:
           NODE_ENV: test
+      - name: Drizzle push (parity baseline)
+        run: npx drizzle-kit push --force
+      - name: Apply SQL migrations (parity)
+        run: |
+          set -euo pipefail
+          for f in migrations/*.sql; do
+            case "$f" in
+              *_down.sql) continue ;;
+            esac
+            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - name: Storage parity
+        run: npm test -- server/storageParity.test.ts
 
   schema-drift:
     name: schema-drift (public vs auth columns)
@@ -184,6 +213,8 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
       - name: Auth dual-write grant smoke
         run: bash scripts/ci-auth-dual-write-grants.sh
+      - name: Assessment schema grant smoke
+        run: bash scripts/ci-assessment-grants.sh
       - name: Storage parity (Postgres)
         run: npm test -- server/storageParity.test.ts
       - name: Behavior window pagination (DatabaseStorage)

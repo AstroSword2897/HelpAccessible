@@ -12,6 +12,7 @@ import {
 import type { AssessmentDomainScores } from "@shared/schema";
 import { GalaxyMap, type GalaxyDomainView } from "@/components/learn-and-play/GalaxyMap";
 import { StarJarWidget } from "@/components/learn-and-play/StarJarWidget";
+import { useLapStarBalance } from "@/hooks/learn-and-play/useLapStarBalance";
 import "@/components/learn-and-play/learn-and-play.css";
 
 /** Map skill-assessment domains onto Learn & Play galaxy domains. */
@@ -112,7 +113,8 @@ export function PlayGalaxyView({
     () => buildGalaxyDomains({ childId, domainScores, profileComplexity }),
     [childId, domainScores, profileComplexity],
   );
-  const stars = readPlayStars(childId);
+  const localStars = readPlayStars(childId);
+  const stars = useLapStarBalance(childId, localStars);
   const isTablet = variant === "tablet";
   const source = domainScores ? "assessment" : "profile";
 

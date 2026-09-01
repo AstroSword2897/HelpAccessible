@@ -8,7 +8,7 @@ This repo uses a **test pyramid**: fast unit/property checks on every push, heav
                     └────────┬────────┘
                              │
                     ┌────────▼────────┐
-                    │  E2E (future)     │  ← Playwright / Cypress — not wired yet
+                    │  Synthetics E2E   │  ← Playwright catalog (`npm run test:synthetics`); MAPS adversarial subset nightly
                     └────────┬────────┘
                              │
                     ┌────────▼────────┐
@@ -41,12 +41,16 @@ This repo uses a **test pyramid**: fast unit/property checks on every push, heav
 
 ## Commands (CI tiers)
 
-### Tier 1 — **every PR** (~2s typical)
+### Tier 1 — **every PR** (Postgres service in CI)
 
 ```bash
 npm run check   # TypeScript
 npm test        # Unit, security, property, functional UI — excludes test/stress and test/system
 ```
+
+CI also runs `drizzle-kit push`, applies SQL migrations, and **`server/storageParity.test.ts`** against the job Postgres (`DATABASE_URL`). Locally, parity tests skip without `DATABASE_URL` unless `CI=true` (then they fail fast).
+
+Synthetics catalog: see [MAPS_SYNTHETIC_TESTING.md](./MAPS_SYNTHETIC_TESTING.md).
 
 ### Tier 1b — **system** (CI with Postgres; skip locally without `DATABASE_URL`)
 

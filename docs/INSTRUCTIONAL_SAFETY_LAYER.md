@@ -1,12 +1,12 @@
 # Instructional-safety layer
 
-**Status:** Proposed specification (not implemented).  
-**Date:** 2026-08-16  
+**Status:** Implemented (Phase 0+ shipped; registry **approved** Aug 2026).  
+**Date:** 2026-08-16 (updated 2026-09-01)  
 **Related:** [ADR 003](./adr/003-behavior-recommendations-derived.md) (recommendations are derived-only), [Behavioral learning](./BEHAVIORAL_LEARNING.md), [Adaptive UI notes](./ADAPTIVE_UI_NOTES.md) (inventory snapshot), [Data retention](./DATA_RETENTION.md).
 
-This document is the implementation spec for a shared permission gate in front of adaptive UI and behavioral recommendations. Engines remain; they emit **candidates**. `evaluate()` / `commit()` decide eligibility. Phase 0 is the first shippable slice (`feat/instructional-safety-p0`).
+This document is the implementation spec for a shared permission gate in front of adaptive UI and behavioral recommendations. Engines remain; they emit **candidates**. `evaluate()` / `commit()` decide eligibility.
 
-Paths named below that do not exist yet are **intended** locations.
+Historical Phase 0 notes below describe the first shippable slice; treat **current code** (`shared/instructional-safety/`, `npm run check:instructional-all`) as authoritative when they disagree.
 
 ---
 
@@ -154,7 +154,7 @@ Later phases add inputs to `evaluate`. They do not add a second apply path.
 
 Do not wait for the registry, ladder, or review-queue **UI**. Do ship the decision object, **append-only decision log**, both halt flags, containment, Break/Stop, docs, P0 metrics, and CI.
 
-**School/FERPA deployments are forbidden** until legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md) (named reviewer + date). That gate is Phase 0+, not “before Phase 4 pilots.” Therapist linked-access 403 remains an **unfixed** known gap ([`docs/LEARN_AND_PLAY_PR8_KNOWN_LIMITATIONS.md`](docs/LEARN_AND_PLAY_PR8_KNOWN_LIMITATIONS.md)); do not widen; do not treat Phase 0 as having closed it.
+School/FERPA deployments are forbidden until legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md) (named reviewer + date). Therapist read access is partially rolled out via `assertChildAccess` — not every child-scoped route allows therapists yet ([`docs/LEARN_AND_PLAY_PR8_KNOWN_LIMITATIONS.md`](docs/LEARN_AND_PLAY_PR8_KNOWN_LIMITATIONS.md)).
 
 ### 0.1 New package files
 
@@ -171,7 +171,7 @@ Create [`shared/instructional-safety/`](shared/instructional-safety/):
 | [`strategyIds.ts`](shared/instructional-safety/strategyIds.ts) | Nine IDs; Phase 1 may add `sensory_reduction` |
 | [`evidenceTiers.ts`](shared/instructional-safety/evidenceTiers.ts) | `strong \| moderate \| emerging \| insufficient \| deprecated` |
 | [`learnerSupportActions.ts`](shared/instructional-safety/learnerSupportActions.ts) | `break_requested`, `stop_requested`, plus stubs for simpler/different/repeat/more_time/help (events optional until Phase 2) |
-| [`strategyRegistry.ts`](shared/instructional-safety/strategyRegistry.ts) | Stub map; every row `reviewState: "draft"`; draft is `not_approved` except allowlisted action ids |
+| [`strategyRegistry.ts`](shared/instructional-safety/strategyRegistry.ts) | Registry map; rows **`approved`** with dual reviewers (Aug 2026); CI fails draft strategies referenced by auto-apply paths |
 | [`mlTargetLabels.ts`](shared/instructional-safety/mlTargetLabels.ts) | Banned + permitted lists |
 | [`bannedExplanation.ts`](shared/instructional-safety/bannedExplanation.ts) | Regex test helper |
 | [`instructionalDecisions.ts`](shared/instructional-safety/instructionalDecisions.ts) | Zod of the persisted decision; table `instructional_decisions` ships in **Phase 0** |

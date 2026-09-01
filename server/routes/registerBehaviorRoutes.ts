@@ -18,6 +18,7 @@ import {
 } from "../passwordResetEmail";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
+import { assertChildAccess } from "../security/childAccess";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
@@ -236,7 +237,11 @@ export function registerBehaviorRoutes(app: Express): void {
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      if (
+        !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))
+      ) {
+        return;
+      }
 
       const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
       const includeTrace = parsed?.success && parsed.data?.trace === "1";
@@ -262,7 +267,11 @@ export function registerBehaviorRoutes(app: Express): void {
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-      if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+      if (
+        !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))
+      ) {
+        return;
+      }
 
       const windowDays = parsed?.success ? (parsed.data?.windowDays ?? 28) : 28;
       const result = await assessLearnerJourney(storage, childId, { windowDays });

@@ -15,19 +15,36 @@ const DENIED_ACTIONS = [
   "therapist_invite",
 ] as const;
 
+export const SYNTHETIC_TESTERS = [
+  "functional",
+  "adversarial",
+  "ux",
+  "a11y",
+  "boundary",
+  "spec",
+  "security",
+  "regression",
+] as const;
+export type SyntheticTester = (typeof SYNTHETIC_TESTERS)[number];
+
 export const syntheticStepSchema = z.object({
   action: z.string().min(1).max(80),
   args: z.record(z.unknown()).optional(),
+  adversarial_hint: z.string().max(200).optional(),
 });
 
 export const syntheticScenarioSchema = z.object({
   id: z.string().min(3).max(80),
   name: z.string().min(1).max(120).optional(),
   persona: z.enum(SYNTHETIC_PERSONAS),
+  tester: z.enum(SYNTHETIC_TESTERS).default("functional"),
   goal: z.string().min(8).max(400),
   severity: z.enum(SYNTHETIC_SEVERITIES).default("critical"),
   timeout_ms: z.number().int().min(5_000).max(300_000).default(120_000),
   schedule: z.enum(SYNTHETIC_SCHEDULES).default("hourly"),
+  spec_refs: z.array(z.string().max(120)).optional(),
+  adversarial_hints: z.array(z.string().max(200)).optional(),
+  invariants: z.array(z.string().max(200)).optional(),
   steps: z.array(syntheticStepSchema).min(1).max(40),
   assertions: z.object({
     http_5xx: z.number().int().min(0).default(0),

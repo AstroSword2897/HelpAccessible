@@ -11,6 +11,9 @@ import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
 import * as playComm from "./db/playComm";
 import * as synthetics from "./db/synthetics";
+import * as therapistAudit from "./db/therapistAudit";
+import * as itemBankDb from "./db/itemBank";
+import * as lapStarsDb from "./db/lapStars";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -155,4 +158,8 @@ export class DatabaseStorage implements IStorage {
   processUnpublishedOutboxBatch = outbox.processUnpublishedOutboxBatch;
   countStuckOutboxEvents = outbox.countStuckOutboxEvents;
   countPendingOutboxEvents = outbox.countPendingOutboxEvents;
+  logTherapistAccess = therapistAudit.logTherapistAccess;
+  listItemBank = itemBankDb.listItemBank;
+  getLapStarBalance = lapStarsDb.getLapStarBalance;
+  recordLapStarDelta = lapStarsDb.recordLapStarDelta;
 }

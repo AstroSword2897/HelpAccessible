@@ -1,0 +1,22 @@
+id: caregiver.tablet_talk_adversarial
+name: Tablet talk adversarial flows
+persona: returning
+tester: adversarial
+goal: Double-submit and refresh mid-flow must not corrupt tablet talk state.
+severity: major
+timeout_ms: 120000
+schedule: nightly
+adversarial_hints:
+  - double-click speak before pronunciation review dismisses
+  - refresh after Fix panel opens then return
+spec_refs:
+  - docs/MAPS_SYNTHETIC_TESTING.md
+invariants:
+  - no duplicate session logs for same client event id
+steps:
+  - action: login
+  - action: open_tablet
+    adversarial_hint: rapid double navigation to talk tab
+assertions:
+  http_5xx: 0
+  console_errors: 0

@@ -187,7 +187,19 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     res.json({
       economy: STAR_ECONOMY,
       scoring: DEFAULT_SCORING_CONFIG,
-      storageBackend: STORAGE_BACKEND,
+      storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
+    });
+  });
+
+  app.get("/api/learn-and-play/stars", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const childId = await resolveOwnedChildId(req, res, req.query);
+    if (childId == null) return;
+    const balance = await storage.getLapStarBalance(childId);
+    res.json({
+      childId,
+      balance,
+      storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
     });
   });
 

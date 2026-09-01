@@ -5,7 +5,7 @@ Behavior tables (`behavior_events`, `care_plan_items`, `outcome_snapshots`, `int
 - Every read is child-scoped via `assertOwnsChild`.
 - No cross-child list route exists for ABC data.
 
-**No automated deletion is authorized until a named clinical reviewer and legal reviewer (person + date) are recorded in this file.**
+**No automated deletion is authorized until a named clinical reviewer and legal reviewer (person + date) are recorded in this file.** Use [`PHASE3_LEGAL_SIGNOFF_TEMPLATE.md`](PHASE3_LEGAL_SIGNOFF_TEMPLATE.md) for the sign-off workflow.
 
 Clinical review: _not recorded_.
 Legal review: _not recorded_.

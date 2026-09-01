@@ -487,5 +487,18 @@ export interface IStorage {
   countStuckOutboxEvents(maxAttempts: number): Promise<number>;
   /** Unpublished rows still eligible for retry (attempt_count < maxAttempts). */
   countPendingOutboxEvents(maxAttempts: number): Promise<number>;
+
+  logTherapistAccess(entry: {
+    therapistId: number;
+    childId: number;
+    route: string;
+    method: string;
+    requestId?: string;
+  }): Promise<void>;
+
+  listItemBank(domain?: string): Promise<import("@shared/assessmentSchema").ItemBankRow[]>;
+
+  getLapStarBalance(childId: number): Promise<number>;
+  recordLapStarDelta(input: { childId: number; delta: number; reason: string }): Promise<number>;
 }
 

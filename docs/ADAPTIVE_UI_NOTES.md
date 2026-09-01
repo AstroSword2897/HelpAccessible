@@ -58,7 +58,7 @@ Configuration **complexity → pace/choices** on `child_profiles` couples to ada
 | `evaluate.ts` | Permission check; always returns `applied: false` |
 | `commit.ts` | **Only** production writer of `instructional_decisions` with `applied: true` |
 | `gate.ts` | `resolveGatedAdaptiveView` — landscape/actions pass through before client |
-| Strategy registry | All strategies `draft` until dual reviewers |
+| Strategy registry | Approved rows with dual reviewers; CI blocks draft strategies on auto-apply paths |
 
 Adaptive engine **must** call `commit` after `evaluate`; crisis/SOS stay **outside** the gate.
 
@@ -115,7 +115,7 @@ Migrations: `007`, `033`, `043`–`046`. Backfill script: `npm run backfill:adap
 | Var | Effect |
 |-----|--------|
 | `DATABASE_URL` | Required for durable adaptive state in production |
-| (none dedicated) | Adaptive is always on; instructional pilot gated per child + registry draft state |
+| (none dedicated) | Adaptive is always on; instructional pilot gated per child + registry approval state |
 
 Learn & Play **Quiet Mode** merges with adaptive contract at maximum restrictiveness when `VITE_ENABLE_LEARN_AND_PLAY` is on — Quiet never emits `SENSORY_OVERLOAD_DETECTED`.
 
@@ -165,7 +165,7 @@ Key invariant test: after `SENSORY_OVERLOAD_DETECTED`, Talk remains in `visibleM
 
 - Should pattern detections (`STABILITY_SIGNAL_RECORDED`) auto-emit from the behavior pipeline, and who owns that wiring?
 - Is `adaptive_events` still needed long-term once stream consumers replace in-process handlers ([EVENTS.md](./EVENTS.md) Phase 6)?
-- When does instructional pilot exit draft registry for production landscapes beyond CALM_REGULATION / MINIMAL_OVERLOAD?
+- Instructional pilot and auto-landscape flags still gate which landscapes auto-apply beyond safety-critical allowlist entries.
 
 ---
 

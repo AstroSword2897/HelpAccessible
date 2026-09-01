@@ -20,6 +20,7 @@ import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 import { assertRedisPolicy } from "./security/redisPolicy";
+import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 
 export { log };
@@ -202,6 +203,7 @@ app.get("/ready", readinessHandler);
     assertTransportPolicy();
     assertStoragePolicy();
     assertRedisPolicy();
+    assertObjectStorePolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
   } catch (err) {
