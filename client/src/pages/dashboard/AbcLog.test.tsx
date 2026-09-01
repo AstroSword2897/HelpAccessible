@@ -56,6 +56,7 @@ const emptyRecs = {
     tabletEventCount: 0,
     patternCount: 0,
   },
+  clinicianReviewRequired: false,
 };
 
 describe("AbcLog", () => {
@@ -63,9 +64,9 @@ describe("AbcLog", () => {
     localStorage.setItem("auxel_onboarding_complete_v1", "1");
     localStorage.setItem("auxel_active_child_id", "1");
     server.use(
-      http.get("/api/behavior-events", () => HttpResponse.json([], { status: 200 })),
-      http.get("/api/behavior-events/patterns", () => HttpResponse.json(emptyPatterns, { status: 200 })),
-      http.get("/api/behavior/recommendations", () => HttpResponse.json(emptyRecs, { status: 200 })),
+      http.get("/api/behavior-events*", () => HttpResponse.json([], { status: 200 })),
+      http.get("/api/behavior-events/patterns*", () => HttpResponse.json(emptyPatterns, { status: 200 })),
+      http.get("/api/behavior/recommendations*", () => HttpResponse.json(emptyRecs, { status: 200 })),
     );
   });
 
