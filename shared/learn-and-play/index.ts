@@ -80,9 +80,22 @@ export type { IndexResult, IndexStatus, ScoringConfig } from "./scoring";
 export { LAP_ANALYTICS_EVENTS, isLapAnalyticsEvent } from "./analytics";
 export type { LapAnalyticsEvent } from "./analytics";
 
-export { defaultThemeFromInterests, LAP_THEME_IDS } from "./interestThemeMap";
-export type { LapThemeId } from "./interestThemeMap";
-
+export {
+  defaultThemeFromInterests,
+  LAP_THEME_IDS,
+} from "./interestThemeMap";
+export type { LapThemeId, LapThemeOverride } from "./themeRegistry";
+export {
+  coerceLapThemeId,
+  FALLBACK_THEME_ID,
+  IA_AFFINITY_INDEPENDENT_THRESHOLD,
+  isLapThemeId,
+  themeLabel,
+} from "./themeRegistry";
+export type { LapThemeResolutionSource } from "./themeRegistry";
+export { resolveLapTheme } from "./resolveLapTheme";
+export type { ResolveLapThemeInput, ResolvedLapTheme } from "./resolveLapTheme";
+export { collectIaIndependentLevels } from "./collectIaIndependentLevels";
 export { mockSnapshotsForChild } from "./fixtures/mockSnapshots";
 export { demoGameOnlyTrial, asComplexityLevel } from "./fixtures/demoTrials";
 

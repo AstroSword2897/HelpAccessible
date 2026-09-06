@@ -1,6 +1,6 @@
 import type { DomainId, SubdomainId } from "./taxonomy";
 import type { ComplexityLevel } from "./types";
-import type { LapThemeId } from "./interestThemeMap";
+import { coerceLapThemeId, type LapThemeId } from "./themeRegistry";
 
 export interface ActivityOption {
   id: string;
@@ -78,14 +78,6 @@ const THEME_PACKS: Record<LapThemeId, ThemePack> = {
       },
     ],
   },
-  default: {
-    prompt: "Pick the matching card",
-    options: [
-      { id: "a", label: "Star", audio: "Star", correct: true },
-      { id: "b", label: "Cloud", audio: "Cloud", correct: false },
-      { id: "c", label: "Chair", audio: "Chair", correct: false },
-    ],
-  },
 };
 
 /**
@@ -98,7 +90,7 @@ export function resolveActivityDefinition(input: {
   level: ComplexityLevel;
   themeId: LapThemeId | string;
 }): ActivityDefinition {
-  const themeKey = (input.themeId in THEME_PACKS ? input.themeId : "default") as LapThemeId;
+  const themeKey = coerceLapThemeId(input.themeId);
   const pack = THEME_PACKS[themeKey];
 
   return {

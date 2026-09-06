@@ -1,7 +1,11 @@
 import { baseStarsForHelp } from "./mapping";
 import { DOMAINS, SUBDOMAINS, type DomainId, type SubdomainId } from "./taxonomy";
 import type { ComplexityLevel, HelpLevel } from "./types";
-import type { LapThemeId } from "./interestThemeMap";
+import {
+  coerceLapThemeId,
+  themeLabel,
+  type LapThemeId,
+} from "./themeRegistry";
 
 export interface QuestMetadata {
   title: string;
@@ -15,16 +19,15 @@ export interface QuestMetadata {
   themeEmoji: string;
 }
 
-const THEME_PRESENTATION: Record<LapThemeId, { label: string; emoji: string }> = {
-  train_station: { label: "Train Station", emoji: "🚂" },
-  dino_dig: { label: "Dino Dig", emoji: "🦕" },
-  default: { label: "Adventure", emoji: "⭐" },
+/** Labels come from themeRegistry so every surface says the same words. */
+const THEME_EMOJI: Record<LapThemeId, string> = {
+  train_station: "🚂",
+  dino_dig: "🦕",
 };
 
 const THEME_OBJECTIVES: Record<LapThemeId, string> = {
   train_station: "Help the train load cargo!",
   dino_dig: "Help the dig team find the fossil!",
-  default: "Complete the challenge!",
 };
 
 /**
@@ -38,22 +41,19 @@ export function buildQuestMetadata(input: {
   helpLevel: HelpLevel;
   themeId: LapThemeId | string;
 }): QuestMetadata {
-  const themeKey = (input.themeId in THEME_PRESENTATION
-    ? input.themeId
-    : "default") as LapThemeId;
-  const theme = THEME_PRESENTATION[themeKey];
+  const themeKey = coerceLapThemeId(input.themeId);
   const ability = SUBDOMAINS[input.subdomainId].label;
   const domainLabel = DOMAINS[input.domainId].label;
 
   return {
-    title: `${theme.label} Challenge`,
+    title: `${themeLabel(themeKey)} Challenge`,
     objective: THEME_OBJECTIVES[themeKey],
     ability,
     difficulty: input.plannedLevel,
     reward: baseStarsForHelp(input.helpLevel),
     domainLabel,
-    themeLabel: theme.label,
-    themeEmoji: theme.emoji,
+    themeLabel: themeLabel(themeKey),
+    themeEmoji: THEME_EMOJI[themeKey],
   };
 }
 
