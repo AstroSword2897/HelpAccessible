@@ -18,6 +18,7 @@ interface QuestControllerProps {
   busy: boolean;
   error: string | null;
   lastGrowth: GrowthEvent | null;
+  childId?: number | null;
   onNeedHint: () => void;
   onTrialComplete: (result: {
     selectedOptionId: string;
@@ -40,6 +41,7 @@ export function QuestController({
   busy,
   error,
   lastGrowth,
+  childId,
   onNeedHint,
   onTrialComplete,
   onDismissReward,
@@ -62,6 +64,7 @@ export function QuestController({
       <TrialCanvas
         choices={activity.interaction.options}
         disabled={busy || !!lastGrowth}
+        childId={childId}
         onComplete={onTrialComplete}
       />
       <div className="mt-3 flex gap-2">
