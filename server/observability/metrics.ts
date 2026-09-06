@@ -66,6 +66,11 @@ let behaviorShadowRecommendationDiff: Counter | null = null;
 let behaviorCacheRedisUnavailable: Counter | null = null;
 let behaviorRetentionDomainBlocked: Counter | null = null;
 let crisisEvalTruncatedInput: Counter | null = null;
+let lapThemeResolutionTotal: Counter | null = null;
+let lapThemeResolutionFallbackTotal: Counter | null = null;
+let lapActivityInteractiveMs: Histogram | null = null;
+let lapFpsBelow30Total: Counter | null = null;
+let lapFpsSampleTotal: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -239,6 +244,22 @@ function ensureInstruments(): void {
   });
   crisisEvalTruncatedInput = m.createCounter("crisis.eval.truncated_input", {
     description: "Crisis evaluations whose recommendation input was truncated",
+  });
+  lapThemeResolutionTotal = m.createCounter("lap.theme_resolution_total", {
+    description: "LAP theme resolutions by source",
+  });
+  lapThemeResolutionFallbackTotal = m.createCounter("lap.theme_resolution_fallback_total", {
+    description: "LAP theme resolution fallbacks by reason",
+  });
+  lapActivityInteractiveMs = m.createHistogram("lap.activity_interactive_ms", {
+    description: "Time from ActivityPlay mount to first interactive control",
+    unit: "ms",
+  });
+  lapFpsBelow30Total = m.createCounter("lap.fps_below_30_total", {
+    description: "LAP RUM samples with steady fps below 30",
+  });
+  lapFpsSampleTotal = m.createCounter("lap.fps_sample_total", {
+    description: "LAP RUM fps samples",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -521,6 +542,32 @@ export function recordBehaviorRetentionDomainBlocked(domain: string, reason: str
 export function recordCrisisEvalTruncatedInput(): void {
   ensureInstruments();
   crisisEvalTruncatedInput!.add(1);
+}
+
+export function recordLapThemeResolution(source: string): void {
+  ensureInstruments();
+  lapThemeResolutionTotal!.add(1, { source: source.slice(0, 32) });
+}
+
+export function recordLapThemeResolutionFallback(reason: string): void {
+  ensureInstruments();
+  lapThemeResolutionFallbackTotal!.add(1, { reason: reason.slice(0, 32) });
+}
+
+export function recordLapActivityInteractiveMs(
+  ms: number,
+  trafficType?: string,
+): void {
+  ensureInstruments();
+  const attrs = trafficType ? { traffic_type: trafficType.slice(0, 32) } : {};
+  lapActivityInteractiveMs!.record(ms, attrs);
+}
+
+export function recordLapFpsSample(below30: boolean, trafficType?: string): void {
+  ensureInstruments();
+  const attrs = trafficType ? { traffic_type: trafficType.slice(0, 32) } : {};
+  lapFpsSampleTotal!.add(1, attrs);
+  if (below30) lapFpsBelow30Total!.add(1, attrs);
 }
 
 export function recordInstructionalDecisionMetrics(decision: {

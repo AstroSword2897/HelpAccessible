@@ -6,11 +6,14 @@ import {
   STAR_ECONOMY,
   SUBDOMAIN_IDS,
   asComplexityLevel,
+  collectIaIndependentLevels,
   computeDCS,
   computeGR,
   computeLPI,
   computeSDI,
   projectGameState,
+  resolveLapTheme,
+  themeLabel,
   type ComplexityLevel,
   type DomainId,
   type GameStateProjection,
@@ -23,6 +26,17 @@ import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
+import {
+  isIllustratedWorldForChild,
+  isLapCaregiverOverrideEnabled,
+  isLapThemeResolverEnabled,
+} from "../lapThemeFlags";
+import {
+  recordLapActivityInteractiveMs,
+  recordLapFpsSample,
+  recordLapThemeResolution,
+  recordLapThemeResolutionFallback,
+} from "../observability/metrics";
 import type { Request, Response } from "express";
 
 /**
@@ -50,7 +64,12 @@ const mismatchOverrides: MismatchOverrideAudit[] = [];
 
 const domainIdSchema = z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]]);
 const subdomainIdSchema = z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]]);
-const themeIdSchema = z.enum(["train_station", "dino_dig", "default"]);
+const themeIdSchema = z.enum(["train_station", "dino_dig"]);
+/** Legacy inbound trials may send "default"; coerce to train_station. */
+const inboundThemeIdSchema = z
+  .string()
+  .transform((v) => (v === "default" ? "train_station" : v))
+  .pipe(themeIdSchema);
 const complexitySchema = z.number().int().min(1).max(5);
 const childIdQuerySchema = z.object({
   childId: z.coerce.number().int().positive().optional(),
@@ -72,7 +91,7 @@ const trialSchema = z.object({
   errorCorrectionCount: z.number().int().min(0),
   didFade: z.boolean(),
   context: z.enum(["game", "in_person", "caregiver_report"]),
-  themeId: themeIdSchema,
+  themeId: inboundThemeIdSchema,
   routineSessionId: z.string().min(8).max(128).optional(),
   generalizationFlag: z.boolean().optional(),
   retentionFlag: z.boolean().optional(),
@@ -339,6 +358,137 @@ export function registerLearnAndPlayRoutes(app: Express): void {
         id: audit.id,
         storageBackend: STORAGE_BACKEND,
       });
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get("/api/learn-and-play/theme-resolution", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (!isLapThemeResolverEnabled()) {
+      return res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Theme resolver is not enabled" },
+      });
+    }
+    const childId = await resolveOwnedChildId(req, res, req.query);
+    if (childId == null) return;
+    try {
+      const pref = await storage.getLapThemePreference(childId);
+      const override = pref?.override ?? "auto";
+      const version = pref?.version ?? 0;
+      const iaIndependentLevels = collectIaIndependentLevels(trialsByChild.get(childId) ?? []);
+      const resolved = resolveLapTheme({
+        override,
+        kidPreference: null,
+        iaIndependentLevels,
+      });
+      recordLapThemeResolution(resolved.source);
+      res.json({
+        themeId: resolved.themeId,
+        source: resolved.source,
+        themeLabel: themeLabel(resolved.themeId),
+        override,
+        kidPreference: null,
+        version,
+        illustratedWorld: isIllustratedWorldForChild(childId),
+      });
+    } catch {
+      recordLapThemeResolutionFallback("error");
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.put("/api/learn-and-play/theme-preference", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (!isLapCaregiverOverrideEnabled()) {
+      return res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Caregiver theme override is not enabled" },
+      });
+    }
+    const bodySchema = z.object({
+      childId: z.number().int().positive(),
+      override: z.enum(["auto", "train_station", "dino_dig"]),
+      version: z.number().int().nonnegative(),
+    });
+    const parsed = bodySchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    }
+    try {
+      const childProfile = await storage.getChildProfile(parsed.data.childId);
+      if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+      if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
+
+      const result = await storage.putLapThemePreference({
+        childId: parsed.data.childId,
+        override: parsed.data.override,
+        expectedVersion: parsed.data.version,
+        actorUserId: req.sessionUser!.id,
+        actorRole: "caregiver",
+      });
+      if (!result.ok) {
+        return res.status(409).json({ error: "version_conflict", version: result.version });
+      }
+
+      const iaIndependentLevels = collectIaIndependentLevels(
+        trialsByChild.get(parsed.data.childId) ?? [],
+      );
+      const resolved = resolveLapTheme({
+        override: parsed.data.override,
+        kidPreference: null,
+        iaIndependentLevels,
+      });
+      res.json({
+        override: parsed.data.override,
+        kidPreference: null,
+        version: result.version,
+        changed: result.changed,
+        resolved: {
+          themeId: resolved.themeId,
+          source: resolved.source,
+          themeLabel: themeLabel(resolved.themeId),
+        },
+      });
+    } catch {
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  /**
+   * Observational RUM. childId is forbidden here — use childId % 100 only in
+   * lapThemeFlags.isIllustratedWorldForChild for rollout assignment, never telemetry.
+   */
+  app.post("/api/learn-and-play/rum", async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (req.body && typeof req.body === "object" && "childId" in req.body) {
+      return res.status(400).json({ message: "childId is not allowed in RUM payloads" });
+    }
+    const rumSchema = z.object({
+      rumSessionId: z.string().min(8).max(128),
+      themeId: z.enum(["train_station", "dino_dig"]),
+      visualVariant: z.enum(["illustrated", "css_fallback"]),
+      uaClass: z.enum(["ios_tablet", "android_tablet", "desktop", "other"]),
+      viewport: z.string().min(3).max(32),
+      dpr: z.number().positive().max(8),
+      trafficType: z.enum(["household", "synthetic"]),
+      interactiveStatus: z.enum(["ok", "timeout"]),
+      fpsStatus: z.enum(["ok", "abandoned", "unavailable"]),
+      interactiveMs: z.number().nonnegative().optional(),
+      fps: z.number().nonnegative().optional(),
+    });
+    const parsed = rumSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Invalid rum payload" });
+    }
+    try {
+      const trafficType = parsed.data.trafficType;
+      if (parsed.data.interactiveStatus === "ok" && parsed.data.interactiveMs != null) {
+        recordLapActivityInteractiveMs(parsed.data.interactiveMs, trafficType);
+      }
+      if (parsed.data.fpsStatus === "ok" && parsed.data.fps != null) {
+        recordLapFpsSample(parsed.data.fps < 30, trafficType);
+      }
+      res.json({ ok: true });
     } catch {
       res.status(500).json({ message: "Internal Server Error" });
     }
