@@ -1483,6 +1483,38 @@ export const lapStarLedger = pgTable(
 
 export type LapStarLedgerRow = typeof lapStarLedger.$inferSelect;
 
+export const lapThemePreference = pgTable("lap_theme_preference", {
+  childId: integer("child_id")
+    .primaryKey()
+    .references(() => childProfiles.id, { onDelete: "cascade" }),
+  override: text("override").$type<"auto" | "train_station" | "dino_dig">().notNull().default("auto"),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  updatedByUserId: integer("updated_by_user_id").references(() => users.id),
+});
+
+export type LapThemePreferenceRow = typeof lapThemePreference.$inferSelect;
+
+export const lapThemePrefAudit = pgTable(
+  "lap_theme_pref_audit",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    actorUserId: integer("actor_user_id").references(() => users.id),
+    actorRole: text("actor_role").$type<"caregiver">().notNull(),
+    previousOverride: text("previous_override"),
+    newOverride: text("new_override"),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    lapThemePrefAuditChildIdx: index("idx_lap_theme_pref_audit_child").on(t.childId, t.occurredAt),
+  }),
+);
+
+export type LapThemePrefAuditRow = typeof lapThemePrefAudit.$inferSelect;
+
 export const syntheticAccountStatusSchema = z.enum(["idle", "leased", "failed", "quarantine"]);
 export type SyntheticAccountStatus = z.infer<typeof syntheticAccountStatusSchema>;
 
