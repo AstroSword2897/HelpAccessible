@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { randomUUID } from "crypto";
 import { DatabaseStorage, MemoryStorage } from "./storage";
 import type { IStorage } from "./storage";
+import { FIXED_FORM_ITEM_COUNT } from "@shared/assessment/fixedForm";
 
 function uniqueLabel(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
@@ -260,8 +261,14 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
 
     const dbBank = await db.listItemBank();
     const memBank = await mem.listItemBank();
-    expect(memBank).toHaveLength(0);
-    expect(dbBank.length).toBeGreaterThanOrEqual(0);
+    // Memory mirrors the fixed-form catalog (ensureItemBank); DB may also include legacy 3PL seeds.
+    expect(memBank).toHaveLength(FIXED_FORM_ITEM_COUNT);
+    expect(dbBank.length).toBeGreaterThanOrEqual(FIXED_FORM_ITEM_COUNT);
+    const memCodes = new Set(memBank.map((r) => r.itemCode).filter(Boolean));
+    expect(memCodes.size).toBe(FIXED_FORM_ITEM_COUNT);
+    for (const code of memCodes) {
+      expect(dbBank.some((r) => r.itemCode === code)).toBe(true);
+    }
   });
 
   it("keeps lap theme preference override + version aligned", async () => {
