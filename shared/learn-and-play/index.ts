@@ -116,6 +116,24 @@ export { resolveActivityDefinition } from "./activityDefinition";
 export type { ActivityDefinition, ActivityOption } from "./activityDefinition";
 
 export {
+  assertSyntheticMailbox,
+  assertSyntheticRumSafe,
+  buildSyntheticRum,
+  chooseLikeKid,
+  createRng,
+  humanLatencyMs,
+  scriptForPersona,
+} from "./syntheticUsers";
+export type {
+  KidStyle,
+  KidTap,
+  PlaytimeSyntheticScript,
+  SyntheticRumPayload,
+  ThemeChoice,
+} from "./syntheticUsers";
+
+
+export {
   formatLevelLabel,
   buildRewardEvent,
   buildCapabilityUpdate,
