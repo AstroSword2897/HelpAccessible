@@ -96,6 +96,14 @@ export type { LapThemeResolutionSource } from "./themeRegistry";
 export { resolveLapTheme } from "./resolveLapTheme";
 export type { ResolveLapThemeInput, ResolvedLapTheme } from "./resolveLapTheme";
 export { collectIaIndependentLevels } from "./collectIaIndependentLevels";
+export {
+  allRequiredAssetPaths,
+  layerAssetPath,
+  themeBackgroundPath,
+  PRIORITY_SCENE_DOMAINS,
+} from "./assetRegistry";
+export { resolveSceneLayers, PRIORITY_DOMAINS, isPriorityDomain } from "./sceneRegistry";
+
 export { mockSnapshotsForChild } from "./fixtures/mockSnapshots";
 export { demoGameOnlyTrial, asComplexityLevel } from "./fixtures/demoTrials";
 
