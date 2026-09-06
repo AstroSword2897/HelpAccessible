@@ -1,0 +1,27 @@
+# Standing review on BLM / scoring walls (Playtime must not cross these).
+# Branch protection should require CODEOWNER approval on these paths.
+
+shared/behavior/engine/ @AstroSword2897
+shared/behavior/interventionRules.ts @AstroSword2897
+shared/behavior/interventionCatalog.ts @AstroSword2897
+server/journeyEngine.ts @AstroSword2897
+server/adaptiveEngine.ts @AstroSword2897
+server/crisisEngine.ts @AstroSword2897
+shared/learn-and-play/economy.ts @AstroSword2897
+shared/learn-and-play/scoringIsolation.test.ts @AstroSword2897
+
+# Playtime Week-1 gates: rollout, legal, and wall enforcement must not be
+# weakened without the eng lead. Editing a gate to make it pass is not a fix.
+scripts/ci-lap-kid-onboarding-gate.sh @AstroSword2897
+scripts/ci-lap-kid-onboarding-gate.test.sh @AstroSword2897
+scripts/ci-playtime-blm-untouched.sh @AstroSword2897
+scripts/ci-playtime-theme-consistency.sh @AstroSword2897
+scripts/playtime-preflight.sh @AstroSword2897
+scripts/playtime-rollout.sh @AstroSword2897
+scripts/playtime-asset-budget.sh @AstroSword2897
+server/lapThemeFlags.ts @AstroSword2897
+docs/PLAYTIME_KID_PREFERENCE_LEGAL_GATE.md @AstroSword2897
+docs/PLAYTIME_VISUAL_CEILING.md @AstroSword2897
+docs/PLAYTIME_DEVICE_CHECKLIST.md @AstroSword2897
+docs/runbooks/playtime-visual-rollback.md @AstroSword2897
+migrations/ @AstroSword2897

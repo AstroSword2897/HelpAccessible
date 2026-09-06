@@ -158,6 +158,37 @@ jobs:
         run: bash scripts/ci-retention-gate.sh
       - name: Retention gate regression test
         run: bash scripts/ci-retention-gate.test.sh
+      - name: Playtime kid onboarding legal gate
+        run: bash scripts/ci-lap-kid-onboarding-gate.sh
+      - name: Playtime kid gate regression test
+        run: bash scripts/ci-lap-kid-onboarding-gate.test.sh
+      - name: Playtime theme asset paths
+        run: bash scripts/ci-lap-theme-assets.sh
+      - name: Playtime asset weight budget
+        run: bash scripts/playtime-asset-budget.sh
+      - name: Playtime theme label/ID consistency
+        run: bash scripts/ci-playtime-theme-consistency.sh
+      - name: Playtime BLM walls untouched
+        run: bash scripts/ci-playtime-blm-untouched.sh
+        env:
+          PLAYTIME_BASE_REF: origin/${{ github.base_ref || 'main' }}
+      - name: Playtime a11y and sensory suites
+        run: |
+          npx vitest run \
+            client/src/components/learn-and-play/StorybookFrame.test.tsx \
+            client/src/components/learn-and-play/TrialCanvas.a11y.test.tsx \
+            client/src/components/learn-and-play/gameFeel/particles.test.ts \
+            client/src/lib/learn-and-play/playtimeRum.test.ts \
+            client/src/hooks/learn-and-play/useResolvedLapTheme.test.tsx \
+            client/src/pages/learn-and-play/ActivityPlay.test.tsx \
+            shared/learn-and-play/sceneRegistry.test.ts \
+            shared/learn-and-play/scoringIsolation.test.ts \
+            shared/learn-and-play/activityDefinition.test.ts \
+            shared/learn-and-play/syntheticUsers.test.ts \
+            server/routes/registerLearnAndPlayRoutes.theme.test.ts \
+            server/routes/registerLearnAndPlayRoutes.golden.test.ts \
+            server/routes/registerLearnAndPlayRoutes.syntheticUsers.test.ts \
+            client/src/pages/learn-and-play/ActivityPlay.syntheticUsers.test.tsx
 
   migration-validate:
     name: migration-validate + grant-smoke (auth dual-write)
