@@ -20,135 +20,61 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { AppLogoWordmark } from "@/components/AppLogo";
 import type { AssessmentDomainScores } from "@shared/schema";
+import {
+  ASSESSMENT_DOMAIN_KEYS,
+  itemCodeForAnswerKey,
+  questionsForDomain,
+  type AssessmentFixedDomainKey,
+} from "@shared/assessment/fixedForm";
+import {
+  computeRecommendedComplexity,
+  computeSupportLevel,
+  domainScoresFromAnswers,
+} from "@shared/assessment/deterministicScoring";
 
-const DOMAINS: Array<{
-  key: keyof AssessmentDomainScores;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  questions: string[];
-}> = [
-  {
-    key: "communication",
+const DOMAIN_META: Record<
+  AssessmentFixedDomainKey,
+  { title: string; description: string; icon: React.ReactNode }
+> = {
+  communication: {
     title: "Communication",
-    description: "How the child uses language, gestures, and other means to express needs and understand others.",
+    description:
+      "How the child uses language, gestures, and other means to express needs and understand others.",
     icon: <MessageSquare className="w-8 h-8" />,
-    questions: [
-      "Initiates requests for preferred items or activities (e.g., points, reaches, uses a word or device)?",
-      "Responds consistently when name is called (e.g., looks, orients, or vocalizes)?",
-      "Follows simple one-step directions (e.g., 'Come here', 'Give me the cup')?",
-      "Follows two-step or multi-step directions when given in order?",
-      "Uses single words, signs, or pictures to communicate wants and needs?",
-      "Uses two-word combinations or short phrases (e.g., 'more juice', 'want toy')?",
-      "Asks questions to get information (e.g., 'What's that?', 'Where going?')?",
-      "Uses or understands nonverbal communication (e.g., pointing, nodding, shaking head)?",
-      "Expresses emotions or discomfort using words, sounds, or gestures?",
-      "Requests help when stuck or when something is wrong?",
-      "Makes comments or shares information without being prompted (e.g., 'Big truck', 'Hot')?",
-      "Understands simple questions (e.g., 'Where is…?', 'What do you want?') and responds appropriately?",
-    ],
   },
-  {
-    key: "social",
+  social: {
     title: "Social",
     description: "Interaction with others, turn-taking, joint attention, and reading social cues.",
     icon: <Users className="w-8 h-8" />,
-    questions: [
-      "Shows joint attention (e.g., looks at what you point to, or shows you something)?",
-      "Makes or maintains eye contact during interactions when comfortable?",
-      "Takes turns in simple games, conversations, or back-and-forth exchanges?",
-      "Responds to others’ emotions (e.g., checks on someone who is upset, or matches affect)?",
-      "Initiates social interaction (e.g., waves, says hi, approaches a familiar person)?",
-      "Plays or works alongside peers with some awareness of them (parallel or simple cooperative play)?",
-      "Imitates actions or words from others in social contexts?",
-      "Understands or respects personal space in typical situations?",
-      "Responds to greetings or farewells (e.g., hi, bye) appropriately?",
-      "Shares or offers items to others when prompted or in structured situations?",
-      "Engages in a short back-and-forth exchange (e.g., 2–3 turns) with a partner?",
-      "Recognizes familiar people and shows different behavior with strangers vs. familiar adults?",
-    ],
   },
-  {
-    key: "adaptive",
+  adaptive: {
     title: "Adaptive / Self-help",
     description: "Daily living skills, routines, transitions, and self-regulation.",
     icon: <Heart className="w-8 h-8" />,
-    questions: [
-      "Follows familiar daily routines (e.g., wash hands, get dressed, brush teeth) with minimal prompting?",
-      "Tolerates transitions between activities (e.g., from play to table work) with preparation?",
-      "Waits for a short period when asked (e.g., 'Wait', 'One minute') without major distress?",
-      "Accepts 'no' or denied access to a preferred item without prolonged meltdown?",
-      "Uses the toilet or communicates need to use the toilet with consistency?",
-      "Feeds self with utensils or fingers with minimal mess or support?",
-      "Dresses or undresses with minimal help (e.g., pulls on shirt, takes off shoes)?",
-      "Seeks or accepts comfort from a caregiver when upset or hurt?",
-      "Uses simple self-regulation strategies when prompted (e.g., deep breath, break, squeeze ball)?",
-      "Shows awareness of common dangers (e.g., hot, street) and avoids when reminded?",
-      "Completes a short non-preferred task when asked (e.g., put one toy away)?",
-      "Handles small changes in routine (e.g., different seat, different order) with support?",
-    ],
   },
-  {
-    key: "play",
+  play: {
     title: "Play",
     description: "Exploration, functional and pretend play, and engagement with activities.",
     icon: <Gamepad2 className="w-8 h-8" />,
-    questions: [
-      "Explores new toys or materials (e.g., touches, mouths, or tries to use them)?",
-      "Uses toys in a functional way (e.g., rolls a car, stacks blocks, pushes a button)?",
-      "Engages in pretend or symbolic play (e.g., feeds a doll, talks on a toy phone)?",
-      "Sustains play with one activity for several minutes with or without support?",
-      "Plays alongside another person (parallel play) without leaving immediately?",
-      "Participates in simple turn-taking play (e.g., rolling a ball back and forth)?",
-      "Imitates a play action shown by an adult or peer?",
-      "Shows variety in play (e.g., more than one type of toy or activity in a session)?",
-      "Accepts or chooses new activities when offered (e.g., new game, new toy)?",
-      "Uses play to express ideas or reenact experiences (e.g., replaying a trip)?",
-      "Engages in cause-and-effect play (e.g., pop-up, switch toys) with interest?",
-      "Shows preference for certain toys or activities and returns to them across sessions?",
-    ],
   },
-  {
-    key: "physical",
+  physical: {
     title: "Physical & sensory-motor",
     description: "Motor skills, coordination, sensory responses, and physical regulation.",
     icon: <Activity className="w-8 h-8" />,
-    questions: [
-      "Uses hands for fine motor tasks (e.g., stacking, drawing, pointing) with coordination?",
-      "Tolerates or seeks movement (e.g., swinging, running, climbing) without excessive distress or seeking?",
-      "Responds to touch (e.g., hugs, textures) in a way that is manageable with support?",
-      "Tolerates typical sounds (e.g., vacuum, crowd) without prolonged meltdown or shutdown?",
-      "Shows awareness of body position and balance in everyday activities?",
-      "Can imitate gross motor actions (e.g., clap, stomp, jump) when modeled?",
-      "Uses utensils or tools (e.g., spoon, crayon) with emerging or consistent grasp?",
-      "Tolerates transitions that involve physical movement (e.g., leaving the house) with preparation?",
-      "Shows regulated response to bright lights or visual stimuli in typical environments?",
-      "Engages in physical play (e.g., ball, chase) with some reciprocity?",
-      "Seeks or avoids sensory input in ways that caregivers can predict and support?",
-      "Completes multi-step physical routines (e.g., wash hands, get coat) with minimal prompting?",
-    ],
   },
-  {
-    key: "advanced",
+  advanced: {
     title: "Advanced (executive function & readiness)",
-    description: "Attention, flexibility, planning, and skills that support learning and daily demands.",
+    description:
+      "Attention, flexibility, planning, and skills that support learning and daily demands.",
     icon: <Brain className="w-8 h-8" />,
-    questions: [
-      "Sustains attention to a preferred or non-preferred task for a few minutes with support?",
-      "Switches between activities when given a clear cue or transition warning?",
-      "Remembers and follows a short sequence (e.g., first X, then Y) when rehearsed?",
-      "Tolerates small changes in a familiar activity (e.g., different order, new step)?",
-      "Shows interest in letters, numbers, or early academic concepts when presented?",
-      "Uses or benefits from visual supports (e.g., schedule, first-then) when introduced?",
-      "Initiates or completes a simple plan (e.g., get a snack, put shoes on) with prompts?",
-      "Waits or delays gratification for a short time when prepared (e.g., timer, countdown)?",
-      "Organizes or puts items in a designated place when asked?",
-      "Shows awareness of cause and effect in daily situations (e.g., if I do X, Y happens)?",
-      "Engages in a non-preferred task for a set duration when reinforced?",
-      "Uses a communication device or AAC for at least one function (request, comment, refuse)?",
-    ],
   },
-];
+};
+
+const DOMAINS = ASSESSMENT_DOMAIN_KEYS.map((key) => ({
+  key,
+  ...DOMAIN_META[key],
+  questions: [...questionsForDomain(key)],
+}));
 
 /** Domains included in each beta-test run. Vocal abilities is excluded from beta tests. */
 const BETA_TEST_DOMAINS = DOMAINS;
@@ -173,22 +99,6 @@ const SUPPORT_TIERS: Record<number, { title: string; description: string }> = {
       "Significant support needed across communication, social, adaptive, and daily living areas. Best supported with highly structured, individualized approaches, AAC, and text-to-speech (TTS) for clarity and access.",
   },
 };
-
-function computeSupportLevel(scores: AssessmentDomainScores): number {
-  const keys = (["communication", "social", "adaptive", "play", "physical", "advanced"] as const).filter(
-    (k) => scores[k] != null
-  );
-  if (keys.length === 0) return 2;
-  const sum = keys.reduce((a, k) => a + (scores[k] ?? 0), 0);
-  const avg = sum / keys.length;
-  if (avg <= 1.5) return 3;
-  if (avg <= 2.5) return 2;
-  return 1;
-}
-
-function computeRecommendedComplexity(supportLevel: number): number {
-  return Math.max(1, Math.min(3, 4 - supportLevel)); // level 3 → complexity 1, level 1 → complexity 3
-}
 
 const FREE_RESPONSE_PROMPT = "Anything else you'd like to add about this area (observations, examples, or context for the assessor)?";
 
@@ -240,14 +150,11 @@ export default function SkillAssessment() {
   }, [step, domainIndex]);
 
   const allDomainScores = (): AssessmentDomainScores | null => {
-    const scores: Partial<AssessmentDomainScores> = {};
     for (const d of BETA_TEST_DOMAINS) {
       const qs = d.questions.map((_, i) => answers[`${d.key}-${i}`]);
       if (qs.some((v) => v == null)) return null;
-      const avg = qs.reduce((a, b) => a! + b!, 0)! / qs.length;
-      (scores as Record<string, number>)[d.key] = Math.round(avg) as 1 | 2 | 3;
     }
-    return scores as AssessmentDomainScores;
+    return domainScoresFromAnswers(answers);
   };
 
   const resetAssessment = () => {
@@ -280,11 +187,21 @@ export default function SkillAssessment() {
       });
       return;
     }
+    const itemResponses = Object.entries(answers)
+      .filter(([, v]) => typeof v === "number")
+      .map(([key, response]) => {
+        const [domain, idx] = key.split("-") as [AssessmentFixedDomainKey, string];
+        return {
+          itemCode: itemCodeForAnswerKey(domain, Number(idx)),
+          response: response as number,
+        };
+      });
     submitAssessment({
       childId: profile.id,
       domainScores: scores,
       supportLevel,
       recommendedComplexity,
+      itemResponses,
       ...(freeResponseData && { freeResponseData }),
     }).catch((e) => {
       toast({

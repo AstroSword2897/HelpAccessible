@@ -319,8 +319,17 @@ export interface IStorage {
   createPrompt(prompt: InsertPrompt): Promise<Prompt>;
 
   getLatestSkillAssessment(childId: number): Promise<SkillAssessment | undefined>;
-  createSkillAssessment(assessment: InsertSkillAssessment): Promise<SkillAssessment>;
+  createSkillAssessment(
+    assessment: InsertSkillAssessment & {
+      itemResponses?: Array<{ itemCode: string; response: number }>;
+    },
+  ): Promise<SkillAssessment>;
   updateLatestSkillAssessmentAiSummary(childId: number, aiSummary: string): Promise<SkillAssessment | undefined>;
+  listAssessmentResponses(skillAssessmentId: number): Promise<import("@shared/assessmentSchema").AssessmentResponseRow[]>;
+  insertShadowScore(
+    row: Omit<import("@shared/assessmentSchema").ShadowScoreRow, "id" | "createdAt">,
+  ): Promise<import("@shared/assessmentSchema").ShadowScoreRow>;
+  listShadowScores(skillAssessmentId: number): Promise<import("@shared/assessmentSchema").ShadowScoreRow[]>;
 
   listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
   replaceCarePlanItems(

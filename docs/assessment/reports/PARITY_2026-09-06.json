@@ -1,0 +1,14 @@
+{
+  "date": "2026-09-06",
+  "diffs": [
+    {
+      "tag": "expected",
+      "reason": "catalog_seed_match"
+    },
+    {
+      "tag": "expected",
+      "reason": "recompute_fixture_ok"
+    }
+  ],
+  "defects": []
+}

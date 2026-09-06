@@ -42,9 +42,13 @@ export type PromptLevel = z.infer<typeof promptLevelSchema>;
 
 export type Familiarity = "known" | "novel";
 
-export const itemBankStatusSchema = z.enum(["draft", "calibrated", "retired"]);
+export const itemBankStatusSchema = z.enum(["draft", "calibrated", "retired", "provisional"]);
 export type ItemBankStatus = z.infer<typeof itemBankStatusSchema>;
 
+/**
+ * Invariant A: shadow_scores must never appear on skill-assessment HTTP responses.
+ * Invariant B: assessment_responses has no child-identifying columns.
+ */
 export const itemBank = assessmentPgSchema.table(
   "item_bank",
   {
@@ -57,12 +61,21 @@ export const itemBank = assessmentPgSchema.table(
     guessingC: numeric("guessing_c", { precision: 5, scale: 4 }).notNull(),
     status: text("status").$type<ItemBankStatus>().notNull().default("draft"),
     calibrationRef: text("calibration_ref"),
+    itemCode: text("item_code"),
+    version: integer("version").notNull().default(1),
+    subdomain: text("subdomain"),
+    contentVersion: text("content_version"),
+    model: text("model").notNull().default("rasch_pcm"),
+    stepThresholds: numeric("step_thresholds", { precision: 6, scale: 4 }).array(),
+    activeFrom: timestamp("active_from", { withTimezone: true, mode: "date" }),
+    retiredAt: timestamp("retired_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
     itemBankDomainIdx: index("idx_item_bank_domain").on(t.domain),
     itemBankStatusIdx: index("idx_item_bank_status").on(t.status),
+    itemBankCodeVersionIdx: index("uq_item_bank_code_version").on(t.itemCode, t.version),
   }),
 );
 
@@ -102,8 +115,68 @@ export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).
   completedAt: true,
 });
 
+/** Optional item-level capture payload (Invariant B: itemCode + response only). */
+export const assessmentItemResponseInputSchema = z.object({
+  itemCode: z.string().min(3).max(40),
+  response: z.number().int().min(1).max(3),
+});
+
+export const submitSkillAssessmentInputSchema = insertSkillAssessmentSchema.extend({
+  itemResponses: z.array(assessmentItemResponseInputSchema).max(72).optional(),
+});
+
 export type SkillAssessment = typeof skillAssessments.$inferSelect;
 export type InsertSkillAssessment = z.infer<typeof insertSkillAssessmentSchema>;
+export type SubmitSkillAssessmentInput = z.infer<typeof submitSkillAssessmentInputSchema>;
+
+/**
+ * Invariant B: no child_id / PII — only skill_assessment_id + item refs + response.
+ */
+export const assessmentResponses = assessmentPgSchema.table(
+  "assessment_responses",
+  {
+    id: serial("id").primaryKey(),
+    skillAssessmentId: integer("skill_assessment_id").notNull(),
+    itemBankId: integer("item_bank_id").notNull(),
+    itemCode: text("item_code").notNull(),
+    itemVersion: integer("item_version").notNull(),
+    response: integer("response").notNull(),
+    respondedAt: timestamp("responded_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    assessmentResponsesSaIdx: index("idx_assessment_responses_sa").on(t.skillAssessmentId),
+  }),
+);
+
+export type AssessmentResponseRow = typeof assessmentResponses.$inferSelect;
+
+/**
+ * Invariant A: never returned on skill-assessment GET/POST routes.
+ */
+export const shadowScores = assessmentPgSchema.table(
+  "shadow_scores",
+  {
+    id: serial("id").primaryKey(),
+    skillAssessmentId: integer("skill_assessment_id").notNull(),
+    model: text("model").notNull(),
+    estimatorVersion: text("estimator_version").notNull(),
+    cutpointVersion: text("cutpoint_version").notNull(),
+    theta: numeric("theta", { precision: 12, scale: 6 }),
+    standardError: numeric("standard_error", { precision: 12, scale: 6 }),
+    itemsUsed: integer("items_used").notNull().default(0),
+    provisionalItemsUsed: integer("provisional_items_used").notNull().default(0),
+    estimatorStatus: text("estimator_status").notNull(),
+    shadowSupportLevel: integer("shadow_support_level"),
+    deterministicSupportLevel: integer("deterministic_support_level"),
+    deterministicRecomputedSupportLevel: integer("deterministic_recomputed_support_level"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    shadowScoresSaIdx: index("idx_shadow_scores_sa").on(t.skillAssessmentId),
+  }),
+);
+
+export type ShadowScoreRow = typeof shadowScores.$inferSelect;
 
 export const skillTargets = assessmentPgSchema.table(
   "skill_targets",

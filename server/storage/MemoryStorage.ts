@@ -651,8 +651,24 @@ export class MemoryStorage implements IStorage {
     return assessmentDomain.updateLatestSkillAssessmentAiSummary(this, childId, aiSummary);
   }
 
-  async createSkillAssessment(assessment: InsertSkillAssessment): Promise<SkillAssessment> {
+  async createSkillAssessment(
+    assessment: InsertSkillAssessment & {
+      itemResponses?: Array<{ itemCode: string; response: number }>;
+    },
+  ): Promise<SkillAssessment> {
     return assessmentDomain.createSkillAssessment(this, assessment);
+  }
+
+  async listAssessmentResponses(skillAssessmentId: number) {
+    return assessmentDomain.listAssessmentResponses(this, skillAssessmentId);
+  }
+
+  async insertShadowScore(row: Omit<import("@shared/assessmentSchema").ShadowScoreRow, "id" | "createdAt">) {
+    return assessmentDomain.insertShadowScore(this, row);
+  }
+
+  async listShadowScores(skillAssessmentId: number) {
+    return assessmentDomain.listShadowScores(this, skillAssessmentId);
   }
 
   async listCarePlanItems(childId: number): Promise<CarePlanItem[]> {
@@ -868,8 +884,8 @@ export class MemoryStorage implements IStorage {
     /* no-op in memory */
   }
 
-  async listItemBank(): Promise<import("@shared/assessmentSchema").ItemBankRow[]> {
-    return [];
+  async listItemBank(domain?: string): Promise<import("@shared/assessmentSchema").ItemBankRow[]> {
+    return assessmentDomain.listItemBankMemory(this, domain);
   }
 
   async getLapStarBalance(childId: number) {

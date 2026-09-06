@@ -71,6 +71,9 @@ let lapThemeResolutionFallbackTotal: Counter | null = null;
 let lapActivityInteractiveMs: Histogram | null = null;
 let lapFpsBelow30Total: Counter | null = null;
 let lapFpsSampleTotal: Counter | null = null;
+let assessmentShadowRuns: Counter | null = null;
+let assessmentShadowErrors: Counter | null = null;
+let assessmentShadowSupportDiff: Counter | null = null;
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -260,6 +263,15 @@ function ensureInstruments(): void {
   });
   lapFpsSampleTotal = m.createCounter("lap.fps_sample_total", {
     description: "LAP RUM fps samples",
+  });
+  assessmentShadowRuns = m.createCounter("assessment.shadow.runs", {
+    description: "Assessment Rasch shadow scoring attempts",
+  });
+  assessmentShadowErrors = m.createCounter("assessment.shadow.errors", {
+    description: "Assessment Rasch shadow scoring failures",
+  });
+  assessmentShadowSupportDiff = m.createCounter("assessment.shadow.support_diff_count", {
+    description: "Shadow vs deterministic support level mismatches",
   });
 
   m.createObservableGauge("outbox.stuck_count", {
@@ -524,6 +536,21 @@ export function recordBehaviorShadowPatternDiff(): void {
 export function recordBehaviorShadowRecommendationDiff(): void {
   ensureInstruments();
   behaviorShadowRecommendationDiff!.add(1);
+}
+
+export function recordAssessmentShadowRun(): void {
+  ensureInstruments();
+  assessmentShadowRuns!.add(1);
+}
+
+export function recordAssessmentShadowError(): void {
+  ensureInstruments();
+  assessmentShadowErrors!.add(1);
+}
+
+export function recordAssessmentShadowSupportDiff(): void {
+  ensureInstruments();
+  assessmentShadowSupportDiff!.add(1);
 }
 
 export function recordBehaviorCacheRedisUnavailable(): void {
