@@ -1,23 +1,30 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useParams } from "wouter";
 import {
   buildQuestMetadata,
-  defaultThemeFromInterests,
+  FALLBACK_THEME_ID,
   isDomainId,
   isSubdomainId,
   nextTargetLevel,
   resolveActivityDefinition,
   storageKeyForChild,
+  themeLabel,
   type GrowthEvent,
   type LapThemeId,
   type ComplexityLevel,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
-import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
+import { StorybookFrame } from "@/components/learn-and-play/StorybookFrame";
 import { QuestController } from "@/components/learn-and-play/QuestController";
 import { useHelpEnergy } from "@/hooks/learn-and-play/useHelpEnergy";
 import { completeActivityTrial } from "@/services/learn-and-play/completeActivityTrial";
 import { useActiveChild } from "@/hooks/use-active-child";
+import {
+  fallbackThemeResolution,
+  useResolvedLapTheme,
+  type ThemeResolutionPayload,
+} from "@/hooks/learn-and-play/useResolvedLapTheme";
+import { schedulePlaytimeRum } from "@/lib/learn-and-play/playtimeRum";
 import "@/components/learn-and-play/learn-and-play.css";
 
 function readStars(childId: number): number {
@@ -41,6 +48,17 @@ export default function ActivityPlay() {
   const [lastGrowth, setLastGrowth] = useState<GrowthEvent | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [confirmedFallback, setConfirmedFallback] = useState(false);
+  const [pinnedThemeId, setPinnedThemeId] = useState<LapThemeId | null>(null);
+  const [pinnedIllustrated, setPinnedIllustrated] = useState<boolean | null>(null);
+  const [loadingSince] = useState(() => Date.now());
+  const rumClockStart = useRef(
+    typeof performance !== "undefined" ? performance.now() : Date.now(),
+  );
+  const [slowLoading, setSlowLoading] = useState(false);
+  const rumStarted = useRef(false);
+
+  const themeQuery = useResolvedLapTheme(activeChildId);
 
   const domainId = params.domainId;
   const subdomainId = params.subdomainId;
@@ -63,6 +81,26 @@ export default function ActivityPlay() {
     setStars(readStars(activeChildId));
   }, [activeChildId, domainId, subdomainId, setLocation]);
 
+  useEffect(() => {
+    if (themeQuery.status !== "loading") return;
+    const t = window.setTimeout(() => setSlowLoading(true), 8000);
+    return () => window.clearTimeout(t);
+  }, [themeQuery.status, loadingSince]);
+
+  const resolution: ThemeResolutionPayload | null =
+    themeQuery.status === "ready" && themeQuery.data
+      ? themeQuery.data
+      : confirmedFallback
+        ? fallbackThemeResolution()
+        : null;
+
+  useEffect(() => {
+    if (resolution && pinnedThemeId == null) {
+      setPinnedThemeId(resolution.themeId);
+      setPinnedIllustrated(resolution.illustratedWorld);
+    }
+  }, [resolution, pinnedThemeId]);
+
   const snap = useMemo(() => {
     if (!subdomainId || !isSubdomainId(subdomainId)) return null;
     return {
@@ -72,12 +110,28 @@ export default function ActivityPlay() {
     };
   }, [subdomainId]);
 
-  const theme = useMemo((): LapThemeId => defaultThemeFromInterests([]), []);
-
+  const theme = pinnedThemeId;
+  const illustratedWorld = pinnedIllustrated === true;
   const planned = snap ? nextTargetLevel(snap.independentLevel, snap.supportedLevel) : null;
 
+  const attachPlayRoot = (node: HTMLDivElement | null) => {
+    if (!node || rumStarted.current || !theme) return;
+    rumStarted.current = true;
+    try {
+      schedulePlaytimeRum({
+        themeId: theme,
+        visualVariant: illustratedWorld ? "illustrated" : "css_fallback",
+        trafficType: "household",
+        root: node,
+        startedAt: rumClockStart.current,
+      });
+    } catch {
+      // RUM must never take down the activity.
+    }
+  };
+
   const quest = useMemo(() => {
-    if (!routeOk || !planned || !domainId || !subdomainId) return null;
+    if (!routeOk || !planned || !domainId || !subdomainId || !theme) return null;
     if (!isDomainId(domainId) || !isSubdomainId(subdomainId)) return null;
     return buildQuestMetadata({
       domainId,
@@ -89,7 +143,7 @@ export default function ActivityPlay() {
   }, [routeOk, planned, domainId, subdomainId, help.currentLevel, theme]);
 
   const activity = useMemo(() => {
-    if (!routeOk || !planned || !domainId || !subdomainId) return null;
+    if (!routeOk || !planned || !domainId || !subdomainId || !theme) return null;
     if (!isDomainId(domainId) || !isSubdomainId(subdomainId)) return null;
     return resolveActivityDefinition({
       domainId,
@@ -99,7 +153,54 @@ export default function ActivityPlay() {
     });
   }, [routeOk, planned, domainId, subdomainId, theme]);
 
-  if (!routeOk || !snap || !quest || !activity || !planned || !domainId || !subdomainId) {
+  if (!routeOk || !snap) {
+    return (
+      <PlayLayout>
+        <p className="text-sm text-slate-300">Loading quest…</p>
+      </PlayLayout>
+    );
+  }
+
+  if (themeQuery.status === "loading" && !confirmedFallback) {
+    return (
+      <PlayLayout>
+        <p className="text-sm text-slate-300">Loading play world…</p>
+        {slowLoading ? (
+          <p className="mt-2 text-sm text-slate-400">Still loading…</p>
+        ) : null}
+      </PlayLayout>
+    );
+  }
+
+  if ((themeQuery.status === "error" || themeQuery.status === "offline") && !confirmedFallback) {
+    return (
+      <PlayLayout>
+        <p className="text-sm text-slate-200" role="alert">
+          {themeQuery.status === "offline"
+            ? "You’re offline. Couldn’t load play world."
+            : "Couldn’t load play world."}
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button
+            type="button"
+            className="rounded bg-sky-600 px-3 py-2 text-sm text-white"
+            onClick={() => void themeQuery.refetch()}
+          >
+            Retry
+          </button>
+          <button
+            type="button"
+            className="rounded border border-slate-500 px-3 py-2 text-sm text-slate-200"
+            onClick={() => setConfirmedFallback(true)}
+          >
+            Continue with {themeLabel(FALLBACK_THEME_ID)} (may be wrong)
+          </button>
+        </div>
+      </PlayLayout>
+    );
+  }
+
+  if (!quest || !activity || !planned || !theme || !domainId || !subdomainId) {
     return (
       <PlayLayout>
         <p className="text-sm text-slate-300">Loading quest…</p>
@@ -109,6 +210,12 @@ export default function ActivityPlay() {
 
   return (
     <PlayLayout currentStars={stars} nextMilestone={150}>
+      <div ref={attachPlayRoot}>
+      {confirmedFallback ? (
+        <p className="mb-2 text-xs text-amber-200" role="status">
+          Using {themeLabel(FALLBACK_THEME_ID)} fallback — world may not match preferences.
+        </p>
+      ) : null}
       <button
         type="button"
         className="text-sm underline"
@@ -116,7 +223,11 @@ export default function ActivityPlay() {
       >
         ← Back to path
       </button>
-      <ThemeEngine theme={theme}>
+      <StorybookFrame
+        themeId={theme}
+        domainId={isDomainId(domainId) ? domainId : undefined}
+        illustratedWorld={illustratedWorld}
+      >
         <QuestController
           quest={quest}
           activity={activity}
@@ -124,6 +235,7 @@ export default function ActivityPlay() {
           busy={busy}
           error={error}
           lastGrowth={lastGrowth}
+          childId={activeChildId}
           onNeedHint={() => help.stepDown()}
           onDismissReward={() => {
             setLastGrowth(null);
@@ -159,7 +271,8 @@ export default function ActivityPlay() {
             }
           }}
         />
-      </ThemeEngine>
+      </StorybookFrame>
+      </div>
     </PlayLayout>
   );
 }

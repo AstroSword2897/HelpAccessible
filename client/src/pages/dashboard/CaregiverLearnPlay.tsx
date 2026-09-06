@@ -21,6 +21,8 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useFunctionalSupportPlan } from "@/hooks/learn-and-play/useFunctionalSupportPlan";
 import { useLatestFunctionalSupportEvents } from "@/hooks/learn-and-play/useLatestFunctionalSupportEvents";
 import { useRecordPartnerResponse } from "@/hooks/learn-and-play/useRecordPartnerResponse";
+import { useResolvedLapTheme } from "@/hooks/learn-and-play/useResolvedLapTheme";
+import { ThemePreferenceToggle } from "@/components/learn-and-play/ThemePreferenceToggle";
 
 export default function CaregiverLearnPlay() {
   const { activeChildId } = useActiveChild();
@@ -29,6 +31,17 @@ export default function CaregiverLearnPlay() {
   const supportPlan = useFunctionalSupportPlan(activeChildId);
   const latestEvents = useLatestFunctionalSupportEvents(activeChildId);
   const recordPartner = useRecordPartnerResponse(activeChildId);
+  const themeQuery = useResolvedLapTheme(activeChildId);
+
+  const interestHookLabel =
+    themeQuery.status === "ready" && themeQuery.data
+      ? themeQuery.data.override === "auto" &&
+        (themeQuery.data.source === "default" || themeQuery.data.source === "ia_affinity")
+        ? "Playtime will choose"
+        : themeQuery.data.themeLabel
+      : themeQuery.status === "loading"
+        ? "Loading theme…"
+        : "Playtime will choose";
 
   const snaps = useMemo(() => [] as Array<{ domainId: (typeof DOMAIN_IDS)[number]; independentLevel: ComplexityLevel; supportedLevel: ComplexityLevel }>, []);
 
@@ -66,12 +79,12 @@ export default function CaregiverLearnPlay() {
         target,
         title: `${DOMAINS[domainId].label} mission`,
         targetLabel: `${DOMAINS[domainId].label} (L${ind} → L${target})`,
-        steps: ["Warm up with a preferred interest", "Practice one short trial", "Celebrate independence"],
+        steps: ["Warm up with a familiar theme", "Practice one short trial", "Celebrate independence"],
         estimatedMinutes: 8,
-        interestHook: "trains / dinosaurs",
+        interestHook: interestHookLabel,
       };
     });
-  }, [snaps]);
+  }, [snaps, interestHookLabel]);
 
   const primaryMission = missions[0];
   const gr = computeGR(null, null);
@@ -102,6 +115,11 @@ export default function CaregiverLearnPlay() {
         <h1 className="text-2xl font-semibold">Learn &amp; Play</h1>
         <PreValidationDisclaimer />
         <AiConsentToggle childId={activeChildId} />
+        <ThemePreferenceToggle
+          childId={activeChildId}
+          resolution={themeQuery.data}
+          disabled={themeQuery.status === "loading"}
+        />
         <PartnerMirror
           latestEvent={latestEvents.data?.[0] ?? null}
           plans={supportPlan.establishedPlans}
@@ -169,7 +187,7 @@ export default function CaregiverLearnPlay() {
           dataUsed={[
             "What they can do by themselves (we use the weakest skill in this area so we don’t jump ahead)",
             `Suggested practice level: Level ${primaryMission?.target ?? "?"}`,
-            "Their interest theme",
+            `Interest theme: ${interestHookLabel}`,
           ]}
           pattern="Next small step"
           confidence={whyConfidence}
