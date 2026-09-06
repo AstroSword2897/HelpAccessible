@@ -12,7 +12,13 @@ BUDGET_BYTES="${PLAYTIME_ASSET_BUDGET_BYTES:-1258291}"
 FAILED=0
 
 file_size() {
-  stat -f '%z' "$1" 2>/dev/null || stat -c '%s' "$1"
+  # Prefer GNU -c first. On Linux, `stat -f` means --file-system and can succeed
+  # with a "File: ..." dump; under `set -u`, `[[ "$size" -gt ... ]]` then treats
+  # File as an unbound variable.
+  local out
+  out="$(stat -c '%s' "$1" 2>/dev/null)" && { printf '%s\n' "$out"; return; }
+  out="$(stat -f '%z' "$1" 2>/dev/null)" && { printf '%s\n' "$out"; return; }
+  return 1
 }
 
 sum_paths() {
