@@ -1,0 +1,62 @@
+/**
+ * Assessment psychometrics feature flags — all default OFF in production.
+ * Adaptive scoring additionally requires GATE_VERDICT.json = VERIFIED.
+ */
+import { readFileSync, existsSync } from "node:fs";
+import { resolve } from "node:path";
+
+function envOn(env: NodeJS.ProcessEnv, name: string): boolean {
+  const raw = env[name]?.trim().toLowerCase();
+  return raw === "1" || raw === "true" || raw === "yes";
+}
+
+export function isAssessmentItemCaptureEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envOn(env, "ASSESSMENT_ITEM_CAPTURE");
+}
+
+export function isAssessmentRaschShadowEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envOn(env, "ASSESSMENT_RASCH_SHADOW");
+}
+
+export function isAssessmentCatShadowEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envOn(env, "ASSESSMENT_CAT_SHADOW");
+}
+
+export function readAssessmentGateVerdict(
+  root = process.cwd(),
+): { status: "VERIFIED" | "NOT_VERIFIED" | "MISSING" } {
+  const path = resolve(root, "docs/assessment/GATE_VERDICT.json");
+  if (!existsSync(path)) return { status: "MISSING" };
+  try {
+    const raw = JSON.parse(readFileSync(path, "utf8")) as { status?: string };
+    if (raw.status === "VERIFIED") return { status: "VERIFIED" };
+    return { status: "NOT_VERIFIED" };
+  } catch {
+    return { status: "NOT_VERIFIED" };
+  }
+}
+
+/**
+ * Phase 5: production requires explicit on AND GATE_VERDICT = VERIFIED; else force OFF.
+ */
+export function isAssessmentAdaptiveScoringEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (!envOn(env, "ASSESSMENT_ADAPTIVE_SCORING")) return false;
+  const gate = readAssessmentGateVerdict();
+  if (gate.status !== "VERIFIED") {
+    console.warn(
+      "[assessment] ASSESSMENT_ADAPTIVE_SCORING ignored: GATE_VERDICT is not VERIFIED",
+      gate.status,
+    );
+    return false;
+  }
+  return true;
+}
+
+export function assessmentAdaptiveCohortUserIds(env: NodeJS.ProcessEnv = process.env): number[] {
+  const raw = env.ASSESSMENT_ADAPTIVE_COHORT_USER_IDS?.trim();
+  if (!raw) return [];
+  return raw
+    .split(",")
+    .map((s) => Number(s.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0);
+}

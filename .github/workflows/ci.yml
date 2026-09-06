@@ -189,6 +189,26 @@ jobs:
             server/routes/registerLearnAndPlayRoutes.golden.test.ts \
             server/routes/registerLearnAndPlayRoutes.syntheticUsers.test.ts \
             client/src/pages/learn-and-play/ActivityPlay.syntheticUsers.test.tsx
+      - name: Assessment BLM walls untouched
+        run: bash scripts/ci-assessment-blm-untouched.sh
+        env:
+          ASSESSMENT_BASE_REF: origin/${{ github.base_ref || 'main' }}
+      - name: Assessment psychometrics suites
+        run: |
+          npx vitest run \
+            shared/assessment/fixedForm.test.ts \
+            shared/assessment/deterministicScoring.test.ts \
+            shared/assessment/invariants.test.ts \
+            shared/assessment/psychometrics/pcm.test.ts \
+            shared/assessment/psychometrics/estimateRaschTheta.test.ts \
+            shared/assessment/psychometrics/shadowClassification.test.ts \
+            shared/assessment/psychometrics/cat/selectItem.test.ts \
+            shared/assessment/psychometrics/cat/stoppingRule.test.ts \
+            shared/assessment/psychometrics/cat/acceptance.test.ts \
+            server/assessment/flags.test.ts \
+            server/assessment/shadowScoring.test.ts \
+            server/storage/memory/assessment.test.ts \
+            server/routes/registerAssessmentRoutes.test.ts
 
   migration-validate:
     name: migration-validate + grant-smoke (auth dual-write)
@@ -240,6 +260,15 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
           echo "Re-applying 035 a second time"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
+      - name: Assessment 064 up → down → up
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
+      - name: Assessment parity script
+        run: npx tsx scripts/check-assessment-parity.ts
       - name: Auth dual-write grant smoke
         run: bash scripts/ci-auth-dual-write-grants.sh
       - name: Assessment schema grant smoke

@@ -1,110 +1,19 @@
-import { db } from "../../db";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import {
-  childProfiles,
-  emailDeliveries,
-  emailDeliveryEvents,
-  emailInboxMessages,
-  mailAttachments,
-  mailMessages,
-  mailProviderConnections,
-  mailSyncCursors,
-  mailboxes,
-  sessionLogs,
-  adaptiveAuditEvents,
-  adaptiveStateSnapshots,
-  voiceSystemEvents,
-  voiceUsageEvents,
-  prompts,
   skillAssessments,
-  carePlanItems,
-  interventionCompletions,
-  outcomeSnapshots,
-  tabletEvents,
-  behaviorEvents,
-  learnerProfiles,
-  skillTargets,
-  skillSessionLogs,
-  type LearnerProfileRow,
-  type InsertLearnerProfile,
-  type SkillTargetRow,
-  type SkillSessionLogRow,
-  users,
-  sessions,
-  passwordResetTokens,
-  passwordResetOtps,
-  type InsertChildProfile,
-  type InsertSessionLog,
-  type InsertAdaptiveAuditEventRow,
-  type InsertAdaptiveStateSnapshotRow,
-  type InsertVoiceSystemEvent,
-  type InsertVoiceUsageEvent,
-  type InsertEmailDelivery,
-  type InsertEmailDeliveryEvent,
-  type InsertEmailInboxMessage,
-  type InsertMailAttachment,
-  type InsertMailMessage,
-  type InsertMailProviderConnection,
-  type InsertMailSyncCursor,
-  type InsertMailbox,
-  type InsertPrompt,
+  assessmentResponses,
+  shadowScores,
+  itemBank,
   type InsertSkillAssessment,
-  type InsertUser,
-  type InsertSession,
-  type ChildProfile,
-  type SessionLog,
-  type AdaptiveAuditEventRow,
-  type AdaptiveStateSnapshotRow,
-  type VoiceSystemEvent,
-  type VoiceUsageEvent,
-  type EmailDelivery,
-  type EmailDeliveryEvent,
-  type EmailInboxMessage,
-  type MailAttachment,
-  type MailMessage,
-  type MailProviderConnection,
-  type MailSyncCursor,
-  type Mailbox,
-  type Prompt,
   type SkillAssessment,
-  type CarePlanItem,
-  type InsertCarePlanItem,
-  type InsertInterventionCompletion,
-  type InterventionCompletion,
-  type InsertOutcomeSnapshot,
-  type OutcomeSnapshot,
-  type TabletEvent,
-  type InsertTabletEvent,
-  type BehaviorEvent,
-  type InsertBehaviorEvent,
-  type InsertCrisisEvent,
-  type InsertCrisisSignalSnapshot,
-  type CrisisEvent,
-  type CrisisSignalSnapshot,
-  type CrisisTriggerType,
-  type CrisisSuppressionRule,
-  type TherapistInvite,
-  type TherapistChildLink,
-  type User,
-  type Session,
-  type UpdateChildProfileRequest,
-  type OutboxEvent,
-  type InsertOutboxEvent,
   type AssessmentDomainScores,
-  outboxEvents,
+  type AssessmentResponseRow,
+  type ShadowScoreRow,
+  type ItemBankRow,
 } from "@shared/schema";
-import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
-import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
-import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import * as phase4Db from "../../phase4StorageCore";
-import {
-  buildBehaviorCreatedOutbox,
-  buildCommunicationTapOutbox,
-  buildCrisisFiredOutbox,
-} from "../../events/outboxEnvelopes";
-import type { IStorage } from "../types";
-import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
-// Domain: assessment (DatabaseStorage)
+import { requireDatabase } from "../helpers";
+import { isAssessmentItemCaptureEnabled } from "../../assessment/flags";
+
 export async function getLatestSkillAssessment(childId: number): Promise<SkillAssessment | undefined> {
   const database = requireDatabase();
   const [latest] = await database
@@ -116,7 +25,10 @@ export async function getLatestSkillAssessment(childId: number): Promise<SkillAs
   return latest;
 }
 
-export async function updateLatestSkillAssessmentAiSummary(childId: number, aiSummary: string): Promise<SkillAssessment | undefined> {
+export async function updateLatestSkillAssessmentAiSummary(
+  childId: number,
+  aiSummary: string,
+): Promise<SkillAssessment | undefined> {
   const database = requireDatabase();
   const [latest] = await database
     .select({ id: skillAssessments.id })
@@ -136,15 +48,108 @@ export async function updateLatestSkillAssessmentAiSummary(childId: number, aiSu
   return updated;
 }
 
-export async function createSkillAssessment(assessment: InsertSkillAssessment): Promise<SkillAssessment> {
+export type CreateSkillAssessmentArgs = InsertSkillAssessment & {
+  itemResponses?: Array<{ itemCode: string; response: number }>;
+};
+
+export async function createSkillAssessment(
+  assessment: CreateSkillAssessmentArgs,
+): Promise<SkillAssessment> {
   const database = requireDatabase();
-  const [newAssessment] = await database
-    .insert(skillAssessments)
-    .values({
-      ...assessment,
-      domainScores: assessment.domainScores as AssessmentDomainScores,
-    })
-    .returning();
-  return newAssessment;
+  const { itemResponses, ...row } = assessment;
+
+  return database.transaction(async (tx) => {
+    const [newAssessment] = await tx
+      .insert(skillAssessments)
+      .values({
+        ...row,
+        domainScores: row.domainScores as AssessmentDomainScores,
+      })
+      .returning();
+
+    if (isAssessmentItemCaptureEnabled() && itemResponses && itemResponses.length > 0) {
+      for (const ir of itemResponses) {
+        const [bank] = await tx
+          .select()
+          .from(itemBank)
+          .where(
+            and(
+              eq(itemBank.itemCode, ir.itemCode),
+              eq(itemBank.version, 1),
+              sql`${itemBank.activeFrom} IS NOT NULL`,
+              isNull(itemBank.retiredAt),
+            ),
+          )
+          .limit(1);
+        // Prefer any active version (highest) if v1 filter too strict for seeds without active_from
+        let resolved: ItemBankRow | undefined = bank;
+        if (!resolved) {
+          const rows = await tx
+            .select()
+            .from(itemBank)
+            .where(eq(itemBank.itemCode, ir.itemCode))
+            .orderBy(desc(itemBank.version));
+          resolved = rows.find((r) => r.retiredAt == null && (r.activeFrom != null || r.model === "rasch_pcm"));
+        }
+        if (!resolved || resolved.retiredAt != null) {
+          throw new Error(`Undeployed or unknown item_code: ${ir.itemCode}`);
+        }
+        if (resolved.activeFrom == null && resolved.status === "draft") {
+          throw new Error(`Undeployed item_code: ${ir.itemCode}`);
+        }
+        await tx.insert(assessmentResponses).values({
+          skillAssessmentId: newAssessment!.id,
+          itemBankId: resolved.id,
+          itemCode: ir.itemCode,
+          itemVersion: resolved.version,
+          response: ir.response,
+        });
+      }
+    }
+
+    return newAssessment!;
+  });
 }
 
+export async function listAssessmentResponses(
+  skillAssessmentId: number,
+): Promise<AssessmentResponseRow[]> {
+  const database = requireDatabase();
+  return database
+    .select()
+    .from(assessmentResponses)
+    .where(eq(assessmentResponses.skillAssessmentId, skillAssessmentId));
+}
+
+export async function insertShadowScore(
+  row: Omit<ShadowScoreRow, "id" | "createdAt"> & { createdAt?: Date },
+): Promise<ShadowScoreRow> {
+  const database = requireDatabase();
+  const [inserted] = await database
+    .insert(shadowScores)
+    .values({
+      ...row,
+      theta: row.theta != null ? String(row.theta) : null,
+      standardError: row.standardError != null ? String(row.standardError) : null,
+    })
+    .returning();
+  return inserted!;
+}
+
+export async function listShadowScores(skillAssessmentId: number): Promise<ShadowScoreRow[]> {
+  const database = requireDatabase();
+  return database
+    .select()
+    .from(shadowScores)
+    .where(eq(shadowScores.skillAssessmentId, skillAssessmentId));
+}
+
+export async function resolveActiveItemBankByCode(itemCode: string): Promise<ItemBankRow | undefined> {
+  const database = requireDatabase();
+  const rows = await database
+    .select()
+    .from(itemBank)
+    .where(eq(itemBank.itemCode, itemCode))
+    .orderBy(desc(itemBank.version));
+  return rows.find((r) => r.retiredAt == null);
+}

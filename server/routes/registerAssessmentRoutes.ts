@@ -98,6 +98,9 @@ export function registerAssessmentRoutes(app: Express): void {
       return;
     }
     const latest = await storage.getLatestSkillAssessment(childId);
+    // Invariant A: skill-assessment GET must not leak shadow fields.
+    const { assertNoShadowLeakage } = await import("@shared/assessment/invariants");
+    assertNoShadowLeakage(latest);
     res.json(latest ?? null);
   });
 
@@ -109,7 +112,22 @@ export function registerAssessmentRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-      const assessment = await storage.createSkillAssessment({ ...input, childId });
+      const { itemResponses, domainScores: clientDomainScores, ...rest } = input;
+      const { authoritativeScoresFromSubmit } = await import(
+        "@shared/assessment/deterministicScoring"
+      );
+      const authoritative = authoritativeScoresFromSubmit({
+        domainScores: clientDomainScores as import("@shared/schema").AssessmentDomainScores,
+        itemResponses,
+      });
+      const assessment = await storage.createSkillAssessment({
+        ...rest,
+        childId,
+        domainScores: authoritative.domainScores,
+        supportLevel: authoritative.supportLevel,
+        recommendedComplexity: authoritative.recommendedComplexity,
+        itemResponses,
+      });
 
       try {
         await reconcileAdaptiveBaseline(storage, childId, "caregiver");
@@ -117,6 +135,108 @@ export function registerAssessmentRoutes(app: Express): void {
         console.error("[skill-assessment] adaptive reconcile failed (non-fatal)", e);
       }
 
+      // Invariant A: never return theta / shadow_* / cutpoint_version on this route.
+      const { isAssessmentRaschShadowEnabled, isAssessmentCatShadowEnabled } = await import(
+        "../assessment/flags"
+      );
+      if (isAssessmentRaschShadowEnabled() && itemResponses?.length) {
+        void (async () => {
+          try {
+            const { runShadowScoringAfterCommit } = await import("../assessment/shadowScoring");
+            const bank = await storage.listItemBank();
+            const responses = itemResponses.map((ir) => {
+              const row = bank.find((b) => b.itemCode === ir.itemCode && b.retiredAt == null);
+              const steps = (row?.stepThresholds ?? ["-0.5", "0.5"]).map(Number);
+              return {
+                itemCode: ir.itemCode,
+                response: ir.response,
+                difficultyB: Number(row?.difficultyB ?? 0),
+                stepThresholds: [steps[0] ?? -0.5, steps[1] ?? 0.5] as [number, number],
+                provisional: row?.status === "provisional",
+              };
+            });
+            const result = await runShadowScoringAfterCommit({
+              skillAssessmentId: assessment.id,
+              deterministicSupportLevel: assessment.supportLevel,
+              responses,
+            });
+            if (result.ok) {
+              await storage.insertShadowScore({
+                skillAssessmentId: result.payload.skillAssessmentId,
+                model: result.payload.model,
+                estimatorVersion: result.payload.estimatorVersion,
+                cutpointVersion: result.payload.cutpointVersion,
+                theta: result.payload.theta != null ? String(result.payload.theta) : null,
+                standardError:
+                  result.payload.standardError != null
+                    ? String(result.payload.standardError)
+                    : null,
+                itemsUsed: result.payload.itemsUsed,
+                provisionalItemsUsed: result.payload.provisionalItemsUsed,
+                estimatorStatus: result.payload.estimatorStatus,
+                shadowSupportLevel: result.payload.shadowSupportLevel,
+                deterministicSupportLevel: result.payload.deterministicSupportLevel,
+                deterministicRecomputedSupportLevel:
+                  result.payload.deterministicRecomputedSupportLevel,
+              });
+            }
+            if (isAssessmentCatShadowEnabled()) {
+              const { replayCatOnFixedForm } = await import(
+                "@shared/assessment/psychometrics/cat/replayCatOnFixedForm"
+              );
+              const catBank = responses.map((r) => ({
+                itemCode: r.itemCode,
+                domain: r.itemCode.split(".")[0] ?? "unknown",
+                difficultyB: r.difficultyB,
+                stepThresholds: r.stepThresholds,
+                provisional: r.provisional === true,
+              }));
+              const recorded = Object.fromEntries(
+                itemResponses.map((ir) => [ir.itemCode, ir.response]),
+              );
+              const catReplay = replayCatOnFixedForm(catBank, recorded);
+              const catResult = await runShadowScoringAfterCommit({
+                skillAssessmentId: assessment.id,
+                deterministicSupportLevel: assessment.supportLevel,
+                model: "rasch_pcm_cat",
+                responses: catReplay.administeredCodes.map((code) => {
+                  const base = responses.find((r) => r.itemCode === code)!;
+                  return {
+                    ...base,
+                    response: recorded[code]!,
+                  };
+                }),
+              });
+              if (catResult.ok) {
+                await storage.insertShadowScore({
+                  skillAssessmentId: catResult.payload.skillAssessmentId,
+                  model: catResult.payload.model,
+                  estimatorVersion: catResult.payload.estimatorVersion,
+                  cutpointVersion: catResult.payload.cutpointVersion,
+                  theta:
+                    catResult.payload.theta != null ? String(catResult.payload.theta) : null,
+                  standardError:
+                    catResult.payload.standardError != null
+                      ? String(catResult.payload.standardError)
+                      : null,
+                  itemsUsed: catResult.payload.itemsUsed,
+                  provisionalItemsUsed: catResult.payload.provisionalItemsUsed,
+                  estimatorStatus: `${catResult.payload.estimatorStatus}:${catReplay.status}`,
+                  shadowSupportLevel: catResult.payload.shadowSupportLevel,
+                  deterministicSupportLevel: catResult.payload.deterministicSupportLevel,
+                  deterministicRecomputedSupportLevel:
+                    catResult.payload.deterministicRecomputedSupportLevel,
+                });
+              }
+            }
+          } catch (e) {
+            console.error("[skill-assessment] shadow scoring failed (non-fatal)", e);
+          }
+        })();
+      }
+
+      const { assertNoShadowLeakage } = await import("@shared/assessment/invariants");
+      assertNoShadowLeakage(assessment);
       res.status(201).json(assessment);
     } catch (err) {
       if (err instanceof z.ZodError) {
@@ -138,7 +258,7 @@ export function registerAssessmentRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (
-        !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))
+        !(await assertChildAccess(req, res, storage, childProfile.userId, childId, "write"))
       ) {
         return;
       }
@@ -177,9 +297,13 @@ export function registerAssessmentRoutes(app: Express): void {
         suggestedDomainScores = parsed.suggestedDomainScores;
         suggestedSupportLevel = parsed.suggestedSupportLevel;
       } else {
-        const vals = Object.values(scaleAnswers).filter((v) => typeof v === "number");
-        const avg = vals.length ? vals.reduce((a, b) => a + b, 0) / vals.length : 2;
-        const tier = avg <= 1.5 ? 3 : avg <= 2.5 ? 2 : 1;
+        const { computeSupportLevelFromScaleAnswers } = await import(
+          "@shared/assessment/deterministicScoring"
+        );
+        const tier = computeSupportLevelFromScaleAnswers(scaleAnswers);
+        const avg =
+          Object.values(scaleAnswers).filter((v) => typeof v === "number").reduce((a, b) => a + b, 0) /
+            Math.max(1, Object.values(scaleAnswers).filter((v) => typeof v === "number").length) || 2;
         const freeText = Object.entries(freeResponses ?? {})
           .filter(([, v]) => v?.trim())
           .map(([k, v]) => `${k}: ${(v as string).slice(0, 80)}...`)
@@ -207,10 +331,18 @@ export function registerAssessmentRoutes(app: Express): void {
     }
   });
 
+  // Public catalog surface only — never expose IRT params (F-ASSESS-002).
   app.get("/api/assessment/item-bank", async (req, res) => {
     if (!requireAuth(req, res)) return;
     const domain = typeof req.query.domain === "string" ? req.query.domain : undefined;
     const rows = await storage.listItemBank(domain);
-    res.json(rows);
+    res.json(
+      rows.map((r) => ({
+        itemCode: r.itemCode,
+        domain: r.domain,
+        itemText: r.itemText,
+        status: r.status,
+      })),
+    );
   });
 }

@@ -107,6 +107,9 @@ export class DatabaseStorage implements IStorage {
   getLatestSkillAssessment = assessment.getLatestSkillAssessment;
   updateLatestSkillAssessmentAiSummary = assessment.updateLatestSkillAssessmentAiSummary;
   createSkillAssessment = assessment.createSkillAssessment;
+  listAssessmentResponses = assessment.listAssessmentResponses;
+  insertShadowScore = assessment.insertShadowScore;
+  listShadowScores = assessment.listShadowScores;
   listCarePlanItems = behavior.listCarePlanItems;
   replaceCarePlanItems = behavior.replaceCarePlanItems;
   appendCarePlanItems = behavior.appendCarePlanItems;

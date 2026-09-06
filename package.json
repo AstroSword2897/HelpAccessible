@@ -60,7 +60,14 @@
     "playtime:preflight": "bash scripts/playtime-preflight.sh",
     "playtime:smoke": "bash scripts/playtime-smoke.sh",
     "playtime:rollout": "bash scripts/playtime-rollout.sh",
-    "playtime:dod": "bash scripts/playtime-week1-dod.sh"
+    "playtime:dod": "bash scripts/playtime-week1-dod.sh",
+    "check:assessment-parity": "tsx scripts/check-assessment-parity.ts",
+    "check:assessment-blm": "bash scripts/ci-assessment-blm-untouched.sh",
+    "assessment:gate": "bash scripts/assessment-gate.sh",
+    "assessment:cat-sim": "tsx scripts/assessment-cat-simulation.ts",
+    "assessment:shadow-report": "tsx scripts/assessment-shadow-report.ts",
+    "assessment:validation-report": "tsx scripts/assessment-validation-report.ts",
+    "assessment:parity-streak": "bash scripts/assessment-parity-streak.sh"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1054.0",

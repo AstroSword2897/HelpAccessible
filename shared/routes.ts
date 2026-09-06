@@ -5,6 +5,7 @@ import {
   insertPromptSchema,
   insertCarePlanItemSchema,
   insertSkillAssessmentSchema,
+  submitSkillAssessmentInputSchema,
   insertTabletEventSchema,
   insertBehaviorEventSchema,
   childProfiles,
@@ -527,7 +528,7 @@ export const api = {
     submit: {
       method: 'POST' as const,
       path: '/api/skill-assessment' as const,
-      input: insertSkillAssessmentSchema,
+      input: submitSkillAssessmentInputSchema,
       responses: {
         201: z.custom<typeof skillAssessments.$inferSelect>(),
         400: errorSchemas.validation,

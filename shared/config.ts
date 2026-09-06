@@ -4,6 +4,7 @@
  */
 
 import type { AssessmentDomainScores } from "./schema";
+import { computeRecommendedComplexity } from "./assessment/deterministicScoring";
 
 export const THEMES = ["playful", "calm"] as const;
 export type Theme = (typeof THEMES)[number];
@@ -96,8 +97,7 @@ export function normalizeConfigFormState(partial: Partial<ConfigFormState> | nul
 }
 
 export function computeRecommendedComplexityFromSupportLevel(supportLevel: number): number {
-  const level = clampComplexity(supportLevel);
-  return Math.max(1, Math.min(3, 4 - level));
+  return computeRecommendedComplexity(clampComplexity(supportLevel));
 }
 
 export function isValidDomainScores(scores: unknown): scores is AssessmentDomainScores {
