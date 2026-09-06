@@ -623,7 +623,6 @@
   opacity: 0.45;
 }
 
-.play-comm-aac-shadow__title,
 .play-comm-help-me-say-more__title {
   margin: 0 0 0.35rem;
   font-size: 0.85rem;
@@ -631,17 +630,87 @@
   color: var(--accent-communicate);
 }
 
+.play-comm-aac-shadow {
+  padding: 0.35rem 0.15rem 0.15rem;
+}
+
 .play-comm-aac-shadow__list,
 .play-comm-help-me-say-more__list {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.55rem;
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.play-comm-aac-shadow__btn,
+/* Diegetic quick-words — Quiet Palette picture-book chips (≥64px, never color-only). */
+.play-comm-aac-shadow__btn {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.2rem;
+  min-height: var(--touch-min);
+  min-width: var(--touch-min);
+  padding: 0.45rem 0.75rem;
+  border-radius: 1rem;
+  border: 1px solid color-mix(in srgb, var(--border-subtle) 70%, var(--accent-communicate) 30%);
+  background:
+    radial-gradient(120% 90% at 30% 15%, #fffef9 0%, transparent 55%),
+    linear-gradient(180deg, #fffdf8 0%, var(--surface-card) 100%);
+  color: var(--text-primary);
+  font-weight: 700;
+  box-shadow:
+    0 1px 0 color-mix(in srgb, #ffffff 80%, transparent),
+    0 6px 14px color-mix(in srgb, #2e2a26 10%, transparent);
+  transition:
+    transform var(--motion-duration) ease-out,
+    box-shadow var(--motion-duration) ease-out;
+}
+
+.play-comm-aac-shadow__btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, #ffffff 80%, transparent),
+    0 10px 18px color-mix(in srgb, #2e2a26 14%, transparent);
+}
+
+.play-comm-aac-shadow__btn:active:not(:disabled) {
+  transform: translateY(1px) scale(0.98);
+  box-shadow:
+    0 1px 0 color-mix(in srgb, #ffffff 60%, transparent),
+    0 3px 8px color-mix(in srgb, #2e2a26 12%, transparent);
+}
+
+.play-comm-aac-shadow__btn:focus-visible {
+  outline: 2px solid var(--accent-communicate);
+  outline-offset: 3px;
+}
+
+.play-comm-aac-shadow__btn:disabled {
+  opacity: 0.45;
+}
+
+.play-comm-aac-shadow__glyph {
+  display: grid;
+  place-items: center;
+  width: 1.65rem;
+  height: 1.65rem;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent-communicate) 16%, #fffef9);
+  color: var(--accent-communicate);
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.play-comm-aac-shadow__label {
+  font-size: 0.95rem;
+  letter-spacing: 0.01em;
+  line-height: 1.1;
+}
+
 .play-comm-help-me-say-more__chip {
   min-height: var(--touch-min);
   min-width: var(--touch-min);

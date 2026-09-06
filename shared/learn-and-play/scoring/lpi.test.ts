@@ -23,7 +23,7 @@ describe("computeLPI", () => {
           errorCorrectionCount: 0,
           didFade: true,
           context: "game",
-          themeId: "default",
+          themeId: "train_station",
         },
       ]),
     ).toMatchObject({ status: "insufficient_data" });
@@ -46,7 +46,7 @@ describe("computeLPI", () => {
       errorCorrectionCount: 0,
       didFade: true,
       context: "game",
-      themeId: "default",
+      themeId: "train_station",
     };
     const result = computeLPI([trial]);
     expect(result.status).toBe("ok");

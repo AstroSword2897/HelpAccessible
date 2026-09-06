@@ -263,4 +263,47 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect(memBank).toHaveLength(0);
     expect(dbBank.length).toBeGreaterThanOrEqual(0);
   });
+
+  it("keeps lap theme preference override + version aligned", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-theme");
+    const [{ user: dbUser, child: dbChild }, { user: memUser, child: memChild }] =
+      await Promise.all([
+        seedUserChild(db, `${label}-db`),
+        seedUserChild(mem, `${label}-mem`),
+      ]);
+
+    expect(await db.getLapThemePreference(dbChild.id)).toBeNull();
+    expect(await mem.getLapThemePreference(memChild.id)).toBeNull();
+
+    const dbPut = await db.putLapThemePreference({
+      childId: dbChild.id,
+      override: "dino_dig",
+      expectedVersion: 0,
+      actorUserId: dbUser.id,
+      actorRole: "caregiver",
+    });
+    const memPut = await mem.putLapThemePreference({
+      childId: memChild.id,
+      override: "dino_dig",
+      expectedVersion: 0,
+      actorUserId: memUser.id,
+      actorRole: "caregiver",
+    });
+    expect(dbPut).toEqual(memPut);
+    expect(dbPut).toEqual({ ok: true, version: 1, changed: true });
+
+    expect(await db.getLapThemePreference(dbChild.id)).toEqual({
+      override: "dino_dig",
+      version: 1,
+    });
+    expect(await mem.getLapThemePreference(memChild.id)).toEqual({
+      override: "dino_dig",
+      version: 1,
+    });
+    expect(await db.countLapThemePrefAudit(dbChild.id)).toBe(
+      await mem.countLapThemePrefAudit(memChild.id),
+    );
+  });
 });

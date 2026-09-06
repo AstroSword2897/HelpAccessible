@@ -178,7 +178,7 @@ function sampleTrial(trialId: string): TrialResult {
     errorCorrectionCount: 0,
     didFade: false,
     context: "game",
-    themeId: "default",
+    themeId: "train_station",
   };
 }
 

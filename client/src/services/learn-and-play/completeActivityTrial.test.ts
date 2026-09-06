@@ -49,7 +49,7 @@ describe("trialPipeline / completeActivityTrial lifecycle", () => {
       independentLevel: 2,
       helpLevel: "INDEPENDENT",
       promptStepCount: 0,
-      themeId: "default",
+      themeId: "train_station",
       choice: {
         selectedOptionId: "a",
         correct: true,
@@ -77,7 +77,7 @@ describe("trialPipeline / completeActivityTrial lifecycle", () => {
       independentLevel: 2,
       helpLevel: "INDEPENDENT",
       promptStepCount: 0,
-      themeId: "default",
+      themeId: "train_station",
       choice: {
         selectedOptionId: "b",
         correct: false,
@@ -102,7 +102,7 @@ describe("trialPipeline / completeActivityTrial lifecycle", () => {
       independentLevel: 1,
       helpLevel: "INDEPENDENT",
       promptStepCount: 0,
-      themeId: "default",
+      themeId: "train_station",
       choice: { selectedOptionId: "a", correct: true, firstResponseLatencyMs: 50 },
     });
 
@@ -125,7 +125,7 @@ describe("trialPipeline / completeActivityTrial lifecycle", () => {
         errorCorrectionCount: 0,
         didFade: false,
         context: "game",
-        themeId: "default",
+        themeId: "train_station",
       },
       previousHighWater: 1,
       nextIndependent: 2,

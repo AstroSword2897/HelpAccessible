@@ -1,13 +1,21 @@
-export type LapThemeId = "train_station" | "dino_dig" | "default";
+import { resolveLapTheme } from "./resolveLapTheme";
+import type { LapThemeId, LapThemeOverride } from "./themeRegistry";
 
-export const LAP_THEME_IDS: LapThemeId[] = ["train_station", "dino_dig", "default"];
+export type { LapThemeId, LapThemeOverride } from "./themeRegistry";
+export { LAP_THEME_IDS } from "./themeRegistry";
 
-/** Auto-default theme from Interests & Affinities independence. */
+/**
+ * @deprecated Prefer resolveLapTheme. Thin wrapper for callers that still pass IA levels.
+ * caregiverOverride: theme forces that theme; omit or pass undefined for auto fallthrough.
+ */
 export function defaultThemeFromInterests(
   iaIndependentLevels: number[],
   caregiverOverride?: LapThemeId,
 ): LapThemeId {
-  if (caregiverOverride) return caregiverOverride;
-  if (iaIndependentLevels.some((level) => level >= 2)) return "dino_dig";
-  return "train_station";
+  const override: LapThemeOverride = caregiverOverride ?? "auto";
+  return resolveLapTheme({
+    override,
+    kidPreference: null,
+    iaIndependentLevels,
+  }).themeId;
 }

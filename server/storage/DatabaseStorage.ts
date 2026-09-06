@@ -14,6 +14,7 @@ import * as synthetics from "./db/synthetics";
 import * as therapistAudit from "./db/therapistAudit";
 import * as itemBankDb from "./db/itemBank";
 import * as lapStarsDb from "./db/lapStars";
+import * as lapThemePreferenceDb from "./db/lapThemePreference";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -162,4 +163,7 @@ export class DatabaseStorage implements IStorage {
   listItemBank = itemBankDb.listItemBank;
   getLapStarBalance = lapStarsDb.getLapStarBalance;
   recordLapStarDelta = lapStarsDb.recordLapStarDelta;
+  getLapThemePreference = lapThemePreferenceDb.getLapThemePreference;
+  putLapThemePreference = lapThemePreferenceDb.putLapThemePreference;
+  countLapThemePrefAudit = lapThemePreferenceDb.countLapThemePrefAudit;
 }

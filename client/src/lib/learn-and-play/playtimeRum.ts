@@ -1,0 +1,240 @@
+/**
+ * Playtime household-beta RUM. Observational only; never blocks the trial.
+ *
+ * One combined POST per sampled mount. No persistent child identity — a
+ * per-mount rumSessionId is the only correlation key. childId may be used
+ * server-side for illustrated-world cohort assignment (childId % 100) but
+ * must never appear in this payload.
+ */
+
+export type UaClass = "ios_tablet" | "android_tablet" | "desktop" | "other";
+export type VisualVariant = "illustrated" | "css_fallback";
+export type TrafficType = "household" | "synthetic";
+export type InteractiveStatus = "ok" | "timeout";
+export type FpsStatus = "ok" | "abandoned" | "unavailable";
+
+export type PlaytimeRumPayload = {
+  rumSessionId: string;
+  themeId: "train_station" | "dino_dig";
+  visualVariant: VisualVariant;
+  uaClass: UaClass;
+  viewport: string;
+  dpr: number;
+  trafficType: TrafficType;
+  interactiveStatus: InteractiveStatus;
+  fpsStatus: FpsStatus;
+  interactiveMs?: number;
+  fps?: number;
+};
+
+export const DEFAULT_RUM_SAMPLE_RATE = 0.25;
+const INTERACTIVE_TIMEOUT_MS = 8000;
+
+export function rumSampleRate(): number {
+  const raw = (import.meta as { env?: Record<string, string | undefined> }).env
+    ?.VITE_LAP_RUM_SAMPLE_RATE;
+  if (raw == null || raw === "") return DEFAULT_RUM_SAMPLE_RATE;
+  const n = Number.parseFloat(raw);
+  if (!Number.isFinite(n)) return DEFAULT_RUM_SAMPLE_RATE;
+  return Math.max(0, Math.min(1, n));
+}
+
+export function shouldSampleRum(rate = rumSampleRate(), roll = Math.random()): boolean {
+  if (rate <= 0) return false;
+  if (rate >= 1) return true;
+  return roll < rate;
+}
+
+export function classifyUa(ua = typeof navigator !== "undefined" ? navigator.userAgent : ""): UaClass {
+  const u = ua.toLowerCase();
+  if (/ipad/.test(u)) return "ios_tablet";
+  if (/macintosh/.test(u) && typeof document !== "undefined" && "ontouchend" in document) {
+    return "ios_tablet";
+  }
+  if (/android/.test(u) && (/tablet/.test(u) || /sm-t\d/.test(u))) return "android_tablet";
+  if (/android/.test(u) && !/mobile/.test(u)) return "android_tablet";
+  if (/iphone|ipod/.test(u)) return "other";
+  if (/android/.test(u) && /mobile/.test(u)) return "other";
+  if (/mozilla|chrome|safari|firefox/.test(u)) return "desktop";
+  return "other";
+}
+
+export function captureViewport(): string {
+  if (typeof window === "undefined") return "0x0";
+  return `${window.innerWidth}x${window.innerHeight}`;
+}
+
+export function captureDpr(): number {
+  if (typeof window === "undefined") return 1;
+  const n = window.devicePixelRatio;
+  return Number.isFinite(n) && n > 0 ? n : 1;
+}
+
+export function newRumSessionId(): string {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return `rum-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+}
+
+export async function postPlaytimeRum(payload: PlaytimeRumPayload): Promise<void> {
+  try {
+    await fetch("/api/learn-and-play/rum", {
+      method: "POST",
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+  } catch {
+    // Fire-and-forget: telemetry must never surface an error to a child.
+  }
+}
+
+export type InteractiveMeasurement =
+  | { status: "ok"; ms: number }
+  | { status: "timeout" };
+
+function findFirstInteractive(root: ParentNode): Element | null {
+  return root.querySelector(
+    "[data-playtime-first-interactive], button.lap-trial-choice, [data-layer='interactive'] button",
+  );
+}
+
+/**
+ * Mount -> first interactive control. Uses performance.now() against startedAt
+ * (also performance.now()). Timeout is an explicit status, never a fake latency.
+ */
+export function measureInteractiveMs(
+  root: ParentNode,
+  startedAt: number,
+  timeoutMs = INTERACTIVE_TIMEOUT_MS,
+): Promise<InteractiveMeasurement> {
+  return new Promise((resolve) => {
+    const now = () =>
+      typeof performance !== "undefined" && typeof performance.now === "function"
+        ? performance.now()
+        : Date.now();
+
+    if (findFirstInteractive(root)) {
+      resolve({ status: "ok", ms: Math.max(0, now() - startedAt) });
+      return;
+    }
+
+    let timer: number | undefined;
+    const obs = new MutationObserver(() => {
+      if (!findFirstInteractive(root)) return;
+      obs.disconnect();
+      if (timer !== undefined) window.clearTimeout(timer);
+      resolve({ status: "ok", ms: Math.max(0, now() - startedAt) });
+    });
+    obs.observe(root, { childList: true, subtree: true });
+
+    timer = window.setTimeout(() => {
+      obs.disconnect();
+      resolve({ status: "timeout" });
+    }, timeoutMs);
+  });
+}
+
+export type FpsMeasurement =
+  | { status: "ok"; fps: number }
+  | { status: "abandoned" }
+  | { status: "unavailable" };
+
+/**
+ * Steady rAF sample after visual-ready. visibilitychange abandons immediately
+ * so a hidden tab cannot report a bogus low fps.
+ */
+export function sampleSteadyFps(durationMs = 2000): Promise<FpsMeasurement> {
+  return new Promise((resolve) => {
+    if (typeof requestAnimationFrame !== "function") {
+      resolve({ status: "unavailable" });
+      return;
+    }
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") {
+      resolve({ status: "abandoned" });
+      return;
+    }
+
+    let frames = 0;
+    let start: number | null = null;
+    let settled = false;
+
+    const finish = (value: FpsMeasurement) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(bailout);
+      if (typeof document !== "undefined") {
+        document.removeEventListener("visibilitychange", onHidden);
+      }
+      resolve(value);
+    };
+
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") finish({ status: "abandoned" });
+    };
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", onHidden);
+    }
+
+    const bailout = window.setTimeout(() => finish({ status: "abandoned" }), durationMs * 3 + 1000);
+
+    const tick = (t: number) => {
+      if (settled) return;
+      if (start === null) {
+        start = t;
+        requestAnimationFrame(tick);
+        return;
+      }
+      frames += 1;
+      const elapsed = t - start;
+      if (elapsed < durationMs) {
+        requestAnimationFrame(tick);
+        return;
+      }
+      finish(elapsed > 0 ? { status: "ok", fps: (frames * 1000) / elapsed } : { status: "unavailable" });
+    };
+
+    requestAnimationFrame(tick);
+  });
+}
+
+export function schedulePlaytimeRum(opts: {
+  themeId: "train_station" | "dino_dig";
+  visualVariant: VisualVariant;
+  trafficType?: TrafficType;
+  root: ParentNode;
+  startedAt: number;
+  sampled?: boolean;
+  rumSessionId?: string;
+}): void {
+  if (!(opts.sampled ?? shouldSampleRum())) return;
+
+  void (async () => {
+    const rumSessionId = opts.rumSessionId ?? newRumSessionId();
+    const uaClass = classifyUa();
+    const viewport = captureViewport();
+    const dpr = captureDpr();
+    const trafficType = opts.trafficType ?? "household";
+
+    const interactiveP = measureInteractiveMs(opts.root, opts.startedAt);
+    const fpsP = sampleSteadyFps();
+    const [interactive, fps] = await Promise.all([interactiveP, fpsP]);
+
+    const payload: PlaytimeRumPayload = {
+      rumSessionId,
+      themeId: opts.themeId,
+      visualVariant: opts.visualVariant,
+      uaClass,
+      viewport,
+      dpr,
+      trafficType,
+      interactiveStatus: interactive.status,
+      fpsStatus: fps.status,
+    };
+    if (interactive.status === "ok") payload.interactiveMs = interactive.ms;
+    if (fps.status === "ok") payload.fps = fps.fps;
+
+    await postPlaytimeRum(payload);
+  })();
+}

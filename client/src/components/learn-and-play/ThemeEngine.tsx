@@ -9,7 +9,6 @@ interface ThemeEngineProps {
 const THEME_CLASS: Record<LapThemeId, string> = {
   train_station: "lap-theme-train_station",
   dino_dig: "lap-theme-dino_dig",
-  default: "lap-theme-default",
 };
 
 /**

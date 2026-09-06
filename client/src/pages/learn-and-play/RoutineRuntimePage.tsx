@@ -3,9 +3,11 @@ import { useLocation, useSearch } from "wouter";
 import {
   calculateStars,
   buildEconomySnapshot,
+  coerceLapThemeId,
   storageKeyForChild,
   type ComplexityLevel,
   type DomainId,
+  type LapThemeId,
   type StarEarnRecord,
   type SubdomainId,
   type TrialResult,
@@ -15,7 +17,6 @@ import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { enqueueTrial } from "@/lib/learn-and-play/offlineQueue";
 import { trackLapEvent } from "@/lib/learn-and-play/analytics";
-import type { LapThemeId } from "@shared/learn-and-play";
 import "@/components/learn-and-play/learn-and-play.css";
 
 interface RoutinePayload {
@@ -55,9 +56,7 @@ export default function RoutineRuntimePage() {
   }
 
   const step = payload.steps[stepIndex];
-  const theme = (payload.themeId === "dino_dig" || payload.themeId === "train_station"
-    ? payload.themeId
-    : "default") as LapThemeId;
+  const theme: LapThemeId = coerceLapThemeId(payload.themeId);
 
   return (
     <PlayLayout currentStars={stars} nextMilestone={150}>

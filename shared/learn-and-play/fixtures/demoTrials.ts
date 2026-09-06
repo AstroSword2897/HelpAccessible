@@ -18,7 +18,7 @@ export function demoGameOnlyTrial(childId: number): TrialResult {
     errorCorrectionCount: 0,
     didFade: false,
     context: "game",
-    themeId: "default",
+    themeId: "train_station",
   };
 }
 

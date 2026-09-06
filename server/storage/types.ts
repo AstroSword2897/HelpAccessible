@@ -500,5 +500,23 @@ export interface IStorage {
 
   getLapStarBalance(childId: number): Promise<number>;
   recordLapStarDelta(input: { childId: number; delta: number; reason: string }): Promise<number>;
+
+  getLapThemePreference(childId: number): Promise<{
+    override: "auto" | "train_station" | "dino_dig";
+    version: number;
+  } | null>;
+
+  putLapThemePreference(input: {
+    childId: number;
+    override: "auto" | "train_station" | "dino_dig";
+    expectedVersion: number;
+    actorUserId: number | null;
+    actorRole: "caregiver";
+  }): Promise<
+    | { ok: true; version: number; changed: boolean }
+    | { ok: false; error: "version_conflict"; version: number }
+  >;
+
+  countLapThemePrefAudit(childId: number): Promise<number>;
 }
 

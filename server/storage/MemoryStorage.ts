@@ -86,6 +86,7 @@ import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
 import * as synthetics from "./memory/synthetics";
 import * as lapStars from "./memory/lapStars";
+import * as lapThemePreferenceMem from "./memory/lapThemePreference";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -145,6 +146,9 @@ export class MemoryStorage implements IStorage {
   nextCarePlanReplaceAuditId = 1;
   lapStarLedger: import("@shared/schema").LapStarLedgerRow[] = [];
   nextLapStarLedgerId = 1;
+  lapThemePreferences: import("@shared/schema").LapThemePreferenceRow[] = [];
+  lapThemePrefAudits: import("@shared/schema").LapThemePrefAuditRow[] = [];
+  nextLapThemePrefAuditId = 1;
   interventionCompletionsList: InterventionCompletion[] = [];
   nextInterventionCompletionId = 1;
   outcomeSnapshotsList: Array<{
@@ -874,6 +878,20 @@ export class MemoryStorage implements IStorage {
 
   async recordLapStarDelta(input: { childId: number; delta: number; reason: string }) {
     return lapStars.recordLapStarDelta(this, input);
+  }
+
+  async getLapThemePreference(childId: number) {
+    return lapThemePreferenceMem.getLapThemePreference(this, childId);
+  }
+
+  async putLapThemePreference(
+    input: Parameters<IStorage["putLapThemePreference"]>[0],
+  ) {
+    return lapThemePreferenceMem.putLapThemePreference(this, input);
+  }
+
+  async countLapThemePrefAudit(childId: number) {
+    return lapThemePreferenceMem.countLapThemePrefAudit(this, childId);
   }
 
   async provisionSyntheticPool(password: string) {

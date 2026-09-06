@@ -80,8 +80,29 @@ export type { IndexResult, IndexStatus, ScoringConfig } from "./scoring";
 export { LAP_ANALYTICS_EVENTS, isLapAnalyticsEvent } from "./analytics";
 export type { LapAnalyticsEvent } from "./analytics";
 
-export { defaultThemeFromInterests, LAP_THEME_IDS } from "./interestThemeMap";
-export type { LapThemeId } from "./interestThemeMap";
+export {
+  defaultThemeFromInterests,
+  LAP_THEME_IDS,
+} from "./interestThemeMap";
+export type { LapThemeId, LapThemeOverride } from "./themeRegistry";
+export {
+  coerceLapThemeId,
+  FALLBACK_THEME_ID,
+  IA_AFFINITY_INDEPENDENT_THRESHOLD,
+  isLapThemeId,
+  themeLabel,
+} from "./themeRegistry";
+export type { LapThemeResolutionSource } from "./themeRegistry";
+export { resolveLapTheme } from "./resolveLapTheme";
+export type { ResolveLapThemeInput, ResolvedLapTheme } from "./resolveLapTheme";
+export { collectIaIndependentLevels } from "./collectIaIndependentLevels";
+export {
+  allRequiredAssetPaths,
+  layerAssetPath,
+  themeBackgroundPath,
+  PRIORITY_SCENE_DOMAINS,
+} from "./assetRegistry";
+export { resolveSceneLayers, PRIORITY_DOMAINS, isPriorityDomain } from "./sceneRegistry";
 
 export { mockSnapshotsForChild } from "./fixtures/mockSnapshots";
 export { demoGameOnlyTrial, asComplexityLevel } from "./fixtures/demoTrials";
@@ -93,6 +114,23 @@ export type { QuestMetadata } from "./quest";
 
 export { resolveActivityDefinition } from "./activityDefinition";
 export type { ActivityDefinition, ActivityOption } from "./activityDefinition";
+
+export {
+  assertSyntheticMailbox,
+  assertSyntheticRumSafe,
+  buildSyntheticRum,
+  chooseLikeKid,
+  createRng,
+  humanLatencyMs,
+  scriptForPersona,
+} from "./syntheticUsers";
+export type {
+  KidStyle,
+  KidTap,
+  PlaytimeSyntheticScript,
+  SyntheticRumPayload,
+  ThemeChoice,
+} from "./syntheticUsers";
 
 export {
   formatLevelLabel,

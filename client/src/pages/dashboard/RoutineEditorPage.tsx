@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
 import {
   DOMAINS,
@@ -6,9 +6,12 @@ import {
   nextTargetLevel,
   type ComplexityLevel,
   type DomainId,
+  type LapThemeId,
 } from "@shared/learn-and-play";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { trackLapEvent } from "@/lib/learn-and-play/analytics";
+import { useActiveChild } from "@/hooks/use-active-child";
+import { useResolvedLapTheme } from "@/hooks/learn-and-play/useResolvedLapTheme";
 
 export interface RoutineStep {
   id: string;
@@ -19,6 +22,8 @@ export interface RoutineStep {
 export default function RoutineEditorPage() {
   const search = useSearch();
   const [, setLocation] = useLocation();
+  const { activeChildId } = useActiveChild();
+  const themeQuery = useResolvedLapTheme(activeChildId);
   const domainParam = new URLSearchParams(search).get("domain");
   const domainId: DomainId = domainParam && isDomainId(domainParam) ? domainParam : "daily_living";
 
@@ -26,11 +31,26 @@ export default function RoutineEditorPage() {
 
   const [name, setName] = useState(`${DOMAINS[domainId].label} routine`);
   const [targetComplexity, setTargetComplexity] = useState<ComplexityLevel>(defaultTarget);
-  const [themeId, setThemeId] = useState("train_station");
+  const [themeId, setThemeId] = useState<LapThemeId>("train_station");
   const [steps, setSteps] = useState<RoutineStep[]>([
     { id: "1", text: "First", imageUrl: `/assets/themes/train_station/steps/1.svg` },
     { id: "2", text: "Then", imageUrl: `/assets/themes/train_station/steps/2.svg` },
   ]);
+  const [prefilled, setPrefilled] = useState(false);
+
+  useEffect(() => {
+    if (prefilled) return;
+    if (themeQuery.status !== "ready" || !themeQuery.data) return;
+    const id = themeQuery.data.themeId;
+    setThemeId(id);
+    setSteps((prev) =>
+      prev.map((s, i) => ({
+        ...s,
+        imageUrl: `/assets/themes/${id}/steps/${i + 1}.svg`,
+      })),
+    );
+    setPrefilled(true);
+  }, [themeQuery.status, themeQuery.data, prefilled]);
 
   return (
     <DashboardLayout>
@@ -38,7 +58,7 @@ export default function RoutineEditorPage() {
         <h1 className="text-2xl font-semibold">Routine builder</h1>
         <p className="text-sm text-slate-600">
           Default target uses growth step <code>nextTargetLevel</code> (= L{defaultTarget}), not comfort-zone
-          independence alone.
+          independence alone. Apply theme images only changes this draft — not the child’s global preference.
         </p>
         <label className="block text-sm">
           Name
@@ -63,16 +83,20 @@ export default function RoutineEditorPage() {
           type="button"
           className="rounded border px-3 py-1.5 text-sm"
           onClick={() => {
-            setThemeId("dino_dig");
+            const id =
+              themeQuery.status === "ready" && themeQuery.data
+                ? themeQuery.data.themeId
+                : themeId;
+            setThemeId(id);
             setSteps((prev) =>
               prev.map((s, i) => ({
                 ...s,
-                imageUrl: `/assets/themes/dino_dig/steps/${i + 1}.svg`,
+                imageUrl: `/assets/themes/${id}/steps/${i + 1}.svg`,
               })),
             );
           }}
         >
-          Apply interest theme images
+          Apply current theme images
         </button>
         <ul className="space-y-2">
           {steps.map((step, index) => (

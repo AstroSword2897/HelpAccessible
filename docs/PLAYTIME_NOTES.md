@@ -175,6 +175,14 @@ Functional support plan (caregiver)
 
 ---
 
+## Playtime theme RUM (household-beta)
+
+`POST /api/learn-and-play/rum` records interactive ms and a steady 2 s rAF fps sample (after first paint, not during press bursts; iPad 8 thermal variance is expected). Read **p95** of `lap_activity_interactive_ms` (rollback if p95 > 4000 on tablet UAs in a 1 h window) and the ratio `lap_fps_below_30_total / lap_fps_sample_total` (rollback if > 0.15). Keep `LAP_ILLUSTRATED_WORLD_PERCENT=0` unless these series are scraping; if RUM is down, treat as rollback (percent → 0). Full golden screenshot matrix is **deferred**.
+
+PromQL, alert rules and the one-step rollback live in [`runbooks/playtime-visual-rollback.md`](./runbooks/playtime-visual-rollback.md); alerts ship in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/prometheus-rules.yml) under `auxel.playtime`.
+
+---
+
 ## Related documentation
 
 | Doc | Role |
@@ -183,5 +191,6 @@ Functional support plan (caregiver)
 | [PLAY_COMM_PRODUCTION_AUDIT.md](./PLAY_COMM_PRODUCTION_AUDIT.md) | Production gate findings |
 | [MY_WORLD_PHASE_STATUS.md](./MY_WORLD_PHASE_STATUS.md) | Four-phase MVP progress |
 | [LEARN_AND_PLAY_PRIVACY.md](./LEARN_AND_PLAY_PRIVACY.md) | Privacy notes |
+| [PLAYTIME_DEVICE_CHECKLIST.md](./PLAYTIME_DEVICE_CHECKLIST.md) | Manual device QA (goldens deferred) |
 | [ARCHITECTURE.md](../ARCHITECTURE.md) | Component Registry — Play-comm |
 | [ARCHITECTURE_NOTES.md](../ARCHITECTURE_NOTES.md) | Repo-wide inventory |
