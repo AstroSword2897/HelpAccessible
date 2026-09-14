@@ -265,6 +265,16 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
     expect(latest?.supportLevel).toBe(3);
     expect(latest?.recommendedComplexity).toBe(1);
     assertNoShadowLeakage(latest);
+
+    const mem = storage as MemoryStorage;
+    const completed = mem.outboxEventsList.filter((e) => e.eventType === "assessment.completed.v1");
+    expect(completed).toHaveLength(1);
+    expect(completed[0]?.aggregateType).toBe("skill_assessment");
+    expect(completed[0]?.payload).toMatchObject({
+      type: "assessment.completed.v1",
+      childId: child.id,
+    });
+    assertNoShadowLeakage(completed[0]?.payload);
   });
 
   it("strips IRT params from GET /api/assessment/item-bank", async () => {

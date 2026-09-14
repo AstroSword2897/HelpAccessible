@@ -1,0 +1,3 @@
+extends: ["spectral:oas", "https://unpkg.com/@stoplight/spectral-owasp-ruleset/dist/ruleset.mjs"]
+rules:
+  oas3-unused-component: off

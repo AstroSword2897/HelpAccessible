@@ -1,0 +1,81 @@
+openapi: 3.0.3
+info:
+  title: AuXel Assessment Service API
+  version: 1.0.0-draft
+  description: >
+    Skill assessment HTTP surface extracted behind monolith session AuthZ (Ticket Reality P3a / S3).
+    Browser clients must not call this service directly without the monolith proxy.
+  contact:
+    name: AuXel Platform
+
+servers:
+  - url: http://localhost:4003
+    description: Local assessment-service
+  - url: https://localhost/assessment
+    description: Edge-terminated HTTPS (dev)
+
+tags:
+  - name: Health
+  - name: SkillAssessment
+  - name: ItemBank
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      operationId: health
+      summary: Liveness
+      responses:
+        "200":
+          description: ok
+  /ready:
+    get:
+      tags: [Health]
+      operationId: ready
+      summary: Readiness
+      responses:
+        "200":
+          description: ok
+  /v1/skill-assessments/latest:
+    get:
+      tags: [SkillAssessment]
+      operationId: getLatestSkillAssessment
+      summary: Latest skill assessment for a child
+      parameters:
+        - in: query
+          name: childId
+          required: true
+          schema: { type: integer }
+      responses:
+        "200":
+          description: Latest assessment or null
+        "400":
+          description: Invalid query
+  /v1/skill-assessments:
+    post:
+      tags: [SkillAssessment]
+      operationId: submitSkillAssessment
+      summary: Submit skill assessment (server recomputes scores)
+      responses:
+        "201":
+          description: Created
+        "400":
+          description: Invalid body
+  /v1/assessment/analyze:
+    post:
+      tags: [SkillAssessment]
+      operationId: analyzeAssessment
+      summary: Analyze (deterministic summary in service; LLM remains monolith-proxied when configured)
+      responses:
+        "200":
+          description: Summary
+        "403":
+          description: Write AuthZ required at proxy
+  /v1/assessment/item-bank:
+    get:
+      tags: [ItemBank]
+      operationId: listItemBankPublic
+      summary: Public item-bank strip (no IRT params)
+      responses:
+        "200":
+          description: Stripped catalog rows

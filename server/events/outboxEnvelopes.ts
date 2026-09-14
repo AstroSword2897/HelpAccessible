@@ -6,6 +6,10 @@ import type {
   TabletEvent,
 } from "@shared/schema";
 import type { AuxelEvent } from "@shared/events/schemas";
+import {
+  assertAssessmentCompletedNoShadowLeakage,
+  parseAuxelEvent,
+} from "@shared/events/schemas";
 
 function occurredAtIso(value: Date | string): string {
   const d = value instanceof Date ? value : new Date(value);
@@ -113,6 +117,53 @@ export function buildCrisisFiredOutbox(row: CrisisEvent): {
     insert: {
       eventId,
       aggregateType: "crisis_event",
+      aggregateId: String(row.id),
+      eventType: envelope.type,
+      payload: envelope as unknown as Record<string, unknown>,
+    },
+  };
+}
+
+type AssessmentCompletedSource = {
+  id: number;
+  childId: number;
+  supportLevel: 1 | 2 | 3;
+  domainScores: {
+    communication: number;
+    social: number;
+    adaptive: number;
+    play: number;
+    physical?: number;
+    advanced?: number;
+  };
+  completedAt: Date | string;
+};
+
+export function buildAssessmentCompletedOutbox(row: AssessmentCompletedSource): {
+  envelope: AuxelEvent;
+  insert: InsertOutboxEvent;
+} {
+  const eventId = randomUUID();
+  const completedAt = occurredAtIso(row.completedAt);
+  const envelope: AuxelEvent = {
+    type: "assessment.completed.v1",
+    eventId,
+    occurredAt: completedAt,
+    childId: row.childId,
+    payload: {
+      skillAssessmentId: row.id,
+      supportLevel: row.supportLevel,
+      domainScores: row.domainScores,
+      completedAt,
+    },
+  };
+  assertAssessmentCompletedNoShadowLeakage(envelope);
+  parseAuxelEvent(envelope);
+  return {
+    envelope,
+    insert: {
+      eventId,
+      aggregateType: "skill_assessment",
       aggregateId: String(row.id),
       eventType: envelope.type,
       payload: envelope as unknown as Record<string, unknown>,

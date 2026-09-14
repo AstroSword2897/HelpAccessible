@@ -3,6 +3,7 @@
   "types": [
     "communication_tap.logged.v1",
     "behavior_event.created.v1",
-    "crisis.fired.v1"
+    "crisis.fired.v1",
+    "assessment.completed.v1"
   ]
 }

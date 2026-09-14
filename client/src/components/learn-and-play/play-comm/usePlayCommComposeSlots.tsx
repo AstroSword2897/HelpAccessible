@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import {
-  CORE40_CATALOG,
   buildHelpMeSayMoreSuggestions,
   type FunctionalSupportPlan,
   type MessageSegment,
@@ -8,8 +7,6 @@ import {
 } from "@shared/learn-and-play/play-comm";
 import { usePlayCommDraft } from "@/hooks/learn-and-play/usePlayCommDraft";
 import { usePlayCommSpeech } from "@/hooks/learn-and-play/usePlayCommSpeech";
-import { useAacShadow } from "@/hooks/learn-and-play/useAacShadow";
-import { AacShadowRow } from "./AacShadowRow";
 import { HelpMeSayMoreTray } from "./HelpMeSayMoreTray";
 
 export interface PlayCommComposeSlotsArgs {
@@ -31,14 +28,13 @@ export interface PlayCommComposeSlotsArgs {
 }
 
 /**
- * AAC shadow + help-me-say-more. Compose tile-picker / Core 40 drawer removed (ADR 006).
+ * Help-me-say-more tray only. Compose tile-picker / Core 40 drawer removed (ADR 006).
+ * AAC shadow quick-word row removed from UI (ranking/API retained for parity).
  */
 export function usePlayCommComposeSlots({
   childId,
   sessionId,
   enabled,
-  quietModeDelta = null,
-  fullVocabulary = false,
   activeSupportContext,
   plan,
 }: PlayCommComposeSlotsArgs): {
@@ -48,21 +44,8 @@ export function usePlayCommComposeSlots({
 } {
   const draftApi = usePlayCommDraft(enabled ? { childId, sessionId, enabled: true } : null);
   const speech = usePlayCommSpeech();
-  const top12Only = quietModeDelta?.symbolSetSize === "top12" && !fullVocabulary;
-  const allowlist = top12Only
-    ? [...CORE40_CATALOG].sort((a, b) => a.corePriority - b.corePriority).slice(0, 12).map((s) => s.id)
-    : undefined;
 
   const spoken = (speech.spokenText ?? draftApi?.draft.typedText ?? "").trim();
-  const recency = CORE40_CATALOG.filter((s) =>
-    spoken.toLowerCase().includes(s.label.toLowerCase()),
-  ).map((s, i) => ({ symbolId: s.id, recencyScore: 1 - i * 0.05 }));
-
-  const shadowSymbols = useAacShadow({
-    contextTagIds: activeSupportContext ? [activeSupportContext] : [],
-    recency,
-    symbolIdAllowlist: allowlist,
-  });
 
   const suggestions = buildHelpMeSayMoreSuggestions({
     segmentText: spoken,
@@ -79,14 +62,7 @@ export function usePlayCommComposeSlots({
 
   return {
     composeSlot: null,
-    aacShadowSlot: (
-      <AacShadowRow
-        symbols={shadowSymbols}
-        onSelect={(id) => {
-          speech.tapAac(id);
-        }}
-      />
-    ),
+    aacShadowSlot: null,
     helpMeSayMoreSlot:
       showSpeechUi && suggestions.length > 0 ? (
         <HelpMeSayMoreTray

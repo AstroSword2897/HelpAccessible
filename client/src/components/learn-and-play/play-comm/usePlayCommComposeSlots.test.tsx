@@ -24,8 +24,9 @@ describe("usePlayCommComposeSlots", () => {
     expect(screen.queryByTestId("continue-draft-chip")).toBeNull();
   });
 
-  it("renders AAC shadow when enabled", () => {
+  it("does not render AAC shadow quick-word row", () => {
     render(<Harness enabled />);
-    expect(screen.getByTestId("aac-shadow-row")).toBeTruthy();
+    expect(screen.queryByTestId("aac-shadow-row")).toBeNull();
+    expect(screen.queryByLabelText("Quick words")).toBeNull();
   });
 });
