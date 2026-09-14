@@ -22,9 +22,26 @@ Single source of truth for gated rollout. Code never marks time/human gates VERI
 | Human sign-off on GATE_VERDICT | NOT_VERIFIED | `docs/assessment/GATE_VERDICT.json` |
 | Adaptive scoring production | OFF | Requires `ASSESSMENT_ADAPTIVE_SCORING=1` AND VERIFIED gate + cohort allowlist |
 
+## Linear alignment
+
+Canonical ticket ↔ repo map: [`docs/TICKET_REALITY.md`](../TICKET_REALITY.md) (S0 security risk register, phase status, AUX-80/85/89/83/81/82/77/66/67/127).
+
+| Ticket | Honest state (do not mark Linear Done without evidence) |
+|--------|---------------------------------------------------------|
+| AUX-80 / AUX-85 | `assessment-service/` scaffolded; flags OFF; P3b soak still required for Linear Done |
+| AUX-89 | `assessment.completed.v1` eng `CODE_READY` (staging emit optional) |
+| AUX-81 / AUX-82 | Tooling `CODE_READY`, flags OFF — gated / not production |
+| AUX-83 | GATE `NOT_VERIFIED`; validation `NOT_MEASURED` — ops/human |
+| Adaptive scoring prod | OFF until GATE `VERIFIED` via gate procedure |
+
 ## Deferred (audit F-005 / F-006 / F-008)
 
-Shadow job durability + alerts, adaptive route branch, grant-smoke for responses/shadow — deferred until closer to flag enablement.
+| Item | State | Notes |
+|------|--------|-------|
+| Shadow job durability (F-005) | `DEFERRED_UNTIL_SHADOW_ON` | Submit path fire-and-forgets `runShadowScoringAfterCommit` via `void (async () => …)()` in `registerAssessmentRoutes.ts`. Process crash after HTTP 201 can lose shadow rows. Durable job / queue tracked for flag-enablement; do not treat shadow as durable today. |
+| `assessment.shadow.*` alerts | `alerts=DEFERRED_UNTIL_SHADOW_ON` | No Prometheus rules under `deploy/observability/` for shadow yet — intentional until shadow flags ON in staging. |
+| Adaptive scoring HTTP branch (F-006) | Deferred | Requires GATE_VERDICT VERIFIED |
+| Grant-smoke responses/shadow (F-008) | P1a eng | `scripts/ci-assessment-grants.sh` asserts SELECT/INSERT on `assessment.assessment_responses` and `assessment.shadow_scores` when `DATABASE_URL` is available |
 
 ## Invariants
 

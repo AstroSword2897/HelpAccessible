@@ -62,6 +62,7 @@
     "playtime:rollout": "bash scripts/playtime-rollout.sh",
     "playtime:dod": "bash scripts/playtime-week1-dod.sh",
     "check:assessment-parity": "tsx scripts/check-assessment-parity.ts",
+    "check:assessment-service-parity": "tsx scripts/check-assessment-service-parity.ts",
     "check:assessment-blm": "bash scripts/ci-assessment-blm-untouched.sh",
     "assessment:gate": "bash scripts/assessment-gate.sh",
     "assessment:cat-sim": "tsx scripts/assessment-cat-simulation.ts",

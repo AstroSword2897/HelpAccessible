@@ -208,7 +208,17 @@ jobs:
             server/assessment/flags.test.ts \
             server/assessment/shadowScoring.test.ts \
             server/storage/memory/assessment.test.ts \
-            server/routes/registerAssessmentRoutes.test.ts
+            server/routes/registerAssessmentRoutes.test.ts \
+            server/routes/registerAssessmentProxyRoutes.test.ts \
+            server/assessmentServiceClient.test.ts \
+            server/assessment/assessmentCompletedConsumer.test.ts \
+            shared/events/schemas.test.ts \
+            shared/adaptive/l123Inventory.test.ts
+      - name: assessment-service unit
+        working-directory: assessment-service
+        run: |
+          npm ci || npm install
+          npm test
 
   migration-validate:
     name: migration-validate + grant-smoke (auth dual-write)

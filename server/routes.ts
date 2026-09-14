@@ -14,6 +14,8 @@ import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoute
 import { registerAacProxyRoutes } from "./routes/registerAacProxyRoutes";
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
+import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
+import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
 import { registerPlayCommRoutes } from "./routes/registerPlayCommRoutes";
@@ -39,7 +41,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerAacProxyRoutes(app);
   registerSessionTabletRoutes(app);
   registerBehaviorRoutes(app);
-  registerAssessmentRoutes(app);
+  if (isAssessmentViaService() && getAssessmentServiceUrl()) {
+    registerAssessmentProxyRoutes(app);
+  } else {
+    registerAssessmentRoutes(app);
+  }
   registerMailRoutes(app);
   registerLearnAndPlayRoutes(app);
   registerPlayCommRoutes(app);

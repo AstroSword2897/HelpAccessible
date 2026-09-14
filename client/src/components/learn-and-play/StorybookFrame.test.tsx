@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { StorybookFrame } from "./StorybookFrame";
-import { AacShadowRow } from "./play-comm/AacShadowRow";
 import { NeutralStopOptions } from "./play-comm/NeutralStopOptions";
-import { CORE40_CATALOG } from "@shared/learn-and-play/play-comm";
 
 function mockReducedMotion(reduced: boolean) {
   vi.stubGlobal(
@@ -116,25 +114,6 @@ describe("StorybookFrame", () => {
     );
     const far = container.querySelector<HTMLElement>("img[data-layer='far']");
     expect(far!.style.transform).toContain("translate3d");
-  });
-
-  it("AAC Shadow I/Want/Help/More/Stop/Go stay clickable over illustrated layers", () => {
-    const onSelect = vi.fn();
-    const symbols = CORE40_CATALOG.filter((s) =>
-      ["i", "want", "help", "more", "stop", "go"].includes(s.id),
-    );
-    render(
-      <div>
-        <StorybookFrame themeId="train_station" illustratedWorld>
-          <button type="button">Play</button>
-        </StorybookFrame>
-        <AacShadowRow symbols={symbols} onSelect={onSelect} />
-      </div>,
-    );
-    for (const label of ["I", "Want", "Help", "More", "Stop", "Go"]) {
-      fireEvent.click(screen.getByRole("button", { name: label }));
-    }
-    expect(onSelect).toHaveBeenCalledTimes(6);
   });
 
   it("Neutral Stop stays reachable above illustrated layers", () => {

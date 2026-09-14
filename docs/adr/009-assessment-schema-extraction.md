@@ -15,22 +15,35 @@ Migration `035` reserved empty `assessment` schema and `auxel_assessment` NOLOGI
 3. Drizzle definitions live in [`shared/assessmentSchema.ts`](../../shared/assessmentSchema.ts); [`shared/schema.ts`](../../shared/schema.ts) re-exports for backward compatibility.
 4. Cross-schema FK: `skill_targets.child_id` → `public.child_profiles(id)` retained (Postgres allows cross-schema FK).
 5. Grants: `auxel_assessment` owns tables; monolith app role receives USAGE on `assessment` + DML on moved tables (migration cites this ADR — privilege-guard exception).
-6. No microservice extraction in this ADR; schema boundary only.
+6. No microservice extraction in the original schema move; schema boundary only.
+
+## Follow-up: assessment-service cutover (Ticket Reality P3a / S3)
+
+**Engineering status:** scaffold `CODE_READY` / `READY_FOR_SOAK`. Flags default **OFF**.
+
+1. Service: [`assessment-service/`](../../assessment-service/) (Express, OpenAPI `openapi/v1.yaml`, health on `:4003`).
+2. Flags: `ASSESSMENT_VIA_SERVICE`, `ASSESSMENT_SERVICE_URL`, client `VITE_ASSESSMENT_VIA_SERVICE` — all default off.
+3. **S3 AuthZ boundary:** Browser session AuthZ runs on the **monolith proxy** ([`registerAssessmentProxyRoutes.ts`](../../server/routes/registerAssessmentProxyRoutes.ts)). Require `requireAuth` + child ownership / `assertChildAccess` (analyze = **write**) before forwarding. assessment-service is not a public unauthenticated child API.
+4. **LLM/analyze:** OpenAI keys remain on the monolith; the service returns a deterministic summary only. Prefer keeping LLM execution on the monolith if secret separation is costly.
+5. Offline parity helper: `npx tsx scripts/check-assessment-service-parity.ts` (does not claim staging soak).
+6. Production / Linear Done for AUX-80/85 requires **P3b** staging soak (≥48h) + parity defects 0 — ops evidence only.
 
 ## Rollback
 
 1. `ALTER TABLE assessment.skill_* SET SCHEMA public;`
 2. `DROP TABLE assessment.item_bank;`
 3. Revert Drizzle to `public` pgTable definitions.
+4. Service cutover rollback: set `ASSESSMENT_VIA_SERVICE=0` (and client Vite flag unset).
 
 ## Exit criteria (future service extraction)
 
 1. `assessment` schema populated; parity tests green.
 2. Contracts for assessment HTTP surface versioned under `contracts/`.
-3. Follow-up RFC for assessment-service read-flip.
+3. Follow-up RFC for assessment-service read-flip — **this section** + P3a scaffold.
 
 ## References
 
 - [GOVERNANCE.md](../GOVERNANCE.md) G5
 - [SERVICE_BOUNDARIES.md](../SERVICE_BOUNDARIES.md)
-- Migrations: `059`, `060`
+- [TICKET_REALITY.md](../TICKET_REALITY.md)
+- Migrations: `059`, `060`, `064`

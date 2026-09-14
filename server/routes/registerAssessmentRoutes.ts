@@ -130,6 +130,31 @@ export function registerAssessmentRoutes(app: Express): void {
       });
 
       try {
+        const { buildAssessmentCompletedOutbox } = await import("../events/outboxEnvelopes");
+        const { acknowledgeAssessmentCompleted } = await import(
+          "../assessment/assessmentCompletedConsumer"
+        );
+        const { insert, envelope } = buildAssessmentCompletedOutbox({
+          id: assessment.id,
+          childId: assessment.childId,
+          supportLevel: assessment.supportLevel as 1 | 2 | 3,
+          domainScores: assessment.domainScores as {
+            communication: number;
+            social: number;
+            adaptive: number;
+            play: number;
+            physical?: number;
+            advanced?: number;
+          },
+          completedAt: assessment.completedAt ?? new Date(),
+        });
+        await storage.insertOutboxEvent(insert);
+        acknowledgeAssessmentCompleted(envelope);
+      } catch (e) {
+        console.error("[skill-assessment] assessment.completed.v1 outbox failed (non-fatal)", e);
+      }
+
+      try {
         await reconcileAdaptiveBaseline(storage, childId, "caregiver");
       } catch (e) {
         console.error("[skill-assessment] adaptive reconcile failed (non-fatal)", e);

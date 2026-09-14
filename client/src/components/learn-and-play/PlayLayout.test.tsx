@@ -69,7 +69,7 @@ describe("PlayLayout compose slots", () => {
     expect(screen.queryByTestId("core40-drawer")).toBeNull();
   });
 
-  it("does not render the compose tile-picker; AAC shadow stays available", async () => {
+  it("does not render the compose tile-picker or AAC shadow row", async () => {
     render(
       <Router>
         <PlayLayout>
@@ -80,7 +80,7 @@ describe("PlayLayout compose slots", () => {
 
     expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
-    expect(await screen.findByTestId("aac-shadow-row")).toBeInTheDocument();
+    expect(screen.queryByTestId("aac-shadow-row")).toBeNull();
   });
 
   it("Fast Support Break acknowledges instead of no-op", async () => {

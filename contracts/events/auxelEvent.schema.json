@@ -201,6 +201,93 @@
             "payload"
           ],
           "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "type": {
+              "type": "string",
+              "const": "assessment.completed.v1"
+            },
+            "eventId": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "occurredAt": {
+              "type": "string",
+              "format": "date-time"
+            },
+            "childId": {
+              "type": "integer",
+              "exclusiveMinimum": 0
+            },
+            "payload": {
+              "type": "object",
+              "properties": {
+                "skillAssessmentId": {
+                  "type": "integer",
+                  "exclusiveMinimum": 0
+                },
+                "supportLevel": {
+                  "type": "number",
+                  "enum": [
+                    1,
+                    2,
+                    3
+                  ]
+                },
+                "domainScores": {
+                  "type": "object",
+                  "properties": {
+                    "communication": {
+                      "type": "number"
+                    },
+                    "social": {
+                      "type": "number"
+                    },
+                    "adaptive": {
+                      "type": "number"
+                    },
+                    "play": {
+                      "type": "number"
+                    },
+                    "physical": {
+                      "type": "number"
+                    },
+                    "advanced": {
+                      "type": "number"
+                    }
+                  },
+                  "required": [
+                    "communication",
+                    "social",
+                    "adaptive",
+                    "play"
+                  ],
+                  "additionalProperties": false
+                },
+                "completedAt": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              },
+              "required": [
+                "skillAssessmentId",
+                "supportLevel",
+                "domainScores",
+                "completedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "type",
+            "eventId",
+            "occurredAt",
+            "childId",
+            "payload"
+          ],
+          "additionalProperties": false
         }
       ]
     }

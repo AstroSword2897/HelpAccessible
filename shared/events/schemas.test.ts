@@ -10,13 +10,15 @@ import {
 const SAMPLE_ID = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
 
 describe("auxel event schemas", () => {
-  it("lists the three v1 event types", () => {
+  it("lists the four v1 event types", () => {
     expect(AUXEL_EVENT_TYPES).toEqual([
       "communication_tap.logged.v1",
       "behavior_event.created.v1",
       "crisis.fired.v1",
+      "assessment.completed.v1",
     ]);
     expect(isAuxelEventType("behavior_event.created.v1")).toBe(true);
+    expect(isAuxelEventType("assessment.completed.v1")).toBe(true);
     expect(isAuxelEventType("behavior_event.created.v2")).toBe(false);
   });
 
@@ -104,5 +106,40 @@ describe("auxel event schemas", () => {
         },
       }).success,
     ).toBe(true);
+  });
+
+  it("accepts assessment.completed.v1 and rejects shadow/theta fields", () => {
+    const ok = {
+      type: "assessment.completed.v1" as const,
+      eventId: SAMPLE_ID,
+      occurredAt: "2026-09-14T01:00:00.000Z",
+      childId: 7,
+      payload: {
+        skillAssessmentId: 99,
+        supportLevel: 2 as const,
+        domainScores: {
+          communication: 2,
+          social: 2,
+          adaptive: 2,
+          play: 2,
+        },
+        completedAt: "2026-09-14T01:00:00.000Z",
+      },
+    };
+    expect(parseAuxelEvent(ok).type).toBe("assessment.completed.v1");
+
+    const withTheta = {
+      ...ok,
+      payload: { ...ok.payload, theta: 0.5 },
+    };
+    expect(safeParseAuxelEvent(withTheta).success).toBe(false);
+
+    const withShadow = {
+      ...ok,
+      payload: { ...ok.payload, shadowSupportLevel: 2 },
+    };
+    const shadowResult = safeParseAuxelEvent(withShadow);
+    // .strict() on payload rejects unknown keys at Zod layer
+    expect(shadowResult.success).toBe(false);
   });
 });
