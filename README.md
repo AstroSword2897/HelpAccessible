@@ -1,43 +1,81 @@
 # AuXel (HelpAccessible)
 
-**AuXel** is a full-stack web app for **evidence-informed autism support**: an **AAC-style child tablet**, an **ABA-aligned skill assessment**, and a **caregiver dashboard** with analytics, configuration, ABC logging, behavior recommendations, and crisis alerts.
+**AuXel** helps autistic children communicate and practice skills with **caregiver control**, while giving families a **clear, evidence-informed** picture of what to do next—not a diagnostic verdict and not a hidden behavior-scoring game.
 
-Display and interaction adapt from the child profile and assessment — **theme** (playful / calm), **complexity**, **interface type**, and **sensory preferences**.
+The mission is to keep **Talk / AAC always reachable**, make practice **predictable and caregiver-configured**, and build an explicit bridge from **in-app practice → real-world generalization**—without turning Playtime into a BLM/ABA scoring engine, and without claiming psychometrics or cutovers that ops has not verified.
 
-This repo: **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** (in-memory fallback for local/tests), optional **Coqui XTTS** voice service, and a **Vitest** suite.
+This repo is the full-stack product: **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** (in-memory fallback for local/tests), optional sidecars (**voice**, **aac**, **auth**, **inference**), and a **Vitest** suite.
 
-**Contributors:** clone → [Quickstart](#quickstart) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Module contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
+**Contributors:** clone → [Quickstart](#quickstart) → [Mission](#mission) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the caregiver closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
 
 ---
 
 ## Table of contents
 
-1. [Why AuXel](#why-auxel)
-2. [What ships](#what-ships)
-3. [Architecture](#architecture)
-4. [Behavioral learning & adaptive engine](#behavioral-learning--adaptive-engine)
-5. [Tech stack](#tech-stack)
-6. [Prerequisites](#prerequisites)
-7. [Quickstart](#quickstart)
-8. [Common commands](#common-commands)
-9. [Environment variables](#environment-variables)
-10. [Database & auth](#database--auth)
-11. [API, security & ops](#api-security--ops)
-12. [Product surfaces](#product-surfaces)
-13. [Testing](#testing)
-14. [Documentation index](#documentation-index)
-15. [Project structure](#project-structure)
-16. [Troubleshooting](#troubleshooting)
-17. [Production](#production)
+1. [Mission](#mission)
+2. [Why AuXel](#why-auxel)
+3. [What ships](#what-ships)
+4. [Architecture](#architecture)
+5. [Behavioral learning & adaptive engine](#behavioral-learning--adaptive-engine)
+6. [Tech stack](#tech-stack)
+7. [Prerequisites](#prerequisites)
+8. [Quickstart](#quickstart)
+9. [Common commands](#common-commands)
+10. [Environment variables](#environment-variables)
+11. [Database & auth](#database--auth)
+12. [API, security & ops](#api-security--ops)
+13. [Product surfaces](#product-surfaces)
+14. [Testing](#testing)
+15. [Documentation index](#documentation-index)
+16. [Project structure](#project-structure)
+17. [Troubleshooting](#troubleshooting)
+18. [Production](#production)
+
+---
+
+## Mission
+
+### North star
+
+Transform daily support from **fragmented tools** into one household system where:
+
+1. The child can **say what they need** (AAC / Talk / optional cloned voice).
+2. Caregivers **configure** how practice looks (theme, complexity, sensory, availability).
+3. The product adapts the **tablet UI contract** safely (adaptive engine + instructional safety).
+4. Caregivers get a **closed loop for behavior support** (ABC → patterns → interventions → care plan → outcomes → crisis when needed).
+5. Practice can grow toward **real-world generalization**—explicit caregiver-mediated extensions, not automatic clinical conclusions.
+
+Display and interaction adapt from the child profile and assessment—**theme**, **complexity**, **interface type**, and **sensory preferences**—so the same codebase scales down for minimal-demand sessions and up for richer communication surfaces.
+
+### Hard boundaries (non-negotiable)
+
+| Boundary | Meaning in this repo |
+|----------|----------------------|
+| **Communication first** | Talk / AAC must remain available under overload and Quiet Mode contracts. Adaptive UI must not hide the essential communication path. |
+| **Playtime is behavior-blind** | Play-comm / My World must **not** read `behavior_events` / pattern IDs, write the BLM pipeline, infer emotion/compliance/engagement, or treat game progression as clinical mastery. See [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). |
+| **Assessment is not a silent Rasch prod ship** | Deterministic skill assessment is the caregiver-facing path. Rasch/CAT/shadow tooling is **flag-gated**; adaptive psychometrics production requires a verified gate—see [docs/assessment/STATUS.md](docs/assessment/STATUS.md). Code never fabricates `GATE_VERDICT=VERIFIED`. |
+| **Caregiver / therapist AuthZ** | Writes that persist clinical-adjacent state (e.g. assessment analyze) require **write** access; therapists are not owners by default. |
+| **Not a diagnostic product** | Screening and “Diagnose” content is educational. Formal diagnosis stays with professionals. |
+| **Honesty over ticket theater** | `CODE_READY` ≠ production Done. Dual-run soaks, GATE sign-off, and flag cutovers need real ops evidence ([AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md), assessment STATUS). Prefer blocked/ops-gated status over optimistic Done. |
+
+### Two loops (do not conflate)
+
+| Loop | Who it serves | What it must not become |
+|------|---------------|-------------------------|
+| **Communication + Playtime** | Child (and caregiver configuration of practice) | A covert ABA/behavior-scoring game |
+| **Behavioral learning** | Caregiver / therapist decision support | Automatic emotion labels from Playtime telemetry |
+
+**PR decision rule:** *Does this change what the caregiver or child can do next, safely and honestly?* Yes → prioritize. No → defer. Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path.
 
 ---
 
 ## Why AuXel
 
-- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Coqui XTTS) or browser TTS; Playtime difficulty tracks profile and assessment.
-- **Caregiver clarity** — Profile, boards, voice, spectrum placement, recommendations, ABC log, and session/voice telemetry in one place.
-- **Action loop, not only charts** — Events → patterns → ranked interventions → care plan → completion/outcomes → crisis when needed.
-- **No substitute for clinicians** — Screening and “Diagnose” content is educational; formal diagnosis stays with professionals.
+- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Coqui XTTS) or browser TTS; adaptive contracts keep Talk reachable.
+- **Caregiver-configured practice** — Theme, complexity, sensory, and Learn & Play / Playtime flags stay under caregiver and product gates—not child self-escalation into clinical surfaces.
+- **Action loop, not only charts** — Events → patterns → ranked interventions → care plan → completion/outcomes → crisis when needed ([BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)).
+- **Spectrum-wide display** — One codebase scales demand down and up without forking per profile ([ARCHITECTURE.md](./ARCHITECTURE.md)).
+- **No substitute for clinicians** — Educational screening only; AuXel complements clinical care.
 
 ---
 
@@ -85,18 +123,17 @@ Module contracts (inputs, outputs, ownership): **[ARCHITECTURE.md](./ARCHITECTUR
 
 ## Behavioral learning & adaptive engine
 
-Two related systems — not the same audit trail.
+Two related systems—**not** the same audit trail, and **not** the Playtime product loop (see [Mission](#mission)).
 
 | System | Job | Canonical docs / code |
 |--------|-----|------------------------|
 | **Behavioral learning** | Events → patterns → ranked interventions → care-plan apply → completion → outcomes → crisis/therapist | [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md), [docs/behavior-evidence-map.md](docs/behavior-evidence-map.md), `shared/behavior/` |
 | **Adaptive engine** | State vector → policies → landscape → **tablet UI contract** (what the child can see/do now) | `shared/adaptive/`, `server/adaptiveEngine.ts`, `/dashboard/adaptive` |
+| **Playtime / play-comm** | Caregiver-gated communication practice overlays; banned clinical fields | [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md), `shared/learn-and-play/play-comm/` |
 
-**Status:** Phase 3 care-plan closed loop and Phase 4 therapist/crisis are **shipped**. Remaining work is Phase 5 hardening, visit-packet action coverage, and beta adoption — not rebuilding the loop.
+**Status:** Phase 3 care-plan closed loop and Phase 4 therapist/crisis are **shipped**. Remaining work is Phase 5 hardening, visit-packet action coverage, and beta adoption—not rebuilding the loop. AAC dual-run and assessment psychometrics gates remain **ops-gated** until evidence exists ([AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md), [assessment/STATUS.md](docs/assessment/STATUS.md)).
 
-**Coupling today:** ABC create may emit adaptive `SENSORY_OVERLOAD_DETECTED`. Pattern detections do not yet write adaptive `STABILITY_SIGNAL_RECORDED`.
-
-**PR decision rule:** *Does this change what the caregiver does next?* Yes → prioritize. No → defer.
+**Coupling today:** ABC create may emit adaptive `SENSORY_OVERLOAD_DETECTED`. Pattern detections do not yet write adaptive `STABILITY_SIGNAL_RECORDED`. Play-comm must **not** write `behavior_events` or emit overload from Quiet Mode.
 
 Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and intervention maps live in code (`shared/behavior/`), not in this README.
 
@@ -229,7 +266,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 | **Child Tablet** | Talk / Playtime; emits `tablet_events`; Mental Health safety tiles → crisis child-signal; Speak uses cloned voice when enrolled |
 | **AAC board packs** | Frequency-grouped packs; taps validated via `shared/communicationBoards/` |
 | **Pronunciation feedback** | Confirm/fix phrases → pronunciation overrides |
-| **Play-comm** (L&P UI on) | Core 40 + typed composer with IndexedDB drafts; Fast Support tray; Neutral Stop options; Quiet Mode overlay. Never auto-opens `/support` on Stop; Quiet Mode never emits sensory-overload events |
+| **Play-comm** (L&P UI on) | Core 40 + typed composer with IndexedDB drafts; Fast Support tray; Neutral Stop options; Quiet Mode overlay. Never auto-opens `/support` on Stop; Quiet Mode never emits sensory-overload events; never writes `behavior_events` |
 
 ### Caregiver dashboard
 
@@ -248,8 +285,8 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 ### Assessment, therapist, voice
 
-- **Assessment** (`/assessment`) — six ABA domains → support tier + complexity; optional LLM summary.
-- **Therapist** — invite from Account; read-only clinical summary + packet export.
+- **Assessment** (`/assessment`) — six ABA domains → support tier + complexity; optional LLM summary. Server recomputes scores; psychometrics shadow/CAT remain flag-gated ([assessment/STATUS.md](docs/assessment/STATUS.md)).
+- **Therapist** — invite from Account; read access expands via `assertChildAccess`; clinical writes stay caregiver-owner unless explicitly authorized.
 - **Crisis** — pattern thresholds, recommendation neglect, caregiver SOS, child safety signals (`server/crisisEngine.ts`).
 - **Voice** — enrollment wizard → Express proxy → `voice-service/` (Coqui); browser TTS fallback.
 
@@ -279,12 +316,14 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 
 | Doc | Contents |
 |-----|----------|
-| **README.md** (this file) | Product hub, setup, commands |
+| **README.md** (this file) | Mission, product hub, setup, commands |
 | **[ARCHITECTURE.md](./ARCHITECTURE.md)** | System diagram, Component Registry (incl. play-comm) |
+| **[docs/assessment/STATUS.md](docs/assessment/STATUS.md)** | Assessment psychometrics gates (honest CODE_READY vs NOT_VERIFIED) |
+| **[docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md)** | AAC dual-run soak / cutover exit criteria |
+| **[docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md)** | Playtime isolation invariants (behavior-blind) |
 | **[ARCHITECTURE_NOTES.md](./ARCHITECTURE_NOTES.md)** | Archived folder-level inventory (see ARCHITECTURE.md for current contract) |
 | **[docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md)** | Behavioral Learning module inventory |
 | **[docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md)** | Adaptive UI module inventory |
-| **[docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md)** | Playtime (play-comm) module inventory |
 | **[CONTRIBUTING.md](./CONTRIBUTING.md)** | Dev lifecycle + docs sync |
 | **[docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)** | Closed-loop map (events → outcomes → crisis) |
 | **[docs/behavior-evidence-map.md](docs/behavior-evidence-map.md)** | Pattern/intervention evidence |
@@ -314,7 +353,7 @@ HelpAccessible/
 ├── server/                 # Express, storage, security, adaptive, crisis, voice proxy
 ├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/
 │   └── learn-and-play/
-│       └── play-comm/      # Quiet Mode, AAC shadow, functional support, banned-field guards
+│       └── play-comm/      # Quiet Mode, AAC ranking helpers, functional support, banned-field guards
 ├── voice-service/          # FastAPI + Coqui XTTS
 ├── mlplatform/             # Offline ML warehouse scaffold
 ├── scripts/                # Operator + CI scripts (incl. play-comm banned-field checks)
@@ -372,6 +411,8 @@ curl -i http://localhost:3000/          # 200 text/html (SPA)
 ```
 
 Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](server/security/transportPolicy.ts)). Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override; Compose app sets `0.0.0.0` + `ALLOW_PUBLIC_BIND=1`). Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Terminate TLS at the reverse proxy (local: Caddy — [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)).
+
+**Mission-aligned ops note:** Treat production enablement of AAC cutover flags, auth-verify-via-service, Learn & Play, and assessment psychometrics as **separate ops gates**—not implied by a green CI build. Prefer closed household beta until retention, backups, and legal reviews recorded in ops/instructional-safety docs are complete.
 
 ---
 
