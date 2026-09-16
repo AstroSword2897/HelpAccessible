@@ -1,0 +1,114 @@
+import { useState } from "react";
+import { usePinEntry } from "@/hooks/use-pin-entry";
+import { useVerifyParentalPin } from "@/hooks/use-parental-controls";
+import { useGrantExtraScreenTime } from "@/hooks/use-screen-time";
+import { PinEntryPad } from "./PinEntryPad";
+import type { ScreenTimeLockReason } from "@shared/parentalControls";
+
+const COPY: Record<ScreenTimeLockReason, { title: string; body: string }> = {
+  daily_limit: { title: "All done for today!", body: "You've used up today's playtime. See you tomorrow!" },
+  outside_window: { title: "Quiet time right now", body: "It's not tablet time right now." },
+};
+
+/**
+ * One PIN entry unlocks a choice of two actions (exit or +15 minutes), same for both lock
+ * reasons — grant-extra-time re-verifies the PIN server-side, but reusing the already-entered
+ * value here means the caregiver never has to type it twice for one logical unlock.
+ */
+export function ScreenTimeLockedScreen({
+  childId,
+  reason,
+  onExit,
+}: {
+  childId: number;
+  reason: ScreenTimeLockReason;
+  onExit: () => void;
+}) {
+  const [stage, setStage] = useState<"locked" | "unlocking" | "chooseAction">("locked");
+  const [verifiedPin, setVerifiedPin] = useState<string | null>(null);
+  const [grantError, setGrantError] = useState<string | null>(null);
+
+  const { mutateAsync: verifyPin } = useVerifyParentalPin();
+  const { mutateAsync: grantExtra, isPending: granting } = useGrantExtraScreenTime();
+
+  const entry = usePinEntry(verifyPin, (pin) => {
+    setVerifiedPin(pin);
+    setStage("chooseAction");
+  });
+
+  const copy = COPY[reason];
+
+  async function handleGrant() {
+    if (!verifiedPin) return;
+    setGrantError(null);
+    const result = await grantExtra({ childId, pin: verifiedPin });
+    if (result.ok) return; // status cache updated; parent re-renders past this screen.
+    if (result.kind === "invalid") {
+      setGrantError(`Incorrect PIN. ${result.remainingAttempts} attempt(s) left.`);
+    } else if (result.kind === "locked") {
+      setGrantError("Too many attempts — try again shortly.");
+    } else {
+      setGrantError(result.message);
+    }
+    setVerifiedPin(null);
+    entry.reset();
+    setStage("locked");
+  }
+
+  return (
+    <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-6 bg-background text-foreground px-6 text-center">
+      <div>
+        <h1 className="text-2xl font-bold">{copy.title}</h1>
+        <p className="text-muted-foreground mt-2">{copy.body}</p>
+      </div>
+
+      {stage === "locked" && (
+        <>
+          {grantError && <p className="text-sm text-destructive">{grantError}</p>}
+          <button
+            type="button"
+            onClick={() => setStage("unlocking")}
+            className="rounded-2xl bg-primary px-6 py-3 font-semibold text-primary-foreground"
+          >
+            Caregiver unlock
+          </button>
+        </>
+      )}
+
+      {stage === "unlocking" && (
+        <div className="w-full max-w-sm">
+          <PinEntryPad
+            pin={entry.pin}
+            maxLength={entry.maxLength}
+            error={entry.error}
+            lockedUntil={entry.lockedUntil}
+            isPending={entry.isPending}
+            onDigit={entry.addDigit}
+            onBackspace={entry.backspace}
+            onSubmit={entry.submit}
+            onCancel={() => {
+              entry.reset();
+              setStage("locked");
+            }}
+          />
+        </div>
+      )}
+
+      {stage === "chooseAction" && (
+        <div className="flex flex-col gap-3 w-full max-w-xs">
+          <button type="button" onClick={onExit} className="h-12 rounded-xl border font-semibold hover:bg-muted">
+            Exit to Home
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleGrant()}
+            disabled={granting}
+            className="h-12 rounded-xl bg-primary text-primary-foreground font-semibold disabled:opacity-50"
+          >
+            {granting ? "Adding time…" : "+15 more minutes"}
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
