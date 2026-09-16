@@ -15,6 +15,8 @@ import * as therapistAudit from "./db/therapistAudit";
 import * as itemBankDb from "./db/itemBank";
 import * as lapStarsDb from "./db/lapStars";
 import * as lapThemePreferenceDb from "./db/lapThemePreference";
+import * as parentalControlsDb from "./db/parentalControls";
+import * as playtimeSessionsDb from "./db/playtimeSessions";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -169,4 +171,14 @@ export class DatabaseStorage implements IStorage {
   getLapThemePreference = lapThemePreferenceDb.getLapThemePreference;
   putLapThemePreference = lapThemePreferenceDb.putLapThemePreference;
   countLapThemePrefAudit = lapThemePreferenceDb.countLapThemePrefAudit;
+  getParentalControls = parentalControlsDb.getParentalControls;
+  setParentalPin = parentalControlsDb.setParentalPin;
+  setParentalPinLockEnabled = parentalControlsDb.setParentalPinLockEnabled;
+  recordParentalPinFailure = parentalControlsDb.recordParentalPinFailure;
+  recordParentalPinSuccess = parentalControlsDb.recordParentalPinSuccess;
+  getChildScreenTimeUsage = parentalControlsDb.getChildScreenTimeUsage;
+  incrementChildScreenTimeUsage = parentalControlsDb.incrementChildScreenTimeUsage;
+  grantExtraScreenTimeMinutes = parentalControlsDb.grantExtraScreenTimeMinutes;
+  getPlaytimeSession = playtimeSessionsDb.getPlaytimeSession;
+  upsertPlaytimeSessionState = playtimeSessionsDb.upsertPlaytimeSessionState;
 }
