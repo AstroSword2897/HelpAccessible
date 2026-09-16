@@ -16,6 +16,7 @@ import { maybeEnqueuePlayCommTriage } from "../play-comm/reviewTriage";
 import type { CommunicationMessageRow, FunctionalSupportPlanRow } from "@shared/schema";
 import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
+import { assertPlaytimeEnabled } from "../security/childAccess";
 import { assertTherapistAccessToChild } from "../phase4Middleware";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import { requireAuth } from "./httpContext";
@@ -108,6 +109,7 @@ async function assertPlayCommChildAccess(
     return false;
   }
   const role = req.sessionUser!.role ?? "caregiver";
+  let ok: boolean;
   if (role === "therapist") {
     if (!THERAPIST_WRITE_KINDS.has(writeKind)) {
       res.status(403).json({
@@ -115,9 +117,12 @@ async function assertPlayCommChildAccess(
       });
       return false;
     }
-    return assertTherapistAccessToChild(req.sessionUser!.id, childId, storage, res);
+    ok = await assertTherapistAccessToChild(req.sessionUser!.id, childId, storage, res);
+  } else {
+    ok = assertOwnsChild(req.sessionUser!.id, childProfile.userId, res);
   }
-  return assertOwnsChild(req.sessionUser!.id, childProfile.userId, res);
+  if (!ok) return false;
+  return assertPlaytimeEnabled(childProfile, res);
 }
 
 export function registerPlayCommRoutes(app: Express): void {

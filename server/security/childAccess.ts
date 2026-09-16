@@ -51,3 +51,23 @@ export async function assertChildAccess(
   res.status(403).json({ message: "Access denied." });
   return false;
 }
+
+/**
+ * Server-authoritative per-child Playtime kill switch (AU-PLAY-01). Distinct from the global
+ * ENABLE_LEARN_AND_PLAY/VITE_ENABLE_LEARN_AND_PLAY kill switches (which gate the whole
+ * feature) — this is a 403, not the global flag's 404 FEATURE_DISABLED, so callers/tests can
+ * tell the two gates apart. Call AFTER assertChildAccess succeeds, so an unauthorized caller
+ * never learns whether Playtime happens to be enabled for a child they don't own.
+ */
+export function assertPlaytimeEnabled(
+  childProfile: { playtimeEnabled: boolean },
+  res: Response,
+): boolean {
+  if (!childProfile.playtimeEnabled) {
+    res.status(403).json({
+      error: { code: "PLAYTIME_DISABLED", message: "Playtime is disabled for this child." },
+    });
+    return false;
+  }
+  return true;
+}

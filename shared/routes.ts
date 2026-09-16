@@ -70,6 +70,7 @@ import {
   partnerResponseEventSchema,
   repairActionUsedEventSchema,
 } from './learn-and-play/play-comm';
+import { PIN_PATTERN } from './parentalControls';
 
 // Make this more preminent
 export const errorSchemas = {
@@ -224,6 +225,33 @@ export const emailInboxDetailResponseSchema = z.object({
   rawMime: z.string().nullable(),
 });
 
+export const screenTimeStatusResponseSchema = z.object({
+  locked: z.boolean(),
+  reason: z.enum(['daily_limit', 'outside_window']).nullable(),
+  remainingMinutesToday: z.number().nullable(),
+});
+
+export const playtimeSessionStateSchema = z.enum([
+  'LOCKED',
+  'AVAILABLE',
+  'STARTING',
+  'ACTIVE',
+  'ENDING',
+  'COMPLETED',
+]);
+export const playtimeSessionResponseSchema = z.object({
+  state: playtimeSessionStateSchema,
+  endReason: z
+    .enum(['completion', 'abandonment', 'timeout', 'predictable_ending', 'flag_disabled'])
+    .nullable(),
+  startedAt: z.string().nullable(),
+  lastHeartbeatAt: z.string().nullable(),
+  endedAt: z.string().nullable(),
+});
+export const playtimeSessionForbiddenSchema = z.object({
+  error: z.object({ code: z.literal('PLAYTIME_DISABLED'), message: z.string() }),
+});
+
 export const api = {
   childProfile: {
     get: {
@@ -238,12 +266,135 @@ export const api = {
     update: {
       method: 'PUT' as const,
       path: '/api/child-profile' as const,
-      input: insertChildProfileSchema.partial().extend({
+      // playtimeEnabled is server-authoritative (AU-PLAY-01) — omitted here so the generic
+      // client-facing profile update can never touch it, regardless of request body content.
+      // A narrow caregiver-facing toggle endpoint is separate scope (AU-PLAY-02).
+      input: insertChildProfileSchema.omit({ playtimeEnabled: true }).partial().extend({
         childId: z.number().int().positive().optional(),
       }),
       responses: {
         200: z.custom<typeof childProfiles.$inferSelect>(),
         400: errorSchemas.validation,
+      },
+    },
+  },
+  playtimeSession: {
+    start: {
+      method: 'POST' as const,
+      path: '/api/playtime/session/start' as const,
+      input: z.object({ childId: z.number().int().positive() }),
+      responses: {
+        200: playtimeSessionResponseSchema,
+        403: playtimeSessionForbiddenSchema,
+      },
+    },
+    activate: {
+      method: 'POST' as const,
+      path: '/api/playtime/session/activate' as const,
+      input: z.object({ childId: z.number().int().positive() }),
+      responses: {
+        200: playtimeSessionResponseSchema,
+        403: playtimeSessionForbiddenSchema,
+      },
+    },
+    heartbeat: {
+      method: 'POST' as const,
+      path: '/api/playtime/session/heartbeat' as const,
+      input: z.object({ childId: z.number().int().positive() }),
+      responses: {
+        200: playtimeSessionResponseSchema,
+        403: playtimeSessionForbiddenSchema,
+      },
+    },
+    end: {
+      method: 'POST' as const,
+      path: '/api/playtime/session/end' as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        reason: z.enum(['completion', 'abandonment', 'predictable_ending']),
+      }),
+      responses: {
+        200: playtimeSessionResponseSchema,
+        403: playtimeSessionForbiddenSchema,
+      },
+    },
+    status: {
+      method: 'GET' as const,
+      path: '/api/playtime/session/status' as const,
+      query: z.object({ childId: z.coerce.number().int().positive() }),
+      responses: {
+        200: playtimeSessionResponseSchema,
+        403: playtimeSessionForbiddenSchema,
+      },
+    },
+  },
+  parentalControls: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/parental-controls' as const,
+      responses: {
+        200: z.object({ pinIsSet: z.boolean(), pinLockEnabled: z.boolean() }),
+      },
+    },
+    setPin: {
+      method: 'PUT' as const,
+      path: '/api/parental-controls/pin' as const,
+      input: z.object({ pin: z.string().regex(PIN_PATTERN, 'PIN must be 4-6 digits') }),
+      responses: {
+        200: z.object({ pinIsSet: z.boolean(), pinLockEnabled: z.boolean() }),
+        400: errorSchemas.validation,
+      },
+    },
+    updateSettings: {
+      method: 'PATCH' as const,
+      path: '/api/parental-controls' as const,
+      input: z.object({ pinLockEnabled: z.boolean() }),
+      responses: {
+        200: z.object({ pinIsSet: z.boolean(), pinLockEnabled: z.boolean() }),
+        400: errorSchemas.validation,
+      },
+    },
+    verifyPin: {
+      method: 'POST' as const,
+      path: '/api/parental-controls/pin/verify' as const,
+      input: z.object({ pin: z.string().min(1).max(6) }),
+      responses: {
+        200: z.object({ ok: z.literal(true) }),
+        400: errorSchemas.validation,
+        401: z.object({ ok: z.literal(false), remainingAttempts: z.number() }),
+        423: z.object({ ok: z.literal(false), lockedUntil: z.string() }),
+      },
+    },
+    usageTick: {
+      method: 'POST' as const,
+      path: '/api/parental-controls/usage' as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        // Client ticks once per minute and sends a whole-minute delta (normally 1) —
+        // avoids rounding loss that a sub-minute delta would cause against an integer column.
+        deltaMinutes: z.number().int().min(0).max(2),
+      }),
+      responses: {
+        200: screenTimeStatusResponseSchema,
+        400: errorSchemas.validation,
+      },
+    },
+    usageStatus: {
+      method: 'GET' as const,
+      path: '/api/parental-controls/usage/status' as const,
+      query: z.object({ childId: z.coerce.number().int().positive() }),
+      responses: {
+        200: screenTimeStatusResponseSchema,
+      },
+    },
+    grantExtra: {
+      method: 'POST' as const,
+      path: '/api/parental-controls/usage/grant' as const,
+      input: z.object({ childId: z.number().int().positive(), pin: z.string().min(1).max(6) }),
+      responses: {
+        200: screenTimeStatusResponseSchema,
+        401: z.object({ ok: z.literal(false), remainingAttempts: z.number() }),
+        423: z.object({ ok: z.literal(false), lockedUntil: z.string() }),
       },
     },
   },
@@ -1034,6 +1185,8 @@ export function buildUrl(path: string, params?: Record<string, string | number>)
 
 export type ChildProfileResponse = z.infer<typeof api.childProfile.get.responses[200]>;
 export type ChildProfileUpdateInput = z.infer<typeof api.childProfile.update.input>;
+export type ScreenTimeStatusResponse = z.infer<typeof screenTimeStatusResponseSchema>;
+export type ParentalControlsResponse = z.infer<typeof api.parentalControls.get.responses[200]>;
 export type SessionLogListResponse = z.infer<typeof api.sessionLogs.list.responses[200]>;
 export type SessionLogInput = z.infer<typeof api.sessionLogs.create.input>;
 export type PromptsListResponse = z.infer<typeof api.prompts.list.responses[200]>;
