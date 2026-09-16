@@ -19,6 +19,7 @@ import {
 import { authRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
+import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
 import { pipeline } from "node:stream/promises";
@@ -107,6 +108,9 @@ export function registerChildProfileRoutes(app: Express): void {
       const payload = { ...restInput };
       if (input.communicationBoard !== undefined) {
         payload.communicationBoard = normalizeCommunicationBoard(input.communicationBoard);
+      }
+      if (input.screenTimeSettings !== undefined) {
+        payload.screenTimeSettings = normalizeScreenTimeSettings(input.screenTimeSettings);
       }
       const profile = await storage.updateChildProfile(childId, payload);
       if (!profile) return res.status(404).json({ message: "Profile not found" });

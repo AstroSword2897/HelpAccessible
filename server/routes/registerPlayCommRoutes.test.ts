@@ -614,6 +614,22 @@ describe("registerPlayCommRoutes", () => {
     expect(src).toMatch(/assertOwnsChild\(req\.sessionUser!\.id, childProfile\.userId, res\)/);
   });
 
+  it("per-child playtimeEnabled=false → 403 PLAYTIME_DISABLED even with global flag on", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const mem = storage as MemoryStorage;
+    await mem.updateChildProfile(child.id, { playtimeEnabled: false });
+    await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const draft = await request("POST", api.playComm.draft.path, {
+        childId: child.id,
+        sessionId: "s",
+        deviceId: "d",
+        segments: [childConfirmedSegment()],
+      });
+      expect(draft.status).toBe(403);
+      expect(draft.json).toMatchObject({ error: { code: "PLAYTIME_DISABLED" } });
+    });
+  });
+
   it("never calls createBehaviorEvent or reads behavior_events", () => {
     const src = readFileSync(join(process.cwd(), "server/routes/registerPlayCommRoutes.ts"), "utf8");
     const dbSrc = readFileSync(join(process.cwd(), "server/storage/db/playComm.ts"), "utf8");

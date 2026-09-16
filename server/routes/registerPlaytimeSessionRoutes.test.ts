@@ -1,0 +1,156 @@
+/** @vitest-environment node */
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { server as mswServer } from "../../test/setup";
+import { storage, resetStorageForTests } from "../storage";
+import { PLAYTIME_HEARTBEAT_TIMEOUT_MS } from "@shared/learn-and-play/playtimeSession";
+import { withApp } from "./playtimeSessionTestHarness";
+
+async function makeCaregiverWithChild() {
+  const user = await storage.createUser({
+    email: `pts-route-${Date.now()}-${Math.random()}@ex.com`,
+    passwordHash: "h",
+    name: "Caregiver",
+    role: "caregiver",
+  });
+  const child = await storage.createChildProfile({
+    userId: user.id,
+    name: "Kid",
+    avatar: "a.png",
+    theme: "calm",
+    complexityLevel: 1,
+    interfaceType: "hybrid",
+    sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+  });
+  return { user, child };
+}
+
+function sessionFor(user: { id: number; email: string; name: string }) {
+  return { id: user.id, email: user.email, name: user.name, role: "caregiver" as const };
+}
+
+describe("playtime session routes", () => {
+  beforeAll(() => {
+    mswServer.close();
+  });
+
+  afterAll(() => {
+    mswServer.listen({ onUnhandledRequest: "error" });
+  });
+
+  beforeEach(() => {
+    resetStorageForTests();
+  });
+
+  it("unauthenticated → 401", async () => {
+    await withApp(null, async (request) => {
+      const res = await request("POST", "/api/playtime/session/start", { childId: 1 });
+      expect(res.status).toBe(401);
+    });
+  });
+
+  it("wrong-owner caregiver → 403 (never reaches the flag/FSM check)", async () => {
+    const { child } = await makeCaregiverWithChild();
+    const other = await storage.createUser({
+      email: `pts-other-${Date.now()}@ex.com`,
+      passwordHash: "h",
+      name: "Other",
+      role: "caregiver",
+    });
+    await withApp(sessionFor(other), async (request) => {
+      const res = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(res.status).toBe(403);
+    });
+  });
+
+  it("global flag on + per-child playtimeEnabled=false → 403 PLAYTIME_DISABLED", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await storage.updateChildProfile(child.id, { playtimeEnabled: false });
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(res.status).toBe(403);
+      expect(res.json).toEqual({
+        error: { code: "PLAYTIME_DISABLED", message: "Playtime is disabled for this child." },
+      });
+    });
+  });
+
+  it("happy path: LOCKED -> AVAILABLE -> STARTING -> ACTIVE -> ENDING -> COMPLETED -> LOCKED", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      // Fresh child has no row yet (implicit LOCKED) — /start chains LOCKED->AVAILABLE->STARTING.
+      const start = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(start.status).toBe(200);
+      expect(start.json.state).toBe("STARTING");
+
+      const activate = await request("POST", "/api/playtime/session/activate", { childId: child.id });
+      expect(activate.status).toBe(200);
+      expect(activate.json.state).toBe("ACTIVE");
+
+      const heartbeat = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(heartbeat.status).toBe(200);
+      expect(heartbeat.json.state).toBe("ACTIVE");
+
+      const end = await request("POST", "/api/playtime/session/end", {
+        childId: child.id,
+        reason: "completion",
+      });
+      expect(end.status).toBe(200);
+      // ENDING auto-finalizes to COMPLETED within the same call.
+      expect(end.json.state).toBe("COMPLETED");
+      expect(end.json.endReason).toBe("completion");
+
+      // A second /start closes COMPLETED->LOCKED->AVAILABLE->STARTING in one call.
+      const restart = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(restart.status).toBe(200);
+      expect(restart.json.state).toBe("STARTING");
+    });
+  });
+
+  it("rejects an impossible transition (activate with no session started) with 409", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("POST", "/api/playtime/session/activate", { childId: child.id });
+      expect(res.status).toBe(409);
+      expect(res.json.state).toBe("LOCKED");
+    });
+  });
+
+  it("heartbeat timeout is lazily detected and reported via GET /status without a client-sent end", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const staleTime = new Date(Date.now() - PLAYTIME_HEARTBEAT_TIMEOUT_MS - 1000);
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt: staleTime,
+      lastHeartbeatAt: staleTime,
+      endedAt: null,
+    });
+    await withApp(sessionFor(user), async (request) => {
+      const status = await request("GET", `/api/playtime/session/status?childId=${child.id}`);
+      expect(status.status).toBe(200);
+      expect(status.json.state).toBe("ENDING");
+      expect(status.json.endReason).toBe("timeout");
+    });
+  });
+
+  it("flipping playtimeEnabled off mid-ACTIVE-session force-locks on the next touch", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt: new Date(),
+      lastHeartbeatAt: new Date(),
+      endedAt: null,
+    });
+    await storage.updateChildProfile(child.id, { playtimeEnabled: false });
+
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(res.status).toBe(403);
+    });
+
+    const persisted = await storage.getPlaytimeSession(child.id);
+    expect(persisted?.state).toBe("LOCKED");
+    expect(persisted?.endReason).toBe("flag_disabled");
+  });
+});
