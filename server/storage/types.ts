@@ -527,5 +527,39 @@ export interface IStorage {
   >;
 
   countLapThemePrefAudit(childId: number): Promise<number>;
+
+  getParentalControls(userId: number): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  setParentalPin(userId: number, pinHash: string): Promise<import("@shared/schema").ParentalControlsRow>;
+  setParentalPinLockEnabled(
+    userId: number,
+    enabled: boolean,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  recordParentalPinFailure(
+    userId: number,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  recordParentalPinSuccess(
+    userId: number,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+
+  getChildScreenTimeUsage(
+    childId: number,
+    usageDate: string,
+  ): Promise<import("@shared/schema").ChildScreenTimeUsageRow | null>;
+  incrementChildScreenTimeUsage(
+    childId: number,
+    usageDate: string,
+    deltaMinutes: number,
+  ): Promise<import("@shared/schema").ChildScreenTimeUsageRow>;
+  grantExtraScreenTimeMinutes(
+    childId: number,
+    usageDate: string,
+    minutes: number,
+  ): Promise<import("@shared/schema").ChildScreenTimeUsageRow>;
+
+  getPlaytimeSession(childId: number): Promise<import("@shared/schema").PlaytimeSessionRow | null>;
+  upsertPlaytimeSessionState(
+    childId: number,
+    update: import("./db/playtimeSessions").PlaytimeSessionUpdate,
+  ): Promise<import("@shared/schema").PlaytimeSessionRow>;
 }
 

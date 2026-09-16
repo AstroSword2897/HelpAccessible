@@ -93,6 +93,7 @@ import {
   outboxEvents,
 } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
+import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -138,6 +139,7 @@ export async function createUserWithChildAndSession(args: {
         userId: newUser.id,
         communicationBoard: (args.childProfile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
         instructionalSupport: (args.childProfile.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT) as InstructionalSupport,
+        screenTimeSettings: normalizeScreenTimeSettings(args.childProfile.screenTimeSettings),
       })
       .returning();
     const [newSession] = await tx
