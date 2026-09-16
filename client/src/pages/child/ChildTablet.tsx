@@ -30,6 +30,10 @@ import { speakCommunicationPhrase, speakBrowserText, warmVoiceService } from "@/
 import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
+import { PinExitModal } from "./tablet/PinExitModal";
+import { ScreenTimeLockedScreen } from "./tablet/ScreenTimeLockedScreen";
+import { useParentalControls } from "@/hooks/use-parental-controls";
+import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
@@ -50,6 +54,7 @@ import {
 } from "@shared/learn-and-play/play-comm";
 import { NeutralStopOptions } from "@/components/learn-and-play/play-comm/NeutralStopOptions";
 import "@/components/learn-and-play/learn-and-play.css";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
 import { flushDraftSave } from "@/lib/learn-and-play/play-comm/draftStore";
 import { getOrCreateLapSessionId } from "@/lib/learn-and-play/play-comm/sessionId";
@@ -131,10 +136,31 @@ export default function ChildTablet() {
   const responseTimesMs = useRef<number[]>([]);
   const childId = profile?.id ?? activeChildId ?? null;
   const tabletEvents = useTabletEvents(childId);
+  const { data: parentalControls } = useParentalControls();
+  const [showExitPin, setShowExitPin] = useState(false);
+  const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
+  const { mutate: tickScreenTime } = useScreenTimeTick();
+
+  // One tick per minute while the tablet is actually visible — avoids counting time in a
+  // backgrounded tab, and a whole-minute delta avoids rounding loss against an integer column.
+  useEffect(() => {
+    if (childId == null) return;
+    const interval = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      tickScreenTime({ childId, deltaMinutes: 1 });
+    }, 60_000);
+    return () => clearInterval(interval);
+  }, [childId, tickScreenTime]);
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
   const { data: uiContract } = useAdaptiveUiContract(childId);
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
+  // AU-PLAY-01 (Sev-1 fix): Break/Stop/Neutral-Stop previously rendered unconditionally and
+  // resolved entirely client-side (no server round-trip for these two actions), so there was
+  // no flag check anywhere in the path. Layers both the existing UI kill switch and the new
+  // server-authoritative per-child flag (read off the already-fetched profile, which the
+  // tablet cannot itself write — see shared/routes.ts's childProfile.update.input).
+  const playtimeUiEnabled = isLearnAndPlayUiEnabled() && profile?.playtimeEnabled !== false;
 
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
@@ -157,8 +183,11 @@ export default function ChildTablet() {
   useEffect(() => {
     if (childId == null) return;
     const fromProfile = board.activeBoardId;
-    const fromStorage =
-      typeof window !== "undefined" ? window.localStorage.getItem(activeBoardStorageKey(childId)) : null;
+    const browserStorage =
+      typeof window !== "undefined"
+        ? (window as Window & { localStorage?: Storage }).localStorage
+        : undefined;
+    const fromStorage = browserStorage?.getItem(activeBoardStorageKey(childId)) ?? null;
     const next = normalizeActiveBoardId(fromProfile ?? fromStorage, enabledBoardIds);
     setActiveBoardId(next);
     setBoardPageIndex(0);
@@ -770,19 +799,45 @@ export default function ChildTablet() {
     );
   }
 
+  if (screenTimeStatus?.locked && screenTimeStatus.reason && childId != null) {
+    return (
+      <ScreenTimeLockedScreen
+        childId={childId}
+        reason={screenTimeStatus.reason}
+        onExit={() => setLocation("/")}
+      />
+    );
+  }
+
   return (
     <div
       className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
       data-interaction-state={interactionState}
     >
       <TabletLiveRegion message={liveMessage} />
+      <PinExitModal
+        open={showExitPin}
+        onClose={() => setShowExitPin(false)}
+        onVerified={() => {
+          setShowExitPin(false);
+          setLocation("/");
+        }}
+      />
       <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
-        <Link
-          href="/"
+        <button
+          type="button"
+          aria-label="Exit tablet"
+          onClick={() => {
+            if (parentalControls?.pinLockEnabled) {
+              setShowExitPin(true);
+            } else {
+              setLocation("/");
+            }
+          }}
           className="w-14 h-14 rounded-full bg-sky-50 flex items-center justify-center text-sky-600 hover:bg-sky-100 transition-colors tablet-button-press"
         >
           <ArrowLeft className="w-8 h-8" />
-        </Link>
+        </button>
 
         <div className="flex gap-4">
           {effectiveVisibleModes.includes("communicate") && (
@@ -811,25 +866,31 @@ export default function ChildTablet() {
 
         <div className="flex items-center gap-3">
           {/* Delegated to the play-comm Fast Support path so the header and the
-              in-panel tray share one Break/Stop behaviour (Stop = neutral options only). */}
-          <button
-            type="button"
-            data-testid="learner-break"
-            disabled={isBusy}
-            onClick={() => void onFastSupportById("break")}
-            className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
-          >
-            Break
-          </button>
-          <button
-            type="button"
-            data-testid="learner-stop"
-            disabled={isBusy}
-            onClick={() => void onFastSupportById("stop")}
-            className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
-          >
-            Stop
-          </button>
+              in-panel tray share one Break/Stop behaviour (Stop = neutral options only).
+              AU-PLAY-01: gated on playtimeUiEnabled — these two actions resolve entirely
+              client-side with no server round-trip, so this IS the enforcement point. */}
+          {playtimeUiEnabled && (
+            <>
+              <button
+                type="button"
+                data-testid="learner-break"
+                disabled={isBusy}
+                onClick={() => void onFastSupportById("break")}
+                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
+              >
+                Break
+              </button>
+              <button
+                type="button"
+                data-testid="learner-stop"
+                disabled={isBusy}
+                onClick={() => void onFastSupportById("stop")}
+                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
+              >
+                Stop
+              </button>
+            </>
+          )}
           {allowedActions.has("exitRegulationMode") && (
             <button
               type="button"
@@ -953,7 +1014,7 @@ export default function ChildTablet() {
           )}
         </AnimatePresence>
       </main>
-      <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
+      <NeutralStopOptions visible={playtimeUiEnabled && showNeutralStop} onChoose={onNeutralStopChoose} />
       {supportOverlayOpen ? (
         <div
           className="play-comm-shell__support-takeover"

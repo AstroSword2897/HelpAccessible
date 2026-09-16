@@ -3,13 +3,18 @@
  * Stop must surface neutral options only — never auto-navigate to /support.
  */
 import React from "react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+
+const flags = { lapEnabled: true };
+vi.mock("@/lib/learn-and-play/featureFlag", () => ({
+  isLearnAndPlayUiEnabled: () => flags.lapEnabled,
+}));
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -39,6 +44,10 @@ describe("ChildTablet header Fast Support delegation", () => {
       ),
       http.post("/api/session-logs", async () => HttpResponse.json({ id: 1 }, { status: 201 })),
     );
+  });
+
+  afterEach(() => {
+    flags.lapEnabled = true;
   });
 
   it("header Stop shows neutral options and never navigates to /support", async () => {
@@ -75,5 +84,45 @@ describe("ChildTablet header Fast Support delegation", () => {
     });
     expect(screen.queryByTestId("neutral-stop-options")).not.toBeInTheDocument();
     expect(window.location.pathname).toBe("/child");
+  });
+
+  it("Break/Stop are absent from the DOM when the Learn & Play UI flag is disabled", async () => {
+    flags.lapEnabled = false;
+    render(<ChildTablet />, { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Loading child profile")).not.toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId("learner-break")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("learner-stop")).not.toBeInTheDocument();
+  });
+
+  it("Break/Stop are absent from the DOM when the per-child playtime flag is disabled", async () => {
+    server.use(
+      http.get("/api/child-profile", () =>
+        HttpResponse.json(
+          {
+            id: 1,
+            userId: 1,
+            name: "My child",
+            avatar: "default-avatar.png",
+            theme: "playful",
+            complexityLevel: 1,
+            interfaceType: "hybrid",
+            sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+            communicationBoard: { icons: {} },
+            playtimeEnabled: false,
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<ChildTablet />, { wrapper: createWrapper() });
+    await waitFor(() => {
+      expect(screen.queryByLabelText("Loading child profile")).not.toBeInTheDocument();
+    });
+
+    expect(screen.queryByTestId("learner-break")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("learner-stop")).not.toBeInTheDocument();
   });
 });

@@ -10,7 +10,12 @@ import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle, Lock } from "lucide-react";
+import {
+  useParentalControls,
+  useSetParentalPin,
+  useUpdateParentalControlsSettings,
+} from "@/hooks/use-parental-controls";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
 import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
 import type { VoiceTone } from "@shared/schema";
@@ -26,7 +31,10 @@ import type {
   AssessmentDomainScores,
   CommunicationBoardSettings,
   VoiceCloneTtsMode,
+  ScreenTimeSettings,
 } from "@shared/schema";
+import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
+import { isValidHHMM } from "@shared/parentalControls";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
   "communication",
@@ -57,6 +65,13 @@ export default function Configuration() {
   const { data: profile, isLoading } = useChildProfile(activeChildId);
   const { data: adaptiveState } = useAdaptiveState(profile?.id ?? null);
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
+  const { data: parentalControls } = useParentalControls();
+  const { mutate: setParentalPin, isPending: settingPin } = useSetParentalPin();
+  const { mutate: updateParentalSettings, isPending: updatingParentalSettings } =
+    useUpdateParentalControlsSettings();
+  const [pinInput, setPinInput] = useState("");
+  const [pinConfirmInput, setPinConfirmInput] = useState("");
+  const [pinError, setPinError] = useState<string | null>(null);
   const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
@@ -85,6 +100,7 @@ export default function Configuration() {
     communicationBoard: normalizeCommunicationBoard({}) as CommunicationBoardSettings,
     instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
     instructionalPilotOptIn: false,
+    screenTimeSettings: DEFAULT_SCREEN_TIME_SETTINGS as ScreenTimeSettings,
   });
 
   const [assessmentForm, setAssessmentForm] = useState<{
@@ -114,6 +130,7 @@ export default function Configuration() {
         communicationBoard: board,
         instructionalSupport: profile.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT,
         instructionalPilotOptIn: profile.instructionalPilotOptIn ?? false,
+        screenTimeSettings: profile.screenTimeSettings ?? DEFAULT_SCREEN_TIME_SETTINGS,
       });
     }
   }, [profile]);
@@ -260,6 +277,34 @@ export default function Configuration() {
       }
     });
   };
+
+  function handleSetPin() {
+    setPinError(null);
+    if (pinInput.length < 4 || pinInput.length > 6 || !/^\d+$/.test(pinInput)) {
+      setPinError("PIN must be 4-6 digits.");
+      return;
+    }
+    if (pinInput !== pinConfirmInput) {
+      setPinError("PINs don't match.");
+      return;
+    }
+    setParentalPin(pinInput, {
+      onSuccess: () => {
+        setPinInput("");
+        setPinConfirmInput("");
+        toast({ title: "PIN saved", description: "The caregiver PIN has been updated." });
+      },
+      onError: (err) => setPinError(err.message),
+    });
+  }
+
+  function handleTogglePinLockEnabled(enabled: boolean) {
+    updateParentalSettings(enabled, {
+      onError: (err) => {
+        toast({ title: "Could not update", description: err.message, variant: "destructive" });
+      },
+    });
+  }
 
   const handleSaveAssessment = async () => {
     if (!profile?.id) {
@@ -415,6 +460,150 @@ export default function Configuration() {
                 className="w-full px-4 py-3 rounded-xl border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition-all"
                 required
               />
+            </div>
+          </div>
+
+          {/* Parental Controls Card */}
+          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
+            <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
+              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                <Lock className="text-primary w-5 h-5" strokeWidth={1.8} />
+              </div>
+              <h2 className="font-semibold text-lg">Parental Controls</h2>
+            </div>
+            <div className="p-6 space-y-6">
+              {/* PIN — per caregiver account, protects exiting any child's tablet */}
+              <div className="space-y-3">
+                <div>
+                  <p className="text-sm font-medium">Caregiver PIN</p>
+                  <p className="text-xs text-muted-foreground">
+                    {parentalControls?.pinIsSet ? "A PIN is set on your account." : "No PIN set yet."}
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    placeholder="New PIN (4-6 digits)"
+                    value={pinInput}
+                    onChange={(e) => setPinInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    className="px-4 py-2.5 rounded-xl border bg-background text-foreground"
+                  />
+                  <input
+                    type="password"
+                    inputMode="numeric"
+                    placeholder="Confirm PIN"
+                    value={pinConfirmInput}
+                    onChange={(e) => setPinConfirmInput(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                    className="px-4 py-2.5 rounded-xl border bg-background text-foreground"
+                  />
+                </div>
+                {pinError && <p className="text-sm text-destructive">{pinError}</p>}
+                <button
+                  type="button"
+                  onClick={handleSetPin}
+                  disabled={settingPin || !pinInput}
+                  className="px-4 py-2 rounded-xl border font-medium text-sm hover:bg-muted disabled:opacity-50"
+                >
+                  {settingPin ? "Saving…" : parentalControls?.pinIsSet ? "Change PIN" : "Set PIN"}
+                </button>
+
+                <label className="flex items-center gap-3 pt-2">
+                  <input
+                    type="checkbox"
+                    checked={parentalControls?.pinLockEnabled ?? false}
+                    disabled={!parentalControls?.pinIsSet || updatingParentalSettings}
+                    onChange={(e) => handleTogglePinLockEnabled(e.target.checked)}
+                    className="w-5 h-5 rounded"
+                  />
+                  <span className="text-sm">
+                    Require this PIN to leave the child tablet
+                    {!parentalControls?.pinIsSet && " (set a PIN first)"}
+                  </span>
+                </label>
+              </div>
+
+              {/* Screen time — per child, saved with the rest of this form */}
+              <div className="space-y-3 border-t pt-6">
+                <label className="flex items-center gap-3">
+                  <input
+                    type="checkbox"
+                    checked={formData.screenTimeSettings.enabled}
+                    onChange={(e) =>
+                      setFormData({
+                        ...formData,
+                        screenTimeSettings: { ...formData.screenTimeSettings, enabled: e.target.checked },
+                      })
+                    }
+                    className="w-5 h-5 rounded"
+                  />
+                  <span className="text-sm font-medium">Limit screen time for {formData.name || "this child"}</span>
+                </label>
+
+                {formData.screenTimeSettings.enabled && (
+                  <div className="pl-8 space-y-4">
+                    <div>
+                      <label className="block text-sm font-medium mb-1">Daily limit (minutes)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={1440}
+                        value={formData.screenTimeSettings.dailyLimitMinutes ?? ""}
+                        onChange={(e) =>
+                          setFormData({
+                            ...formData,
+                            screenTimeSettings: {
+                              ...formData.screenTimeSettings,
+                              dailyLimitMinutes: e.target.value === "" ? null : Number(e.target.value),
+                            },
+                          })
+                        }
+                        placeholder="No limit"
+                        className="w-40 px-4 py-2.5 rounded-xl border bg-background text-foreground"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-sm font-medium mb-1">Allowed times</label>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="time"
+                          value={formData.screenTimeSettings.windowStart ?? ""}
+                          onChange={(e) => {
+                            const start = e.target.value;
+                            setFormData({
+                              ...formData,
+                              screenTimeSettings: {
+                                ...formData.screenTimeSettings,
+                                windowStart: isValidHHMM(start) ? start : null,
+                              },
+                            });
+                          }}
+                          className="px-3 py-2 rounded-xl border bg-background text-foreground"
+                        />
+                        <span className="text-muted-foreground text-sm">to</span>
+                        <input
+                          type="time"
+                          value={formData.screenTimeSettings.windowEnd ?? ""}
+                          onChange={(e) => {
+                            const end = e.target.value;
+                            setFormData({
+                              ...formData,
+                              screenTimeSettings: {
+                                ...formData.screenTimeSettings,
+                                windowEnd: isValidHHMM(end) ? end : null,
+                              },
+                            });
+                          }}
+                          className="px-3 py-2 rounded-xl border bg-background text-foreground"
+                        />
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        Leave both blank for no time-of-day restriction. Overnight windows (e.g. 20:00-07:00) are supported.
+                      </p>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
 
