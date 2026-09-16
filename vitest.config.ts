@@ -13,6 +13,7 @@ export default defineConfig({
       "**/dist/**",
       "auth-service/**",
       "aac-service/**",
+      "assessment-service/**",
       "test/stress/**",
       "test/system/**",
       "test/synthetics/e2e/**",
