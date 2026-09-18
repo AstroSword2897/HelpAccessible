@@ -561,5 +561,12 @@ export interface IStorage {
     childId: number,
     update: import("./db/playtimeSessions").PlaytimeSessionUpdate,
   ): Promise<import("@shared/schema").PlaytimeSessionRow>;
+
+  getChildModeLock(tokenHash: string): Promise<import("@shared/schema").ChildModeLockRow | null>;
+  setChildModeLock(
+    tokenHash: string,
+    values: { userId: number; childId: number },
+  ): Promise<import("@shared/schema").ChildModeLockRow>;
+  clearChildModeLock(tokenHash: string): Promise<void>;
 }
 

@@ -14,10 +14,10 @@ export function PinExitModal({
   title?: string;
   description?: string;
   onClose: () => void;
-  onVerified: () => void;
+  onVerified: (pin: string) => void;
 }) {
   const { mutateAsync: verifyPin } = useVerifyParentalPin();
-  const entry = usePinEntry(verifyPin, () => onVerified());
+  const entry = usePinEntry(verifyPin, onVerified);
 
   useEffect(() => {
     if (open) entry.reset();

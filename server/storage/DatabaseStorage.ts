@@ -17,6 +17,7 @@ import * as lapStarsDb from "./db/lapStars";
 import * as lapThemePreferenceDb from "./db/lapThemePreference";
 import * as parentalControlsDb from "./db/parentalControls";
 import * as playtimeSessionsDb from "./db/playtimeSessions";
+import * as childModeLocksDb from "./db/childModeLocks";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -181,4 +182,7 @@ export class DatabaseStorage implements IStorage {
   grantExtraScreenTimeMinutes = parentalControlsDb.grantExtraScreenTimeMinutes;
   getPlaytimeSession = playtimeSessionsDb.getPlaytimeSession;
   upsertPlaytimeSessionState = playtimeSessionsDb.upsertPlaytimeSessionState;
+  getChildModeLock = childModeLocksDb.getChildModeLock;
+  setChildModeLock = childModeLocksDb.setChildModeLock;
+  clearChildModeLock = childModeLocksDb.clearChildModeLock;
 }

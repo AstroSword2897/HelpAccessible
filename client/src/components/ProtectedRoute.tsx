@@ -1,12 +1,20 @@
 import React from "react";
 import { Redirect, useLocation } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
+import { useChildModeStatus } from "@/hooks/use-child-mode";
+import { ChildModeLockedScreen } from "@/components/ChildModeLockedScreen";
 
 const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
+
+/** Playtime gameplay itself — legitimately reachable while a session is in child mode. */
+function isChildSafeRoute(location: string): boolean {
+  return location === "/child" || location === "/play" || location.startsWith("/play/");
+}
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { isLoading, isAuthenticated, children: authChildren, user } = useAuth();
+  const { data: childMode } = useChildModeStatus();
 
   if (isLoading) {
     return (
@@ -17,6 +25,10 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   }
 
   if (!isAuthenticated) return <Redirect to="/login" />;
+
+  if (childMode?.active && !isChildSafeRoute(location)) {
+    return <ChildModeLockedScreen />;
+  }
 
   const role = user?.role ?? "caregiver";
   const isTherapistRoute = location.startsWith("/dashboard/therapist");

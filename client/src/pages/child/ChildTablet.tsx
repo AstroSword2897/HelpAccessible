@@ -33,6 +33,7 @@ import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
 import { PinExitModal } from "./tablet/PinExitModal";
 import { ScreenTimeLockedScreen } from "./tablet/ScreenTimeLockedScreen";
 import { useParentalControls } from "@/hooks/use-parental-controls";
+import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
@@ -138,6 +139,19 @@ export default function ChildTablet() {
   const tabletEvents = useTabletEvents(childId);
   const { data: parentalControls } = useParentalControls();
   const [showExitPin, setShowExitPin] = useState(false);
+  const { mutate: enterChildMode } = useEnterChildMode();
+  const { mutateAsync: exitChildMode } = useExitChildMode();
+  const hasEnteredChildModeRef = useRef(false);
+
+  // AU-PLAY-01: entering /child begins the session-scoped child-mode lock — enforced
+  // server-side (childModeGate) and client-side (ProtectedRoute) until the caregiver exits
+  // via the button below. Fire-and-forget: a failure here just means the extra hardening layer
+  // didn't engage this session, not a tablet-breaking error.
+  useEffect(() => {
+    if (childId == null || hasEnteredChildModeRef.current) return;
+    hasEnteredChildModeRef.current = true;
+    enterChildMode(childId);
+  }, [childId, enterChildMode]);
   const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
   const { mutate: tickScreenTime } = useScreenTimeTick();
 
@@ -818,9 +832,9 @@ export default function ChildTablet() {
       <PinExitModal
         open={showExitPin}
         onClose={() => setShowExitPin(false)}
-        onVerified={() => {
+        onVerified={(pin) => {
           setShowExitPin(false);
-          setLocation("/");
+          void exitChildMode(pin).finally(() => setLocation("/"));
         }}
       />
       <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
@@ -831,7 +845,7 @@ export default function ChildTablet() {
             if (parentalControls?.pinLockEnabled) {
               setShowExitPin(true);
             } else {
-              setLocation("/");
+              void exitChildMode(undefined).finally(() => setLocation("/"));
             }
           }}
           className="w-14 h-14 rounded-full bg-sky-50 flex items-center justify-center text-sky-600 hover:bg-sky-100 transition-colors tablet-button-press"

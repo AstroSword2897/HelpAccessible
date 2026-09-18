@@ -136,11 +136,19 @@ const parentalControlsHandlers = [
   ),
 ];
 
+/** Default: not in child mode — matches every existing test that doesn't opt in. */
+const childModeHandlers = [
+  http.get("/api/child-mode/status", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
+  http.post("/api/child-mode/enter", () => HttpResponse.json({ active: true, childId: 1 }, { status: 200 })),
+  http.post("/api/child-mode/exit", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
+];
+
 export const server = setupServer(
   ...authHandlers,
   ...childProfileHandlers,
   ...adaptiveHandlers,
   ...parentalControlsHandlers,
+  ...childModeHandlers,
   http.get("/api/play-comm/support-plans/:childId", () =>
     HttpResponse.json({ childId: 1, plans: [] }, { status: 200 }),
   ),

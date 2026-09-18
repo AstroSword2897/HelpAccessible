@@ -252,6 +252,14 @@ export const playtimeSessionForbiddenSchema = z.object({
   error: z.object({ code: z.literal('PLAYTIME_DISABLED'), message: z.string() }),
 });
 
+export const childModeStatusResponseSchema = z.object({
+  active: z.boolean(),
+  childId: z.number().int().positive().nullable(),
+});
+export const childModeLockedErrorSchema = z.object({
+  error: z.object({ code: z.literal('CHILD_MODE_LOCKED'), message: z.string() }),
+});
+
 export const api = {
   childProfile: {
     get: {
@@ -325,6 +333,35 @@ export const api = {
       responses: {
         200: playtimeSessionResponseSchema,
         403: playtimeSessionForbiddenSchema,
+      },
+    },
+  },
+  childMode: {
+    enter: {
+      method: 'POST' as const,
+      path: '/api/child-mode/enter' as const,
+      input: z.object({ childId: z.number().int().positive() }),
+      responses: {
+        200: childModeStatusResponseSchema,
+        403: childModeLockedErrorSchema,
+      },
+    },
+    exit: {
+      method: 'POST' as const,
+      path: '/api/child-mode/exit' as const,
+      input: z.object({ pin: z.string().min(1).max(6).optional() }),
+      responses: {
+        200: childModeStatusResponseSchema,
+        400: errorSchemas.validation,
+        401: z.object({ ok: z.literal(false), remainingAttempts: z.number() }),
+        423: z.object({ ok: z.literal(false), lockedUntil: z.string() }),
+      },
+    },
+    status: {
+      method: 'GET' as const,
+      path: '/api/child-mode/status' as const,
+      responses: {
+        200: childModeStatusResponseSchema,
       },
     },
   },

@@ -6,7 +6,9 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { createMailgunReceivingAdapter } from "./mail/providers/mailgunAdapter";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import { sessionMiddleware } from "./routes/httpContext";
+import { childModeGate } from "./security/childModeGate";
 import { registerAuthRoutes } from "./routes/registerAuthRoutes";
+import { registerChildModeRoutes } from "./routes/registerChildModeRoutes";
 import { registerChildProfileRoutes } from "./routes/registerChildProfileRoutes";
 import { registerParentalControlsRoutes } from "./routes/registerParentalControlsRoutes";
 import { registerVoiceRoutes } from "./routes/registerVoiceRoutes";
@@ -35,8 +37,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   createMailgunReceivingAdapter();
   app.use(sessionMiddleware);
   app.use("/api", apiRateLimit);
+  app.use("/api", childModeGate);
 
   registerAuthRoutes(app);
+  registerChildModeRoutes(app);
   registerChildProfileRoutes(app);
   registerParentalControlsRoutes(app);
   registerVoiceRoutes(app);

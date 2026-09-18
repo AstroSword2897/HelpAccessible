@@ -332,6 +332,26 @@ export const playtimeSessions = pgTable(
 );
 
 /**
+ * One row per active session/device (AU-PLAY-01), not per child or per account — a caregiver
+ * checking the dashboard from a different device must not be locked out while the tablet is
+ * mid-Playtime. Keyed by a hash of the session cookie token (same hashToken() used for the
+ * session-store key itself, server/security/token.ts), never the raw token.
+ */
+export const childModeLocks = pgTable(
+  "child_mode_locks",
+  {
+    id: serial("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    enteredAt: timestamp("entered_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    childModeLocksTokenHashUq: uniqueIndex("child_mode_locks_token_hash_unique").on(t.tokenHash),
+  }),
+);
+
+/**
  * Per-child, per-day usage counters for screen-time limits. Kept separate from
  * childProfiles (config) because a heartbeat tick every ~30s would otherwise churn
  * behaviorDataRevision/adaptive-baseline reconcile on every write.
@@ -1138,6 +1158,8 @@ export type ChildScreenTimeUsageRow = typeof childScreenTimeUsage.$inferSelect;
 export type InsertChildScreenTimeUsageRow = z.infer<typeof insertChildScreenTimeUsageSchema>;
 export type PlaytimeSessionRow = typeof playtimeSessions.$inferSelect;
 export type InsertPlaytimeSessionRow = z.infer<typeof insertPlaytimeSessionSchema>;
+export type ChildModeLockRow = typeof childModeLocks.$inferSelect;
+export type InsertChildModeLockRow = typeof childModeLocks.$inferInsert;
 export type PronunciationOverrideRow = typeof pronunciationOverrides.$inferSelect;
 export type InsertPronunciationOverrideRow = typeof pronunciationOverrides.$inferInsert;
 export type SessionLog = typeof sessionLogs.$inferSelect;
