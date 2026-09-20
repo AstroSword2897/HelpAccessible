@@ -3,7 +3,7 @@
 Canonical engineer-facing map of Linear tickets to repository evidence.
 `CODE_READY` ≠ `LINEAR_DONE`. Operational claims require E4/E5 evidence.
 
-**Last filesystem check:** `2026-09-14T01:51:40Z` (UTC).
+**Last filesystem check:** `2026-09-20T02:35:32Z` (UTC).
 
 **Factual asserts (E1_STATIC):**
 
@@ -48,7 +48,7 @@ Risk register. Status uses `CONTROLLED` | `OPEN` | `DEFERRED`.
 | R4 | θ / shadow on client assessment JSON | `CONTROLLED` | `shared/assessment/invariants.ts`; route `assertNoShadowLeakage` — same vitest file exit 0 | S1 |
 | R5 | Child PII on `assessment_responses` | `CONTROLLED` | Migration `064`; invariant B / parity | P1a |
 | R6 | Auth verify without fail-closed | `CONTROLLED` (eng) / staging smoke `PENDING_STAGING_ACCESS` | `server/authVerifyPolicy.ts` + tests exit 0; `docs/runbooks/auth-verify-cutover.md` | S2/P5a |
-| R7 | Sidecar reachable without session AuthZ | `CONTROLLED` (proxy AuthZ) | `registerAssessmentProxyRoutes.ts` + 401/403 tests; flags default OFF | S3/P3a |
+| R7 | Sidecar reachable without session AuthZ | `CONTROLLED` (Node proxy + Caddy) / sidecar loopback `OPEN` as bind-address | Assessment: `registerAssessmentProxyRoutes.ts` + 401/403 tests. AAC: probes **B** on `:4002/v1/tablet-events` (`docs/audit/AAC_HTTP_PROBES.md`); Node `/api/aac` now `requireAuth`+`assertChildAccess`; Caddy no longer skips Node for `/api/aac/*`. Flags default OFF. Do not claim G1 PASS: loopback sidecar still has no session. | S3 / Phase 3A |
 | R8 | Adaptive scoring without GATE | `CONTROLLED` | `server/assessment/flags.ts` requires VERIFIED | P1a |
 | R9 | Event payload leaks psychometrics / free-text | `CONTROLLED` | `assessment.completed.v1` strict payload + `assertAssessmentCompletedNoShadowLeakage`; vitest schemas + consumer + submit emit | P2 |
 
@@ -65,7 +65,8 @@ Risk register. Status uses `CONTROLLED` | `OPEN` | `DEFERRED`.
 | P1b | `NOT_STARTED` | `OPS_GATED` | See `docs/TICKET_REALITY_OPS_TEMPLATES.md` — no fabricate |
 | P2 | `CODE_READY` | `NOT_APPLICABLE` | Event eng; staging emit not claimed |
 | P3a | `CODE_READY` | `READY_FOR_SOAK` | assessment-service + proxy AuthZ; flags OFF |
-| S3 | `CODE_READY` | `NOT_APPLICABLE` | Proxy 401/403 tests |
+| Phase 3A | `CODE_READY` | `NOT_APPLICABLE` | AAC HTTP probes + AuthZ inventory + Node/Caddy AAC remediation + 401/403 tests. **G1 not PASS** (sidecar `:4002` still unauthenticated on loopback). Evidence: `docs/audit/AAC_HTTP_PROBES.md`, `docs/audit/API_AUTHZ_INVENTORY.md` |
+| S3 | `CODE_READY` | `NOT_APPLICABLE` | Proxy 401/403 tests (assessment + AAC) |
 | P3b | `NOT_STARTED` | `PENDING_CALENDAR_SOAK` | Ops template only |
 | P4a | `CODE_READY` | `NOT_APPLICABLE` | `docs/runbooks/aac-dual-run-rollback.md` |
 | P4b | `NOT_STARTED` | `OPS_GATED` | Full AAC_DUAL_RUN — template only |
@@ -80,4 +81,4 @@ Risk register. Status uses `CONTROLLED` | `OPEN` | `DEFERRED`.
 
 - Staging soak / parity timestamps: leave empty until operator fills.
 - GATE / MEASURED / Linear Done: only with real artifacts.
-- See also: `docs/assessment/STATUS.md`, `docs/AAC_DUAL_RUN.md`, `docs/runbooks/` (auth-verify cutover when P5a lands).
+- See also: `docs/assessment/STATUS.md`, `docs/AAC_DUAL_RUN.md`, `docs/audit/AAC_HTTP_PROBES.md`, `docs/audit/API_AUTHZ_INVENTORY.md`, `docs/runbooks/` (auth-verify cutover when P5a lands).

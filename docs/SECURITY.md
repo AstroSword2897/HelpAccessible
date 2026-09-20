@@ -41,9 +41,10 @@ npm test -- server/security/cookieSecure.test.ts
 ```bash
 npm test -- server/security/securityProtocols.test.ts
 npm test -- server/security/apiAuthzInventory.test.ts
+npm test -- server/routes/registerAacProxyRoutes.test.ts
 ```
 
-Covers `assertOwnsChild` and the mechanical `/api` AuthZ inventory (mutating routes must have `requireAuth` or a documented exception). AAC HTTP 401/403 tests land in 3A.4.
+Covers `assertOwnsChild`, the mechanical `/api` AuthZ inventory (mutating routes must have `requireAuth` or a documented exception), and AAC proxy 401/403.
 
 ## L3 — Rate limiting
 
