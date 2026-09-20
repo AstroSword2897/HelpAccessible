@@ -33,16 +33,17 @@ npm test -- server/security/cookieSecure.test.ts
 
 **Protocol**
 
-- [ ] Unauthenticated calls to `/api/child-profile`, `/api/session-logs`, `/api/skill-assessment`, etc. return **401**.
-- [ ] Even with a valid session, responses that target a child profile verify `profile.userId === sessionUser.id` (**403** if not).
+- [ ] Unauthenticated calls to `/api/child-profile`, `/api/session-logs`, `/api/skill-assessment`, `/api/aac/*`, etc. return **401**.
+- [ ] Even with a valid session, responses that target a child profile verify caregiver ownership or an active therapist link (`assertOwnsChild` / `assertChildAccess`) (**403** if not). Therapist writes on AAC ingest are **403**.
 
 **Automated**
 
 ```bash
 npm test -- server/security/securityProtocols.test.ts
+npm test -- server/security/apiAuthzInventory.test.ts
 ```
 
-Covers `assertOwnsChild` and documents expected behavior for mismatched owners.
+Covers `assertOwnsChild` and the mechanical `/api` AuthZ inventory (mutating routes must have `requireAuth` or a documented exception). AAC HTTP 401/403 tests land in 3A.4.
 
 ## L3 — Rate limiting
 

@@ -1,19 +1,19 @@
 {
 	# Host-native Caddy (Homebrew) when Docker Desktop is unavailable.
-	# Node stays on private HTTP :3000; this process is the public HTTPS edge.
+	# Node stays on private HTTP :5001 (PORT=5001 npm run dev); this process is the public HTTPS edge.
 	local_certs
 }
 
 localhost, auxel.localhost {
-	handle /api/aac/* {
-		reverse_proxy 127.0.0.1:4002
-	}
+	# AAC public paths must hit Node (`registerAacProxyRoutes`) so session AuthZ
+	# runs. aac-service :4002 has no user session checks — must not reverse_proxy
+	# /api/aac/* to the sidecar.
 	handle /api/inference/* {
 		reverse_proxy 127.0.0.1:4003
 	}
 	# Active health checks on /ready (Postgres + optional Redis) so the edge stops sending
 	# traffic to an instance whose dependencies are down. /health remains liveness-only.
-	reverse_proxy 127.0.0.1:3000 {
+	reverse_proxy 127.0.0.1:5001 {
 		health_uri /ready
 		health_interval 10s
 		health_timeout 3s

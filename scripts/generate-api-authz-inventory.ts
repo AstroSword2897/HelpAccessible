@@ -6,9 +6,8 @@ import { dirname, resolve } from "node:path";
 import { renderApiAuthzInventoryMarkdown, scanApiAuthzInventory } from "../server/security/apiAuthzInventory";
 
 const report = scanApiAuthzInventory();
-const blockingGaps = report.undocumentedMutatingGaps.filter((e) => e.path !== "/api/aac");
-if (blockingGaps.length > 0) {
-  const gaps = blockingGaps.map((e) => `${e.method.toUpperCase()} ${e.path} (${e.file})`).join("\n");
+if (report.undocumentedMutatingGaps.length > 0) {
+  const gaps = report.undocumentedMutatingGaps.map((e) => `${e.method.toUpperCase()} ${e.path} (${e.file})`).join("\n");
   throw new Error(`Undocumented mutating AuthZ gaps:\n${gaps}`);
 }
 
