@@ -153,7 +153,8 @@ describe("AAC_ALWAYS_AVAILABLE", () => {
     );
     expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
-    expect(screen.getByTestId("aac-shadow-row")).toBeInTheDocument();
+    // Core 40 / AAC shadow row is opt-in via Compose only (ADR 006); always-on is Fast Support.
+    expect(screen.queryByTestId("aac-shadow-row")).toBeNull();
     await expectFastSupportPresentAndInteractive();
   });
 
