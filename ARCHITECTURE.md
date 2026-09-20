@@ -4,7 +4,19 @@ This document describes the intended application architecture and how the app is
 
 **AuXel** is a single-package full-stack app (React client + Express API + shared isomorphic domain logic) with optional sidecars: Coqui XTTS **voice-service**, **aac-service** (:4002), **inference-service** (:4003), and an offline **mlplatform** training path. It is **not** a diagnostic tool; it complements clinicians via AAC communication, ABA-aligned assessment, caregiver analytics, a deterministic behavior recommendation loop, crisis alerts, instructional-safety gating, and a **partial** therapist view: linked therapists have **read** access on an expanding set of child-scoped APIs via [`assertChildAccess`](server/security/childAccess.ts) (behavior recommendations, crisis list/health, skill-assessment read, assessment analyze); **write** paths remain caregiver-owner only.
 
-**Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass. Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
+**Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass.
+
+**This file is the architecture source of truth.** [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md) is a dated folder walk (Aug 2026) — verify any claim there against this registry and the repo.
+
+**Phase 3A vs intended structure (cross-check, Sep 2026):**
+
+| Intended | As-built |
+|----------|----------|
+| Session AuthZ stays on the monolith; sidecars are not public child APIs | **Matches for public HTTPS.** Node `/api/aac` runs `requireAuth` + `assertChildAccess` before `fetch`. Caddy must not `reverse_proxy /api/aac/*` to `:4002`. Native `aac-service` `/v1/*` on loopback `:4002` still has **no** user session (bind-address control; not G1 PASS). Evidence: [`docs/audit/AAC_HTTP_PROBES.md`](docs/audit/AAC_HTTP_PROBES.md), [`docs/audit/API_AUTHZ_INVENTORY.md`](docs/audit/API_AUTHZ_INVENTORY.md). |
+| Every mutating `/api` handler has `requireAuth` or a documented exception | **Matches** on the inventory scan (117 handlers, 0 undocumented mutating gaps after 3A.3). Public exceptions: auth bootstrap, password reset, Mailgun HMAC, synthetics secret, invite token, 404 stubs. |
+| Linked therapists can **read** promised child APIs; writes stay caregiver-only | **Partial.** `assertChildAccess(..., "read")` is live on assessment GET, some behavior/crisis/phase-4 reads, and the AAC proxy GET. **22 child-scoped GETs** still use `assertOwnsChild` (tablet/session, most behavior, adaptive, instructional, L&P) — linked therapists 403 there. `therapist_access_log` exists and is written from `assertChildAccess` on therapist **read** (MemoryStorage no-op). Widening reads is Phase 3B, not silent here. |
+| One 1–3 support-tier scale via the adaptive UI contract | **Partial (AUX-124).** Adaptive + instructional consume `choiceLimitCap`; AAC catalog and play-comm do not invent a second L1–3 enum. Tablet Talk grid clamp to `maxSimultaneousChoices` remains unproven (3G). |
+| Production boot fails closed without Postgres, Redis, object store, HTTPS URL, captcha | **Matches** (`assertStoragePolicy`, `assertRedisPolicy`, `assertObjectStorePolicy`, transport + captcha policies). Compose Redis is **dev**; production must set `REDIS_URL` to a managed instance. |
 
 ## Table of contents
 
@@ -26,7 +38,7 @@ This document describes the intended application architecture and how the app is
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
 | **Task/Activity Interface** | Child Tablet → **Learn** (`LearnModePanel`, instructional learn-ladder candidates) and **Play** (galaxy from **skill-assessment** scores). Distinct from the Learn & Play skill-tree product (`/play/*`, `/dashboard/learn-and-play`), which is **off in production** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`. |
 | **Play-comm (My World = Playtime)** | Additive Learn & Play communication layer (same flags): Quiet Palette `PlayCommShell`, typed speech composer (no symbol tile-picker), **AAC shadow** row (`rankAacShadowSlots`, six slots), **Fast Support** tray, **Neutral Stop** options, client **Quiet Mode** overlay, and `help_me_say_more` suggestions. Spec “routes” are overlays on existing `/child` and `/play/*` — no greenfield Wouter tree. Never writes `behavior_events`; Quiet Mode never emits `SENSORY_OVERLOAD_DETECTED`; Stop never auto-navigates to `/support`. |
-| **AAC boards & tablet events** | Child Tablet Talk packs from [`shared/communicationBoards/`](shared/communicationBoards/) (static fallback, always available offline) or **`aac-service`** (`GET /v1/boards`, dual-order response: `tilesDeterministic` + `tilesRanked`) when `VITE_AAC_VIA_SERVICE=1`. Taps ingest via monolith `POST /api/tablet/events` or aac-service `POST /v1/tablet-events` (idempotent on `Idempotency-Key` / `clientEventId`) during cutover; **`aac.tablet_events`** shadow when `AAC_SCHEMA_DUAL_WRITE=1`. Optional confidence-gated tile reorder via **`inference-service`** (`POST /v1/predict/tiles`) — aac-service applies reorder only when composite confidence ≥ threshold and preserves tier boundaries via pure `reorderTilesWithinTiers`. Monolith proxy: `registerAacProxyRoutes.ts` + `aacServiceClient.ts`. See ADRs [005](docs/adr/005-aac-inference-confidence.md)–[008](docs/adr/008-aac-schema-dual-write.md), [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md). |
+| **AAC boards & tablet events** | Child Tablet Talk packs from [`shared/communicationBoards/`](shared/communicationBoards/) (static fallback, always available offline) or **`aac-service`** (`GET /v1/boards`, dual-order response: `tilesDeterministic` + `tilesRanked`) when `VITE_AAC_VIA_SERVICE=1`. The **browser** calls same-origin `/api/aac/v1/*` ([`viaService.ts`](client/src/lib/aac/viaService.ts)); Node `registerAacProxyRoutes` applies session AuthZ then `fetch`es the sidecar. Taps ingest via monolith `POST /api/tablet/events` or the AuthZ’d proxy `POST /api/aac/v1/tablet-events` during cutover; **`aac.tablet_events`** shadow when `AAC_SCHEMA_DUAL_WRITE=1`. Optional confidence-gated tile reorder via **`inference-service`**. **Do not** Caddy-skip `/api/aac/*` to `:4002`. See ADRs [005](docs/adr/005-aac-inference-confidence.md)–[008](docs/adr/008-aac-schema-dual-write.md), [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md). |
 | **Token/Reward Visualization** | Learn & Play **star jar** UI; durable balance via `lap_star_ledger` + `GET /api/learn-and-play/stars` when Postgres is configured (localStorage remains a client fallback). LAP **trials** are still in-memory until a dedicated trials migration ships. |
 | **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
 | **Communication Module** | Session logs + `tablet_events` (and optional `aac.tablet_events` shadow) for AAC taps; play-comm speech/help paths; Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres `048_play_comm.sql`). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). Offline tap queue in [`use-tablet-events.ts`](client/src/hooks/use-tablet-events.ts). |
@@ -363,10 +375,10 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Request routing composition, shared `sessionMiddleware` + `/api` rate limit, `/health` + `/ready`, `/api` JSON-404 fallback, wiring order of domain registrars + Phase 4.
 - **Does not own:** Business computation (delegated to services), contract definitions, board-pack data (registry), XTTS model, readiness SQL (delegated to `readinessHandler`).
 - **Dependencies:** `@shared/routes`, `@shared/communicationBoards` (ingest validation), `storage`, `auth`, `security/*`, `adaptiveEngine`, `behaviorPhase3`, `crisisEngine`, `registerPhase4Routes`, `registerLearnAndPlayRoutes`, `registerInstructionalSafetyRoutes`, `voiceTtsProxy`, `voiceSamples`, `voiceTelemetry`, `pronunciation/*`, mail modules, `readiness`.
-- **Files:** `server/routes.ts` (orchestrator); `server/routes/httpContext.ts`; `server/readiness.ts`; `server/routes/register{Auth,ChildProfile,Voice,Adaptive,SessionTablet,Behavior,Assessment,Mail,LearnAndPlay,InstructionalSafety}Routes.ts`; `server/registerPhase4Routes.ts` (therapist + crisis, incl. `POST /api/crisis/child-signal`)
+- **Files:** `server/routes.ts` (orchestrator); `server/routes/httpContext.ts`; `server/readiness.ts`; `server/routes/register{Auth,ChildProfile,Voice,Adaptive,SessionTablet,AacProxy,Behavior,Assessment,AssessmentProxy,Mail,LearnAndPlay,PlayComm,InstructionalSafety,Synthetic}Routes.ts`; `server/registerPhase4Routes.ts` (therapist + crisis, incl. `POST /api/crisis/child-signal`). `registerAacProxyRoutes` is **always** mounted; the handler 404s unless `AAC_VIA_SERVICE` + `AAC_SERVICE_URL` are set, and it AuthZ’s first.
 
 #### Component: Server Bootstrap
-- **Purpose:** Constructs the Express app + HTTP server, wires Helmet + JSON body capture + request logging, registers routes/static/Vite, and starts crons (session cleanup, 6-hour crisis sweep, failed-email retry, outbox relay). Production **exits** without `https://` `PUBLIC_APP_URL`, `DATABASE_URL` (`assertStoragePolicy`), and `RECAPTCHA_SECRET_KEY`.
+- **Purpose:** Constructs the Express app + HTTP server, wires Helmet + JSON body capture + request logging, registers routes/static/Vite, and starts crons (session cleanup, 6-hour crisis sweep, failed-email retry, outbox relay). Production **exits** without `https://` `PUBLIC_APP_URL`, `DATABASE_URL` (`assertStoragePolicy`), `REDIS_URL` (`assertRedisPolicy`), `OBJECT_STORE_BUCKET` (`assertObjectStorePolicy`), and `RECAPTCHA_SECRET_KEY`.
 - **Inputs:** Env config, `NODE_ENV`, `PORT`, optional `JSON_BODY_LIMIT`, `REDIS_URL`, `VOICE_TTS_SERVICE_URL`.
 - **Outputs:** Running HTTP server (prod bind `127.0.0.1` by default); startup diagnostics (Database, Mailgun, Redis/event bus, outbox schema presence, Voice TTS URL, Object store, Observability, Transport, `PUBLIC_APP_URL`); scheduled crons + outbox relay handle.
 - **Owns:** Middleware order, path-aware JSON body limit (100kb default; raised only on `/api/communication/voice-enroll` and `/api/communication/voice-sample`), sanitized 5xx bodies (`clientErrorMessage` → `"Internal Server Error"`), cron scheduling guard (`__auxelCronsStarted`).
@@ -1040,7 +1052,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** Domain registrars under `server/routes/*`, `registerPhase4Routes.ts`.
 3. **Calls:** Express, `crypto`.
 4. **Owns:** Rate windows (300/min API, 10/15min auth, 3/10min OTP), IDOR assertion, token hashing.
-5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access. Therapists linked to a child still fail `assertOwnsChild` on tablet/instructional/most behavior routes.
+5. **Fails:** Over-limit → 429 `Retry-After`; ownership violation → 403 before any data access. Therapists linked to a child still fail `assertOwnsChild` on tablet/instructional/most behavior **GET**s; those are the 3B conversion set. AAC proxy GET uses `assertChildAccess` (read).
 
 #### Email & Mail Ingestion — `server/passwordResetEmail.ts`, `server/mailgun.ts`, `server/mail/*`, `server/appUrl.ts`
 1. **Why:** Send transactional email with provider fallback and ingest inbound Mailgun mail.
@@ -1054,7 +1066,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** Mail service, `voiceSamples`.
 3. **Calls:** AWS SDK (S3/R2) or local filesystem.
 4. **Owns:** Backend selection (`OBJECT_STORE_BUCKET` vs `uploads/object-store/`).
-5. **Fails:** No bucket configured → local-filesystem fallback (never blocks the request).
+5. **Fails:** No bucket configured → local-filesystem fallback **in non-production**. Production boot exits without `OBJECT_STORE_BUCKET`.
 
 #### Storage Abstraction — `server/storage.ts` → `server/storage/*`, `server/db.ts`
 1. **Why:** Be the single data-access boundary so services never touch SQL directly.
@@ -1310,7 +1322,7 @@ Express API (server/index.ts → routes.ts orchestrator → server/routes/* + re
     ├── Object store → S3/R2 or uploads/object-store/
     ├── Optional Redis (local: docker compose redis) → sessions + outbox → Streams
     ├── Optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS (voice-service/)
-    ├── Optional AAC_VIA_SERVICE → aac-service (:4002) → boards + tablet-events (+ inference reorder)
+    ├── Optional AAC_VIA_SERVICE → Node `/api/aac` (session AuthZ) → aac-service (:4002 loopback)
     ├── Optional inference-service (:4003) ← aac-service predict/tiles (confidence-gated)
     └── Optional email → Mailgun → SMTP → Resend
 ```
@@ -1319,13 +1331,13 @@ Express API (server/index.ts → routes.ts orchestrator → server/routes/* + re
 
 ```
 Your computer
- ├── AuXel backend (`npm run dev`) — HTTP :3000
+ ├── AuXel backend (`npm run dev`) — HTTP :3000 default (`PORT`; local Caddy host file often fronts :5001)
  ├── PostgreSQL (`DATABASE_URL`)
  ├── Redis (`docker compose up -d redis`)  → docs/REDIS.md
- ├── Optional aac-service (:4002) + inference-service (:4003) — compose profiles `aac`, `inference`
+ ├── Optional aac-service (:4002, **127.0.0.1**) + inference-service (:4003) — compose profiles `aac`, `inference`
  └── Optional observability + HTTPS edge
      (`docker compose up -d caddy otel-collector prometheus tempo grafana`)
-     → docs/OBSERVABILITY.md (Caddy :443 → app; Grafana :3001)
+     → docs/OBSERVABILITY.md (Caddy :443 → **Node**; `/api/aac` must not skip to :4002; Grafana :3001)
 ```
 
 **Actors**
@@ -1334,7 +1346,7 @@ Your computer
 |-------|------------------|--------------|
 | **Child** | `/child` tablet (Talk / Learn / Play) | Uses caregiver session; produces `tablet_events` |
 | **Caregiver** | `/dashboard/*` | Owns `child_profiles`; full read/write |
-| **Therapist** | `/dashboard/therapist` | Invite-gated, **read-only** on Phase-4 summary/export; **403** on tablet, instructional, and most behavior APIs (`assertOwnsChild` is owner-only) |
+| **Therapist** | `/dashboard/therapist` | Invite-gated. **Read** where `assertChildAccess` is used (assessment GET, some behavior/crisis, AAC proxy GET). **403** on writes and on child-scoped GETs that still use `assertOwnsChild` (tablet/session, most behavior, adaptive, instructional, L&P) — see inventory 3B input. |
 | **Clinician (export)** | Visit Packet / clinical-packet JSON | Caregiver print or therapist export — no separate login |
 
 **Layer map (L0–L8)** — see [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd):
@@ -1375,19 +1387,19 @@ Path aliases: `@/` → `client/src`, `@shared` → `shared/` (`vite.config.ts`).
 
 ### Runtime topology & graceful degradation
 
-**Production boot requires** `PUBLIC_APP_URL` (`https://…`), `DATABASE_URL`, and `RECAPTCHA_SECRET_KEY`. Redis, voice, email, object store, and OpenAI remain optional. The Node process should serve core APIs when those companions are missing.
+**Production boot requires** `PUBLIC_APP_URL` (`https://…`), `DATABASE_URL`, `REDIS_URL`, `OBJECT_STORE_BUCKET`, and `RECAPTCHA_SECRET_KEY`. Voice, email, and OpenAI remain optional. The Node process should serve core APIs when those optional companions are missing.
 
 | Missing dependency | Behavior |
 |--------------------|----------|
 | `DATABASE_URL` | **Non-production:** `MemoryStorage` — no durability; fine for CI / quick local. **Production:** process does not boot (`assertStoragePolicy`). |
-| `REDIS_URL` | DB-backed sessions; outbox rows still accumulate (if `outbox_events` exists); relay no-ops. `/ready` skips Redis when unset. Local: `docker compose up -d redis` then set `REDIS_URL=redis://localhost:6379` |
+| `REDIS_URL` | **Non-production:** DB-backed sessions; outbox rows still accumulate; relay no-ops. `/ready` skips Redis when unset. Local: `docker compose up -d redis` then `REDIS_URL=redis://localhost:6379`. **Production:** process does not boot (`assertRedisPolicy`). |
 | `VOICE_TTS_SERVICE_URL` | Client uses browser Web Speech; enroll/speak proxy returns error → UI fallback |
 | Email provider / `EMAIL_FROM` | Dev: OTP printed to console; crisis/invite delivery records failure + retry |
-| `OBJECT_STORE_BUCKET` | Local filesystem under `uploads/object-store/` |
+| `OBJECT_STORE_BUCKET` | **Non-production:** local filesystem under `uploads/object-store/`. **Production:** process does not boot (`assertObjectStorePolicy`). |
 | `OPENAI_API_KEY` | Assessment analyze returns deterministic summary |
 | reCAPTCHA keys | **Non-production:** verification skipped. **Production:** boot exits without `RECAPTCHA_SECRET_KEY`; `REQUIRE_CAPTCHA=0` is ignored |
 | `ENABLE_LEARN_AND_PLAY` / `VITE_ENABLE_LEARN_AND_PLAY` | Learn & Play APIs 404 `FEATURE_DISABLED`; dashboard nav hidden (production default) |
-| `VITE_AAC_VIA_SERVICE` / `AAC_VIA_SERVICE` | Client loads boards from aac-service; monolith proxies when set. **Off:** static `shared/communicationBoards/` only (always works offline) |
+| `VITE_AAC_VIA_SERVICE` / `AAC_VIA_SERVICE` | Client loads boards via same-origin `/api/aac/v1/*` (session cookie). Node proxies after AuthZ when set. **Off:** static `shared/communicationBoards/` only (always works offline). Unauthenticated `/api/aac` → **401**. Native `:4002/v1` is loopback-only. |
 | `AAC_INFERENCE_ENABLED` | aac-service calls inference-service for tile reorder. **Off or unhealthy:** deterministic order only (`fallbackReason` logged) |
 | `AAC_SCHEMA_DUAL_WRITE` | Behavior storage writes `public.tablet_events` + `aac.tablet_events` in one txn (fail-closed). **Off:** monolith tables only |
 
@@ -1536,8 +1548,8 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
 |---------|----------------|
 | **Session** | Passport local; cookie `auxel_session` (httpOnly, SameSite=lax, Secure in production) |
 | **Caregiver** | Default role; owns children via `child_profiles.userId` |
-| **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. No therapist **read** audit log yet. |
-| **IDOR** | `assertOwnsChild` on caregiver child-scoped routes (owner-only; therapists 403 unless a Phase-4 helper is used) |
+| **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. Therapist **read** audit: table `therapist_access_log` written from `assertChildAccess` on therapist read (Postgres; MemoryStorage no-op). Routes that never call `assertChildAccess` never log. |
+| **IDOR** | `assertOwnsChild` (caregiver owner-only) or `assertChildAccess` (owner or linked therapist read; writes caregiver-only). Mechanical map: [`docs/audit/API_AUTHZ_INVENTORY.md`](docs/audit/API_AUTHZ_INVENTORY.md). |
 | **Onboarding gate** | `ProtectedRoute` → `/welcome` until `auxel_onboarding_complete_v1` + ≥1 child |
 | **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
 | **JSON body** | 100kb default; large only on `/api/communication/voice-enroll` and `/api/communication/voice-sample` |
@@ -1560,7 +1572,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
-12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. See ADR 004.
+12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry rows in code are `reviewState: "approved"` with dual reviewers; CI still fails draft-on-auto-apply. See ADR 004.
 13. **AAC extraction dual-run** — `public.tablet_events` remains authoritative until soak; `aac.tablet_events` shadow must match via fail-closed dual-write; inference reorder is optional and confidence-gated; play-comm shadow uses deterministic `rankAacShadowSlots`, not ML, unless explicitly wired later. Decommission checklist: [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md).
 
 ---
@@ -1581,17 +1593,19 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/behavior-evidence-map.md](docs/behavior-evidence-map.md) | Pattern/intervention citations |
 | [docs/samples/behavioral-learning/](docs/samples/behavioral-learning/) | Sanitized ABC / recommendations / outcomes / crisis / outbox fixtures |
 | [docs/INTEGRATION.md](docs/INTEGRATION.md) | Integration smoke checklist |
-| [docs/INSTRUCTIONAL_SAFETY_REGISTRY.md](docs/INSTRUCTIONAL_SAFETY_REGISTRY.md) | Draft strategy registry (dual-reviewer gate) |
+| [docs/INSTRUCTIONAL_SAFETY_REGISTRY.md](docs/INSTRUCTIONAL_SAFETY_REGISTRY.md) | Strategy registry (rows `approved` in code; CI blocks draft-on-auto-apply) |
 | [docs/INSTRUCTIONAL_SAFETY_PILOT.md](docs/INSTRUCTIONAL_SAFETY_PILOT.md) | Pilot opt-in scope |
 | [docs/INSTRUCTIONAL_SAFETY_DATA.md](docs/INSTRUCTIONAL_SAFETY_DATA.md) | Data classes; school/FERPA legal review placeholder |
 | [docs/adr/004-instructional-safety-decision.md](docs/adr/004-instructional-safety-decision.md) | Engines propose; `commit` is the only apply writer |
 | [docs/runbooks/instructional-pilot-halt.md](docs/runbooks/instructional-pilot-halt.md) | Pilot halt |
 | [docs/runbooks/instructional-safety-critical-halt.md](docs/runbooks/instructional-safety-critical-halt.md) | Safety-critical halt |
 | [docs/LEARN_AND_PLAY_PRIVACY.md](docs/LEARN_AND_PLAY_PRIVACY.md) | Learn & Play privacy notes |
-| [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) | Dual-run soak criteria before dropping `public.tablet_events` |
+| [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) | Dual-run soak criteria before dropping `public.tablet_events`; public `/api/aac` AuthZ |
+| [docs/audit/AAC_HTTP_PROBES.md](docs/audit/AAC_HTTP_PROBES.md) | Phase 3A unauthenticated AAC probe log (A vs B) |
+| [docs/audit/API_AUTHZ_INVENTORY.md](docs/audit/API_AUTHZ_INVENTORY.md) | Mechanical `/api` AuthZ matrix; 3B therapist-read input |
 | [docs/AAC_CLIENT_FALLBACK.md](docs/AAC_CLIENT_FALLBACK.md) | Client cutover flags and static-registry fallback |
 | [docs/adr/005-aac-inference-confidence.md](docs/adr/005-aac-inference-confidence.md) – [008](docs/adr/008-aac-schema-dual-write.md) | AAC inference confidence, reader role, schema dual-write |
-| [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Folder-level inventory snapshot (not a second registry) |
+| [ARCHITECTURE_NOTES.md](ARCHITECTURE_NOTES.md) | Dated folder inventory (Aug 2026) — not a second registry; verify against this file |
 | [docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md) | Behavioral Learning module inventory |
 | [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md) | Adaptive UI module inventory |
 | [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md) | Playtime (play-comm) module inventory |
@@ -1610,6 +1624,8 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | AAC service | `npm run aac-service:test` / `npm test -- aac-service` | Boards route, tablet-events idempotency, tier reorder, circuit breaker |
 | Inference service | `npm run inference:test` | pytest predict/tiles, candidate validation, cache; `npm run inference:openapi:lint` |
 | AAC dual-write | `npm run check:aac-dual-write-consistency` | Row-count / checksum parity public vs `aac.tablet_events` (skips when shadow schema missing) |
+| AuthZ inventory | included in `npm test` | Mutating `/api` handlers have `requireAuth` or a documented exception (`apiAuthzInventory.test.ts`) |
+| AAC proxy AuthZ | included in `npm test` | Unauthenticated `/api/aac` 401; therapist write 403; foreign `childId` 403 (`registerAacProxyRoutes.test.ts`) |
 | Talk under overload | included in `npm test` | Engine commit log + tablet Talk tiles (`adaptiveEngine.test.ts`, `ChildTablet.functional.test.tsx`) |
 | Learn & Play mocks | `npm run check:lap-mock-imports` | `mockSnapshotsForChild` not imported by app/server |
 | Stress | `npm run test:stress` | Deterministic high-volume loops / concurrency |
