@@ -1,0 +1,90 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  matchesAllowedRoute,
+  childModeGate,
+  type ChildModeAllowedRoute,
+} from "./childModeGate";
+
+const testAllowlist: ChildModeAllowedRoute[] = [
+  { method: "GET", path: "/api/child-profile" },
+  { method: "GET", path: "/api/play-comm/support-plans/:childId" },
+  { method: "*", path: "/api/aac/*" },
+];
+
+describe("matchesAllowedRoute", () => {
+  it("matches an exact method + path", () => {
+    expect(matchesAllowedRoute("GET", "/api/child-profile", testAllowlist)).toBe(true);
+  });
+
+  it("rejects a matching path with the wrong method", () => {
+    expect(matchesAllowedRoute("PUT", "/api/child-profile", testAllowlist)).toBe(false);
+  });
+
+  it("rejects an unrelated path", () => {
+    expect(matchesAllowedRoute("GET", "/api/assessment/analyze", testAllowlist)).toBe(false);
+  });
+
+  it("matches a :param wildcard segment", () => {
+    expect(matchesAllowedRoute("GET", "/api/play-comm/support-plans/42", testAllowlist)).toBe(true);
+  });
+
+  it("does not let a :param segment match extra trailing segments", () => {
+    expect(
+      matchesAllowedRoute("GET", "/api/play-comm/support-plans/42/extra", testAllowlist),
+    ).toBe(false);
+  });
+
+  it("does not let a shorter path falsely match a longer allowed path", () => {
+    expect(matchesAllowedRoute("GET", "/api/play-comm/support-plans", testAllowlist)).toBe(false);
+  });
+
+  it("a trailing * wildcard matches any depth and any method", () => {
+    expect(matchesAllowedRoute("POST", "/api/aac/symbols/search", testAllowlist)).toBe(true);
+    expect(matchesAllowedRoute("GET", "/api/aac", testAllowlist)).toBe(true);
+  });
+
+  it("does not match a path that is merely prefixed by an allowed literal path", () => {
+    expect(matchesAllowedRoute("GET", "/api/child-profile-legacy", testAllowlist)).toBe(false);
+  });
+});
+
+describe("childModeGate", () => {
+  function mockReqRes(childMode: { active: boolean; childId: number | null } | undefined, method: string, path: string) {
+    const req = { childMode, method, path } as unknown as Parameters<typeof childModeGate>[0];
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+    const res = { status } as unknown as Parameters<typeof childModeGate>[1];
+    const next = vi.fn();
+    return { req, res, next, status, json };
+  }
+
+  it("passes through untouched when child mode is not active", () => {
+    const { req, res, next } = mockReqRes({ active: false, childId: null }, "GET", "/api/assessment/analyze");
+    childModeGate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes through untouched when childMode is undefined (e.g. unauthenticated request)", () => {
+    const { req, res, next } = mockReqRes(undefined, "GET", "/api/assessment/analyze");
+    childModeGate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("allows an allowlisted route while child mode is active", () => {
+    const { req, res, next } = mockReqRes({ active: true, childId: 1 }, "GET", "/api/child-profile");
+    childModeGate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks a caregiver-only route with 403 CHILD_MODE_LOCKED while child mode is active", () => {
+    const { req, res, next, status, json } = mockReqRes(
+      { active: true, childId: 1 },
+      "GET",
+      "/api/assessment/analyze",
+    );
+    childModeGate(req, res, next);
+    expect(next).not.toHaveBeenCalled();
+    expect(status).toHaveBeenCalledWith(403);
+    expect(json).toHaveBeenCalledWith({ error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) } });
+  });
+});

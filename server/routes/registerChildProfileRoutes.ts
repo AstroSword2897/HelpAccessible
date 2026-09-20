@@ -19,6 +19,7 @@ import {
 import { authRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
+import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
 import { pipeline } from "node:stream/promises";
@@ -80,6 +81,20 @@ import {
   ensureMvpData,
 } from "./httpContext";
 
+/**
+ * AU-PLAY-01: the only self-service profile mutation the child tablet performs today is
+ * picking an avatar. The path itself is allowlisted for child-mode sessions (childModeGate),
+ * but the fields it may submit are additionally restricted here — same "exclude at the
+ * boundary" technique used for playtimeEnabled, applied per-request instead of
+ * statically since it only applies while childMode is active.
+ */
+const childModeChildProfileUpdateSchema = z
+  .object({
+    childId: z.number().int().positive().optional(),
+    avatar: z.string().min(1),
+  })
+  .strict();
+
 export function registerChildProfileRoutes(app: Express): void {
   // —— Child profile (session-aware) ——
   app.get(api.childProfile.get.path, async (req, res) => {
@@ -98,6 +113,14 @@ export function registerChildProfileRoutes(app: Express): void {
   app.put(api.childProfile.update.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
+      if (req.childMode?.active) {
+        const narrow = childModeChildProfileUpdateSchema.safeParse(req.body);
+        if (!narrow.success) {
+          return res.status(400).json({
+            message: "Only the avatar can be changed while a child is using this tablet.",
+          });
+        }
+      }
       const input = api.childProfile.update.input.parse(req.body);
       const childId = await resolveRequestedChildId(req, input.childId);
       const existing = await storage.getChildProfile(childId);
@@ -107,6 +130,9 @@ export function registerChildProfileRoutes(app: Express): void {
       const payload = { ...restInput };
       if (input.communicationBoard !== undefined) {
         payload.communicationBoard = normalizeCommunicationBoard(input.communicationBoard);
+      }
+      if (input.screenTimeSettings !== undefined) {
+        payload.screenTimeSettings = normalizeScreenTimeSettings(input.screenTimeSettings);
       }
       const profile = await storage.updateChildProfile(childId, payload);
       if (!profile) return res.status(404).json({ message: "Profile not found" });

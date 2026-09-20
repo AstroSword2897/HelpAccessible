@@ -24,6 +24,7 @@ import {
 } from "@shared/learn-and-play";
 import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
+import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import {
@@ -184,6 +185,7 @@ async function resolveOwnedChildId(
       return null;
     }
     if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return null;
+    if (!assertPlaytimeEnabled(childProfile, res)) return null;
     return childId;
   } catch {
     res.status(500).json({ message: "Internal Server Error" });
@@ -278,6 +280,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(trial.childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
+      if (!assertPlaytimeEnabled(childProfile, res)) return;
 
       if (trialById.has(trial.trialId)) {
         return res.json({
@@ -302,7 +305,13 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     }
   });
 
-  /** Caregiver/therapist only — raw IndexResult map. Learners must use /projection. */
+  /**
+   * Caregiver/therapist only — raw IndexResult map. Learners must use /projection.
+   * Uses assertChildAccess (role-branching: caregiver-owner OR linked therapist) rather than
+   * resolveOwnedChildId's caregiver-only assertOwnsChild — the previous version admitted the
+   * "therapist" role in its own check above, then always 403'd anyway once it hit
+   * assertOwnsChild, so a therapist with a valid link could never actually reach this route.
+   */
   app.get("/api/learn-and-play/telemetry", async (req, res) => {
     if (!requireAuth(req, res)) return;
     const role = req.sessionUser?.role;
@@ -311,8 +320,20 @@ export function registerLearnAndPlayRoutes(app: Express): void {
         message: "Raw clinical indices require caregiver or therapist role",
       });
     }
-    const childId = await resolveOwnedChildId(req, res, req.query);
-    if (childId == null) return;
+    const parsed = childIdQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+    }
+    let childId: number;
+    try {
+      childId = await resolveRequestedChildId(req, parsed.data.childId ?? null);
+    } catch {
+      return res.status(404).json({ message: "Profile not found" });
+    }
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
+    if (!assertPlaytimeEnabled(childProfile, res)) return;
 
     try {
       const trials = trialsByChild.get(childId) ?? [];
@@ -341,6 +362,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(parsed.data.childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
+      if (!assertPlaytimeEnabled(childProfile, res)) return;
 
       const audit: MismatchOverrideAudit = {
         id: crypto.randomUUID(),

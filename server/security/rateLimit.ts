@@ -146,6 +146,16 @@ export const behaviorAbcWriteLimit = rateLimit({
   message: "Too many behavior writes. Please wait and try again.",
 });
 
+/** Parental PIN verify — keyed by userId, not IP (child and caregiver share the same home network). */
+export const parentalPinVerifyRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: testOrVitest ? 10_000 : 5,
+  keyPrefix: "parental-pin",
+  keyFn: behaviorUserKey("parental-pin"),
+  requireRedis: !testOrVitest,
+  message: "Too many PIN attempts. Please wait a minute and try again.",
+});
+
 export const behaviorReadRateLimit = rateLimit({
   windowMs: 60_000,
   max: Number(process.env.BEHAVIOR_RECOMMENDATION_RATE_LIMIT_PER_MINUTE) > 0

@@ -1,0 +1,130 @@
+import { and, eq, sql } from "drizzle-orm";
+import { db } from "../../db";
+import { parentalControls, childScreenTimeUsage } from "@shared/schema";
+import {
+  PARENTAL_PIN_LOCKOUT_MS,
+  PARENTAL_PIN_MAX_FAILED_ATTEMPTS,
+} from "@shared/parentalControls";
+import type { ParentalControlsRow, ChildScreenTimeUsageRow } from "@shared/schema";
+
+function requireDatabase() {
+  if (!db) throw new Error("Database is not configured");
+  return db;
+}
+
+export async function getParentalControls(userId: number): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select()
+    .from(parentalControls)
+    .where(eq(parentalControls.userId, userId));
+  return row ?? null;
+}
+
+export async function setParentalPin(userId: number, pinHash: string): Promise<ParentalControlsRow> {
+  const database = requireDatabase();
+  const now = new Date();
+  const [row] = await database
+    .insert(parentalControls)
+    .values({ userId, pinHash, updatedAt: now })
+    .onConflictDoUpdate({
+      target: parentalControls.userId,
+      set: { pinHash, failedAttempts: 0, lockedUntil: null, updatedAt: now },
+    })
+    .returning();
+  return row;
+}
+
+export async function setParentalPinLockEnabled(
+  userId: number,
+  enabled: boolean,
+): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .update(parentalControls)
+    .set({ pinLockEnabled: enabled, updatedAt: new Date() })
+    .where(eq(parentalControls.userId, userId))
+    .returning();
+  return row ?? null;
+}
+
+export async function recordParentalPinFailure(userId: number): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const now = new Date();
+  const [row] = await database
+    .update(parentalControls)
+    .set({
+      failedAttempts: sql`${parentalControls.failedAttempts} + 1`,
+      lockedUntil: sql`CASE WHEN ${parentalControls.failedAttempts} + 1 >= ${PARENTAL_PIN_MAX_FAILED_ATTEMPTS}
+        THEN ${new Date(now.getTime() + PARENTAL_PIN_LOCKOUT_MS)}
+        ELSE ${parentalControls.lockedUntil} END`,
+      updatedAt: now,
+    })
+    .where(eq(parentalControls.userId, userId))
+    .returning();
+  return row ?? null;
+}
+
+export async function recordParentalPinSuccess(userId: number): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .update(parentalControls)
+    .set({ failedAttempts: 0, lockedUntil: null, updatedAt: new Date() })
+    .where(eq(parentalControls.userId, userId))
+    .returning();
+  return row ?? null;
+}
+
+export async function getChildScreenTimeUsage(
+  childId: number,
+  usageDate: string,
+): Promise<ChildScreenTimeUsageRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select()
+    .from(childScreenTimeUsage)
+    .where(and(eq(childScreenTimeUsage.childId, childId), eq(childScreenTimeUsage.usageDate, usageDate)));
+  return row ?? null;
+}
+
+export async function incrementChildScreenTimeUsage(
+  childId: number,
+  usageDate: string,
+  deltaMinutes: number,
+): Promise<ChildScreenTimeUsageRow> {
+  const database = requireDatabase();
+  const now = new Date();
+  const [row] = await database
+    .insert(childScreenTimeUsage)
+    .values({ childId, usageDate, activeMinutes: deltaMinutes, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [childScreenTimeUsage.childId, childScreenTimeUsage.usageDate],
+      set: {
+        activeMinutes: sql`${childScreenTimeUsage.activeMinutes} + ${deltaMinutes}`,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  return row;
+}
+
+export async function grantExtraScreenTimeMinutes(
+  childId: number,
+  usageDate: string,
+  minutes: number,
+): Promise<ChildScreenTimeUsageRow> {
+  const database = requireDatabase();
+  const now = new Date();
+  const [row] = await database
+    .insert(childScreenTimeUsage)
+    .values({ childId, usageDate, extraMinutesGranted: minutes, updatedAt: now })
+    .onConflictDoUpdate({
+      target: [childScreenTimeUsage.childId, childScreenTimeUsage.usageDate],
+      set: {
+        extraMinutesGranted: sql`${childScreenTimeUsage.extraMinutesGranted} + ${minutes}`,
+        updatedAt: now,
+      },
+    })
+    .returning();
+  return row;
+}

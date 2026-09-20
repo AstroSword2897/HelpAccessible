@@ -6,8 +6,11 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { createMailgunReceivingAdapter } from "./mail/providers/mailgunAdapter";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import { sessionMiddleware } from "./routes/httpContext";
+import { childModeGate } from "./security/childModeGate";
 import { registerAuthRoutes } from "./routes/registerAuthRoutes";
+import { registerChildModeRoutes } from "./routes/registerChildModeRoutes";
 import { registerChildProfileRoutes } from "./routes/registerChildProfileRoutes";
+import { registerParentalControlsRoutes } from "./routes/registerParentalControlsRoutes";
 import { registerVoiceRoutes } from "./routes/registerVoiceRoutes";
 import { registerAdaptiveRoutes } from "./routes/registerAdaptiveRoutes";
 import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoutes";
@@ -17,6 +20,7 @@ import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
+import { registerPlaytimeSessionRoutes } from "./routes/registerPlaytimeSessionRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
 import { registerPlayCommRoutes } from "./routes/registerPlayCommRoutes";
 import { registerInstructionalSafetyRoutes } from "./routes/registerInstructionalSafetyRoutes";
@@ -33,9 +37,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   createMailgunReceivingAdapter();
   app.use(sessionMiddleware);
   app.use("/api", apiRateLimit);
+  app.use("/api", childModeGate);
 
   registerAuthRoutes(app);
+  registerChildModeRoutes(app);
   registerChildProfileRoutes(app);
+  registerParentalControlsRoutes(app);
   registerVoiceRoutes(app);
   registerAdaptiveRoutes(app);
   registerAacProxyRoutes(app);
@@ -47,6 +54,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     registerAssessmentRoutes(app);
   }
   registerMailRoutes(app);
+  registerPlaytimeSessionRoutes(app);
   registerLearnAndPlayRoutes(app);
   registerPlayCommRoutes(app);
   registerInstructionalSafetyRoutes(app);

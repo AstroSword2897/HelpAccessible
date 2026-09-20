@@ -153,7 +153,7 @@ describe("AAC_ALWAYS_AVAILABLE", () => {
     );
     expect(screen.queryByTestId("play-comm-compose-toggle")).toBeNull();
     expect(screen.queryByTestId("communication-composer")).toBeNull();
-    expect(screen.getByTestId("aac-shadow-row")).toBeInTheDocument();
+    expect(screen.queryByTestId("aac-shadow-row")).toBeNull();
     await expectFastSupportPresentAndInteractive();
   });
 
