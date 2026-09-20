@@ -98,9 +98,10 @@ export async function readGroup(
       }
       const parsed = safeParseAuxelEvent(parsedJson);
       if (!parsed.success) {
-        const error = parsed.error;
         const issues =
-          "issues" in error ? error.issues.slice(0, 3) : [{ message: error.message }];
+          "issues" in parsed.error
+            ? parsed.error.issues.slice(0, 3)
+            : [{ message: parsed.error.message }];
         console.warn("[events] envelope schema failed; acking poison", {
           streamId,
           issues,

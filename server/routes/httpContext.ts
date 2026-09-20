@@ -9,6 +9,7 @@ import { hashSessionToken, patchRequestLogContext } from "../requestContext";
 import { isAuthVerifyViaServiceEnabled } from "../authVerifyPolicy";
 import { verifySession, AUTH_SESSION_COOKIE_NAME } from "../authServiceClient";
 import { recordAuthVerifyViaService, type AuthVerifyViaServiceResult } from "../observability/metrics";
+import { hashToken } from "../security/token";
 
 export const SESSION_DAYS = 30;
 
@@ -47,6 +48,8 @@ declare global {
     interface Request {
       sessionUser?: { id: number; email: string; name: string; role?: "caregiver" | "therapist" };
       defaultChildId?: number | null;
+      /** Set on every request once sessionUser resolves (AU-PLAY-01) — see childModeGate. */
+      childMode?: { active: boolean; childId: number | null };
       /** Set when AUTH_VERIFY_VIA_SERVICE is on and auth-service is down / mismatched. Not an invalid session. */
       sessionVerifyUpstreamFailure?: boolean;
     }
@@ -162,6 +165,7 @@ async function populateSessionFromAuthService(req: Request): Promise<void> {
       session_id: result.claims.sessionId,
     });
     await attachDefaultChildId(req, result.claims.userId, role);
+    await attachChildMode(req, token);
     return;
   }
 
@@ -197,6 +201,13 @@ async function attachSessionUser(
     session_id: hashSessionToken(session.token),
   });
   await attachDefaultChildId(req, session.id, role);
+  await attachChildMode(req, session.token);
+}
+
+/** AU-PLAY-01: is this specific session/device currently locked into child mode? */
+async function attachChildMode(req: Request, token: string): Promise<void> {
+  const lock = await storage.getChildModeLock(hashToken(token));
+  req.childMode = lock ? { active: true, childId: lock.childId } : { active: false, childId: null };
 }
 
 async function attachDefaultChildId(
@@ -237,6 +248,15 @@ export async function resolveRequestedChildId(
 ): Promise<number> {
   if (requestedChildId != null) return requestedChildId;
   return await resolveChildId(req);
+}
+
+/** The raw session token for this request, from whichever cookie the active auth path uses. */
+export function resolveRawSessionToken(req: Request): string | null {
+  const cookies = parseCookie(req.headers.cookie);
+  if (isAuthVerifyViaServiceEnabled()) {
+    return cookies[AUTH_SESSION_COOKIE_NAME] ?? null;
+  }
+  return cookies[getRuntimeSessionStore().cookieName] ?? null;
 }
 
 export function setSessionCookie(res: Response, token: string, cookieName: string): void {

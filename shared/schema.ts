@@ -43,6 +43,22 @@ export type SensoryPreferences = {
   visualFeedback: boolean;
 };
 
+/** Per-child screen-time config (rarely changes); actual usage counters live in childScreenTimeUsage. */
+export type ScreenTimeSettings = {
+  enabled: boolean;
+  dailyLimitMinutes: number | null;
+  /** "HH:MM" 24h, server wall-clock. Both set or both null. */
+  windowStart: string | null;
+  windowEnd: string | null;
+};
+
+export const DEFAULT_SCREEN_TIME_SETTINGS: ScreenTimeSettings = {
+  enabled: false,
+  dailyLimitMinutes: null,
+  windowStart: null,
+  windowEnd: null,
+};
+
 /** AAC core intents — keys for customizable icons/labels on the child tablet. */
 export type CommunicationIntentKey = "need" | "distress" | "refusal" | "help";
 
@@ -219,6 +235,31 @@ export const passwordResetOtps = pgTable(
   }),
 );
 
+/**
+ * One row per caregiver — PIN gate for leaving the child tablet. Not per-child: a PIN
+ * protects exiting any of that caregiver's children's tablets, same shape as the
+ * userId-keyed, attempt-tracked passwordResetOtps table above.
+ */
+export const parentalControls = pgTable(
+  "parental_controls",
+  {
+    id: serial("id").primaryKey(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    pinHash: text("pin_hash"),
+    pinLockEnabled: boolean("pin_lock_enabled").notNull().default(false),
+    failedAttempts: integer("failed_attempts").notNull().default(0),
+    lockedUntil: timestamp("locked_until", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    parentalControlsUserIdUq: uniqueIndex("parental_controls_user_id_unique").on(t.userId),
+    parentalControlsFailedAttemptsChk: check(
+      "parental_controls_failed_attempts_check",
+      sql`${t.failedAttempts} >= 0 AND ${t.failedAttempts} <= 20`,
+    ),
+  }),
+);
+
 export const childProfiles = pgTable(
   "child_profiles",
   {
@@ -239,6 +280,16 @@ export const childProfiles = pgTable(
       .$type<InstructionalSupport>()
       .default(DEFAULT_INSTRUCTIONAL_SUPPORT),
     instructionalPilotOptIn: boolean("instructional_pilot_opt_in").notNull().default(false),
+    screenTimeSettings: jsonb("screen_time_settings")
+      .$type<ScreenTimeSettings>()
+      .default(DEFAULT_SCREEN_TIME_SETTINGS),
+    /**
+     * Server-authoritative per-child Playtime kill switch (AU-PLAY-01). Defaults true (no
+     * regression for existing children). Deliberately NOT exposed through the generic
+     * PUT /api/child-profile input (see api.childProfile.update.input in shared/routes.ts) —
+     * a caregiver-facing toggle is a separate, narrower endpoint (AU-PLAY-02).
+     */
+    playtimeEnabled: boolean("playtime_enabled").notNull().default(true),
     /** Optional; required before age_based retention purge can be authorized. */
     dateOfBirth: date("date_of_birth"),
     /** Bumped on ABC/tablet/completion/profile/care-plan mutations for pipeline cache identity. */
@@ -246,6 +297,90 @@ export const childProfiles = pgTable(
   },
   (t) => ({
     childProfilesUserIdIdx: index("idx_child_profiles_user_id").on(t.userId),
+  }),
+);
+
+/**
+ * One row per child — current Playtime session lifecycle (AU-PLAY-01). A singleton per
+ * child (like parentalControls is per caregiver), not calendar-bucketed. The FSM decision
+ * (shared/learn-and-play/playtimeSession.ts) happens in the route; this table only persists
+ * whatever state the route already validated.
+ */
+export const playtimeSessions = pgTable(
+  "playtime_sessions",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    state: text("state").notNull().default("LOCKED"),
+    endReason: text("end_reason"),
+    startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }),
+    lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true, mode: "date" }),
+    endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    playtimeSessionsChildIdUq: uniqueIndex("playtime_sessions_child_id_unique").on(t.childId),
+    playtimeSessionsStateChk: check(
+      "playtime_sessions_state_check",
+      sql`${t.state} IN ('LOCKED','AVAILABLE','STARTING','ACTIVE','ENDING','COMPLETED')`,
+    ),
+    playtimeSessionsEndReasonChk: check(
+      "playtime_sessions_end_reason_check",
+      sql`${t.endReason} IS NULL OR ${t.endReason} IN ('completion','abandonment','timeout','predictable_ending','flag_disabled')`,
+    ),
+  }),
+);
+
+/**
+ * One row per active session/device (AU-PLAY-01), not per child or per account — a caregiver
+ * checking the dashboard from a different device must not be locked out while the tablet is
+ * mid-Playtime. Keyed by a hash of the session cookie token (same hashToken() used for the
+ * session-store key itself, server/security/token.ts), never the raw token.
+ */
+export const childModeLocks = pgTable(
+  "child_mode_locks",
+  {
+    id: serial("id").primaryKey(),
+    tokenHash: text("token_hash").notNull(),
+    userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    enteredAt: timestamp("entered_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    childModeLocksTokenHashUq: uniqueIndex("child_mode_locks_token_hash_unique").on(t.tokenHash),
+  }),
+);
+
+/**
+ * Per-child, per-day usage counters for screen-time limits. Kept separate from
+ * childProfiles (config) because a heartbeat tick every ~30s would otherwise churn
+ * behaviorDataRevision/adaptive-baseline reconcile on every write.
+ */
+export const childScreenTimeUsage = pgTable(
+  "child_screen_time_usage",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    usageDate: date("usage_date").notNull(),
+    activeMinutes: integer("active_minutes").notNull().default(0),
+    extraMinutesGranted: integer("extra_minutes_granted").notNull().default(0),
+    lockedOutAt: timestamp("locked_out_at", { withTimezone: true, mode: "date" }),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    childScreenTimeUsageChildDateUq: uniqueIndex("child_screen_time_usage_child_date_unique").on(
+      t.childId,
+      t.usageDate,
+    ),
+    childScreenTimeUsageChildIdIdx: index("idx_child_screen_time_usage_child_id").on(t.childId),
+    childScreenTimeUsageActiveMinutesChk: check(
+      "child_screen_time_usage_active_minutes_check",
+      sql`${t.activeMinutes} >= 0`,
+    ),
+    childScreenTimeUsageExtraMinutesChk: check(
+      "child_screen_time_usage_extra_minutes_check",
+      sql`${t.extraMinutesGranted} >= 0`,
+    ),
   }),
 );
 
@@ -976,6 +1111,18 @@ export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({
   id: true,
   behaviorDataRevision: true,
 });
+export const insertParentalControlsSchema = createInsertSchema(parentalControls).omit({
+  id: true,
+  updatedAt: true,
+});
+export const insertChildScreenTimeUsageSchema = createInsertSchema(childScreenTimeUsage).omit({
+  id: true,
+  updatedAt: true,
+});
+export const insertPlaytimeSessionSchema = createInsertSchema(playtimeSessions).omit({
+  id: true,
+  updatedAt: true,
+});
 export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id: true, createdAt: true });
 export const insertVoiceUsageEventSchema = createInsertSchema(voiceUsageEvents).omit({ id: true, createdAt: true });
 export const insertVoiceSystemEventSchema = createInsertSchema(voiceSystemEvents).omit({ id: true, createdAt: true });
@@ -1005,6 +1152,14 @@ export type InsertUser = z.infer<typeof insertUserSchema>;
 export type InsertSession = z.infer<typeof insertSessionSchema>;
 export type ChildProfile = typeof childProfiles.$inferSelect;
 export type InsertChildProfile = z.infer<typeof insertChildProfileSchema>;
+export type ParentalControlsRow = typeof parentalControls.$inferSelect;
+export type InsertParentalControlsRow = z.infer<typeof insertParentalControlsSchema>;
+export type ChildScreenTimeUsageRow = typeof childScreenTimeUsage.$inferSelect;
+export type InsertChildScreenTimeUsageRow = z.infer<typeof insertChildScreenTimeUsageSchema>;
+export type PlaytimeSessionRow = typeof playtimeSessions.$inferSelect;
+export type InsertPlaytimeSessionRow = z.infer<typeof insertPlaytimeSessionSchema>;
+export type ChildModeLockRow = typeof childModeLocks.$inferSelect;
+export type InsertChildModeLockRow = typeof childModeLocks.$inferInsert;
 export type PronunciationOverrideRow = typeof pronunciationOverrides.$inferSelect;
 export type InsertPronunciationOverrideRow = typeof pronunciationOverrides.$inferInsert;
 export type SessionLog = typeof sessionLogs.$inferSelect;

@@ -1,0 +1,230 @@
+import type { Express, Response } from "express";
+import { z } from "zod";
+import { api } from "@shared/routes";
+import { storage } from "../storage";
+import { assertChildAccess } from "../security/childAccess";
+import {
+  applyPlaytimeSessionEvent,
+  PLAYTIME_HEARTBEAT_TIMEOUT_MS,
+  type PlaytimeSessionEndReason,
+  type PlaytimeSessionState,
+} from "@shared/learn-and-play/playtimeSession";
+import type { PlaytimeSessionRow } from "@shared/schema";
+import { requireAuth } from "./httpContext";
+
+type SessionSnapshot = {
+  state: PlaytimeSessionState;
+  endReason: PlaytimeSessionEndReason | null;
+  startedAt: Date | null;
+  lastHeartbeatAt: Date | null;
+  endedAt: Date | null;
+};
+
+function toSnapshot(row: PlaytimeSessionRow | null): SessionSnapshot {
+  if (!row) {
+    return { state: "LOCKED", endReason: null, startedAt: null, lastHeartbeatAt: null, endedAt: null };
+  }
+  return {
+    state: row.state as PlaytimeSessionState,
+    endReason: (row.endReason as PlaytimeSessionEndReason | null) ?? null,
+    startedAt: row.startedAt,
+    lastHeartbeatAt: row.lastHeartbeatAt,
+    endedAt: row.endedAt,
+  };
+}
+
+/** Pure projection, does not persist. STARTING/ACTIVE with a stale (or absent) heartbeat
+ *  baseline beyond the timeout window is reported as timed out. */
+function withLazyTimeout(snapshot: SessionSnapshot, now: Date): SessionSnapshot {
+  if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") return snapshot;
+  const baseline = snapshot.lastHeartbeatAt ?? snapshot.startedAt;
+  if (!baseline || now.getTime() - baseline.getTime() < PLAYTIME_HEARTBEAT_TIMEOUT_MS) return snapshot;
+  const result = applyPlaytimeSessionEvent(snapshot.state, "timeout");
+  if (!result.ok) return snapshot;
+  return { ...snapshot, state: result.to, endReason: "timeout", endedAt: now };
+}
+
+function serialize(snapshot: SessionSnapshot) {
+  return {
+    state: snapshot.state,
+    endReason: snapshot.endReason,
+    startedAt: snapshot.startedAt?.toISOString() ?? null,
+    lastHeartbeatAt: snapshot.lastHeartbeatAt?.toISOString() ?? null,
+    endedAt: snapshot.endedAt?.toISOString() ?? null,
+  };
+}
+
+async function persist(childId: number, snapshot: SessionSnapshot): Promise<PlaytimeSessionRow> {
+  return storage.upsertPlaytimeSessionState(childId, { ...snapshot });
+}
+
+/** False (and responds 403) if Playtime is disabled for this child. Also force-locks any
+ *  persisted session so a stale STARTING/ACTIVE row doesn't linger once the flag flips off —
+ *  distinct from (and layered on top of) the simple shared `assertPlaytimeEnabled` check used
+ *  at the other 4 call sites, which have no session row to force-lock. */
+async function enforcePlaytimeFlag(
+  childId: number,
+  profile: { playtimeEnabled: boolean },
+  res: Response,
+): Promise<boolean> {
+  if (profile.playtimeEnabled) return true;
+  const existing = toSnapshot(await storage.getPlaytimeSession(childId));
+  if (existing.state !== "LOCKED") {
+    const result = applyPlaytimeSessionEvent(existing.state, "flag_disabled");
+    if (result.ok) {
+      await persist(childId, { ...existing, state: result.to, endReason: "flag_disabled", endedAt: new Date() });
+    }
+  }
+  res.status(403).json({
+    error: { code: "PLAYTIME_DISABLED", message: "Playtime is disabled for this child." },
+  });
+  return false;
+}
+
+function zodError(res: Response, err: z.ZodError): void {
+  res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+}
+
+export function registerPlaytimeSessionRoutes(app: Express): void {
+  app.post(api.playtimeSession.start.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.playtimeSession.start.input.parse(req.body);
+      const profile = await storage.getChildProfile(input.childId);
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
+      if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
+
+      const now = new Date();
+      let snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+
+      // Housekeeping chain: COMPLETED must close to LOCKED, and LOCKED must recheck to
+      // AVAILABLE, before "start" is valid — each step is itself a legitimate, table-validated
+      // transition; this just chains them in response to one client action.
+      if (snapshot.state === "COMPLETED") {
+        const closeResult = applyPlaytimeSessionEvent(snapshot.state, "close");
+        if (closeResult.ok) snapshot = { ...snapshot, state: closeResult.to };
+      }
+      if (snapshot.state === "LOCKED") {
+        const recheck = applyPlaytimeSessionEvent(snapshot.state, "recheck_availability");
+        if (recheck.ok) snapshot = { ...snapshot, state: recheck.to };
+      }
+
+      const startResult = applyPlaytimeSessionEvent(snapshot.state, "start");
+      if (!startResult.ok) {
+        const row = await persist(input.childId, snapshot);
+        return res.status(409).json(serialize(toSnapshot(row)));
+      }
+      const next: SessionSnapshot = {
+        state: startResult.to,
+        endReason: null,
+        startedAt: now,
+        lastHeartbeatAt: now,
+        endedAt: null,
+      };
+      const row = await persist(input.childId, next);
+      res.json(serialize(toSnapshot(row)));
+    } catch (err) {
+      if (err instanceof z.ZodError) return zodError(res, err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.playtimeSession.activate.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.playtimeSession.activate.input.parse(req.body);
+      const profile = await storage.getChildProfile(input.childId);
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
+      if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
+
+      const now = new Date();
+      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const result = applyPlaytimeSessionEvent(snapshot.state, "activate");
+      if (!result.ok) {
+        const row = await persist(input.childId, snapshot);
+        return res.status(409).json(serialize(toSnapshot(row)));
+      }
+      const next: SessionSnapshot = { ...snapshot, state: result.to, lastHeartbeatAt: now };
+      const row = await persist(input.childId, next);
+      res.json(serialize(toSnapshot(row)));
+    } catch (err) {
+      if (err instanceof z.ZodError) return zodError(res, err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.playtimeSession.heartbeat.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.playtimeSession.heartbeat.input.parse(req.body);
+      const profile = await storage.getChildProfile(input.childId);
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
+      if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
+
+      const now = new Date();
+      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") {
+        const row = await persist(input.childId, snapshot);
+        return res.status(409).json(serialize(toSnapshot(row)));
+      }
+      const next: SessionSnapshot = { ...snapshot, lastHeartbeatAt: now };
+      const row = await persist(input.childId, next);
+      res.json(serialize(toSnapshot(row)));
+    } catch (err) {
+      if (err instanceof z.ZodError) return zodError(res, err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.post(api.playtimeSession.end.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    try {
+      const input = api.playtimeSession.end.input.parse(req.body);
+      const profile = await storage.getChildProfile(input.childId);
+      if (!profile) return res.status(404).json({ message: "Profile not found" });
+      if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
+      if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
+
+      const now = new Date();
+      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const endResult = applyPlaytimeSessionEvent(snapshot.state, input.reason);
+      if (!endResult.ok) {
+        const row = await persist(input.childId, snapshot);
+        return res.status(409).json(serialize(toSnapshot(row)));
+      }
+      // ENDING is a transient bookkeeping state with no separate client-facing trigger —
+      // auto-finalize to COMPLETED in the same call.
+      const finalizeResult = applyPlaytimeSessionEvent(endResult.to, "finalize");
+      const finalState = finalizeResult.ok ? finalizeResult.to : endResult.to;
+      const next: SessionSnapshot = { ...snapshot, state: finalState, endReason: input.reason, endedAt: now };
+      const row = await persist(input.childId, next);
+      res.json(serialize(toSnapshot(row)));
+    } catch (err) {
+      if (err instanceof z.ZodError) return zodError(res, err);
+      res.status(500).json({ message: "Internal Server Error" });
+    }
+  });
+
+  app.get(api.playtimeSession.status.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.playtimeSession.status.query.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+    }
+    const profile = await storage.getChildProfile(parsed.data.childId);
+    if (!profile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, profile.userId, parsed.data.childId, "read"))) return;
+    if (!profile.playtimeEnabled) {
+      // Read-only: report the gate without persisting a mutation on a GET.
+      return res.status(403).json({
+        error: { code: "PLAYTIME_DISABLED", message: "Playtime is disabled for this child." },
+      });
+    }
+    const now = new Date();
+    const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(parsed.data.childId)), now);
+    res.json(serialize(snapshot));
+  });
+}

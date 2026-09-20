@@ -123,10 +123,32 @@ const adaptiveHandlers = [
   }),
 ];
 
+/** Default: no PIN, no lock, no usage restriction — matches an opted-out caregiver. */
+const parentalControlsHandlers = [
+  http.get("/api/parental-controls", () =>
+    HttpResponse.json({ pinIsSet: false, pinLockEnabled: false }, { status: 200 }),
+  ),
+  http.get("/api/parental-controls/usage/status", () =>
+    HttpResponse.json({ locked: false, reason: null, remainingMinutesToday: null }, { status: 200 }),
+  ),
+  http.post("/api/parental-controls/usage", () =>
+    HttpResponse.json({ locked: false, reason: null, remainingMinutesToday: null }, { status: 200 }),
+  ),
+];
+
+/** Default: not in child mode — matches every existing test that doesn't opt in. */
+const childModeHandlers = [
+  http.get("/api/child-mode/status", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
+  http.post("/api/child-mode/enter", () => HttpResponse.json({ active: true, childId: 1 }, { status: 200 })),
+  http.post("/api/child-mode/exit", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
+];
+
 export const server = setupServer(
   ...authHandlers,
   ...childProfileHandlers,
   ...adaptiveHandlers,
+  ...parentalControlsHandlers,
+  ...childModeHandlers,
   http.get("/api/play-comm/support-plans/:childId", () =>
     HttpResponse.json({ childId: 1, plans: [] }, { status: 200 }),
   ),

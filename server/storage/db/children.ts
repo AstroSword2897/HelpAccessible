@@ -93,6 +93,7 @@ import {
   outboxEvents,
 } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
+import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -133,6 +134,7 @@ export async function createChildProfile(profile: InsertChildProfile): Promise<C
     userId: profile.userId ?? null,
     communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
     instructionalSupport: (profile.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT) as InstructionalSupport,
+    screenTimeSettings: normalizeScreenTimeSettings(profile.screenTimeSettings),
   }).returning();
   return newProfile;
 }

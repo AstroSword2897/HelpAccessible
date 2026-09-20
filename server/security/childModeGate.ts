@@ -1,0 +1,124 @@
+import type { NextFunction, Request, Response } from "express";
+
+export type ChildModeAllowedRoute = {
+  /** "*" matches any method (used for the AAC proxy, which forwards every verb). */
+  method: "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "*";
+  /** ":param" segments match any single segment; a trailing "*" segment matches the rest of the path. */
+  path: string;
+};
+
+/**
+ * Fail-closed allowlist for API calls made while a session is in child mode (AU-PLAY-01).
+ * Anything not explicitly listed here is denied — a new caregiver-only route added later is
+ * safe by default, unlike an opt-in per-route check that's easy to forget.
+ *
+ * Audited file-by-file against every register*Routes(app) call in server/routes.ts. See
+ * shared/routes.ts for the api.* path constants; a few routes (learn-and-play, play-comm) are
+ * registered with literal path strings rather than api.* constants and are listed literally.
+ */
+export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
+  // Playtime session lifecycle + the child-mode escape hatch itself.
+  { method: "POST", path: "/api/playtime/session/start" },
+  { method: "POST", path: "/api/playtime/session/activate" },
+  { method: "POST", path: "/api/playtime/session/heartbeat" },
+  { method: "POST", path: "/api/playtime/session/end" },
+  { method: "GET", path: "/api/playtime/session/status" },
+  { method: "GET", path: "/api/child-mode/status" },
+  { method: "POST", path: "/api/child-mode/exit" },
+
+  // Learn & Play gameplay (not telemetry/mismatch-override — clinical/override actions).
+  { method: "GET", path: "/api/learn-and-play/config" },
+  { method: "GET", path: "/api/learn-and-play/stars" },
+  { method: "GET", path: "/api/learn-and-play/projection" },
+  { method: "POST", path: "/api/learn-and-play/trials" },
+  { method: "GET", path: "/api/learn-and-play/theme-resolution" },
+  { method: "PUT", path: "/api/learn-and-play/theme-preference" },
+  { method: "POST", path: "/api/learn-and-play/rum" },
+
+  // Play-comm / AAC (child-originated actions only — not partner-response or support-plan writes).
+  { method: "POST", path: "/api/play-comm/messages/draft" },
+  { method: "POST", path: "/api/play-comm/messages/:id/send" },
+  { method: "GET", path: "/api/play-comm/messages/:id/draft" },
+  { method: "GET", path: "/api/play-comm/aac/shadow" },
+  { method: "GET", path: "/api/play-comm/aac/expansions" },
+  { method: "POST", path: "/api/play-comm/events/repair" },
+  { method: "POST", path: "/api/play-comm/events/functional-support" },
+  { method: "GET", path: "/api/play-comm/events/functional-support" },
+  { method: "GET", path: "/api/play-comm/support-plans/:childId" },
+  { method: "*", path: "/api/aac/*" },
+
+  // Child profile — GET always; PUT is additionally field-restricted inside the handler.
+  { method: "GET", path: "/api/child-profile" },
+  { method: "PUT", path: "/api/child-profile" },
+
+  // Tablet plumbing the child device drives itself.
+  { method: "POST", path: "/api/tablet/events" },
+  { method: "POST", path: "/api/session-logs" },
+  { method: "GET", path: "/api/prompts" },
+  { method: "POST", path: "/api/behavior-events" },
+
+  // Adaptive engine + TTS (drives tablet UI/voice).
+  { method: "GET", path: "/api/adaptive/state" },
+  { method: "GET", path: "/api/adaptive/history" },
+  { method: "POST", path: "/api/adaptive/event" },
+  { method: "GET", path: "/api/voice/health" },
+  { method: "POST", path: "/api/voice/warmup" },
+  { method: "POST", path: "/api/voice/prepare-speakable" },
+  { method: "POST", path: "/api/voice/speak" },
+  { method: "POST", path: "/api/voice/speak/stream" },
+  { method: "GET", path: "/api/communication/voice-sample" },
+
+  // The child tablet's own screen-time countdown/self-service (PIN-protected internally).
+  { method: "POST", path: "/api/parental-controls/pin/verify" },
+  { method: "POST", path: "/api/parental-controls/usage" },
+  { method: "GET", path: "/api/parental-controls/usage/status" },
+  { method: "POST", path: "/api/parental-controls/usage/grant" },
+
+  { method: "GET", path: "/api/auth/me" },
+  { method: "POST", path: "/api/auth/logout" },
+];
+
+function matchesSegments(methodSegments: string[], allowedSegments: string[]): boolean {
+  for (let i = 0; i < allowedSegments.length; i += 1) {
+    const allowed = allowedSegments[i];
+    if (allowed === "*") return true; // wildcard tail: matches this and everything below
+    if (i >= methodSegments.length) return false;
+    if (allowed.startsWith(":")) continue;
+    if (allowed !== methodSegments[i]) return false;
+  }
+  return methodSegments.length === allowedSegments.length;
+}
+
+export function matchesAllowedRoute(
+  method: string,
+  path: string,
+  allowed: ChildModeAllowedRoute[] = CHILD_MODE_ALLOWED_ROUTES,
+): boolean {
+  const pathSegments = path.split("/").filter(Boolean);
+  return allowed.some((route) => {
+    if (route.method !== "*" && route.method !== method) return false;
+    const allowedSegments = route.path.split("/").filter(Boolean);
+    return matchesSegments(pathSegments, allowedSegments);
+  });
+}
+
+/**
+ * Mounted globally in server/routes.ts, right after session resolution. A session not in child
+ * mode passes through untouched; one that is may only reach CHILD_MODE_ALLOWED_ROUTES.
+ */
+export function childModeGate(req: Request, res: Response, next: NextFunction): void {
+  if (!req.childMode?.active) {
+    next();
+    return;
+  }
+  if (matchesAllowedRoute(req.method, req.path)) {
+    next();
+    return;
+  }
+  res.status(403).json({
+    error: {
+      code: "CHILD_MODE_LOCKED",
+      message: "Not available while a child is using this tablet.",
+    },
+  });
+}

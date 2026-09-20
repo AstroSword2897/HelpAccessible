@@ -87,6 +87,9 @@ import * as playComm from "./memory/playComm";
 import * as synthetics from "./memory/synthetics";
 import * as lapStars from "./memory/lapStars";
 import * as lapThemePreferenceMem from "./memory/lapThemePreference";
+import * as parentalControlsMem from "./memory/parentalControls";
+import * as playtimeSessionsMem from "./memory/playtimeSessions";
+import * as childModeLocksMem from "./memory/childModeLocks";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -146,6 +149,14 @@ export class MemoryStorage implements IStorage {
   nextCarePlanReplaceAuditId = 1;
   lapStarLedger: import("@shared/schema").LapStarLedgerRow[] = [];
   nextLapStarLedgerId = 1;
+  parentalControls: import("@shared/schema").ParentalControlsRow[] = [];
+  nextParentalControlsId = 1;
+  playtimeSessions: import("@shared/schema").PlaytimeSessionRow[] = [];
+  nextPlaytimeSessionId = 1;
+  childModeLocks: import("@shared/schema").ChildModeLockRow[] = [];
+  nextChildModeLockId = 1;
+  childScreenTimeUsage: import("@shared/schema").ChildScreenTimeUsageRow[] = [];
+  nextChildScreenTimeUsageId = 1;
   lapThemePreferences: import("@shared/schema").LapThemePreferenceRow[] = [];
   lapThemePrefAudits: import("@shared/schema").LapThemePrefAuditRow[] = [];
   nextLapThemePrefAuditId = 1;
@@ -908,6 +919,61 @@ export class MemoryStorage implements IStorage {
 
   async countLapThemePrefAudit(childId: number) {
     return lapThemePreferenceMem.countLapThemePrefAudit(this, childId);
+  }
+
+  async getParentalControls(userId: number) {
+    return parentalControlsMem.getParentalControls(this, userId);
+  }
+
+  async setParentalPin(userId: number, pinHash: string) {
+    return parentalControlsMem.setParentalPin(this, userId, pinHash);
+  }
+
+  async setParentalPinLockEnabled(userId: number, enabled: boolean) {
+    return parentalControlsMem.setParentalPinLockEnabled(this, userId, enabled);
+  }
+
+  async recordParentalPinFailure(userId: number) {
+    return parentalControlsMem.recordParentalPinFailure(this, userId);
+  }
+
+  async recordParentalPinSuccess(userId: number) {
+    return parentalControlsMem.recordParentalPinSuccess(this, userId);
+  }
+
+  async getChildScreenTimeUsage(childId: number, usageDate: string) {
+    return parentalControlsMem.getChildScreenTimeUsage(this, childId, usageDate);
+  }
+
+  async incrementChildScreenTimeUsage(childId: number, usageDate: string, deltaMinutes: number) {
+    return parentalControlsMem.incrementChildScreenTimeUsage(this, childId, usageDate, deltaMinutes);
+  }
+
+  async grantExtraScreenTimeMinutes(childId: number, usageDate: string, minutes: number) {
+    return parentalControlsMem.grantExtraScreenTimeMinutes(this, childId, usageDate, minutes);
+  }
+
+  async getPlaytimeSession(childId: number) {
+    return playtimeSessionsMem.getPlaytimeSession(this, childId);
+  }
+
+  async upsertPlaytimeSessionState(
+    childId: number,
+    update: Parameters<IStorage["upsertPlaytimeSessionState"]>[1],
+  ) {
+    return playtimeSessionsMem.upsertPlaytimeSessionState(this, childId, update);
+  }
+
+  async getChildModeLock(tokenHash: string) {
+    return childModeLocksMem.getChildModeLock(this, tokenHash);
+  }
+
+  async setChildModeLock(tokenHash: string, values: { userId: number; childId: number }) {
+    return childModeLocksMem.setChildModeLock(this, tokenHash, values);
+  }
+
+  async clearChildModeLock(tokenHash: string) {
+    return childModeLocksMem.clearChildModeLock(this, tokenHash);
   }
 
   async provisionSyntheticPool(password: string) {

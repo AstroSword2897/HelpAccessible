@@ -60,6 +60,7 @@ import type {
   CommunicationBoardSettings,
 } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
+import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import { hashToken } from "../../security/token";
@@ -98,6 +99,9 @@ export async function updateChildProfile(store: MemoryStorage,
     instructionalSupport: (updates.instructionalSupport ??
       existing.instructionalSupport ??
       DEFAULT_INSTRUCTIONAL_SUPPORT) as InstructionalSupport,
+    screenTimeSettings: normalizeScreenTimeSettings(
+      updates.screenTimeSettings !== undefined ? updates.screenTimeSettings : existing.screenTimeSettings,
+    ),
   };
 
   store.childProfiles.set(id, updated);
@@ -122,6 +126,8 @@ export async function createChildProfile(store: MemoryStorage, profile: InsertCh
     communicationBoard: (profile.communicationBoard ?? { icons: {} }) as CommunicationBoardSettings,
     instructionalSupport: (profile.instructionalSupport as InstructionalSupport | undefined) ?? DEFAULT_INSTRUCTIONAL_SUPPORT,
     instructionalPilotOptIn: profile.instructionalPilotOptIn ?? false,
+    screenTimeSettings: normalizeScreenTimeSettings(profile.screenTimeSettings),
+    playtimeEnabled: profile.playtimeEnabled ?? true,
     dateOfBirth: profile.dateOfBirth ?? null,
     behaviorDataRevision: 0,
   };
