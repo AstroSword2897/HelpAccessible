@@ -44,6 +44,7 @@
     "check:alertmanager-receiver": "bash scripts/ci-alertmanager-receiver.sh",
     "inventory:engine-behavior": "tsx scripts/generate-engine-behavior-inventory.ts",
     "check:engine-inventory": "tsx scripts/generate-engine-behavior-inventory.ts && git diff --exit-code -- docs/engine-behavior-inventory.md",
+    "inventory:api-authz": "tsx scripts/generate-api-authz-inventory.ts",
     "check:instructional-all": "bash scripts/ci-instructional-all.sh",
     "backfill:adaptive-current": "tsx scripts/backfill-adaptive-current.ts",
     "backfill:session-log-payloads": "tsx scripts/backfill-session-log-payloads.ts",
