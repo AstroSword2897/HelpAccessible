@@ -27,3 +27,7 @@ Do **not** apply a drop of `public.tablet_events` until exit criteria pass.
 4. Optional: enable `POST /v1/predict/symbols` canary; keep `rankAacShadowSlots` fallback.
 
 Rollback: restore flags; monolith routes remain in the binary until the drop RFC.
+
+## Public edge (AuthZ)
+
+`aac-service` native `/v1/*` has **no user session**. Caddy must send `/api/aac/*` to Node (`registerAacProxyRoutes`) so `requireAuth` + `assertChildAccess` run before `fetch`. Do not `reverse_proxy` `/api/aac/*` to `:4002`. Loopback `:4002` remains a sidecar trust boundary (not a public child API).

@@ -7,7 +7,7 @@ Live unauthenticated probes. Classification:
 
 Probes do **not** put session AuthZ inside `aac-service`. Native `:4002` is a sidecar trust boundary.
 
-This PR is evidence only. No product behavior change.
+This document records live probes (3A.1) and the 3A.3 public-edge remediation. Native `:4002` is a sidecar trust boundary.
 
 ## Matrix
 
@@ -25,12 +25,14 @@ Observed `2026-09-20T02:31:42Z` (UTC) against local processes. Caddy `:443` was 
 
 **Caddy config at probe time (E1):** `handle /api/aac/*` → `:4002` in `deploy/caddy/Caddyfile` and `Caddyfile.host`. That public path would have been **B** whenever Caddy was up.
 
-## Follow-up (not this PR)
+## Remediation (3A.3)
 
-Sidecar ingest without a session is **B**, so later 3A slices must:
+Because sidecar ingest was **B**:
 
-- Add `requireAuth` + `assertChildAccess` on the Node AAC proxy
-- Stop Caddy skipping Node for `/api/aac/*`
-- Add 401/403 tests
+- Node `/api/aac` proxy: `requireAuth` + `resolveRequestedChildId` + `assertChildAccess` (read GET / write mutating) before `fetch`. Unauthenticated → **401** even when the sidecar flag is off.
+- Caddy: `/api/aac/*` no longer reverse-proxies to `:4002`; public HTTPS hits Node.
+- `aac-service` `/v1/*` remains unauthenticated on loopback. Do not expose `:4002` on a public bind.
 
-Do **not** expand loopback `:4002` into AAC cutover. Do not claim G1 PASS from this log.
+**G1 is not claimed PASS.** Sidecar loopback B remains an operator bind-address control.
+
+401/403 HTTP tests are 3A.4.

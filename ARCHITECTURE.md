@@ -491,7 +491,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (`enrollmentId`) — see [`docs/VOICE.md`](docs/VOICE.md).
 
 #### Component: AAC Service Proxy (monolith cutover adapter)
-- **Purpose:** When `AAC_VIA_SERVICE=1`, forwards board fetch and tablet-event ingest to the aac-service sidecar while preserving monolith auth (`assertOwnsChild`, session cookie). Lets the client use either direct aac-service URLs (`VITE_AAC_VIA_SERVICE`) or same-origin proxy paths during staged cutover.
+- **Purpose:** When `AAC_VIA_SERVICE=1`, forwards board fetch and tablet-event ingest to the aac-service sidecar **after** monolith session AuthZ (`requireAuth` + `assertChildAccess` read/write). Lets the client use same-origin `/api/aac/*` during staged cutover. Caddy must not reverse-proxy `/api/aac/*` to `:4002`.
 - **Inputs:** Authenticated requests with `childId`; board query params (`prevTileId`, enabled boards); tablet-event payloads with optional `Idempotency-Key`.
 - **Outputs:** Proxied `GET /v1/boards` responses (dual-order tiles); proxied `POST/GET /v1/tablet-events`; error mapping when aac-service is unreachable (client falls back to static registry for boards).
 - **Owns:** HTTP client wiring in `aacServiceClient.ts`, route registration in `registerAacProxyRoutes.ts`, env flag gating.
@@ -758,7 +758,7 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 - **Ops note:** Node must set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080`. First model load can take tens of seconds; Configuration/tablet call `/api/voice/warmup` so Speak is not a cold start.
 
 #### Component: AAC Service (boards + tablet events microservice)
-- **Purpose:** Own AAC board catalog responses and tablet-event ingest/list during service extraction — `GET /v1/boards` returns **dual-order** tiles (`tilesDeterministic` from registry/catalog + `tilesRanked` after optional inference reorder), idempotent `POST /v1/tablet-events` (header `Idempotency-Key`), `GET /v1/tablet-events` for caregiver/debug listing. Runs as Express on **:4002** (compose profile `aac`); Caddy can route `/aac/*` in dev.
+- **Purpose:** Own AAC board catalog responses and tablet-event ingest/list during service extraction — `GET /v1/boards` returns **dual-order** tiles (`tilesDeterministic` from registry/catalog + `tilesRanked` after optional inference reorder), idempotent `POST /v1/tablet-events` (header `Idempotency-Key`), `GET /v1/tablet-events` for caregiver/debug listing. Runs as Express on **:4002** (compose profile `aac`, loopback bind). Public `/api/aac/*` stays on Node; do not put session AuthZ inside this sidecar.
 - **Inputs:** Session verify (via monolith/gateway cookie or Bearer), `childId`, `prevTileId`, board settings; inference responses when `AAC_INFERENCE_ENABLED=1` and circuit breaker closed.
 - **Outputs:** Board payloads with `catalogVersion` (bump on catalog soft-delete); ranked tiles when confidence ≥ threshold; ingest dedupe on `client_event_id`; OpenAPI v1 freeze + Spectral lint (`npm run aac:openapi:lint`).
 - **Owns:** `aac-service/src/*` (store, boards route, tabletEvents route, inference client, circuit breaker), Vitest unit tests under `aac-service/tests/`.

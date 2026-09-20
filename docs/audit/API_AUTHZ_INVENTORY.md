@@ -14,7 +14,7 @@ A mutating handler is a **gap** unless it calls `requireAuth` or matches a docum
 | Metric | Count |
 |---|---|
 | Handlers scanned | 117 |
-| Undocumented mutating gaps | 1 |
+| Undocumented mutating gaps | 0 |
 | GET + assertOwnsChild (3B therapist-read input) | 22 |
 
 ## Sources
@@ -42,7 +42,7 @@ A mutating handler is a **gap** unless it calls `requireAuth` or matches a docum
 |---|---|---|---|---|---|
 | /api | get | no | no | none | not_found_fallback |
 | /api | use | yes | no | none | not_found_fallback |
-| /api/aac | use | yes | no | none | — |
+| /api/aac | use | yes | yes | assertChildAccess | session |
 | /api/adaptive/event | post | yes | yes | assertOwnsChild | session |
 | /api/adaptive/history | get | no | yes | assertOwnsChild | session |
 | /api/adaptive/state | get | no | yes | assertOwnsChild | session |
@@ -160,9 +160,7 @@ A mutating handler is a **gap** unless it calls `requireAuth` or matches a docum
 
 ## Undocumented mutating gaps
 
-| file | method | route |
-|---|---|---|
-| server/routes/registerAacProxyRoutes.ts | use | /api/aac |
+_None._ Every mutating `/api` and `/internal` handler has `requireAuth` or a documented exception.
 
 ## Therapist-read input (Phase 3B)
 

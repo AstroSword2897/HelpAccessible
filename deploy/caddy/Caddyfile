@@ -5,9 +5,9 @@
 }
 
 localhost, auxel.localhost {
-  handle /api/aac/* {
-    reverse_proxy host.docker.internal:4002
-  }
+  # AAC public paths must hit Node (`registerAacProxyRoutes`) so session AuthZ
+  # runs. aac-service :4002 has no user session checks — must not reverse_proxy
+  # /api/aac/* to the sidecar.
   handle /api/inference/* {
     reverse_proxy host.docker.internal:4003
   }
