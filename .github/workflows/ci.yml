@@ -210,6 +210,8 @@ jobs:
             server/storage/memory/assessment.test.ts \
             server/routes/registerAssessmentRoutes.test.ts \
             server/routes/registerAssessmentProxyRoutes.test.ts \
+            server/routes/registerAacProxyRoutes.test.ts \
+            server/security/apiAuthzInventory.test.ts \
             server/assessmentServiceClient.test.ts \
             server/assessment/assessmentCompletedConsumer.test.ts \
             shared/events/schemas.test.ts \
