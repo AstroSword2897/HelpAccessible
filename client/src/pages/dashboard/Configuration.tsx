@@ -16,6 +16,7 @@ import {
   useSetParentalPin,
   useUpdateParentalControlsSettings,
 } from "@/hooks/use-parental-controls";
+import { PlaytimeSettingsCard } from "@/components/dashboard/PlaytimeSettingsCard";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
 import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
 import type { VoiceTone } from "@shared/schema";
@@ -606,6 +607,8 @@ export default function Configuration() {
               </div>
             </div>
           </div>
+
+          <PlaytimeSettingsCard childId={activeChildId} childName={formData.name} />
 
           {/* Experience Card */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
