@@ -568,5 +568,11 @@ export interface IStorage {
     values: { userId: number; childId: number },
   ): Promise<import("@shared/schema").ChildModeLockRow>;
   clearChildModeLock(tokenHash: string): Promise<void>;
+
+  getPlaytimeSettings(childId: number): Promise<import("@shared/schema").PlaytimeSettingsRow | null>;
+  upsertPlaytimeSettings(
+    childId: number,
+    settings: import("@shared/learn-and-play/playtimeSettings").PlaytimeSettings,
+  ): Promise<import("@shared/schema").PlaytimeSettingsRow>;
 }
 
