@@ -1,0 +1,14 @@
+id: caregiver.team_section
+name: Therapist invite form visible
+persona: returning
+goal: Open Account team section and see the invite form without sending an invite.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_team_section
+  - action: assert_caregiver_therapist_route_redirects
+assertions:
+  http_5xx: 0
+  console_errors: 0

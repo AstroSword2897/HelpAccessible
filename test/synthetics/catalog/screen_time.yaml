@@ -1,0 +1,16 @@
+id: caregiver.screen_time
+name: Screen-time lock and grant
+persona: returning
+goal: A zero-minute daily cap locks the tablet; PIN grant restores Talk.
+severity: major
+timeout_ms: 150000
+schedule: nightly
+steps:
+  - action: login
+  - action: set_parental_pin
+  - action: enable_zero_minute_screen_time
+  - action: assert_screen_time_locked_and_grant
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0

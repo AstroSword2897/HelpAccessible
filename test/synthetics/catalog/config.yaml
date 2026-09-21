@@ -1,0 +1,17 @@
+id: caregiver.config
+name: Configuration theme save
+persona: returning
+goal: Open Configuration, toggle theme, save, and still see the page after reload.
+severity: major
+timeout_ms: 120000
+schedule: hourly
+steps:
+  - action: login
+  - action: save_config_theme
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Configuration }
+  backend:
+    - { kind: child_profile_exists }

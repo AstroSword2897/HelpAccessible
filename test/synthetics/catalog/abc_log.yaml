@@ -1,0 +1,16 @@
+id: caregiver.abc_log
+name: ABC quick log
+persona: returning
+goal: Submit an ABC entry and see it in Recent ABC entries plus the behavior-events API.
+severity: major
+timeout_ms: 120000
+schedule: hourly
+steps:
+  - action: login
+  - action: submit_abc_entry
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: abc_event_exists }
+    - { kind: behavior_recommendations_ok }

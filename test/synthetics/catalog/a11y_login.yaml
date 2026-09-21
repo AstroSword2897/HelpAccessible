@@ -1,0 +1,16 @@
+id: caregiver.a11y_login
+name: Login and Talk accessible names
+persona: returning
+tester: a11y
+goal: Login fields have labels; Talk Yes tile exposes an accessible name.
+severity: major
+timeout_ms: 120000
+schedule: nightly
+steps:
+  - action: assert_a11y_login_labels
+  - action: login
+  - action: assert_talk_tile_accessible_name
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0

@@ -9,6 +9,8 @@ const ALLOWLIST_CONSOLE = [
   /Download the React DevTools/i,
   // React Query bootstrap on public routes before a session cookie exists.
   /Failed to load resource: the server responded with a status of 401 \(\)/,
+  // Child-mode and AuthZ denials are expected on caregiver GETs while /child is active.
+  /Failed to load resource: the server responded with a status of 403 \(\)/,
 ];
 
 export function attachJourneyWatch(page: Page): JourneyWatch {

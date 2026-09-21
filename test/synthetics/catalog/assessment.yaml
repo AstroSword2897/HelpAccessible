@@ -1,0 +1,15 @@
+id: caregiver.assessment
+name: Skill assessment intro
+persona: returning
+goal: Open skill assessment and see the start control. Full six-domain submit stays PARTIAL.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_assessment
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Skill assessment }

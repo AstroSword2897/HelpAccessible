@@ -1,0 +1,14 @@
+id: caregiver.play_comm
+name: Play-comm Fast Support
+persona: power_user
+goal: On Playtime, tap Break via Fast Support and stay on the child tablet. UNTESTABLE if chrome is off.
+severity: major
+timeout_ms: 120000
+schedule: nightly
+steps:
+  - action: login
+  - action: tap_fast_support_break
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0

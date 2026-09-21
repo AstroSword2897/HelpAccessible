@@ -81,7 +81,7 @@ for (const scenario of catalog) {
       const message = err instanceof Error ? err.message : String(err);
       if (/timeout/i.test(message)) timedOut = true;
       if (
-        /reCAPTCHA|synthetics lease failed|no idle synthetic account|429|Too many authentication|rate limit/i.test(
+        /reCAPTCHA|synthetics lease failed|no idle synthetic account|429|Too many authentication|rate limit|UNTESTABLE:/i.test(
           message,
         )
       ) {

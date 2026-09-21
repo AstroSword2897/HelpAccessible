@@ -9,6 +9,11 @@ export async function attachSyntheticRequestHeaders(
 ): Promise<void> {
   const origin = env.baseUrl.replace(/\/$/, "");
   const requestId = `syntrun_${runId.slice(0, 20)}`;
+  await page.setExtraHTTPHeaders({
+    "X-Request-ID": requestId,
+    "X-Synthetic-Run-Id": requestId,
+    "X-Synthetic-Secret": env.sharedSecret,
+  });
   await page.route(`${origin}/**`, async (route) => {
     const headers = {
       ...route.request().headers(),

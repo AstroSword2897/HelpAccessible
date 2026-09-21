@@ -1,0 +1,13 @@
+id: caregiver.diagnose
+name: Diagnose hub
+persona: returning
+goal: Open Diagnose and care navigation without treating it as a medical diagnosis.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_diagnose
+assertions:
+  http_5xx: 0
+  console_errors: 0

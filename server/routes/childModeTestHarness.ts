@@ -24,7 +24,7 @@ export async function withRealSessionApp(
   const app = express();
   app.use(express.json());
   app.use(sessionMiddleware);
-  app.use(childModeGate);
+  app.use("/api", childModeGate);
   register(app);
 
   const server = await new Promise<Server>((resolve) => {

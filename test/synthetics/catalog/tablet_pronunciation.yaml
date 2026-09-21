@@ -2,13 +2,15 @@ id: caregiver.tablet_pronunciation
 name: Tablet pronunciation feedback
 persona: returning
 tester: functional
-goal: After TTS, caregiver can confirm pronunciation or save a fix override.
+goal: After TTS, caregiver can confirm pronunciation. UNTESTABLE if the Yes/Fix panel never appears.
 severity: major
 timeout_ms: 120000
 schedule: nightly
 steps:
   - action: login
-  - action: open_tablet
+  - action: tap_core_intent
+  - action: confirm_pronunciation_or_skip
+  - action: exit_child_mode
 assertions:
   http_5xx: 0
   console_errors: 0

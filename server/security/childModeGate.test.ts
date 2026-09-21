@@ -87,4 +87,35 @@ describe("childModeGate", () => {
     expect(status).toHaveBeenCalledWith(403);
     expect(json).toHaveBeenCalledWith({ error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) } });
   });
+
+  it("allows an allowlisted route when Express mounted the gate at /api (req.path is stripped)", () => {
+    const req = {
+      childMode: { active: true, childId: 1 },
+      method: "GET",
+      path: "/auth/me",
+      baseUrl: "/api",
+    } as unknown as Parameters<typeof childModeGate>[0];
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+    const res = { status } as unknown as Parameters<typeof childModeGate>[1];
+    const next = vi.fn();
+    childModeGate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+    expect(status).not.toHaveBeenCalled();
+  });
+
+  it("allows login while child mode is active so a stuck tablet session can sign in again", () => {
+    const req = {
+      childMode: { active: true, childId: 1 },
+      method: "POST",
+      path: "/auth/login",
+      baseUrl: "/api",
+    } as unknown as Parameters<typeof childModeGate>[0];
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+    const res = { status } as unknown as Parameters<typeof childModeGate>[1];
+    const next = vi.fn();
+    childModeGate(req, res, next);
+    expect(next).toHaveBeenCalledTimes(1);
+  });
 });
