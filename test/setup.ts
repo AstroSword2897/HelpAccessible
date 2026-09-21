@@ -136,6 +136,46 @@ const parentalControlsHandlers = [
   ),
 ];
 
+/** Default: Playtime fully enabled, no restrictions — matches an opted-out caregiver. */
+const playtimeSettingsHandlers = [
+  http.get("/api/playtime/settings", () =>
+    HttpResponse.json(
+      {
+        childId: 1,
+        playtimeEnabled: true,
+        allowedWorldIds: ["train_station", "dino_dig"],
+        allowedDomainIds: [
+          "communication",
+          "social",
+          "daily_living",
+          "self_regulation",
+          "play_leisure",
+          "motor",
+          "learning",
+          "interests_affinities",
+        ],
+        sessionDurationMinutes: null,
+        sensoryIntensity: "standard",
+        reducedMotion: false,
+        soundEnabled: true,
+        allowedCommunicationModalities: [
+          "spoken",
+          "aac_symbol",
+          "typed",
+          "photo",
+          "gesture",
+          "manual_sign",
+          "object",
+          "partner_assisted",
+          "precomposed_phrase",
+        ],
+        requiredSubdomainIds: [],
+      },
+      { status: 200 },
+    ),
+  ),
+];
+
 /** Default: not in child mode — matches every existing test that doesn't opt in. */
 const childModeHandlers = [
   http.get("/api/child-mode/status", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
@@ -148,6 +188,7 @@ export const server = setupServer(
   ...childProfileHandlers,
   ...adaptiveHandlers,
   ...parentalControlsHandlers,
+  ...playtimeSettingsHandlers,
   ...childModeHandlers,
   http.get("/api/play-comm/support-plans/:childId", () =>
     HttpResponse.json({ childId: 1, plans: [] }, { status: 200 }),

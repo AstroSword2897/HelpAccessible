@@ -1,0 +1,90 @@
+import type { Express } from "express";
+import { z } from "zod";
+import { api } from "@shared/routes";
+import {
+  normalizePlaytimeSettings,
+  type PlaytimeSettings,
+} from "@shared/learn-and-play/playtimeSettings";
+import { storage } from "../storage";
+import { assertChildAccess } from "../security/childAccess";
+import { requireAuth, resolveRequestedChildId } from "./httpContext";
+
+function serialize(childId: number, playtimeEnabled: boolean, settings: PlaytimeSettings) {
+  return {
+    childId,
+    playtimeEnabled,
+    allowedWorldIds: settings.allowedWorldIds,
+    allowedDomainIds: settings.allowedDomainIds,
+    sessionDurationMinutes: settings.sessionDurationMinutes,
+    sensoryIntensity: settings.sensoryIntensity,
+    reducedMotion: settings.reducedMotion,
+    soundEnabled: settings.soundEnabled,
+    allowedCommunicationModalities: settings.allowedCommunicationModalities,
+    requiredSubdomainIds: settings.requiredSubdomainIds,
+  };
+}
+
+export function registerPlaytimeSettingsRoutes(app: Express): void {
+  app.get(api.playtimeSettings.get.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.playtimeSettings.get.query.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+    }
+    let childId: number;
+    try {
+      childId = await resolveRequestedChildId(req, parsed.data.childId ?? null);
+    } catch {
+      return res.status(404).json({ message: "Profile not found" });
+    }
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
+
+    const row = await storage.getPlaytimeSettings(childId);
+    const settings = normalizePlaytimeSettings(row);
+    res.json(serialize(childId, childProfile.playtimeEnabled, settings));
+  });
+
+  app.patch(api.playtimeSettings.update.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    let parsed: z.infer<typeof api.playtimeSettings.update.input>;
+    try {
+      parsed = api.playtimeSettings.update.input.parse(req.body);
+    } catch (err) {
+      if (err instanceof z.ZodError) {
+        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid settings" });
+      }
+      return res.status(500).json({ message: "Internal Server Error" });
+    }
+
+    const childProfile = await storage.getChildProfile(parsed.childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, parsed.childId, "write"))) return;
+
+    let effectivePlaytimeEnabled = childProfile.playtimeEnabled;
+    if (parsed.playtimeEnabled !== undefined) {
+      await storage.updateChildProfile(parsed.childId, { playtimeEnabled: parsed.playtimeEnabled });
+      effectivePlaytimeEnabled = parsed.playtimeEnabled;
+    }
+
+    const existingRow = await storage.getPlaytimeSettings(parsed.childId);
+    const current = normalizePlaytimeSettings(existingRow);
+    const merged: PlaytimeSettings = {
+      allowedWorldIds: parsed.allowedWorldIds ?? current.allowedWorldIds,
+      allowedDomainIds: parsed.allowedDomainIds ?? current.allowedDomainIds,
+      sessionDurationMinutes:
+        parsed.sessionDurationMinutes !== undefined
+          ? parsed.sessionDurationMinutes
+          : current.sessionDurationMinutes,
+      sensoryIntensity: parsed.sensoryIntensity ?? current.sensoryIntensity,
+      reducedMotion: parsed.reducedMotion ?? current.reducedMotion,
+      soundEnabled: parsed.soundEnabled ?? current.soundEnabled,
+      allowedCommunicationModalities:
+        parsed.allowedCommunicationModalities ?? current.allowedCommunicationModalities,
+      requiredSubdomainIds: parsed.requiredSubdomainIds ?? current.requiredSubdomainIds,
+    };
+    const row = await storage.upsertPlaytimeSettings(parsed.childId, merged);
+    res.json(serialize(parsed.childId, effectivePlaytimeEnabled, normalizePlaytimeSettings(row)));
+  });
+}

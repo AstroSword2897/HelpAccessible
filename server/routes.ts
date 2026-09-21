@@ -21,6 +21,7 @@ import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyR
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
 import { registerPlaytimeSessionRoutes } from "./routes/registerPlaytimeSessionRoutes";
+import { registerPlaytimeSettingsRoutes } from "./routes/registerPlaytimeSettingsRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
 import { registerPlayCommRoutes } from "./routes/registerPlayCommRoutes";
 import { registerInstructionalSafetyRoutes } from "./routes/registerInstructionalSafetyRoutes";
@@ -55,6 +56,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   }
   registerMailRoutes(app);
   registerPlaytimeSessionRoutes(app);
+  registerPlaytimeSettingsRoutes(app);
   registerLearnAndPlayRoutes(app);
   registerPlayCommRoutes(app);
   registerInstructionalSafetyRoutes(app);
