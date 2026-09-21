@@ -20,6 +20,11 @@ import { assertPlaytimeEnabled } from "../security/childAccess";
 import { assertTherapistAccessToChild } from "../phase4Middleware";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import { requireAuth } from "./httpContext";
+import {
+  AAC_ALWAYS_AVAILABLE_MODALITY,
+  normalizePlaytimeSettings,
+} from "@shared/learn-and-play/playtimeSettings";
+import type { MessageSegment } from "@shared/learn-and-play/play-comm/types";
 
 type PlayCommWriteKind = "compose" | "child_event" | "partner" | "plans" | "read";
 
@@ -80,6 +85,28 @@ function serializePlan(row: FunctionalSupportPlanRow) {
     safetyNotes: row.safetyNotes ?? undefined,
     established: row.established,
   };
+}
+
+/**
+ * AAC (aac_symbol) is exempted from this check — a caregiver-supplied allowlist can never make
+ * AAC unreachable (AU-PLAY-02), enforced here in addition to the schema-level refine.
+ */
+async function assertAllowedModalities(
+  childId: number,
+  segments: Pick<MessageSegment, "modality">[],
+  res: Response,
+): Promise<boolean> {
+  const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(childId));
+  const disallowed = segments.find(
+    (s) => s.modality !== AAC_ALWAYS_AVAILABLE_MODALITY && !settings.allowedCommunicationModalities.includes(s.modality),
+  );
+  if (disallowed) {
+    res.status(400).json({
+      message: `The "${disallowed.modality}" communication mode is disabled for this child.`,
+    });
+    return false;
+  }
+  return true;
 }
 
 function parsePathChildId(raw: string): number | null {
@@ -144,6 +171,7 @@ export function registerPlayCommRoutes(app: Express): void {
     }
     try {
       if (!(await assertPlayCommChildAccess(req, res, parsed.data.childId, "compose"))) return;
+      if (!(await assertAllowedModalities(parsed.data.childId, parsed.data.segments, res))) return;
       const childConfirmed = messageHasChildConfirmedSegment(parsed.data.segments);
       const row = await storage.upsertPlayCommDraft({
         id: parsed.data.id ?? randomUUID(),

@@ -9,6 +9,7 @@ import {
   type PlaytimeSessionEndReason,
   type PlaytimeSessionState,
 } from "@shared/learn-and-play/playtimeSession";
+import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
 import type { PlaytimeSessionRow } from "@shared/schema";
 import { requireAuth } from "./httpContext";
 
@@ -33,10 +34,33 @@ function toSnapshot(row: PlaytimeSessionRow | null): SessionSnapshot {
   };
 }
 
+/** Caregiver-configured cap (AU-PLAY-02) on top of the heartbeat check below — a session that's
+ *  still actively heartbeating can still be ended once its total elapsed time exceeds this. */
+async function getSessionDurationMinutes(childId: number): Promise<number | null> {
+  const row = await storage.getPlaytimeSettings(childId);
+  return normalizePlaytimeSettings(row).sessionDurationMinutes;
+}
+
 /** Pure projection, does not persist. STARTING/ACTIVE with a stale (or absent) heartbeat
- *  baseline beyond the timeout window is reported as timed out. */
-function withLazyTimeout(snapshot: SessionSnapshot, now: Date): SessionSnapshot {
+ *  baseline beyond the timeout window is reported as timed out; STARTING/ACTIVE whose total
+ *  elapsed time exceeds the caregiver's configured sessionDurationMinutes ends predictably. */
+function withLazyTimeout(
+  snapshot: SessionSnapshot,
+  now: Date,
+  sessionDurationMinutes: number | null,
+): SessionSnapshot {
   if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") return snapshot;
+
+  if (sessionDurationMinutes != null && snapshot.startedAt) {
+    const elapsedMs = now.getTime() - snapshot.startedAt.getTime();
+    if (elapsedMs >= sessionDurationMinutes * 60_000) {
+      const durationResult = applyPlaytimeSessionEvent(snapshot.state, "predictable_ending");
+      if (durationResult.ok) {
+        return { ...snapshot, state: durationResult.to, endReason: "predictable_ending", endedAt: now };
+      }
+    }
+  }
+
   const baseline = snapshot.lastHeartbeatAt ?? snapshot.startedAt;
   if (!baseline || now.getTime() - baseline.getTime() < PLAYTIME_HEARTBEAT_TIMEOUT_MS) return snapshot;
   const result = applyPlaytimeSessionEvent(snapshot.state, "timeout");
@@ -96,7 +120,12 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
 
       const now = new Date();
-      let snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
+      let snapshot = withLazyTimeout(
+        toSnapshot(await storage.getPlaytimeSession(input.childId)),
+        now,
+        sessionDurationMinutes,
+      );
 
       // Housekeeping chain: COMPLETED must close to LOCKED, and LOCKED must recheck to
       // AVAILABLE, before "start" is valid — each step is itself a legitimate, table-validated
@@ -140,7 +169,12 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
 
       const now = new Date();
-      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
+      const snapshot = withLazyTimeout(
+        toSnapshot(await storage.getPlaytimeSession(input.childId)),
+        now,
+        sessionDurationMinutes,
+      );
       const result = applyPlaytimeSessionEvent(snapshot.state, "activate");
       if (!result.ok) {
         const row = await persist(input.childId, snapshot);
@@ -165,7 +199,12 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
 
       const now = new Date();
-      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
+      const snapshot = withLazyTimeout(
+        toSnapshot(await storage.getPlaytimeSession(input.childId)),
+        now,
+        sessionDurationMinutes,
+      );
       if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") {
         const row = await persist(input.childId, snapshot);
         return res.status(409).json(serialize(toSnapshot(row)));
@@ -189,7 +228,12 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       if (!(await enforcePlaytimeFlag(input.childId, profile, res))) return;
 
       const now = new Date();
-      const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(input.childId)), now);
+      const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
+      const snapshot = withLazyTimeout(
+        toSnapshot(await storage.getPlaytimeSession(input.childId)),
+        now,
+        sessionDurationMinutes,
+      );
       const endResult = applyPlaytimeSessionEvent(snapshot.state, input.reason);
       if (!endResult.ok) {
         const row = await persist(input.childId, snapshot);
@@ -224,7 +268,12 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       });
     }
     const now = new Date();
-    const snapshot = withLazyTimeout(toSnapshot(await storage.getPlaytimeSession(parsed.data.childId)), now);
+    const sessionDurationMinutes = await getSessionDurationMinutes(parsed.data.childId);
+    const snapshot = withLazyTimeout(
+      toSnapshot(await storage.getPlaytimeSession(parsed.data.childId)),
+      now,
+      sessionDurationMinutes,
+    );
     res.json(serialize(snapshot));
   });
 }

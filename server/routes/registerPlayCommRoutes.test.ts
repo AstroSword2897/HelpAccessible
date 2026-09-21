@@ -14,6 +14,7 @@ import {
   objectHasBannedPlayCommField,
 } from "@shared/learn-and-play/play-comm";
 import { api } from "@shared/routes";
+import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 
 type JsonResponse = { status: number; json: Record<string, unknown> };
 
@@ -627,6 +628,51 @@ describe("registerPlayCommRoutes", () => {
       });
       expect(draft.status).toBe(403);
       expect(draft.json).toMatchObject({ error: { code: "PLAYTIME_DISABLED" } });
+    });
+  });
+
+  it("draft rejects a segment whose modality the caregiver has disabled for Playtime", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const mem = storage as MemoryStorage;
+    await mem.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedCommunicationModalities: ["aac_symbol", "spoken"],
+    });
+    await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const draft = await request("POST", api.playComm.draft.path, {
+        childId: child.id,
+        sessionId: "s",
+        deviceId: "d",
+        segments: [childConfirmedSegment()], // modality: "typed" — not in the allowed list
+      });
+      expect(draft.status).toBe(400);
+    });
+  });
+
+  it("AAC (aac_symbol) always drafts, even if the caregiver's allowlist would otherwise omit it", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const mem = storage as MemoryStorage;
+    await mem.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedCommunicationModalities: ["spoken"], // aac_symbol re-added by normalizePlaytimeSettings anyway
+    });
+    await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const draft = await request("POST", api.playComm.draft.path, {
+        childId: child.id,
+        sessionId: "s",
+        deviceId: "d",
+        segments: [
+          {
+            id: "seg-aac",
+            modality: "aac_symbol",
+            symbolIds: ["sym-1"],
+            author: "child",
+            status: "confirmed",
+            capturedAt: new Date().toISOString(),
+          },
+        ],
+      });
+      expect(draft.status).toBe(201);
     });
   });
 

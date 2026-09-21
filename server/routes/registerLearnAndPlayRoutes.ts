@@ -25,6 +25,7 @@ import {
 import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
+import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import {
@@ -281,6 +282,18 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
       if (!assertPlaytimeEnabled(childProfile, res)) return;
+
+      const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(trial.childId));
+      if (!(settings.allowedWorldIds as string[]).includes(trial.themeId)) {
+        return res.status(403).json({
+          error: { code: "WORLD_DISABLED", message: "This world is disabled for this child." },
+        });
+      }
+      if (!settings.allowedDomainIds.includes(trial.domainId)) {
+        return res.status(403).json({
+          error: { code: "ACTIVITY_DISABLED", message: "This activity category is disabled for this child." },
+        });
+      }
 
       if (trialById.has(trial.trialId)) {
         return res.json({
