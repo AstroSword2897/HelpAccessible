@@ -6,7 +6,7 @@ import { registerChildModeRoutes } from "./registerChildModeRoutes";
 import { withRealSessionApp } from "./childModeTestHarness";
 import { hashPassword } from "../security/password";
 
-async function makeCaregiverWithChild() {
+async function makeCaregiverWithChild(opts?: { withPin?: boolean }) {
   const user = await storage.createUser({
     email: `cm-route-${Date.now()}-${Math.random()}@ex.com`,
     passwordHash: "h",
@@ -22,14 +22,16 @@ async function makeCaregiverWithChild() {
     interfaceType: "hybrid",
     sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
   });
+  if (opts?.withPin !== false) {
+    await storage.setParentalPin(user.id, await hashPassword("2468"));
+  }
   return { user, child };
 }
 
 function register(app: Parameters<Parameters<typeof withRealSessionApp>[0]>[0]) {
   registerChildModeRoutes(app);
-  // Stand-in for any caregiver-only route not on the childModeGate allowlist — proves the
-  // gate blocks by default rather than needing an opt-in check on every future route.
   app.patch("/api/caregiver-only-stub", (_req, res) => res.json({ ok: true }));
+  app.post("/api/auth/logout", (_req, res) => res.json({ ok: true }));
 }
 
 describe("registerChildModeRoutes", () => {
@@ -71,10 +73,21 @@ describe("registerChildModeRoutes", () => {
       name: "Other",
       role: "caregiver",
     });
+    await storage.setParentalPin(other.id, await hashPassword("2468"));
     await withRealSessionApp(register, async ({ request, loginAs }) => {
       const cookie = await loginAs(other);
       const res = await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
       expect(res.status).toBe(403);
+    });
+  });
+
+  it("allows enter when no caregiver PIN is configured (PIN optional)", async () => {
+    const { user, child } = await makeCaregiverWithChild({ withPin: false });
+    await withRealSessionApp(register, async ({ request, loginAs }) => {
+      const cookie = await loginAs(user);
+      const enter = await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
+      expect(enter.status).toBe(200);
+      expect(enter.json).toEqual({ active: true, childId: child.id });
     });
   });
 
@@ -90,8 +103,6 @@ describe("registerChildModeRoutes", () => {
       const status = await request("GET", "/api/child-mode/status", undefined, cookie);
       expect(status.json).toEqual({ active: true, childId: child.id });
 
-      // A caregiver-only route (not on the child-mode allowlist) is now blocked, even though
-      // this is otherwise a fully authenticated, owning-caregiver request.
       const settings = await request(
         "PATCH",
         "/api/caregiver-only-stub",
@@ -100,6 +111,19 @@ describe("registerChildModeRoutes", () => {
       );
       expect(settings.status).toBe(403);
       expect(settings.json).toEqual({
+        error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) },
+      });
+    });
+  });
+
+  it("blocks logout while child mode is active (no PIN bypass via session destroy)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withRealSessionApp(register, async ({ request, loginAs }) => {
+      const cookie = await loginAs(user);
+      await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
+      const logout = await request("POST", "/api/auth/logout", {}, cookie);
+      expect(logout.status).toBe(403);
+      expect(logout.json).toEqual({
         error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) },
       });
     });
@@ -116,13 +140,13 @@ describe("registerChildModeRoutes", () => {
     });
   });
 
-  it("exit clears the lock and caregiver-only routes work again", async () => {
+  it("exit with PIN clears the lock and caregiver-only routes work again", async () => {
     const { user, child } = await makeCaregiverWithChild();
     await withRealSessionApp(register, async ({ request, loginAs }) => {
       const cookie = await loginAs(user);
       await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
 
-      const exit = await request("POST", "/api/child-mode/exit", undefined, cookie);
+      const exit = await request("POST", "/api/child-mode/exit", { pin: "2468" }, cookie);
       expect(exit.status).toBe(200);
       expect(exit.json).toEqual({ active: false, childId: null });
 
@@ -136,9 +160,8 @@ describe("registerChildModeRoutes", () => {
     });
   });
 
-  it("requires and verifies the caregiver PIN before exiting when the lock is enabled", async () => {
+  it("requires and verifies the caregiver PIN before exiting when pin lock is enabled", async () => {
     const { user, child } = await makeCaregiverWithChild();
-    await storage.setParentalPin(user.id, await hashPassword("2468"));
     await storage.setParentalPinLockEnabled(user.id, true);
 
     await withRealSessionApp(register, async ({ request, loginAs }) => {
@@ -154,6 +177,20 @@ describe("registerChildModeRoutes", () => {
       expect(stillLocked.status).toBe(403);
 
       const exit = await request("POST", "/api/child-mode/exit", { pin: "2468" }, cookie);
+      expect(exit.status).toBe(200);
+      expect(exit.json).toEqual({ active: false, childId: null });
+    });
+  });
+
+  it("allows exit without a PIN when pin lock is disabled even if a PIN is set", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await storage.setParentalPinLockEnabled(user.id, false);
+
+    await withRealSessionApp(register, async ({ request, loginAs }) => {
+      const cookie = await loginAs(user);
+      await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
+
+      const exit = await request("POST", "/api/child-mode/exit", {}, cookie);
       expect(exit.status).toBe(200);
       expect(exit.json).toEqual({ active: false, childId: null });
     });

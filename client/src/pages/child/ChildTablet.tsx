@@ -137,21 +137,40 @@ export default function ChildTablet() {
   const responseTimesMs = useRef<number[]>([]);
   const childId = profile?.id ?? activeChildId ?? null;
   const tabletEvents = useTabletEvents(childId);
-  const { data: parentalControls } = useParentalControls();
+  const { data: parentalControls, isLoading: parentalControlsLoading } = useParentalControls();
   const [showExitPin, setShowExitPin] = useState(false);
   const { mutate: enterChildMode } = useEnterChildMode();
   const { mutateAsync: exitChildMode } = useExitChildMode();
   const hasEnteredChildModeRef = useRef(false);
+  // Fail closed while loading/unknown; otherwise honor pinLockEnabled (Configuration checkbox).
+  const requirePinToLeave =
+    parentalControlsLoading ||
+    parentalControls == null ||
+    parentalControls.pinLockEnabled === true;
 
   // AU-PLAY-01: entering /child begins the session-scoped child-mode lock — enforced
-  // server-side (childModeGate) and client-side (ProtectedRoute) until the caregiver exits
-  // via the button below. Fire-and-forget: a failure here just means the extra hardening layer
-  // didn't engage this session, not a tablet-breaking error.
+  // server-side (childModeGate) and client-side (ProtectedRoute) until the caregiver exits.
+  // Exit PIN is required only when "Require this PIN to leave the child tablet" is on.
   useEffect(() => {
     if (childId == null || hasEnteredChildModeRef.current) return;
     hasEnteredChildModeRef.current = true;
     enterChildMode(childId);
   }, [childId, enterChildMode]);
+
+  // Keep the child on the tablet: browser Back must not leave /child without a PIN.
+  useEffect(() => {
+    if (!requirePinToLeave) return;
+    const trap = () => {
+      window.history.pushState({ auxelChildTablet: 1 }, "", window.location.href);
+    };
+    trap();
+    const onPopState = () => {
+      trap();
+      setShowExitPin(true);
+    };
+    window.addEventListener("popstate", onPopState);
+    return () => window.removeEventListener("popstate", onPopState);
+  }, [requirePinToLeave]);
   const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
   const { mutate: tickScreenTime } = useScreenTimeTick();
 
@@ -818,7 +837,13 @@ export default function ChildTablet() {
       <ScreenTimeLockedScreen
         childId={childId}
         reason={screenTimeStatus.reason}
-        onExit={() => setLocation("/")}
+        onExit={(pin) => {
+          void exitChildMode(pin)
+            .then(() => setLocation("/"))
+            .catch(() => {
+              setShowExitPin(true);
+            });
+        }}
       />
     );
   }
@@ -834,7 +859,11 @@ export default function ChildTablet() {
         onClose={() => setShowExitPin(false)}
         onVerified={(pin) => {
           setShowExitPin(false);
-          void exitChildMode(pin).finally(() => setLocation("/"));
+          void exitChildMode(pin)
+            .then(() => setLocation("/"))
+            .catch(() => {
+              setShowExitPin(true);
+            });
         }}
       />
       <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
@@ -842,11 +871,15 @@ export default function ChildTablet() {
           type="button"
           aria-label="Exit tablet"
           onClick={() => {
-            if (parentalControls?.pinLockEnabled) {
+            if (requirePinToLeave) {
               setShowExitPin(true);
-            } else {
-              void exitChildMode(undefined).finally(() => setLocation("/"));
+              return;
             }
+            void exitChildMode(undefined)
+              .then(() => setLocation("/"))
+              .catch(() => {
+                setShowExitPin(true);
+              });
           }}
           className="w-14 h-14 rounded-full bg-sky-50 flex items-center justify-center text-sky-600 hover:bg-sky-100 transition-colors tablet-button-press"
         >
@@ -957,7 +990,6 @@ export default function ChildTablet() {
               boardPageIndex={boardPageIndex}
               messageBuffer={messageBuffer}
               isBusy={isBusy}
-              allowedOpenAsl={allowedActions.has("openAsl")}
               childId={childId}
               pronunciationReview={pronunciationReview}
               onBoardChange={handleBoardChange}
@@ -983,9 +1015,6 @@ export default function ChildTablet() {
                 });
                 notify("Message spoken", messageBuffer.trim());
               }}
-              onAslOpened={(label, signPath) =>
-                tabletEvents.enqueue("asl_opened", { label, signPath })
-              }
               onPronunciationDismiss={() => setPronunciationReview(null)}
               onPronunciationSaved={() =>
                 toast({

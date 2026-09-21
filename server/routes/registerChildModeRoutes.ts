@@ -48,8 +48,9 @@ export function registerChildModeRoutes(app: Express): void {
     try {
       const input = api.childMode.exit.input.parse(req.body ?? {});
       const controls = await storage.getParentalControls(req.sessionUser.id);
-      if (controls?.pinLockEnabled) {
-        if (!controls.pinHash || !input.pin) {
+      // PIN required only when the caregiver enabled "Require this PIN to leave the child tablet".
+      if (controls?.pinHash && controls.pinLockEnabled) {
+        if (!input.pin) {
           return res.status(400).json({ message: "A caregiver PIN is required to exit child mode." });
         }
         if (controls.lockedUntil && controls.lockedUntil.getTime() > Date.now()) {

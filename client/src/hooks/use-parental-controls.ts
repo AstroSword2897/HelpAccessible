@@ -12,7 +12,7 @@ export function useParentalControls() {
     queryKey: PARENTAL_CONTROLS_QUERY_KEY,
     queryFn: async () => {
       const res = await fetch(api.parentalControls.get.path, { credentials: "include" });
-      if (res.status === 401) return null;
+      if (res.status === 401 || res.status === 403) return null;
       if (!res.ok) throw new Error(`Request failed: ${res.status}`);
       const data = await res.json();
       return api.parentalControls.get.responses[200].parse(data);

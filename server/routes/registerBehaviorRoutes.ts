@@ -50,6 +50,10 @@ import {
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
+  excludeVerificationFromCaregiverFeed,
+  isBlmVerificationEvent,
+} from "@shared/behavior/blmVerification";
+import {
   carePlanPatchFromRecommendations,
   toCarePlanItemSnapshot,
 } from "@shared/behavior/carePlanPatch";
@@ -102,7 +106,7 @@ export function registerBehaviorRoutes(app: Express): void {
     const offset = parsed?.success ? parsed.data?.offset : undefined;
     const severity = parsed?.success ? parsed.data?.severity : undefined;
     const events = await storage.listBehaviorEvents(childId, { limit, offset, severity });
-    res.json(events);
+    res.json(excludeVerificationFromCaregiverFeed(events));
   });
 
   app.post(api.behaviorEvents.create.path, behaviorAbcWriteLimit, async (req, res) => {
@@ -115,39 +119,41 @@ export function registerBehaviorRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
+      const contextTags = normalizeTagsForStorage(input.contextTags ?? []);
       const row = await storage.createBehaviorEvent({
         ...input,
         childId,
-        contextTags: normalizeTagsForStorage(input.contextTags ?? []),
+        contextTags,
         notes: input.notes ?? null,
         occurredAt: input.occurredAt as any,
       });
 
-      // Passive signal → adaptive state (intensity episodes only; not every ABC row).
-      try {
-        if (behaviorEventInScope(row, { kind: "intensity_episode" })) {
-          const tags = new Set((row.contextTags ?? []) as string[]);
-          const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
-          const intensity =
-            row.severity === "high" ? 0.85 : row.severity === "low" ? 0.35 : 0.6;
+      // Verification-tagged events must not drive adaptive UI or crisis delivery.
+      if (!isBlmVerificationEvent(row)) {
+        try {
+          if (behaviorEventInScope(row, { kind: "intensity_episode" })) {
+            const tags = new Set((row.contextTags ?? []) as string[]);
+            const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
+            const intensity =
+              row.severity === "high" ? 0.85 : row.severity === "low" ? 0.35 : 0.6;
 
-          await applyAdaptiveEvent(storage, {
-            eventId: `abc-${row.id}-sensory`,
-            childId,
-            schemaVersion: 1,
-            origin: "caregiver",
-            eventType: "SENSORY_OVERLOAD_DETECTED",
-            payload: { channel, intensity },
-          });
+            await applyAdaptiveEvent(storage, {
+              eventId: `abc-${row.id}-sensory`,
+              childId,
+              schemaVersion: 1,
+              origin: "caregiver",
+              eventType: "SENSORY_OVERLOAD_DETECTED",
+              payload: { channel, intensity },
+            });
+          }
+        } catch (e) {
+          console.error("[behavior-events] adaptive update failed (non-fatal)", e);
         }
-      } catch (e) {
-        // Do not fail ABC logging if adaptive update fails.
-        console.error("[behavior-events] adaptive update failed (non-fatal)", e);
-      }
 
-      runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
-        console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
-      );
+        runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
+          console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
+        );
+      }
 
       await invalidatePipelineCache(childId).catch(() => undefined);
 

@@ -23,6 +23,7 @@ import {
   type TrialResult,
 } from "@shared/learn-and-play";
 import { storage } from "../storage";
+import { classifyLapStarQueryError } from "../storage/db/lapStarErrors";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
@@ -214,14 +215,47 @@ export function registerLearnAndPlayRoutes(app: Express): void {
 
   app.get("/api/learn-and-play/stars", async (req, res) => {
     if (!requireAuth(req, res)) return;
+    // #region agent log
+    fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'B',location:'registerLearnAndPlayRoutes.ts:stars',message:'GET /api/learn-and-play/stars auth ok',data:{queryChildId:req.query?.childId ?? null,sessionUserId:req.sessionUser?.id ?? null,hasDbUrl:Boolean(process.env.DATABASE_URL)},timestamp:Date.now()})}).catch(()=>{});
+    // #endregion
     const childId = await resolveOwnedChildId(req, res, req.query);
-    if (childId == null) return;
-    const balance = await storage.getLapStarBalance(childId);
-    res.json({
-      childId,
-      balance,
-      storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
-    });
+    if (childId == null) {
+      // #region agent log
+      fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'B',location:'registerLearnAndPlayRoutes.ts:stars',message:'stars AuthZ/playtime gate rejected child',data:{httpStatus:res.statusCode,queryChildId:req.query?.childId ?? null,sessionUserId:req.sessionUser?.id ?? null},timestamp:Date.now()})}).catch(()=>{});
+      // #endregion
+      return;
+    }
+    try {
+      const balance = await storage.getLapStarBalance(childId);
+      // #region agent log
+      fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'A',location:'registerLearnAndPlayRoutes.ts:stars',message:'stars response 200',data:{childId,balance,storageBackend:process.env.DATABASE_URL?"postgres":STORAGE_BACKEND},timestamp:Date.now()})}).catch(()=>{});
+      // #endregion
+      res.json({
+        childId,
+        balance,
+        storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
+      });
+    } catch (err) {
+      const classified = classifyLapStarQueryError(err);
+      const httpStatus =
+        classified.kind === "ledger_missing" || classified.kind === "db_not_configured" ? 503 : 500;
+      const errorCode =
+        classified.kind === "query_failed" ? "STAR_LEDGER_QUERY_FAILED" : "STAR_LEDGER_UNAVAILABLE";
+      // #region agent log
+      fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'A',location:'registerLearnAndPlayRoutes.ts:stars',message:'stars mapped ledger failure',data:{childId,failureKind:classified.kind,pgCode:classified.pgCode??null,httpStatus,errorCode},timestamp:Date.now()})}).catch(()=>{});
+      // #endregion
+      res.status(httpStatus).json({
+        error: {
+          code: errorCode,
+          message:
+            classified.kind === "ledger_missing"
+              ? "Star ledger is unavailable; apply migrations/062_lap_star_ledger.sql"
+              : classified.kind === "db_not_configured"
+                ? "Database is not configured"
+                : "Failed to load star balance",
+        },
+      });
+    }
   });
 
   /**

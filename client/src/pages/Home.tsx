@@ -1,4 +1,5 @@
-import { Link } from "wouter";
+import { useState } from "react";
+import { Link, useLocation } from "wouter";
 import {
   Sparkles,
   BookOpenCheck,
@@ -14,17 +15,62 @@ import {
 import { AppLogoLockup } from "@/components/AppLogo";
 import { motion } from "framer-motion";
 import { useAuth } from "@/hooks/use-auth";
+import { useParentalControls } from "@/hooks/use-parental-controls";
+import { useChildModeStatus, useExitChildMode } from "@/hooks/use-child-mode";
+import { PinExitModal } from "@/pages/child/tablet/PinExitModal";
 
 const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
 export default function Home() {
+  const [, setLocation] = useLocation();
   const { user, isLoading, logout, children } = useAuth();
+  const { data: parentalControls, isLoading: parentalLoading } = useParentalControls();
+  const { data: childMode } = useChildModeStatus();
+  const { mutateAsync: exitChildMode } = useExitChildMode();
+  const [showDashboardPin, setShowDashboardPin] = useState(false);
   const onboardingComplete =
     (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
   const canOpenDashboard = onboardingComplete && children.length > 0;
+  // Honor Configuration → "Require this PIN to leave the child tablet" (pinLockEnabled).
+  // Fail closed while parental controls are still loading / unknown.
+  const requirePinForDashboard =
+    parentalLoading || parentalControls == null || parentalControls.pinLockEnabled === true;
+
+  async function goToDashboard(pin?: string) {
+    try {
+      if (childMode?.active) {
+        await exitChildMode(pin);
+      }
+      setLocation("/dashboard");
+    } catch {
+      setShowDashboardPin(true);
+    }
+  }
+
+  function onOpenDashboardClick() {
+    if (!canOpenDashboard) {
+      setLocation("/welcome");
+      return;
+    }
+    if (requirePinForDashboard) {
+      setShowDashboardPin(true);
+      return;
+    }
+    void goToDashboard(undefined);
+  }
 
   return (
     <div className="min-h-screen px-4 py-8 md:py-12">
+      <PinExitModal
+        open={showDashboardPin}
+        title="Caregiver PIN required"
+        description="Enter the PIN to open the dashboard."
+        onClose={() => setShowDashboardPin(false)}
+        onVerified={(pin) => {
+          setShowDashboardPin(false);
+          void goToDashboard(pin);
+        }}
+      />
       <div className="absolute right-4 top-4 flex items-center gap-3 z-10">
         {!isLoading && (
           user ? (
@@ -74,12 +120,13 @@ export default function Home() {
                   >
                     Continue setup <ArrowRight className="h-4 w-4" />
                   </Link>
-                  <Link
-                    href={canOpenDashboard ? "/dashboard" : "/welcome"}
+                  <button
+                    type="button"
+                    onClick={onOpenDashboardClick}
                     className="inline-flex items-center gap-2 rounded-2xl border border-border bg-white px-8 py-3.5 text-base font-semibold text-foreground hover:bg-muted/60 transition-colors"
                   >
                     {canOpenDashboard ? "Open dashboard" : "Finish setup"}
-                  </Link>
+                  </button>
                 </>
               ) : (
                 <>
@@ -158,6 +205,7 @@ export default function Home() {
               body: "Review activity and tune configuration.",
               cta: canOpenDashboard ? "Open" : "Setup first",
               icon: LayoutGrid,
+              requiresDashboardPin: canOpenDashboard,
             },
           ].map((card, index) => (
             <motion.div
@@ -166,6 +214,24 @@ export default function Home() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: 0.1 + 0.08 * index, duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
             >
+              {card.requiresDashboardPin ? (
+                <button
+                  type="button"
+                  onClick={onOpenDashboardClick}
+                  className="block h-full w-full text-left group"
+                >
+                  <div className="card-polka flex h-full flex-col rounded-3xl p-7 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_16px_48px_rgba(30,41,59,0.08)]">
+                    <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-primary">
+                      <card.icon className="w-6 h-6" strokeWidth={1.8} />
+                    </div>
+                    <h2 className="text-xl font-semibold text-foreground">{card.title}</h2>
+                    <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{card.body}</p>
+                    <span className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-primary">
+                      {card.cta} <ArrowRight className="h-3.5 w-3.5" />
+                    </span>
+                  </div>
+                </button>
+              ) : (
               <Link href={card.href} className="block h-full group">
                 <div className="card-polka flex h-full flex-col rounded-3xl p-7 transition-all duration-300 group-hover:-translate-y-0.5 group-hover:shadow-[0_16px_48px_rgba(30,41,59,0.08)]">
                   <div className="mb-5 flex h-12 w-12 items-center justify-center rounded-2xl bg-muted text-primary">
@@ -178,6 +244,7 @@ export default function Home() {
                   </div>
                 </div>
               </Link>
+              )}
             </motion.div>
           ))}
         </div>

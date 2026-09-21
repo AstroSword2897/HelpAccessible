@@ -5,7 +5,6 @@ import { MessageBar } from "@/components/child/MessageBar";
 import { PronunciationFeedback } from "@/components/child/PronunciationFeedback";
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
-import { ASL_COMMON_SIGNS, ASL_DICTIONARY_BASE } from "./constants";
 import { modePanelMotion } from "./modeMotion";
 
 type Props = {
@@ -16,7 +15,6 @@ type Props = {
   boardPageIndex: number;
   messageBuffer: string;
   isBusy: boolean;
-  allowedOpenAsl: boolean;
   childId: number | null;
   pronunciationReview: { displayText: string; g2pTokens: string[] } | null;
   onBoardChange: (boardId: string) => void;
@@ -28,7 +26,6 @@ type Props = {
   ) => void;
   onClearMessage: () => void;
   onSpeakMessage: () => void;
-  onAslOpened: (label: string, signPath: string) => void;
   onPronunciationDismiss: () => void;
   onPronunciationSaved: () => void;
 };
@@ -41,7 +38,6 @@ export function TalkModePanel({
   boardPageIndex,
   messageBuffer,
   isBusy,
-  allowedOpenAsl,
   childId,
   pronunciationReview,
   onBoardChange,
@@ -50,7 +46,6 @@ export function TalkModePanel({
   onPainCompose,
   onClearMessage,
   onSpeakMessage,
-  onAslOpened,
   onPronunciationDismiss,
   onPronunciationSaved,
 }: Props) {
@@ -128,28 +123,6 @@ export function TalkModePanel({
             />
           </div>
         )}
-      </div>
-      <div className="mt-2 w-full max-w-4xl mx-auto px-1 shrink-0">
-        <details className="rounded-2xl border border-border bg-white/90 px-4 py-2.5 shadow-[var(--shadow-premium)]">
-          <summary className="cursor-pointer text-sm font-semibold text-foreground">
-            American Sign Language (ASL)
-          </summary>
-          <div className="mt-2 flex flex-wrap justify-center gap-2 pb-1">
-            {allowedOpenAsl &&
-              ASL_COMMON_SIGNS.slice(0, 12).map(({ label, signPath }) => (
-                <a
-                  key={signPath}
-                  href={`${ASL_DICTIONARY_BASE}/${signPath}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => onAslOpened(label, signPath)}
-                  className="px-2.5 py-1.5 rounded-xl bg-muted/50 border border-border text-muted-foreground text-xs font-medium hover:bg-sky-50 hover:text-foreground hover:border-primary/25"
-                >
-                  {label}
-                </a>
-              ))}
-          </div>
-        </details>
       </div>
     </motion.div>
   );

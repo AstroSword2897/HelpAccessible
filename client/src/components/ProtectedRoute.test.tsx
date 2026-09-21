@@ -5,7 +5,12 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../test/setup";
-import { ProtectedRoute } from "./ProtectedRoute";
+import {
+  ProtectedRoute,
+  isChildModeLockedRoute,
+  isChildSafeRoute,
+  pathnameOf,
+} from "./ProtectedRoute";
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -30,6 +35,24 @@ function renderProtected(path: string) {
   );
 }
 
+describe("pathnameOf / child-safe routes", () => {
+  it("strips query and hash from tablet mode URLs", () => {
+    expect(pathnameOf("/child?mode=talk")).toBe("/child");
+    expect(pathnameOf("/child?mode=world#x")).toBe("/child");
+  });
+
+  it("only /child and /play are child-safe; caregiver surfaces are locked", () => {
+    expect(isChildSafeRoute("/child")).toBe(true);
+    expect(isChildSafeRoute("/child?mode=talk")).toBe(true);
+    expect(isChildSafeRoute("/play/domain/communication")).toBe(true);
+    expect(isChildSafeRoute("/dashboard")).toBe(false);
+    expect(isChildSafeRoute("/assessment")).toBe(false);
+    expect(isChildSafeRoute("/welcome")).toBe(false);
+    expect(isChildModeLockedRoute("/assessment")).toBe(true);
+    expect(isChildModeLockedRoute("/child?mode=world")).toBe(false);
+  });
+});
+
 describe("ProtectedRoute child-mode gate", () => {
   it("renders the protected content normally when child mode is not active", async () => {
     renderProtected("/dashboard/analytics");
@@ -38,10 +61,13 @@ describe("ProtectedRoute child-mode gate", () => {
     });
   });
 
-  it("renders a lock screen instead of caregiver-only content while child mode is active", async () => {
+  it("renders a lock screen on dashboard while child mode is active", async () => {
     server.use(
       http.get("/api/child-mode/status", () =>
         HttpResponse.json({ active: true, childId: 1 }, { status: 200 }),
+      ),
+      http.get("/api/parental-controls", () =>
+        HttpResponse.json({ pinIsSet: true, pinLockEnabled: true }, { status: 200 }),
       ),
     );
     renderProtected("/dashboard/analytics");
@@ -50,6 +76,21 @@ describe("ProtectedRoute child-mode gate", () => {
       expect(screen.getByText("A child is using this tablet")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("protected-content")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Enter caregiver PIN" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Go back" })).toBeInTheDocument();
+  });
+
+  it("locks /assessment while child mode is active", async () => {
+    server.use(
+      http.get("/api/child-mode/status", () =>
+        HttpResponse.json({ active: true, childId: 1 }, { status: 200 }),
+      ),
+    );
+    renderProtected("/assessment");
+
+    await waitFor(() => {
+      expect(screen.getByText("A child is using this tablet")).toBeInTheDocument();
+    });
   });
 
   it("does not lock /child even while child mode is active", async () => {
@@ -59,6 +100,20 @@ describe("ProtectedRoute child-mode gate", () => {
       ),
     );
     renderProtected("/child");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("protected-content")).toBeInTheDocument();
+    });
+    expect(screen.queryByText("A child is using this tablet")).not.toBeInTheDocument();
+  });
+
+  it("does not lock /child?mode=* tablet features while child mode is active", async () => {
+    server.use(
+      http.get("/api/child-mode/status", () =>
+        HttpResponse.json({ active: true, childId: 1 }, { status: 200 }),
+      ),
+    );
+    renderProtected("/child?mode=talk");
 
     await waitFor(() => {
       expect(screen.getByTestId("protected-content")).toBeInTheDocument();

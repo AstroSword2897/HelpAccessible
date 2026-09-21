@@ -68,6 +68,10 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/voice/speak/stream" },
   { method: "GET", path: "/api/communication/voice-sample" },
 
+  // Parental controls read model for lock UI (pinIsSet / pinLockEnabled only — no secrets).
+  // Without this, ChildModeLockedScreen cannot learn a PIN is required and offers exit-without-PIN.
+  { method: "GET", path: "/api/parental-controls" },
+
   // The child tablet's own screen-time countdown/self-service (PIN-protected internally).
   { method: "POST", path: "/api/parental-controls/pin/verify" },
   { method: "POST", path: "/api/parental-controls/usage" },
@@ -75,13 +79,11 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/parental-controls/usage/grant" },
 
   { method: "GET", path: "/api/auth/me" },
-  { method: "POST", path: "/api/auth/logout" },
-  // Sign-in / recovery must work even if a prior tablet session is still locked.
+  // Logout is NOT allowlisted: ending the session would let a child leave Child Mode without a PIN.
+  // Caregiver must exit Child Mode (PIN) first, then logout.
+  // Login stays allowlisted so a wiped/stuck session can sign in again on a dedicated device.
   { method: "POST", path: "/api/auth/login" },
-  { method: "POST", path: "/api/auth/signup" },
-  { method: "POST", path: "/api/auth/forgot-password" },
-  { method: "POST", path: "/api/auth/verify-reset-otp" },
-  { method: "POST", path: "/api/auth/reset-password" },
+  // Signup / password-reset are caregiver account lifecycle — blocked while Child Mode is active.
 ];
 
 function matchesSegments(methodSegments: string[], allowedSegments: string[]): boolean {

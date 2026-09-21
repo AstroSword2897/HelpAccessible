@@ -118,4 +118,13 @@ describe("childModeGate", () => {
     childModeGate(req, res, next);
     expect(next).toHaveBeenCalledTimes(1);
   });
+
+  it("blocks logout while child mode is active", () => {
+    expect(matchesAllowedRoute("POST", "/api/auth/logout")).toBe(false);
+  });
+
+  it("allows GET /api/parental-controls while child mode is active (lock UI needs pinLockEnabled)", () => {
+    expect(matchesAllowedRoute("GET", "/api/parental-controls")).toBe(true);
+    expect(matchesAllowedRoute("PATCH", "/api/parental-controls")).toBe(false);
+  });
 });

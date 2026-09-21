@@ -4,9 +4,11 @@ import { syntheticEmail } from "@shared/synthetics/email";
 import type { SyntheticPersona } from "@shared/synthetics/scenario";
 import type { MemoryStorage } from "../MemoryStorage";
 import { hashPassword } from "../../auth";
+import { syntheticCaregiverPin } from "../../synthetics/caregiverPin";
 
 export async function provisionSyntheticPool(store: MemoryStorage, password: string): Promise<{ upserted: number }> {
   const passwordHash = await hashPassword(password);
+  const pinHash = await hashPassword(syntheticCaregiverPin());
   let upserted = 0;
   for (const slot of SYNTHETIC_POOL) {
     const email = syntheticEmail(slot.publicId);
@@ -19,6 +21,8 @@ export async function provisionSyntheticPool(store: MemoryStorage, password: str
         role: "caregiver",
       });
     }
+    await store.setParentalPin(user.id, pinHash);
+    await store.setParentalPinLockEnabled(user.id, true);
     const kids = await store.getChildProfilesByUserId(user.id);
     if (slot.persona !== "new_caregiver" && kids.length === 0) {
       const child = await store.createChildProfile({

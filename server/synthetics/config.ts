@@ -1,6 +1,7 @@
 import type { DatabaseBootStatus } from "../startupDiagnostics";
 import { isDatabaseConfigured } from "../storage/helpers";
 import { isSyntheticsEnabled, syntheticsSharedSecret } from "./guard";
+import { syntheticCaregiverPin } from "./caregiverPin";
 
 export function syntheticsEnvironment(): string {
   return process.env.SYNTHETICS_ENVIRONMENT?.trim() || "staging";
@@ -16,6 +17,9 @@ export function assertSyntheticsPolicy(dbStatus: DatabaseBootStatus): void {
       "SYNTHETICS_ENABLED requires SYNTHETICS_SHARED_SECRET (at least 16 characters).",
     );
   }
+
+  // Validates format / presence outside Vitest (throws if unset in staging/prod).
+  syntheticCaregiverPin();
 
   if (!isDatabaseConfigured || dbStatus !== "connected") {
     throw new Error(

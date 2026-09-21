@@ -1,42 +1,72 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
+import { z } from "zod";
 import { db } from "../../db";
+import { SYNTHETIC_POOL } from "@shared/synthetics/pool";
+import { syntheticEmail } from "@shared/synthetics/email";
+import { SYNTHETIC_PERSONAS, type SyntheticPersona } from "@shared/synthetics/scenario";
 import {
+  syntheticAccountStatusSchema,
   childProfiles,
+  parentalControls,
   sessionLogs,
   syntheticAccounts,
   users,
   type SyntheticAccountRow,
 } from "@shared/schema";
-import { SYNTHETIC_POOL } from "@shared/synthetics/pool";
-import { syntheticEmail } from "@shared/synthetics/email";
-import type { SyntheticPersona } from "@shared/synthetics/scenario";
 import { syntheticsEnvironment } from "../../synthetics/config";
+import { syntheticCaregiverPin } from "../../synthetics/caregiverPin";
 import { hashPassword } from "../../auth";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 
 const LEASE_MS = 15 * 60 * 1000;
+
+/** Raw `RETURNING *` from `database.execute` may use snake_case or camelCase column names. */
+const leasedSyntheticSqlRowSchema = z
+  .object({
+    id: z.coerce.number().int().positive(),
+    public_id: z.string().min(1).optional(),
+    publicId: z.string().min(1).optional(),
+    user_id: z.coerce.number().int().positive().optional(),
+    userId: z.coerce.number().int().positive().optional(),
+    persona: z.enum(SYNTHETIC_PERSONAS),
+    environment: z.string().min(1),
+    status: syntheticAccountStatusSchema,
+    lease_until: z.union([z.string(), z.date(), z.null()]).optional(),
+    leaseUntil: z.union([z.string(), z.date(), z.null()]).optional(),
+    last_run_at: z.union([z.string(), z.date(), z.null()]).optional(),
+    lastRunAt: z.union([z.string(), z.date(), z.null()]).optional(),
+    created_at: z.union([z.string(), z.date()]).optional(),
+    createdAt: z.union([z.string(), z.date()]).optional(),
+  })
+  .transform((row): SyntheticAccountRow => {
+    const publicId = row.publicId ?? row.public_id;
+    const userId = row.userId ?? row.user_id;
+    const leaseRaw = row.leaseUntil ?? row.lease_until ?? null;
+    const lastRunRaw = row.lastRunAt ?? row.last_run_at ?? null;
+    const createdRaw = row.createdAt ?? row.created_at;
+    if (!publicId || userId == null || createdRaw == null) {
+      throw new Error("synthetic_accounts RETURNING row missing required columns");
+    }
+    return {
+      id: row.id,
+      publicId,
+      userId,
+      persona: row.persona,
+      environment: row.environment,
+      status: row.status,
+      leaseUntil: leaseRaw == null ? null : leaseRaw instanceof Date ? leaseRaw : new Date(leaseRaw),
+      lastRunAt: lastRunRaw == null ? null : lastRunRaw instanceof Date ? lastRunRaw : new Date(lastRunRaw),
+      createdAt: createdRaw instanceof Date ? createdRaw : new Date(createdRaw),
+    };
+  });
 
 function requireDatabase() {
   if (!db) throw new Error("Database is not configured");
   return db;
 }
 
-function mapSyntheticRow(row: Record<string, unknown>): SyntheticAccountRow {
-  return {
-    id: Number(row.id),
-    publicId: String(row.public_id ?? row.publicId),
-    userId: Number(row.user_id ?? row.userId),
-    persona: String(row.persona) as SyntheticPersona,
-    environment: String(row.environment),
-    status: String(row.status) as SyntheticAccountRow["status"],
-    leaseUntil: row.lease_until != null || row.leaseUntil != null
-      ? new Date(String(row.lease_until ?? row.leaseUntil))
-      : null,
-    lastRunAt: row.last_run_at != null || row.lastRunAt != null
-      ? new Date(String(row.last_run_at ?? row.lastRunAt))
-      : null,
-    createdAt: new Date(String(row.created_at ?? row.createdAt)),
-  };
+function mapSyntheticRow(row: unknown): SyntheticAccountRow {
+  return leasedSyntheticSqlRowSchema.parse(row);
 }
 
 export async function getSyntheticAccountByUserId(userId: number): Promise<SyntheticAccountRow | undefined> {
@@ -55,6 +85,7 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
   const database = requireDatabase();
   const environment = syntheticsEnvironment();
   const passwordHash = await hashPassword(password);
+  const pinHash = await hashPassword(syntheticCaregiverPin());
   let upserted = 0;
   for (const slot of SYNTHETIC_POOL) {
     const email = syntheticEmail(slot.publicId);
@@ -71,6 +102,13 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
     } else {
       await database.update(users).set({ passwordHash }).where(eq(users.id, userId));
     }
+    await database
+      .insert(parentalControls)
+      .values({ userId, pinHash, pinLockEnabled: true, updatedAt: new Date() })
+      .onConflictDoUpdate({
+        target: parentalControls.userId,
+        set: { pinHash, pinLockEnabled: true, failedAttempts: 0, lockedUntil: null, updatedAt: new Date() },
+      });
     const kids = await database.select().from(childProfiles).where(eq(childProfiles.userId, userId));
     if (slot.persona !== "new_caregiver" && kids.length === 0) {
       const [child] = await database.insert(childProfiles).values({
@@ -126,9 +164,9 @@ export async function leaseSyntheticAccount(persona: SyntheticPersona): Promise<
     )
     RETURNING *
   `);
-  const rows = (raw as unknown as { rows?: Array<Record<string, unknown>> }).rows ?? [];
+  const rows = (raw as { rows?: unknown[] }).rows ?? [];
   const row = rows[0];
-  return row ? mapSyntheticRow(row) : undefined;
+  return row != null ? mapSyntheticRow(row) : undefined;
 }
 
 export async function releaseSyntheticAccount(publicId: string): Promise<void> {
@@ -170,5 +208,5 @@ export async function resetSyntheticNewCaregiverAccounts(): Promise<{ resetUsers
 export async function countLeasedSyntheticAccounts(): Promise<number> {
   const database = requireDatabase();
   const rows = await database.select({ value: sql<number>`count(*)::int` }).from(syntheticAccounts).where(eq(syntheticAccounts.status, "leased"));
-  return Number(rows[0]?.value ?? 0);
+  return rows[0]?.value ?? 0;
 }
