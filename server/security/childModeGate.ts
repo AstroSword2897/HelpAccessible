@@ -76,6 +76,12 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
 
   { method: "GET", path: "/api/auth/me" },
   { method: "POST", path: "/api/auth/logout" },
+  // Sign-in / recovery must work even if a prior tablet session is still locked.
+  { method: "POST", path: "/api/auth/login" },
+  { method: "POST", path: "/api/auth/signup" },
+  { method: "POST", path: "/api/auth/forgot-password" },
+  { method: "POST", path: "/api/auth/verify-reset-otp" },
+  { method: "POST", path: "/api/auth/reset-password" },
 ];
 
 function matchesSegments(methodSegments: string[], allowedSegments: string[]): boolean {
@@ -103,6 +109,17 @@ export function matchesAllowedRoute(
 }
 
 /**
+ * Path the allowlist is written against (`/api/...`).
+ * When the gate is mounted at `/api`, Express sets `req.path` to the remainder
+ * (`/auth/login`); join `baseUrl` so production matches the same strings as tests.
+ */
+export function childModeRequestPath(req: { baseUrl?: string; path: string }): string {
+  const joined = `${req.baseUrl ?? ""}${req.path || ""}`;
+  if (!joined) return "/";
+  return joined.startsWith("/") ? joined : `/${joined}`;
+}
+
+/**
  * Mounted globally in server/routes.ts, right after session resolution. A session not in child
  * mode passes through untouched; one that is may only reach CHILD_MODE_ALLOWED_ROUTES.
  */
@@ -111,7 +128,7 @@ export function childModeGate(req: Request, res: Response, next: NextFunction): 
     next();
     return;
   }
-  if (matchesAllowedRoute(req.method, req.path)) {
+  if (matchesAllowedRoute(req.method, childModeRequestPath(req))) {
     next();
     return;
   }

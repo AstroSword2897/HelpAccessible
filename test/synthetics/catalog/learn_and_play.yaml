@@ -1,0 +1,13 @@
+id: caregiver.learn_and_play
+name: Learn and Play caregiver
+persona: returning
+goal: Open Learn and Play, or the unavailable page when the UI flag is off.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_learn_and_play
+assertions:
+  http_5xx: 0
+  console_errors: 0

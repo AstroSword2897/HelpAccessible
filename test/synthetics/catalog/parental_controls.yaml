@@ -1,0 +1,15 @@
+id: caregiver.parental_controls
+name: Parental PIN from Configuration
+persona: returning
+goal: Set a caregiver PIN on Configuration and require it to leave the child tablet.
+severity: major
+timeout_ms: 120000
+schedule: hourly
+steps:
+  - action: login
+  - action: set_parental_pin_from_config
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: parental_controls_ok }

@@ -1,0 +1,15 @@
+id: caregiver.voice_analytics
+name: Voice analytics
+persona: returning
+goal: Open Voice Analytics with no 5xx.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_voice_analytics
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Voice Analytics }

@@ -1,0 +1,18 @@
+id: caregiver.security_child_mode
+name: Child-mode blocks Configuration
+persona: returning
+tester: security
+goal: With PIN lock on, opening Configuration from a child-mode session shows the lock screen.
+severity: critical
+timeout_ms: 120000
+schedule: hourly
+steps:
+  - action: login
+  - action: set_parental_pin
+  - action: enable_pin_lock
+  - action: open_tablet
+  - action: assert_child_mode_locked
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0

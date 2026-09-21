@@ -1,0 +1,17 @@
+id: caregiver.adaptive
+name: Adaptive engine
+persona: returning
+goal: Open Adaptive Engine and load adaptive state for the leased child.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_adaptive
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  ui:
+    - { role: heading, name: Adaptive Engine }
+  backend:
+    - { kind: adaptive_state_ok }

@@ -1,14 +1,14 @@
 id: caregiver.tablet_talk
 name: Tablet Talk
 persona: power_user
-goal: Open Talk, tap an AAC tile, and persist a session log the dashboard can read.
+goal: Open Talk, tap an AAC tile, exit child mode, and persist a session log the dashboard can read.
 severity: critical
 timeout_ms: 120000
 schedule: every_15m
 steps:
   - action: login
-  - action: open_tablet
   - action: tap_core_intent
+  - action: exit_child_mode
   - action: assert_logs_row
 assertions:
   http_5xx: 0

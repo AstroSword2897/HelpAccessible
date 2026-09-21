@@ -1,0 +1,13 @@
+id: caregiver.security_unauth
+name: Unauthenticated dashboard redirect
+persona: returning
+tester: security
+goal: /dashboard without a session redirects to login.
+severity: critical
+timeout_ms: 60000
+schedule: every_15m
+steps:
+  - action: assert_unauthenticated_dashboard_redirect
+assertions:
+  http_5xx: 0
+  console_errors: 0

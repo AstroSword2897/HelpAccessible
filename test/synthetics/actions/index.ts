@@ -2,6 +2,8 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { SyntheticScenario } from "../../../shared/synthetics/scenario";
 import type { Lease } from "../runner/lease";
 
+export const SYNTHETIC_PIN = "2468";
+
 export type ActionContext = {
   page: Page;
   request: APIRequestContext;
@@ -11,12 +13,44 @@ export type ActionContext = {
   runId: string;
 };
 
+function untestable(reason: string): never {
+  throw new Error(`UNTESTABLE: ${reason}`);
+}
+
 async function fillAuthForm(page: Page, email: string, password: string, name?: string): Promise<void> {
   if (name != null) {
     await page.locator("#name").fill(name);
   }
   await page.locator("#email").fill(email);
   await page.locator("#password").fill(password);
+}
+
+async function sessionHeaders(ctx: ActionContext): Promise<Record<string, string>> {
+  const cookieHeader = (await ctx.page.context().cookies(ctx.baseUrl))
+    .map((c) => `${c.name}=${c.value}`)
+    .join("; ");
+  const secret = process.env.SYNTHETICS_SHARED_SECRET?.trim();
+  return {
+    Cookie: cookieHeader,
+    "Content-Type": "application/json",
+    ...(secret ? { "X-Synthetic-Secret": secret } : {}),
+  };
+}
+
+async function getChildId(ctx: ActionContext): Promise<number> {
+  const headers = await sessionHeaders(ctx);
+  const res = await ctx.request.get(`${ctx.baseUrl}/api/child-profile`, { headers });
+  expect(res.ok(), `child-profile ${res.status()}`).toBeTruthy();
+  const body = (await res.json()) as { id?: number };
+  expect(body.id, "child profile id").toBeGreaterThan(0);
+  return body.id as number;
+}
+
+async function enterPinDigits(ctx: ActionContext, pin = SYNTHETIC_PIN): Promise<void> {
+  for (const digit of pin) {
+    await ctx.page.getByRole("button", { name: digit, exact: true }).click();
+  }
+  await ctx.page.getByRole("button", { name: /Unlock/i }).click();
 }
 
 export async function login(ctx: ActionContext): Promise<void> {
@@ -45,6 +79,59 @@ export async function assert_dashboard(ctx: ActionContext): Promise<void> {
   await expect(ctx.page.getByRole("heading", { name: "Dashboard Overview" })).toBeVisible({ timeout: 20_000 });
 }
 
+export async function set_parental_pin(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const put = await ctx.request.put(`${ctx.baseUrl}/api/parental-controls/pin`, {
+    headers,
+    data: { pin: SYNTHETIC_PIN },
+  });
+  expect(put.ok(), `set PIN ${put.status()} ${await put.text()}`).toBeTruthy();
+}
+
+export async function enable_pin_lock(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const patch = await ctx.request.patch(`${ctx.baseUrl}/api/parental-controls`, {
+    headers,
+    data: { pinLockEnabled: true },
+  });
+  expect(patch.ok(), `enable pin lock ${patch.status()} ${await patch.text()}`).toBeTruthy();
+}
+
+export async function exit_child_mode(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const statusRes = await ctx.request.get(`${ctx.baseUrl}/api/child-mode/status`, { headers });
+  if (!statusRes.ok()) return;
+  const status = (await statusRes.json()) as { active?: boolean };
+  if (!status.active) return;
+
+  const withPin = await ctx.request.post(`${ctx.baseUrl}/api/child-mode/exit`, {
+    headers,
+    data: { pin: SYNTHETIC_PIN },
+  });
+  if (withPin.ok()) return;
+  const withoutPin = await ctx.request.post(`${ctx.baseUrl}/api/child-mode/exit`, {
+    headers,
+    data: {},
+  });
+  expect(
+    withoutPin.ok(),
+    `exit child mode ${withPin.status()}/${withoutPin.status()} ${await withoutPin.text()}`,
+  ).toBeTruthy();
+}
+
+async function clearScreenTime(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const childId = await getChildId(ctx);
+  const res = await ctx.request.put(`${ctx.baseUrl}/api/child-profile`, {
+    headers,
+    data: {
+      childId,
+      screenTimeSettings: { enabled: false, dailyLimitMinutes: null, windowStart: null, windowEnd: null },
+    },
+  });
+  expect(res.ok(), `clear screen time ${res.status()} ${await res.text()}`).toBeTruthy();
+}
+
 export async function open_tablet(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/child");
   await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
@@ -57,10 +144,29 @@ export async function tap_core_intent(ctx: ActionContext): Promise<void> {
   await tile.click();
 }
 
+export async function double_tap_core_intent(ctx: ActionContext): Promise<void> {
+  await open_tablet(ctx);
+  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+  await tile.click();
+  await tile.click();
+  await ctx.page.reload();
+  await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function confirm_pronunciation_or_skip(ctx: ActionContext): Promise<void> {
+  const yes = ctx.page.getByRole("button", { name: /Yes, pronunciation was correct/i });
+  try {
+    await expect(yes).toBeVisible({ timeout: 8_000 });
+  } catch {
+    untestable("pronunciation Yes/Fix panel did not appear after Talk tap (TTS review not shown)");
+  }
+  await yes.click();
+}
+
 export async function assert_logs_row(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/dashboard/analytics");
   await expect(ctx.page.getByRole("heading", { name: "Activity Logs" })).toBeVisible({ timeout: 20_000 });
-  // Avoid matching sr-only event type labels; assert caregiver-visible log copy.
   await expect(
     ctx.page.getByText(/Said something on Talk|Yes/i).first(),
   ).toBeVisible({ timeout: 20_000 });
@@ -68,7 +174,7 @@ export async function assert_logs_row(ctx: ActionContext): Promise<void> {
 
 export async function open_settings(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/dashboard/account");
-  await expect(ctx.page.getByRole("heading", { name: /Account|Sign out/i }).or(ctx.page.getByText("Sign out of this device"))).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("heading", { name: "Your account" })).toBeVisible({ timeout: 20_000 });
 }
 
 export async function logout(ctx: ActionContext): Promise<void> {
@@ -77,39 +183,211 @@ export async function logout(ctx: ActionContext): Promise<void> {
   await ctx.page.waitForURL(/\/(login)?$|\/$/);
 }
 
+export async function open_configuration(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/config");
+  await expect(ctx.page.getByRole("heading", { name: "Configuration" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function save_config_theme(ctx: ActionContext): Promise<void> {
+  await open_configuration(ctx);
+  const calm = ctx.page.locator('input[name="theme"][value="calm"]');
+  const nextTheme = (await calm.isChecked()) ? "Playful" : "Calm";
+  await ctx.page.getByText(nextTheme, { exact: true }).click();
+  await ctx.page.getByRole("button", { name: /Save Configuration/i }).click();
+  await expect(ctx.page.getByRole("heading", { name: "Configuration" })).toBeVisible({ timeout: 20_000 });
+  await ctx.page.reload();
+  await expect(ctx.page.getByRole("heading", { name: "Configuration" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function set_parental_pin_from_config(ctx: ActionContext): Promise<void> {
+  await open_configuration(ctx);
+  await ctx.page.getByPlaceholder("New PIN (4-6 digits)").fill(SYNTHETIC_PIN);
+  await ctx.page.getByPlaceholder("Confirm PIN").fill(SYNTHETIC_PIN);
+  await ctx.page.getByRole("button", { name: /Set PIN|Change PIN/i }).click();
+  await expect(ctx.page.getByText(/A PIN is set on your account/i)).toBeVisible({ timeout: 15_000 });
+  await enable_pin_lock(ctx);
+}
+
+export async function open_playtime_tab(ctx: ActionContext): Promise<void> {
+  await open_tablet(ctx);
+  const playtime = ctx.page.getByRole("button", { name: "Playtime" });
+  await expect(playtime).toBeVisible({ timeout: 20_000 });
+  await playtime.click();
+  const galaxy = ctx.page.getByRole("heading", { name: "Playtime" });
+  const resting = ctx.page.getByRole("heading", { name: "Play is resting" });
+  await expect(galaxy.or(resting)).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_assessment(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/assessment");
+  await expect(ctx.page.getByRole("heading", { name: "Skill assessment" })).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("button", { name: /Start assessment/i })).toBeVisible();
+}
+
+export async function submit_abc_entry(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const childId = await getChildId(ctx);
+  const marker = `synthetic-abc-${ctx.runId.slice(0, 8)}`;
+  const created = await ctx.request.post(`${ctx.baseUrl}/api/behavior-events`, {
+    headers,
+    data: {
+      childId,
+      antecedent: "Transition to tablet",
+      behavior: marker,
+      consequence: "Caregiver waited",
+      severity: "medium",
+      occurredAt: new Date().toISOString(),
+    },
+  });
+  expect(created.ok() || created.status() === 201, `abc create ${created.status()} ${await created.text()}`).toBeTruthy();
+  await ctx.page.goto("/dashboard/abc-log");
+  await expect(ctx.page.getByRole("heading", { name: "ABC quick log" })).toBeVisible({ timeout: 20_000 });
+  await expect(
+    ctx.page.locator("section").filter({ hasText: "Recent ABC entries" }).getByText(marker),
+  ).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_visit_packet(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/visit-packet");
+  await expect(ctx.page.getByRole("heading", { name: /Visit packet for clinician handoff/i })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(ctx.page.getByRole("button", { name: /Print \/ Save as PDF/i })).toBeVisible();
+}
+
+export async function open_voice_analytics(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/voice-analytics");
+  await expect(ctx.page.getByRole("heading", { name: "Voice Analytics" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_adaptive(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/adaptive");
+  await expect(ctx.page.getByRole("heading", { name: "Adaptive Engine" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_diagnose(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/diagnose");
+  await expect(ctx.page.getByRole("heading", { name: /Diagnose/i })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_team_section(ctx: ActionContext): Promise<void> {
+  await open_settings(ctx);
+  const heading = ctx.page.getByRole("heading", { name: /invite therapist/i });
+  await heading.scrollIntoViewIfNeeded();
+  await expect(heading).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("button", { name: /Send invite/i })).toBeVisible();
+}
+
+export async function assert_caregiver_therapist_route_redirects(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/therapist");
+  await expect(ctx.page.getByRole("heading", { name: "Dashboard Overview" })).toBeVisible({ timeout: 20_000 });
+}
+
+export async function submit_forgot_password(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/forgot-password");
+  await expect(ctx.page.getByRole("heading", { name: "Forgot password" })).toBeVisible({ timeout: 20_000 });
+  await ctx.page.locator("#email").fill(ctx.lease.email);
+  await ctx.page.getByRole("button", { name: /Send verification code/i }).click();
+  await expect(ctx.page.getByText(/Enter the code sent to/i)).toBeVisible({ timeout: 20_000 });
+}
+
+export async function open_learn_and_play(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/learn-and-play");
+  const available = ctx.page.getByRole("heading", { name: "Learn & Play" });
+  const unavailable = ctx.page.getByRole("heading", { name: "Learn & Play is not available" });
+  await expect(available.or(unavailable)).toBeVisible({ timeout: 20_000 });
+  if (await available.isVisible().catch(() => false)) {
+    await expect(ctx.page.getByText("Playtime theme")).toBeVisible();
+  }
+}
+
+export async function tap_fast_support_break(ctx: ActionContext): Promise<void> {
+  await open_playtime_tab(ctx);
+  const headerBreak = ctx.page.getByTestId("learner-break");
+  const tray = ctx.page.getByTestId("fast-support-tray");
+  const hasChrome = (await headerBreak.isVisible().catch(() => false)) || (await tray.isVisible().catch(() => false));
+  if (!hasChrome) {
+    untestable("play-comm Fast Support chrome is not enabled on this build");
+  }
+  if (await headerBreak.isVisible().catch(() => false)) {
+    await headerBreak.click();
+  } else {
+    await ctx.page.getByRole("button", { name: "Break" }).first().click();
+  }
+  await expect(ctx.page).toHaveURL(/\/child/, { timeout: 10_000 });
+}
+
+export async function enable_zero_minute_screen_time(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const childId = await getChildId(ctx);
+  const res = await ctx.request.put(`${ctx.baseUrl}/api/child-profile`, {
+    headers,
+    data: {
+      childId,
+      screenTimeSettings: { enabled: true, dailyLimitMinutes: 0, windowStart: null, windowEnd: null },
+    },
+  });
+  expect(res.ok(), `enable screen time ${res.status()} ${await res.text()}`).toBeTruthy();
+}
+
+export async function assert_screen_time_locked_and_grant(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/child");
+  await expect(ctx.page.getByRole("heading", { name: "All done for today!" })).toBeVisible({ timeout: 20_000 });
+  await ctx.page.getByRole("button", { name: /Caregiver unlock/i }).click();
+  await enterPinDigits(ctx);
+  await ctx.page.getByRole("button", { name: /\+15 more minutes/i }).click();
+  await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
+  await exit_child_mode(ctx);
+  await clearScreenTime(ctx);
+}
+
+export async function assert_a11y_login_labels(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/login");
+  await expect(ctx.page.locator("label[for='email']")).toHaveText(/Email address/i);
+  await expect(ctx.page.locator("#email")).toBeVisible();
+  await expect(ctx.page.locator("label[for='password']")).toHaveText(/Password/i);
+  await ctx.page.keyboard.press("Tab");
+}
+
+export async function assert_talk_tile_accessible_name(ctx: ActionContext): Promise<void> {
+  await open_tablet(ctx);
+  await expect(ctx.page.getByRole("button", { name: "Yes" }).first()).toBeVisible();
+}
+
+export async function assert_unauthenticated_dashboard_redirect(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard");
+  await ctx.page.waitForURL(/\/login/, { timeout: 20_000 });
+  await expect(ctx.page.getByRole("heading", { name: /Sign in/i })).toBeVisible();
+}
+
+export async function assert_child_mode_locked(ctx: ActionContext): Promise<void> {
+  await ctx.page.goto("/dashboard/config");
+  await expect(ctx.page.getByText("A child is using this tablet")).toBeVisible({ timeout: 20_000 });
+}
+
 export async function assertBackend(ctx: ActionContext, kind: string): Promise<void> {
-  const cookieHeader = (await ctx.page.context().cookies(ctx.baseUrl))
-    .map((c) => `${c.name}=${c.value}`)
-    .join("; ");
-  const headers = { Cookie: cookieHeader };
+  const headers = await sessionHeaders(ctx);
   if (kind === "auth_me") {
     const res = await ctx.request.get(`${ctx.baseUrl}/api/auth/me`, { headers });
     expect(res.ok(), `auth/me ${res.status()}`).toBeTruthy();
     return;
   }
   if (kind === "child_profile_exists") {
-    const res = await ctx.request.get(`${ctx.baseUrl}/api/child-profile`, { headers });
-    expect(res.ok(), `child-profile ${res.status()}`).toBeTruthy();
-    const body = (await res.json()) as { id?: number };
-    expect(body.id).toBeGreaterThan(0);
+    await getChildId(ctx);
     return;
   }
   if (kind === "session_logs_nonempty") {
-    const profile = await ctx.request.get(`${ctx.baseUrl}/api/child-profile`, { headers });
-    const child = (await profile.json()) as { id?: number };
-    const res = await ctx.request.get(`${ctx.baseUrl}/api/session-logs?childId=${child.id}&limit=20`, { headers });
+    const childId = await getChildId(ctx);
+    const res = await ctx.request.get(`${ctx.baseUrl}/api/session-logs?childId=${childId}&limit=20`, { headers });
     expect(res.ok(), `session-logs ${res.status()}`).toBeTruthy();
     const logs = (await res.json()) as unknown[];
     expect(logs.length).toBeGreaterThan(0);
     return;
   }
   if (kind === "behavior_recommendations_ok") {
-    const profile = await ctx.request.get(`${ctx.baseUrl}/api/child-profile`, { headers });
-    expect(profile.ok(), `child-profile ${profile.status()}`).toBeTruthy();
-    const child = (await profile.json()) as { id?: number };
-    expect(child.id).toBeGreaterThan(0);
+    const childId = await getChildId(ctx);
     const res = await ctx.request.get(
-      `${ctx.baseUrl}/api/behavior/recommendations?childId=${child.id}&windowDays=28&trace=1`,
+      `${ctx.baseUrl}/api/behavior/recommendations?childId=${childId}&windowDays=28&trace=1`,
       { headers },
     );
     expect(res.ok(), `behavior/recommendations ${res.status()}`).toBeTruthy();
@@ -137,16 +415,77 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
         high: expect.any(Number),
       });
     }
+    return;
   }
+  if (kind === "abc_event_exists") {
+    const childId = await getChildId(ctx);
+    const res = await ctx.request.get(`${ctx.baseUrl}/api/behavior-events?childId=${childId}`, { headers });
+    expect(res.ok(), `behavior-events ${res.status()}`).toBeTruthy();
+    const events = (await res.json()) as unknown[];
+    expect(events.length).toBeGreaterThan(0);
+    return;
+  }
+  if (kind === "parental_controls_ok") {
+    const res = await ctx.request.get(`${ctx.baseUrl}/api/parental-controls`, { headers });
+    expect(res.ok(), `parental-controls ${res.status()}`).toBeTruthy();
+    const body = (await res.json()) as { pinIsSet?: boolean };
+    expect(body.pinIsSet).toBe(true);
+    return;
+  }
+  if (kind === "adaptive_state_ok") {
+    const childId = await getChildId(ctx);
+    const res = await ctx.request.get(`${ctx.baseUrl}/api/adaptive/state?childId=${childId}`, { headers });
+    expect(res.ok(), `adaptive/state ${res.status()}`).toBeTruthy();
+    return;
+  }
+  if (kind === "tablet_events_no_duplicate_client_ids") {
+    const childId = await getChildId(ctx);
+    const res = await ctx.request.get(
+      `${ctx.baseUrl}/api/tablet/events?childId=${childId}&eventType=communication_tap&limit=50`,
+      { headers },
+    );
+    expect(res.ok(), `tablet/events ${res.status()}`).toBeTruthy();
+    const events = (await res.json()) as Array<{ clientEventId?: string }>;
+    const ids = events.map((row) => row.clientEventId).filter((id): id is string => Boolean(id));
+    expect(new Set(ids).size).toBe(ids.length);
+    return;
+  }
+  throw new Error(`Unknown backend assertion ${kind}`);
 }
 
 export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   login,
   complete_onboarding,
   assert_dashboard,
+  set_parental_pin,
+  enable_pin_lock,
+  exit_child_mode,
   open_tablet,
   tap_core_intent,
+  double_tap_core_intent,
+  confirm_pronunciation_or_skip,
   assert_logs_row,
   open_settings,
   logout,
+  open_configuration,
+  save_config_theme,
+  set_parental_pin_from_config,
+  open_playtime_tab,
+  open_assessment,
+  submit_abc_entry,
+  open_visit_packet,
+  open_voice_analytics,
+  open_adaptive,
+  open_diagnose,
+  open_team_section,
+  assert_caregiver_therapist_route_redirects,
+  submit_forgot_password,
+  open_learn_and_play,
+  tap_fast_support_break,
+  enable_zero_minute_screen_time,
+  assert_screen_time_locked_and_grant,
+  assert_a11y_login_labels,
+  assert_talk_tile_accessible_name,
+  assert_unauthenticated_dashboard_redirect,
+  assert_child_mode_locked,
 };

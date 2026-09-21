@@ -1,0 +1,13 @@
+id: caregiver.visit_packet
+name: Visit packet
+persona: returning
+goal: Open the clinician visit packet and see the print control.
+severity: major
+timeout_ms: 90000
+schedule: nightly
+steps:
+  - action: login
+  - action: open_visit_packet
+assertions:
+  http_5xx: 0
+  console_errors: 0

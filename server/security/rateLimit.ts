@@ -5,6 +5,7 @@
  */
 import type { Request, Response, NextFunction } from "express";
 import { redisConsumeRateLimit } from "./rateLimitRedis";
+import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
 
 interface WindowEntry {
   count: number;
@@ -83,6 +84,7 @@ export function rateLimit(opts: {
   keyFn?: (req: Request) => string;
 }) {
   return async (req: Request, res: Response, next: NextFunction) => {
+    if (syntheticRequestBypassesCaptcha(req)) return next();
     const key = opts.keyFn
       ? opts.keyFn(req)
       : `${opts.keyPrefix ?? "rl"}:${getIP(req)}`;

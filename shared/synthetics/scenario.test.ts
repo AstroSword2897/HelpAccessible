@@ -15,6 +15,29 @@ describe("synthetic scenario schema", () => {
     assertScenarioActionsAllowed(parsed);
   });
 
+  it("accepts expanded backend assertion kinds", () => {
+    const parsed = syntheticScenarioSchema.parse({
+      id: "caregiver.abc_log",
+      persona: "returning",
+      goal: "Log an ABC entry and confirm it persisted",
+      steps: [{ action: "login" }, { action: "submit_abc_entry" }],
+      assertions: {
+        backend: [
+          { kind: "abc_event_exists" },
+          { kind: "parental_controls_ok" },
+          { kind: "adaptive_state_ok" },
+          { kind: "tablet_events_no_duplicate_client_ids" },
+        ],
+      },
+    });
+    expect(parsed.assertions.backend?.map((row) => row.kind)).toEqual([
+      "abc_event_exists",
+      "parental_controls_ok",
+      "adaptive_state_ok",
+      "tablet_events_no_duplicate_client_ids",
+    ]);
+  });
+
   it("rejects SOS actions", () => {
     const parsed = syntheticScenarioSchema.parse({
       id: "bad.sos",
