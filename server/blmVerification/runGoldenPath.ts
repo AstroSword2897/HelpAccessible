@@ -48,9 +48,16 @@ function daysAgoIso(now: Date, n: number): string {
   return d.toISOString();
 }
 
+type BehaviorSessionUser = {
+  id: number;
+  email: string;
+  name: string;
+  role?: "caregiver" | "therapist";
+};
+
 async function withBehaviorApp(
   storage: IStorage,
-  sessionUser: { id: number; email: string; name: string; role?: string },
+  sessionUser: BehaviorSessionUser,
   run: (request: (method: string, path: string, body?: unknown) => Promise<JsonResponse>) => Promise<void>,
 ): Promise<void> {
   const prevEnv = process.env.NODE_ENV;
