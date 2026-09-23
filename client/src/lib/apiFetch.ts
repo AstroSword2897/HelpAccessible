@@ -67,9 +67,6 @@ export async function apiFetch<T>(url: string, options?: ApiFetchOptions): Promi
   try {
     res = await fetch(url, { credentials: "include", ...init, signal });
   } catch (err) {
-    // #region agent log
-    fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'apiFetch',hypothesisId:'F1',location:'apiFetch.ts:network',message:'fetch threw; normalizing to ApiError',data:{url,errName:err instanceof Error?err.name:'unknown'},timestamp:Date.now()})}).catch(()=>{});
-    // #endregion
     throw new ApiError(0, err instanceof Error ? err.message : "Network error");
   } finally {
     if (timeoutId != null) clearTimeout(timeoutId);
@@ -87,9 +84,6 @@ export async function apiFetch<T>(url: string, options?: ApiFetchOptions): Promi
   if (!res.ok) {
     const body = await safeJson(res);
     const message = messageFromBody(body, res.statusText || "Request failed");
-    // #region agent log
-    fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'apiFetch',hypothesisId:'F2',location:'apiFetch.ts:!ok',message:'non-OK response as ApiError',data:{url,status:res.status,message:message.slice(0,120)},timestamp:Date.now()})}).catch(()=>{});
-    // #endregion
     throw new ApiError(res.status, message, body);
   }
 

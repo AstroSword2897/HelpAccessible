@@ -10,25 +10,14 @@ function requireDatabase() {
 
 export async function getLapStarBalance(childId: number): Promise<number> {
   const database = requireDatabase();
-  // #region agent log
-  fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'C',location:'db/lapStars.ts:getLapStarBalance',message:'SUM lap_star_ledger.delta for child',data:{childId,hasDb:Boolean(database),table:'lap_star_ledger'},timestamp:Date.now()})}).catch(()=>{});
-  // #endregion
   try {
     const [row] = await database
       .select({ total: sql<number>`COALESCE(SUM(${lapStarLedger.delta}), 0)` })
       .from(lapStarLedger)
       .where(eq(lapStarLedger.childId, childId));
-    const total = Number(row?.total ?? 0);
-    // #region agent log
-    fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'D',location:'db/lapStars.ts:getLapStarBalance',message:'star balance SUM succeeded',data:{childId,total,rawType:typeof row?.total,finite:Number.isFinite(total)},timestamp:Date.now()})}).catch(()=>{});
-    // #endregion
-    return total;
+    return Number(row?.total ?? 0);
   } catch (err) {
-    const classified = classifyLapStarQueryError(err);
-    // #region agent log
-    fetch('http://127.0.0.1:7782/ingest/acd4639f-7e30-43ab-8293-490704ef7357',{method:'POST',headers:{'Content-Type':'application/json','X-Debug-Session-Id':'26eb48'},body:JSON.stringify({sessionId:'26eb48',runId:'post-fix',hypothesisId:'A',location:'db/lapStars.ts:getLapStarBalance',message:'star balance SUM failed',data:{childId,failureKind:classified.kind,pgCode:classified.pgCode ?? null,errMsg:classified.message.slice(0,400)},timestamp:Date.now()})}).catch(()=>{});
-    // #endregion
-    throw classified;
+    throw classifyLapStarQueryError(err);
   }
 }
 
