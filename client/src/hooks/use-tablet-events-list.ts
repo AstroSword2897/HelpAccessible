@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { apiFetch } from "@/lib/apiFetch";
+import { isAacViaService } from "@/lib/aac/viaService";
 import type { TabletEvent, TabletEventType } from "@shared/schema";
 
 export function useTabletEventsList(
@@ -20,10 +21,7 @@ export function useTabletEventsList(
         offset: "0",
       });
       if (eventType) params.set("eventType", eventType);
-      const base =
-        import.meta.env.VITE_AAC_VIA_SERVICE === "true" || import.meta.env.VITE_AAC_VIA_SERVICE === "1"
-          ? "/api/aac/v1/tablet-events"
-          : api.tabletEvents.list.path;
+      const base = isAacViaService() ? "/api/aac/v1/tablet-events" : api.tabletEvents.list.path;
       const path = `${base}?${params}`;
       return apiFetch<TabletEvent[]>(path);
     },

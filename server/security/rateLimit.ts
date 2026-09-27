@@ -170,3 +170,26 @@ export const behaviorReadRateLimit = rateLimit({
   requireRedis: !testOrVitest,
   message: "Too many recommendation requests. Please wait and try again.",
 });
+
+/**
+ * AAC tablet-event ingest via /api/aac/* — keyed by userId. The client flushes at most one
+ * 25-event batch every 2s per device (~30/min), so 120/min leaves room for a few devices on
+ * one caregiver account. Soft Redis fallback: a Redis blip must not stop tablet sync.
+ */
+export function createAacIngestRateLimit(max: number) {
+  return rateLimit({
+    windowMs: 60_000,
+    max,
+    keyPrefix: "aac:ingest",
+    keyFn: behaviorUserKey("aac:ingest"),
+    message: "Too many tablet event uploads. Please wait and try again.",
+  });
+}
+
+export const aacIngestRateLimit = createAacIngestRateLimit(
+  Number(process.env.AAC_INGEST_RATE_LIMIT_PER_MINUTE) > 0
+    ? Number(process.env.AAC_INGEST_RATE_LIMIT_PER_MINUTE)
+    : testOrVitest
+      ? 10_000
+      : 120,
+);

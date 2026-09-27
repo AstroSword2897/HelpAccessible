@@ -55,6 +55,9 @@ services:
       PORT: "4002"
       INFERENCE_SERVICE_URL: http://inference:4003
       AAC_INFERENCE_ENABLED: ${AAC_INFERENCE_ENABLED:-false}
+      # Only the monolith /api/aac proxy may call /v1/*. Required when AUXEL_ENV=production.
+      AAC_SERVICE_TOKEN: ${AAC_SERVICE_TOKEN:-}
+      AUXEL_ENV: ${AUXEL_ENV:-}
     ports:
       - "127.0.0.1:4002:4002"
     restart: unless-stopped
