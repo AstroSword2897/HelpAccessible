@@ -8,39 +8,69 @@
   "panels": [
     {
       "type": "timeseries",
-      "title": "Process memory (RSS bytes)",
+      "title": "V8 heap used",
+      "description": "Sum of V8 heap spaces from runtime instrumentation (collector namespace auxel_). Process RSS is not exported by the Node runtime instrumentation in this SDK.",
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes" },
+        "overrides": []
+      },
       "targets": [
         {
-          "expr": "process_resident_memory_bytes or nodejs_process_resident_memory_bytes",
-          "legendFormat": "rss",
+          "expr": "sum(auxel_v8js_memory_heap_used_bytes) or process_resident_memory_bytes or nodejs_process_resident_memory_bytes",
+          "legendFormat": "heap_used",
           "refId": "A"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "Event loop delay (ms)",
+      "title": "Event loop delay p99 (ms)",
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "ms" },
+        "overrides": []
+      },
       "targets": [
         {
-          "expr": "nodejs_eventloop_delay_p99_seconds * 1000 or rate(nodejs_eventloop_delay_sum[5m]) / clamp_min(rate(nodejs_eventloop_delay_count[5m]), 1e-9) * 1000",
-          "legendFormat": "delay",
+          "expr": "auxel_nodejs_eventloop_delay_p99_seconds * 1000 or nodejs_eventloop_delay_p99_seconds * 1000",
+          "legendFormat": "p99",
           "refId": "A"
         }
       ]
     },
     {
       "type": "timeseries",
-      "title": "Heap used",
-      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 8 },
+      "title": "Event loop utilization",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "percentunit", "min": 0, "max": 1 },
+        "overrides": []
+      },
       "targets": [
         {
-          "expr": "nodejs_heap_size_used_bytes or process_heap_bytes",
-          "legendFormat": "heap_used",
+          "expr": "auxel_nodejs_eventloop_utilization_ratio",
+          "legendFormat": "utilization",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Heap used by V8 space",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": {
+        "defaults": { "unit": "bytes" },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (v8js_heap_space_name) (auxel_v8js_memory_heap_used_bytes)",
+          "legendFormat": "{{v8js_heap_space_name}}",
           "refId": "A"
         }
       ]
@@ -53,5 +83,5 @@
   "timezone": "browser",
   "title": "AuXel Runtime",
   "uid": "auxel-runtime",
-  "version": 1
+  "version": 2
 }

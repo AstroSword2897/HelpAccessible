@@ -1,0 +1,82 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "HTTP request rate",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_http_server_request_duration_seconds_count[5m]))",
+          "legendFormat": "req/s",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Collector spans accepted",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(otelcol_receiver_accepted_spans[5m]))",
+          "legendFormat": "spans/s",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Redis publisher / outbox queue",
+      "gridPos": { "h": 7, "w": 12, "x": 0, "y": 7 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "auxel_redis_publisher_up", "legendFormat": "publisher_up", "refId": "A" },
+        { "expr": "auxel_outbox_queue_depth", "legendFormat": "queue_depth", "refId": "B" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Domain counters (rate)",
+      "gridPos": { "h": 7, "w": 12, "x": 12, "y": 7 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "rate(auxel_outbox_batches_total[5m])", "legendFormat": "outbox batches/s", "refId": "A" },
+        { "expr": "rate(auxel_crisis_evaluations_total[5m])", "legendFormat": "crisis evals/s", "refId": "B" },
+        { "expr": "rate(auxel_behavior_pipeline_runs_total[5m])", "legendFormat": "behavior pipeline/s", "refId": "C" },
+        { "expr": "rate(auxel_adaptive_events_inserted_total[5m])", "legendFormat": "adaptive events/s", "refId": "D" }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Collector scrape / export failures",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 14 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "up{job=~\"otel-collector.*\"}", "legendFormat": "{{job}}", "refId": "A" },
+        { "expr": "rate(otelcol_exporter_send_failed_spans[5m])", "legendFormat": "failed spans/s", "refId": "B" },
+        { "expr": "rate(otelcol_exporter_send_failed_metric_points[5m])", "legendFormat": "failed metric points/s", "refId": "C" }
+      ]
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": ["auxel", "overview"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timezone": "browser",
+  "title": "AuXel Overview",
+  "uid": "auxel-overview",
+  "version": 4
+}
