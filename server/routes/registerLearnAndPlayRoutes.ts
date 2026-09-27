@@ -23,6 +23,7 @@ import {
   type TrialResult,
 } from "@shared/learn-and-play";
 import { storage } from "../storage";
+import { classifyLapStarQueryError } from "../storage/db/lapStarErrors";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
@@ -216,13 +217,34 @@ export function registerLearnAndPlayRoutes(app: Express): void {
   app.get("/api/learn-and-play/stars", async (req, res) => {
     if (!requireAuth(req, res)) return;
     const childId = await resolveOwnedChildId(req, res, req.query);
-    if (childId == null) return;
-    const balance = await storage.getLapStarBalance(childId);
-    res.json({
-      childId,
-      balance,
-      storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
-    });
+    if (childId == null) {
+      return;
+    }
+    try {
+      const balance = await storage.getLapStarBalance(childId);
+      res.json({
+        childId,
+        balance,
+        storageBackend: process.env.DATABASE_URL ? "postgres" : STORAGE_BACKEND,
+      });
+    } catch (err) {
+      const classified = classifyLapStarQueryError(err);
+      const httpStatus =
+        classified.kind === "ledger_missing" || classified.kind === "db_not_configured" ? 503 : 500;
+      const errorCode =
+        classified.kind === "query_failed" ? "STAR_LEDGER_QUERY_FAILED" : "STAR_LEDGER_UNAVAILABLE";
+      res.status(httpStatus).json({
+        error: {
+          code: errorCode,
+          message:
+            classified.kind === "ledger_missing"
+              ? "Star ledger is unavailable; apply migrations/062_lap_star_ledger.sql"
+              : classified.kind === "db_not_configured"
+                ? "Database is not configured"
+                : "Failed to load star balance",
+        },
+      });
+    }
   });
 
   /**

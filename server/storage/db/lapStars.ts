@@ -1,6 +1,7 @@
 import { desc, eq, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { lapStarLedger } from "@shared/schema";
+import { classifyLapStarQueryError } from "./lapStarErrors";
 
 function requireDatabase() {
   if (!db) throw new Error("Database is not configured");
@@ -9,11 +10,15 @@ function requireDatabase() {
 
 export async function getLapStarBalance(childId: number): Promise<number> {
   const database = requireDatabase();
-  const [row] = await database
-    .select({ total: sql<number>`COALESCE(SUM(${lapStarLedger.delta}), 0)` })
-    .from(lapStarLedger)
-    .where(eq(lapStarLedger.childId, childId));
-  return Number(row?.total ?? 0);
+  try {
+    const [row] = await database
+      .select({ total: sql<number>`COALESCE(SUM(${lapStarLedger.delta}), 0)` })
+      .from(lapStarLedger)
+      .where(eq(lapStarLedger.childId, childId));
+    return Number(row?.total ?? 0);
+  } catch (err) {
+    throw classifyLapStarQueryError(err);
+  }
 }
 
 export async function recordLapStarDelta(input: {

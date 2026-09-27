@@ -3,6 +3,7 @@ import { addDays } from "@shared/behavior/primitives";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineLoadMeta } from "@shared/behavior/engine/types";
+import { filterOutBlmVerificationEvents } from "@shared/behavior/blmVerification";
 import {
   runBehaviorPipelineCached,
   pipelineResultToRecommendations,
@@ -23,6 +24,11 @@ import {
 } from "./observability/metrics";
 
 const PIPELINE_PAGE_SIZE = 200;
+
+export type BehaviorLoadOptions = {
+  /** Verifier-only: include `blm-verify` tagged ABC events in the pipeline input. */
+  includeBlmVerification?: boolean;
+};
 
 async function loadLearnerProfileForPipeline(
   storage: IStorage,
@@ -126,7 +132,7 @@ export async function loadPipelineEvents(
   childId: number,
   windowDays: number,
   now: Date,
-  options?: { cap?: number; pageSize?: number },
+  options?: { cap?: number; pageSize?: number; includeBlmVerification?: boolean },
 ): Promise<{
   behaviorEvents: BehaviorEvent[];
   tabletEvents: TabletEvent[];
@@ -168,16 +174,21 @@ export async function loadPipelineEvents(
     storage.countTabletEventsInWindow(childId, since, until),
   ]);
 
+  const behaviorEvents = options?.includeBlmVerification
+    ? abcPage.rows
+    : filterOutBlmVerificationEvents(abcPage.rows);
+
   const eventsTruncated = abcPage.truncated || tabletPage.truncated;
   return {
-    behaviorEvents: abcPage.rows,
+    behaviorEvents,
     tabletEvents: tabletPage.rows,
     loadMeta: {
       eventsTruncated,
-      eventsLoadedAbc: abcPage.rows.length,
+      eventsLoadedAbc: behaviorEvents.length,
       eventsInWindowAbc: abcInWindow,
       eventsLoadedTablet: tabletPage.rows.length,
       eventsInWindowTablet: tabletInWindow,
+      includeBlmVerification: options?.includeBlmVerification === true,
     },
   };
 }
@@ -187,6 +198,7 @@ export async function loadBehaviorEventsForWindow(
   childId: number,
   windowDays: number,
   now = new Date(),
+  options?: BehaviorLoadOptions,
 ): Promise<{
   behaviorEvents: BehaviorEvent[];
   tabletEvents: TabletEvent[];
@@ -194,10 +206,9 @@ export async function loadBehaviorEventsForWindow(
 }> {
   const mode = getBehaviorWindowLoaderMode();
   if (mode === "legacy") {
-    const legacy = await loadLegacyEvents(storage, childId);
-    return legacy;
+    return loadLegacyEvents(storage, childId, options);
   }
-  const windowed = await loadPipelineEvents(storage, childId, windowDays, now);
+  const windowed = await loadPipelineEvents(storage, childId, windowDays, now, options);
   return {
     behaviorEvents: windowed.behaviorEvents,
     tabletEvents: windowed.tabletEvents,
@@ -205,12 +216,30 @@ export async function loadBehaviorEventsForWindow(
   };
 }
 
-async function loadLegacyEvents(storage: IStorage, childId: number) {
-  const [behaviorEvents, tabletEvents] = await Promise.all([
+async function loadLegacyEvents(
+  storage: IStorage,
+  childId: number,
+  options?: BehaviorLoadOptions,
+) {
+  const [behaviorEventsRaw, tabletEvents] = await Promise.all([
     storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
     storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
   ]);
-  return { behaviorEvents, tabletEvents };
+  const behaviorEvents = options?.includeBlmVerification
+    ? behaviorEventsRaw
+    : filterOutBlmVerificationEvents(behaviorEventsRaw);
+  return {
+    behaviorEvents,
+    tabletEvents,
+    loadMeta: {
+      eventsTruncated: false,
+      eventsLoadedAbc: behaviorEvents.length,
+      eventsInWindowAbc: behaviorEvents.length,
+      eventsLoadedTablet: tabletEvents.length,
+      eventsInWindowTablet: tabletEvents.length,
+      includeBlmVerification: options?.includeBlmVerification === true,
+    },
+  };
 }
 
 function top3Ids(recs: BehaviorRecommendations): string[] {
@@ -221,7 +250,12 @@ export async function loadBehaviorRecommendations(
   storage: IStorage,
   childId: number,
   windowDays = 28,
-  options?: { includeEngineTrace?: boolean; applyOutcomeFeedback?: boolean; usePatternRegistry?: boolean },
+  options?: {
+    includeEngineTrace?: boolean;
+    applyOutcomeFeedback?: boolean;
+    usePatternRegistry?: boolean;
+    includeBlmVerification?: boolean;
+  },
 ): Promise<BehaviorRecommendations> {
   const now = new Date();
   const engineContext = await buildRecommendationEngineContext(storage, childId, windowDays, now);
@@ -230,6 +264,9 @@ export async function loadBehaviorRecommendations(
   const learnerProfile = await loadLearnerProfileForPipeline(storage, childId);
   const snapshots = await storage.listOutcomeSnapshots(childId, 2);
   const mode = getBehaviorWindowLoaderMode();
+  const loadOpts: BehaviorLoadOptions = {
+    includeBlmVerification: options?.includeBlmVerification === true,
+  };
 
   const run = async (
     behaviorEvents: BehaviorEvent[],
@@ -259,16 +296,16 @@ export async function loadBehaviorRecommendations(
   };
 
   if (mode === "legacy") {
-    const legacy = await loadLegacyEvents(storage, childId);
-    return run(legacy.behaviorEvents, legacy.tabletEvents);
+    const legacy = await loadLegacyEvents(storage, childId, loadOpts);
+    return run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta);
   }
 
-  const windowed = await loadPipelineEvents(storage, childId, windowDays, now);
+  const windowed = await loadPipelineEvents(storage, childId, windowDays, now, loadOpts);
 
   if (mode === "shadow") {
-    const legacy = await loadLegacyEvents(storage, childId);
+    const legacy = await loadLegacyEvents(storage, childId, loadOpts);
     const [served, shadow] = await Promise.all([
-      run(legacy.behaviorEvents, legacy.tabletEvents),
+      run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta),
       run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta),
     ]);
     const servedPatterns = new Set(served.patterns.map((p) => p.patternId));

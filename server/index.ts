@@ -225,16 +225,21 @@ app.get("/ready", readinessHandler);
 
   await logStartupDiagnostics();
 
-  httpServer.listen(
-    { port, host: listenHost, reusePort: true },
-    () => {
-      const publicUrl = getAppUrl();
-      log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
-      log(`public origin ${publicUrl} (TLS at edge / Caddy — open this URL)`);
-      log("Probe GET /health -> application/json (liveness)");
-      log("Probe GET /ready -> application/json (Postgres + optional Redis)");
-    },
-  );
+  // SO_REUSEPORT (reusePort) is reliable on Linux; on macOS it can throw ENOTSUP on listen().
+  const listenOpts: { port: number; host: string; reusePort?: boolean } = {
+    port,
+    host: listenHost,
+  };
+  if (process.platform === "linux") {
+    listenOpts.reusePort = true;
+  }
+  httpServer.listen(listenOpts, () => {
+    const publicUrl = getAppUrl();
+    log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
+    log(`public origin ${publicUrl} (TLS at edge / Caddy — open this URL)`);
+    log("Probe GET /health -> application/json (liveness)");
+    log("Probe GET /ready -> application/json (Postgres + optional Redis)");
+  });
 
   // Periodic cleanup of expired sessions (best-effort).
   // Keeps the sessions table/map from growing unbounded over time.

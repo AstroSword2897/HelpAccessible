@@ -22,7 +22,8 @@ export function ScreenTimeLockedScreen({
 }: {
   childId: number;
   reason: ScreenTimeLockReason;
-  onExit: () => void;
+  /** Called after caregiver PIN was verified — pass that PIN so child-mode exit can clear the lock. */
+  onExit: (pin: string) => void;
 }) {
   const [stage, setStage] = useState<"locked" | "unlocking" | "chooseAction">("locked");
   const [verifiedPin, setVerifiedPin] = useState<string | null>(null);
@@ -96,7 +97,13 @@ export function ScreenTimeLockedScreen({
 
       {stage === "chooseAction" && (
         <div className="flex flex-col gap-3 w-full max-w-xs">
-          <button type="button" onClick={onExit} className="h-12 rounded-xl border font-semibold hover:bg-muted">
+          <button
+            type="button"
+            onClick={() => {
+              if (verifiedPin) onExit(verifiedPin);
+            }}
+            className="h-12 rounded-xl border font-semibold hover:bg-muted"
+          >
             Exit to Home
           </button>
           <button

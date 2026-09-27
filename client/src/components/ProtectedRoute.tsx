@@ -6,9 +6,29 @@ import { ChildModeLockedScreen } from "@/components/ChildModeLockedScreen";
 
 const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
-/** Playtime gameplay itself — legitimately reachable while a session is in child mode. */
-function isChildSafeRoute(location: string): boolean {
-  return location === "/child" || location === "/play" || location.startsWith("/play/");
+/** Pathname only — tablet mode lives in the query (`/child?mode=talk`). */
+export function pathnameOf(location: string): string {
+  const q = location.indexOf("?");
+  const h = location.indexOf("#");
+  let end = location.length;
+  if (q >= 0) end = Math.min(end, q);
+  if (h >= 0) end = Math.min(end, h);
+  const path = location.slice(0, end);
+  return path.length > 0 ? path : "/";
+}
+
+/**
+ * Surfaces the child may use while Child Mode is active (Talk / Playtime).
+ * Everything else is caregiver functionality and stays behind the PIN wall.
+ */
+export function isChildSafeRoute(location: string): boolean {
+  const path = pathnameOf(location);
+  return path === "/child" || path.startsWith("/child/") || path === "/play" || path.startsWith("/play/");
+}
+
+/** @deprecated Prefer isChildSafeRoute — caregiver lock is fail-closed for non-child surfaces. */
+export function isChildModeLockedRoute(location: string): boolean {
+  return !isChildSafeRoute(location);
 }
 
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
@@ -26,13 +46,15 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!isAuthenticated) return <Redirect to="/login" />;
 
+  // Fail closed: any authenticated non-child surface requires caregiver PIN while Child Mode is on.
   if (childMode?.active && !isChildSafeRoute(location)) {
     return <ChildModeLockedScreen />;
   }
 
   const role = user?.role ?? "caregiver";
-  const isTherapistRoute = location.startsWith("/dashboard/therapist");
-  const isAcceptRoute = location === "/dashboard/therapist/accept";
+  const path = pathnameOf(location);
+  const isTherapistRoute = path.startsWith("/dashboard/therapist");
+  const isAcceptRoute = path === "/dashboard/therapist/accept";
 
   if (role === "therapist" && !isTherapistRoute && !isAcceptRoute) {
     return <Redirect to="/dashboard/therapist" />;
@@ -51,7 +73,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const localOnboardingComplete =
     (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
   const onboardingComplete = localOnboardingComplete || authChildren.length > 0;
-  const isWelcomeRoute = location === "/welcome";
+  const isWelcomeRoute = path === "/welcome";
 
   if (!isWelcomeRoute) {
     if (!onboardingComplete) {
@@ -64,4 +86,3 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   return <>{children}</>;
 }
-

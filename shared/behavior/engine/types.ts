@@ -113,6 +113,11 @@ export type PipelineLoadMeta = {
   eventsInWindowAbc: number;
   eventsLoadedTablet: number;
   eventsInWindowTablet: number;
+  /**
+   * When true, ABC input includes blm-verify tagged events (verifier-only).
+   * Participates in pipeline cache dimensions so ordinary vs verification loads do not collide.
+   */
+  includeBlmVerification?: boolean;
 };
 
 export type PipelineInput = {
