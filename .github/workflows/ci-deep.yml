@@ -41,9 +41,21 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+      # Gate V: production-like runs use real Redis (sessions, rate limiters) — see scripts/verify-prodlike.sh.
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     env:
       PGPASSWORD: auxel
       DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_system
+      REDIS_URL: redis://localhost:6379
+      REDIS_PREFIX: auxel-ci
       PUBLIC_APP_URL: https://localhost
       NODE_ENV: test
     steps:
@@ -68,6 +80,16 @@ jobs:
           done
       - name: System tests (behavior closed-loop)
         run: npm run test:system
+      - name: BLM verification (as configured, real Redis rate limiter)
+        # NODE_ENV is cleared so rate limiters keep their production Redis requirement (NODE_ENV=test relaxes it).
+        # exit 2 = only metrics_telemetry "degraded" (live deltas not queried by design); any failed check fails.
+        run: |
+          set +e
+          NODE_ENV= npm run --silent verify:blm -- --all | tee blm.log
+          code=${PIPESTATUS[0]}
+          set -e
+          if grep -E '^\s*\[(failed|degraded|inconclusive)\]' blm.log | grep -v metrics_telemetry; then exit 1; fi
+          if [ "$code" != "0" ] && [ "$code" != "2" ]; then exit 1; fi
 
   auth-dual-write-integration:
     name: auth-dual-write-integration (createUserWithChildAndSession write set)

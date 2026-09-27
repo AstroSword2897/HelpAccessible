@@ -10,6 +10,7 @@
     "start": "NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs",
     "verify:routes": "vitest run server/routing.test.ts",
     "verify:blm": "tsx scripts/verify-blm.ts",
+    "verify:prodlike": "bash scripts/verify-prodlike.sh",
     "check": "tsc",
     "test": "vitest run",
     "test:stress": "STRESS_ITERATIONS=50000 vitest run --config vitest.stress.config.ts test/stress",
