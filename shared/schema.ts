@@ -401,6 +401,8 @@ export const childScreenTimeUsage = pgTable(
     activeMinutes: integer("active_minutes").notNull().default(0),
     extraMinutesGranted: integer("extra_minutes_granted").notNull().default(0),
     lockedOutAt: timestamp("locked_out_at", { withTimezone: true, mode: "date" }),
+    /** Caregiver-granted unlock (quiet time and daily limit) until this instant — migration 069. */
+    overrideUntil: timestamp("override_until", { withTimezone: true, mode: "date" }),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({

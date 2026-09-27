@@ -30,6 +30,20 @@ export function isWithinAllowedWindow(
   return now >= start || now < end;
 }
 
+/**
+ * Plain-language preview of an allowed-times window for the settings screen, so a window entered
+ * backwards (e.g. "20:00 to 07:00" meant as bedtime) is obvious before it is saved.
+ */
+export function describeAllowedWindow(windowStart: string | null, windowEnd: string | null): string {
+  if (!isValidHHMM(windowStart) || !isValidHHMM(windowEnd)) return "No time-of-day restriction.";
+  if (windowStart === windowEnd) return "No time-of-day restriction (start and end are the same).";
+  const span = (toMinutesSinceMidnight(windowEnd) - toMinutesSinceMidnight(windowStart) + 1440) % 1440;
+  const hours = Math.floor(span / 60);
+  const mins = span % 60;
+  const length = mins ? `${hours}h ${mins}m` : `${hours}h`;
+  return `Tablet usable ${windowStart}–${windowEnd} (${length} a day). Quiet time (locked): ${windowEnd}–${windowStart}.`;
+}
+
 /** "HH:MM" for the current instant, server-local time. */
 export function currentHHMM(now: Date): string {
   return `${String(now.getHours()).padStart(2, "0")}:${String(now.getMinutes()).padStart(2, "0")}`;
@@ -79,6 +93,21 @@ export type ScreenTimeStatus = {
 
 /** Pure decision function shared by the usage-tick, status, and grant endpoints. */
 export function computeScreenTimeStatus(
+  settings: ScreenTimeSettings,
+  usage: { activeMinutes: number; extraMinutesGranted: number; overrideUntil?: Date | null } | null,
+  now: Date,
+): ScreenTimeStatus {
+  const status = computeScheduledStatus(settings, usage, now);
+  if (!status.locked) return status;
+  // A caregiver's "+15 more minutes" unlocks either lock reason (quiet time included) until it ends.
+  const overrideUntil = usage?.overrideUntil ? new Date(usage.overrideUntil).getTime() : 0;
+  if (overrideUntil > now.getTime()) {
+    return { locked: false, reason: null, remainingMinutesToday: Math.ceil((overrideUntil - now.getTime()) / 60_000) };
+  }
+  return status;
+}
+
+function computeScheduledStatus(
   settings: ScreenTimeSettings,
   usage: { activeMinutes: number; extraMinutesGranted: number } | null,
   now: Date,

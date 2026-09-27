@@ -35,7 +35,7 @@ import type {
   ScreenTimeSettings,
 } from "@shared/schema";
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
-import { isValidHHMM } from "@shared/parentalControls";
+import { describeAllowedWindow, isValidHHMM } from "@shared/parentalControls";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
   "communication",
@@ -599,7 +599,13 @@ export default function Configuration() {
                         />
                       </div>
                       <p className="text-xs text-muted-foreground mt-1">
-                        Leave both blank for no time-of-day restriction. Overnight windows (e.g. 20:00-07:00) are supported.
+                        When the tablet may be used. Leave both blank for no time-of-day restriction.
+                      </p>
+                      <p className="text-xs font-medium mt-1" data-testid="allowed-window-preview">
+                        {describeAllowedWindow(
+                          formData.screenTimeSettings.windowStart,
+                          formData.screenTimeSettings.windowEnd,
+                        )}
                       </p>
                     </div>
                   </div>

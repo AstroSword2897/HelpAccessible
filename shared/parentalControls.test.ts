@@ -5,6 +5,7 @@ import {
   computeScreenTimeStatus,
   currentUsageDate,
   currentHHMM,
+  describeAllowedWindow,
 } from "./parentalControls";
 
 describe("isWithinAllowedWindow", () => {
@@ -115,5 +116,72 @@ describe("currentUsageDate / currentHHMM", () => {
     const d = new Date(2026, 2, 5, 9, 7, 0); // March 5, 2026, 09:07 local
     expect(currentUsageDate(d)).toBe("2026-03-05");
     expect(currentHHMM(d)).toBe("09:07");
+  });
+});
+
+describe("computeScreenTimeStatus — caregiver override (+15 more minutes)", () => {
+  // Allowed 20:00–07:00 (as child 35 was configured), checked at 12:00 local → quiet time.
+  const quietNow = { enabled: true, dailyLimitMinutes: 65, windowStart: "20:00", windowEnd: "07:00" };
+  const noon = new Date(2026, 8, 27, 12, 0, 0);
+
+  it("quiet time stays locked with extra minutes but no override (previous behaviour kept as baseline)", () => {
+    const status = computeScreenTimeStatus(quietNow, { activeMinutes: 1, extraMinutesGranted: 15 }, noon);
+    expect(status).toEqual({ locked: true, reason: "outside_window", remainingMinutesToday: null });
+  });
+
+  it("an active override unlocks quiet time and reports minutes left", () => {
+    const status = computeScreenTimeStatus(
+      quietNow,
+      { activeMinutes: 1, extraMinutesGranted: 15, overrideUntil: new Date(noon.getTime() + 15 * 60_000) },
+      noon,
+    );
+    expect(status).toEqual({ locked: false, reason: null, remainingMinutesToday: 15 });
+  });
+
+  it("locks again once the override has ended", () => {
+    const status = computeScreenTimeStatus(
+      quietNow,
+      { activeMinutes: 1, extraMinutesGranted: 15, overrideUntil: new Date(noon.getTime() - 1) },
+      noon,
+    );
+    expect(status.locked).toBe(true);
+    expect(status.reason).toBe("outside_window");
+  });
+
+  it("an active override also unlocks a spent daily limit", () => {
+    const status = computeScreenTimeStatus(
+      { enabled: true, dailyLimitMinutes: 0, windowStart: null, windowEnd: null },
+      { activeMinutes: 30, extraMinutesGranted: 0, overrideUntil: new Date(noon.getTime() + 5 * 60_000) },
+      noon,
+    );
+    expect(status).toEqual({ locked: false, reason: null, remainingMinutesToday: 5 });
+  });
+
+  it("does not change an unlocked schedule", () => {
+    const status = computeScreenTimeStatus(
+      { enabled: true, dailyLimitMinutes: 60, windowStart: null, windowEnd: null },
+      { activeMinutes: 10, extraMinutesGranted: 0, overrideUntil: new Date(noon.getTime() + 60_000) },
+      noon,
+    );
+    expect(status).toEqual({ locked: false, reason: null, remainingMinutesToday: 50 });
+  });
+});
+
+describe("describeAllowedWindow", () => {
+  it("spells out usable hours and quiet time, so a backwards window is obvious", () => {
+    expect(describeAllowedWindow("20:00", "07:00")).toBe(
+      "Tablet usable 20:00–07:00 (11h a day). Quiet time (locked): 07:00–20:00.",
+    );
+    expect(describeAllowedWindow("07:00", "20:00")).toBe(
+      "Tablet usable 07:00–20:00 (13h a day). Quiet time (locked): 20:00–07:00.",
+    );
+    expect(describeAllowedWindow("00:00", "00:01")).toBe(
+      "Tablet usable 00:00–00:01 (0h 1m a day). Quiet time (locked): 00:01–00:00.",
+    );
+  });
+
+  it("reports no restriction when blank or equal", () => {
+    expect(describeAllowedWindow(null, null)).toBe("No time-of-day restriction.");
+    expect(describeAllowedWindow("08:00", "08:00")).toMatch(/No time-of-day restriction/);
   });
 });
