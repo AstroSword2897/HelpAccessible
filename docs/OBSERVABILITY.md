@@ -101,10 +101,13 @@ Prometheus scrape namespace prefix from the collector exporter is typically `aux
 
 Under **AuXel** folder:
 
-- **AuXel API** — throughput, errors, latency quantiles
+- **AuXel Overview** — collector health, HTTP rate, traces ingested, Redis publisher, domain counters
+- **AuXel API** — throughput, 5xx, latency quantiles, method/status (PromQL uses `auxel_http_server_request_duration_seconds_*`)
 - **AuXel Outbox / Events** — queue depth, stuck, publish rates, **Redis publisher client (outbox relay)** panel (scoped description; Phase 6 consumer lag called out)
 - **AuXel Crisis** — evaluations / fired / suppressed / outcomes by trigger
-- **AuXel Runtime** — memory / event loop (from runtime instrumentation when present)
+- **AuXel Runtime** — V8 heap / event loop (from runtime instrumentation when present)
+- **AuXel Synthetics** — Playwright catalog pass rate, duration, failures by workflow
+- **AuXel Behavior Pipeline** — cache, duration, ABC/apply, truncation
 - **AuXel Voice Service** — worker health, model/inference statistics, streaming latency, cache effectiveness, throughput, and resource use
 
 Local login: `admin` / `admin` — **dev only**.
@@ -151,7 +154,7 @@ Notable: **`RedisPublisherUnreachable`** — annotations state this is the **out
 
 Voice alerts cover scrape failure, request errors, slow time-to-first-audio, slower-than-real-time inference, and model-operation failures. The checked-in thresholds are production starting points; tune them against the deployed GPU class and phrase-length distribution.
 
-HTTP / span-metric alert expressions may need tuning after first live scrape (OTEL HTTP metric names vary by instrumentation version).
+HTTP alerts and the API dashboard use the collector-prefixed OTEL HTTP histogram `auxel_http_server_request_duration_seconds_*` with `http_response_status_code`. Latency rules compare seconds (P95 > 2s).
 
 ## Synthetics verify (local Grafana)
 
