@@ -84,3 +84,23 @@ export async function redisConsumeRateLimit(opts: {
     return null;
   }
 }
+
+/**
+ * Give back one unit consumed by redisConsumeRateLimit (e.g. a successful PIN check). Only
+ * decrements a key that still exists, so an expired window is never resurrected without a TTL.
+ */
+export async function redisRefundRateLimit(key: string): Promise<boolean> {
+  const redis = getRateLimitRedis();
+  if (!redis) return false;
+  const redisKey = `${REDIS_PREFIX()}:rl:${key}`;
+  try {
+    await redis.eval(
+      "if redis.call('EXISTS', KEYS[1]) == 1 and tonumber(redis.call('GET', KEYS[1])) > 0 then return redis.call('DECR', KEYS[1]) end return -1",
+      1,
+      redisKey,
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}

@@ -82,8 +82,13 @@ export function useVerifyParentalPin() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) return { ok: true };
-      if (res.status === 401) {
+      // A wrong PIN is 401 {ok:false, remainingAttempts}; a bare 401 means the session ended,
+      // which must not be shown as "Incorrect PIN. 0 attempts left."
+      if (res.status === 401 && body.ok === false) {
         return { ok: false, kind: "invalid", remainingAttempts: body.remainingAttempts ?? 0 };
+      }
+      if (res.status === 401) {
+        return { ok: false, kind: "error", message: "Your session has ended. Sign in again to continue." };
       }
       if (res.status === 423) return { ok: false, kind: "locked", lockedUntil: body.lockedUntil };
       return { ok: false, kind: "error", message: body.message ?? "Could not verify PIN." };

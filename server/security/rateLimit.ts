@@ -4,7 +4,7 @@
  * unless `requireRedis: true` (auth-sensitive paths) — then Redis outage → 503.
  */
 import type { Request, Response, NextFunction } from "express";
-import { redisConsumeRateLimit } from "./rateLimitRedis";
+import { redisConsumeRateLimit, redisRefundRateLimit } from "./rateLimitRedis";
 import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
 
 interface WindowEntry {
@@ -65,13 +65,18 @@ async function consumeRateLimit(
   max: number,
   requireRedis: boolean,
 ): Promise<
-  | { allowed: boolean; retryAfterSec: number }
+  | { allowed: boolean; retryAfterSec: number; store: "redis" | "memory" }
   | { unavailable: true }
 > {
   const redisResult = await redisConsumeRateLimit({ key, windowMs, max });
-  if (redisResult) return redisResult;
+  if (redisResult) return { ...redisResult, store: "redis" };
   if (requireRedis) return { unavailable: true };
-  return consumeInProcess(key, windowMs, max);
+  return { ...consumeInProcess(key, windowMs, max), store: "memory" };
+}
+
+function refundInProcess(key: string): void {
+  const entry = windows.get(key);
+  if (entry && entry.resetAt >= Date.now() && entry.count > 0) entry.count -= 1;
 }
 
 export function rateLimit(opts: {
@@ -82,6 +87,12 @@ export function rateLimit(opts: {
   /** When true, Redis missing/errors → 503 (no in-process fallback). */
   requireRedis?: boolean;
   keyFn?: (req: Request) => string;
+  /**
+   * Count only unsuccessful requests (status >= 400): a request that succeeds gives its unit
+   * back. For credential checks (PIN) this keeps brute-force protection while a caregiver who
+   * keeps entering the correct PIN is never locked out by their own successes.
+   */
+  refundSuccessfulRequests?: boolean;
 }) {
   return async (req: Request, res: Response, next: NextFunction) => {
     if (syntheticRequestBypassesCaptcha(req)) return next();
@@ -101,6 +112,15 @@ export function rateLimit(opts: {
       res.set("Retry-After", String(result.retryAfterSec));
       return res.status(429).json({
         message: opts.message ?? "Too many requests. Please wait and try again.",
+      });
+    }
+
+    if (opts.refundSuccessfulRequests) {
+      const store = result.store;
+      res.on("finish", () => {
+        if (res.statusCode >= 400) return;
+        if (store === "redis") void redisRefundRateLimit(key);
+        else refundInProcess(key);
       });
     }
 
@@ -155,6 +175,9 @@ export const parentalPinVerifyRateLimit = rateLimit({
   keyPrefix: "parental-pin",
   keyFn: behaviorUserKey("parental-pin"),
   requireRedis: !testOrVitest,
+  // Each exit costs two checks (pin/verify, then child-mode/exit) and successes used to count,
+  // so normal use hit the limit and the correct PIN got 429. Only wrong/invalid attempts count.
+  refundSuccessfulRequests: true,
   message: "Too many PIN attempts. Please wait a minute and try again.",
 });
 
