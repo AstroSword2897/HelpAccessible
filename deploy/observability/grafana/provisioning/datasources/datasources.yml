@@ -36,3 +36,8 @@ datasources:
           url: "$${__value.raw}"
           datasourceUid: tempo
           urlDisplayLabel: View trace
+        - name: TraceID
+          matcherRegex: '(?:trace_id|traceid)[=:]"?([0-9a-fA-F]{16,32})'
+          url: "$${__value.raw}"
+          datasourceUid: tempo
+          urlDisplayLabel: View trace
