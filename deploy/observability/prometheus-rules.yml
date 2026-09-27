@@ -4,9 +4,9 @@ groups:
       - alert: HighHTTPErrorRate
         expr: |
           (
-            sum(rate(http_server_duration_milliseconds_count{http_status_code=~"5.."}[5m]))
+            sum(rate(auxel_http_server_request_duration_seconds_count{http_response_status_code=~"5.."}[5m]))
             /
-            clamp_min(sum(rate(http_server_duration_milliseconds_count[5m])), 1)
+            clamp_min(sum(rate(auxel_http_server_request_duration_seconds_count[5m])), 1)
           ) > 0.05
         for: 5m
         labels:
@@ -19,8 +19,8 @@ groups:
         expr: |
           histogram_quantile(
             0.95,
-            sum(rate(http_server_duration_milliseconds_bucket[5m])) by (le)
-          ) > 2000
+            sum(rate(auxel_http_server_request_duration_seconds_bucket[5m])) by (le)
+          ) > 2
         for: 5m
         labels:
           severity: warning
@@ -94,7 +94,7 @@ groups:
       - alert: CrisisEvaluationsSilent
         expr: |
           (max_over_time(auxel_crisis_evaluations_total[6h]) - min_over_time(auxel_crisis_evaluations_total[6h])) == 0
-          and sum(rate(http_server_duration_milliseconds_count[6h])) > 0
+          and sum(rate(auxel_http_server_request_duration_seconds_count[6h])) > 0
         for: 30m
         labels:
           severity: critical
@@ -194,7 +194,7 @@ groups:
   - name: auxel.otel
     rules:
       - alert: OTelExporterFailures
-        expr: rate(otelcol_exporter_send_failed_spans_total[5m]) > 0 or rate(otelcol_exporter_send_failed_metric_points_total[5m]) > 0
+        expr: rate(otelcol_exporter_send_failed_spans[5m]) > 0 or rate(otelcol_exporter_send_failed_metric_points[5m]) > 0
         for: 10m
         labels:
           severity: warning
@@ -268,6 +268,10 @@ groups:
               1e-9
             )
           ) < 0.5
+          and (
+            sum(rate(auxel_behavior_pipeline_cache_hit_total[15m]))
+            + sum(rate(auxel_behavior_pipeline_cache_miss_total[15m]))
+          ) > 0.05
         for: 30m
         labels:
           severity: warning
