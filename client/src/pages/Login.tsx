@@ -5,6 +5,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { getRecaptchaToken } from "@/lib/recaptcha";
 import { RecaptchaV2, getRecaptchaV2Token, resetRecaptchaV2 } from "@/components/RecaptchaV2";
 import { AuthShell } from "@/components/AuthShell";
+import { safeReturnTo } from "@/lib/safeReturnTo";
 import { LockKeyhole, ShieldCheck, LifeBuoy } from "lucide-react";
 
 export default function Login() {
@@ -21,10 +22,11 @@ export default function Login() {
     e.preventDefault();
     const recaptchaToken = await getRecaptchaToken("login");
     const recaptchaV2Token = getRecaptchaV2Token();
+    const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
     const afterLogin =
-      typeof window !== "undefined" && new URLSearchParams(window.location.search).get("reset") === "success"
+      params?.get("reset") === "success"
         ? "/dashboard/account"
-        : "/dashboard";
+        : safeReturnTo(params?.get("returnTo")) ?? "/dashboard";
     login.mutate(
       { email, password, recaptchaToken, recaptchaV2Token },
       {

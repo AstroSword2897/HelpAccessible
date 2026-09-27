@@ -560,7 +560,30 @@ export async function getTherapistInviteById(store: MemoryStorage, id: number) {
 export async function listTherapistInvites(store: MemoryStorage, caregiverId: number, childId?: number) {
   return store.therapistInvitesList
     .filter((i) => i.caregiverId === caregiverId && (childId == null || i.childId === childId))
-    .sort((a, b) => new Date(b.createdAt as Date).getTime() - new Date(a.createdAt as Date).getTime());
+    .sort((a, b) => new Date(b.createdAt as Date).getTime() - new Date(a.createdAt as Date).getTime())
+    .map(({ token: _token, tokenHash: _tokenHash, ...summary }) => summary);
+}
+
+/** Synchronous check-and-set: no await between the pending check and the claim, so no race. */
+export async function acceptTherapistInvite(
+  store: MemoryStorage,
+  row: Parameters<IStorage["acceptTherapistInvite"]>[0],
+): Promise<TherapistChildLink | null> {
+  const idx = store.therapistInvitesList.findIndex((i) => i.id === row.inviteId);
+  if (idx < 0 || store.therapistInvitesList[idx].status !== "pending") return null;
+  store.therapistInvitesList[idx] = {
+    ...store.therapistInvitesList[idx],
+    status: "accepted",
+    acceptedAt: new Date(),
+    therapistId: row.therapistId,
+  };
+  return createTherapistChildLink(store, {
+    therapistId: row.therapistId,
+    childId: row.childId,
+    caregiverId: row.caregiverId,
+    inviteId: row.inviteId,
+    expiresAt: row.linkExpiresAt,
+  });
 }
 
 export async function updateTherapistInvite(store: MemoryStorage, id: number, updates: Partial<TherapistInvite>) {

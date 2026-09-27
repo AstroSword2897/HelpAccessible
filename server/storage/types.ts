@@ -86,6 +86,8 @@ export type BehaviorEventListOptions = {
   cursorId?: number;
 };
 
+export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
+
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
@@ -391,7 +393,20 @@ export interface IStorage {
   }): Promise<TherapistInvite>;
   getTherapistInviteByTokenHash(tokenHash: string): Promise<TherapistInvite | undefined>;
   getTherapistInviteById(id: number): Promise<TherapistInvite | undefined>;
-  listTherapistInvites(caregiverId: number, childId?: number): Promise<TherapistInvite[]>;
+  /** Never includes the invite token or its hash. */
+  listTherapistInvites(caregiverId: number, childId?: number): Promise<TherapistInviteSummary[]>;
+  /**
+   * Atomically claim a pending invite (pending → accepted) and create the therapist link.
+   * Returns null when the invite was no longer pending (already accepted/revoked/expired, or
+   * lost a concurrent race) — in that case nothing is written.
+   */
+  acceptTherapistInvite(row: {
+    inviteId: number;
+    therapistId: number;
+    childId: number;
+    caregiverId: number;
+    linkExpiresAt: Date | null;
+  }): Promise<TherapistChildLink | null>;
   updateTherapistInvite(id: number, updates: Partial<TherapistInvite>): Promise<TherapistInvite | undefined>;
   createTherapistChildLink(row: {
     therapistId: number;

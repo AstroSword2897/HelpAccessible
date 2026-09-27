@@ -84,14 +84,63 @@ export async function dbListTherapistInvites(
   database: Db,
   caregiverId: number,
   childId?: number,
-): Promise<TherapistInvite[]> {
+): Promise<Omit<TherapistInvite, "token" | "tokenHash">[]> {
   const clauses = [eq(therapistInvites.caregiverId, caregiverId)];
   if (childId != null) clauses.push(eq(therapistInvites.childId, childId));
+  // Explicit columns: the token/tokenHash bearer credential never leaves the database here.
   return database
-    .select()
+    .select({
+      id: therapistInvites.id,
+      caregiverId: therapistInvites.caregiverId,
+      childId: therapistInvites.childId,
+      inviteeEmail: therapistInvites.inviteeEmail,
+      therapistId: therapistInvites.therapistId,
+      status: therapistInvites.status,
+      createdAt: therapistInvites.createdAt,
+      expiresAt: therapistInvites.expiresAt,
+      acceptedAt: therapistInvites.acceptedAt,
+      revokedAt: therapistInvites.revokedAt,
+      revokedBy: therapistInvites.revokedBy,
+    })
     .from(therapistInvites)
     .where(and(...clauses))
     .orderBy(desc(therapistInvites.createdAt));
+}
+
+/** Claim (pending → accepted) and link in one transaction; null if the invite was not pending. */
+export async function dbAcceptTherapistInvite(
+  database: Db,
+  row: { inviteId: number; therapistId: number; childId: number; caregiverId: number; linkExpiresAt: Date | null },
+): Promise<TherapistChildLink | null> {
+  return await database.transaction(async (tx) => {
+    const updates = { status: "accepted", acceptedAt: new Date(), therapistId: row.therapistId };
+    const [claimed] = await tx
+      .update(therapistInvites)
+      .set(updates)
+      .where(and(eq(therapistInvites.id, row.inviteId), eq(therapistInvites.status, "pending")))
+      .returning({ id: therapistInvites.id });
+    if (!claimed) return null;
+    await shadowUpdate(
+      tx,
+      "therapist_invites",
+      authTherapistInvites,
+      updates as Record<string, unknown>,
+      eq(authTherapistInvites.id, row.inviteId),
+    );
+    const [link] = await tx
+      .insert(therapistChildLinks)
+      .values({
+        therapistId: row.therapistId,
+        childId: row.childId,
+        caregiverId: row.caregiverId,
+        inviteId: row.inviteId,
+        status: "active",
+        expiresAt: row.linkExpiresAt,
+      })
+      .returning();
+    await shadowInsert(tx, "therapist_child_links", authTherapistChildLinks, link as unknown as Record<string, unknown>);
+    return link;
+  });
 }
 
 export async function dbUpdateTherapistInvite(

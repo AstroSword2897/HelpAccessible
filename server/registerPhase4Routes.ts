@@ -28,6 +28,7 @@ import {
   sendInviteResponseSchema,
   sosBodySchema,
   therapistChildrenResponseSchema,
+  therapistInviteListItemSchema,
   therapistExportResponseSchema,
   therapistSummaryResponseSchema,
   VERSION_CRISIS,
@@ -265,7 +266,8 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
     const childId = req.query.childId ? Number(req.query.childId) : undefined;
     const invites = await storage.listTherapistInvites(req.sessionUser.id, childId);
-    res.json({ invites });
+    // Allowlist serialization: the invite token is a bearer credential and is never returned.
+    res.json({ invites: invites.map((i) => therapistInviteListItemSchema.parse(i)) });
   });
 
   app.delete("/api/therapist/invites/:inviteId", async (req, res) => {
@@ -287,7 +289,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     res.json({ ok: true });
   });
 
-  app.post("/api/therapist/invites/accept", async (req, res) => {
+  app.post("/api/therapist/invites/accept", authRateLimit, async (req, res) => {
     const parsed = acceptInviteBodySchema.safeParse(req.body);
     if (!parsed.success) {
       return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
@@ -307,9 +309,21 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     }
 
     let therapist = await storage.getUserByEmail(invite.inviteeEmail);
+    let mintSession = false;
     if (therapist) {
       if (therapist.role !== "therapist") {
         return apiErr(res, 409, "ROLE_CONFLICT", "This email belongs to a caregiver account.");
+      }
+      // The invite token alone must never authenticate an existing account: whoever holds the
+      // link has to prove they own it by being signed in as that therapist.
+      if (req.sessionVerifyUpstreamFailure) {
+        return apiErr(res, 503, "AUTH_UNAVAILABLE", "Authentication service temporarily unavailable.");
+      }
+      if (!req.sessionUser) {
+        return apiErr(res, 401, "LOGIN_REQUIRED", "Sign in to your therapist account to accept this invite.");
+      }
+      if (req.sessionUser.id !== therapist.id) {
+        return apiErr(res, 403, "WRONG_ACCOUNT", "This invite was sent to a different account.");
       }
     } else {
       if (!parsed.data.password) {
@@ -323,36 +337,37 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         displayTitle: parsed.data.displayTitle ?? null,
         organization: parsed.data.organization ?? null,
       } as any);
+      mintSession = true;
     }
 
-    const accessExpiresAt = addDays(new Date(), 365);
-    const link = await storage.createTherapistChildLink({
+    const link = await storage.acceptTherapistInvite({
+      inviteId: invite.id,
       therapistId: therapist!.id,
       childId: invite.childId,
       caregiverId: invite.caregiverId,
-      inviteId: invite.id,
-      expiresAt: accessExpiresAt,
+      linkExpiresAt: addDays(new Date(), 365),
     });
+    if (!link) {
+      return apiErr(res, 422, "INVALID_TOKEN", "Invite is no longer pending.");
+    }
 
-    await storage.updateTherapistInvite(invite.id, {
-      status: "accepted",
-      acceptedAt: new Date(),
-      therapistId: therapist!.id,
-    });
-
-    const session = await sessionStore.createSession({
-      id: therapist!.id,
-      email: therapist!.email,
-      name: therapist!.name,
-      role: "therapist",
-    });
-    res.cookie(sessionStore.cookieName, session.token, {
-      httpOnly: true,
-      secure: shouldUseSecureCookies(),
-      sameSite: "lax",
-      maxAge: sessionStore.defaultMaxAgeMs,
-      path: "/",
-    });
+    if (mintSession) {
+      // Only a brand-new account gets a session from this route; existing therapists are
+      // already signed in (checked above).
+      const session = await sessionStore.createSession({
+        id: therapist!.id,
+        email: therapist!.email,
+        name: therapist!.name,
+        role: "therapist",
+      });
+      res.cookie(sessionStore.cookieName, session.token, {
+        httpOnly: true,
+        secure: shouldUseSecureCookies(),
+        sameSite: "lax",
+        maxAge: sessionStore.defaultMaxAgeMs,
+        path: "/",
+      });
+    }
 
     res.json(
       acceptInviteResponseSchema.parse({
