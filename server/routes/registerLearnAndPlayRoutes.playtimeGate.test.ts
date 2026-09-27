@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
+import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { withApp } from "./learnAndPlayTestHarness";
 
 async function seedCaregiverChild() {
@@ -121,6 +122,60 @@ describe("registerLearnAndPlayRoutes: therapist telemetry + per-child playtime g
       });
       expect(mismatch.status).toBe(403);
       expect(mismatch.json).toMatchObject({ error: { code: "PLAYTIME_DISABLED" } });
+    });
+  });
+
+  it("a trial for a world/domain the caregiver has disabled is rejected server-side", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const mem = storage as MemoryStorage;
+    await mem.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedWorldIds: ["dino_dig"],
+      allowedDomainIds: ["motor"],
+    });
+
+    await withApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const disabledWorld = await request("POST", "/api/learn-and-play/trials", {
+        trialId: "trial-world-disabled",
+        childId: child.id,
+        domainId: "motor",
+        subdomainId: "mot_gross",
+        plannedLevel: 1,
+        selectedOptionId: "opt-1",
+        correct: true,
+        startedAtMs: 0,
+        firstResponseLatencyMs: 100,
+        endedAtMs: 500,
+        finalHelpLevel: "INDEPENDENT",
+        promptStepCount: 0,
+        errorCorrectionCount: 0,
+        didFade: false,
+        context: "game",
+        themeId: "train_station",
+      });
+      expect(disabledWorld.status).toBe(403);
+      expect(disabledWorld.json).toMatchObject({ error: { code: "WORLD_DISABLED" } });
+
+      const disabledDomain = await request("POST", "/api/learn-and-play/trials", {
+        trialId: "trial-domain-disabled",
+        childId: child.id,
+        domainId: "communication",
+        subdomainId: "comm_request",
+        plannedLevel: 1,
+        selectedOptionId: "opt-1",
+        correct: true,
+        startedAtMs: 0,
+        firstResponseLatencyMs: 100,
+        endedAtMs: 500,
+        finalHelpLevel: "INDEPENDENT",
+        promptStepCount: 0,
+        errorCorrectionCount: 0,
+        didFade: false,
+        context: "game",
+        themeId: "dino_dig",
+      });
+      expect(disabledDomain.status).toBe(403);
+      expect(disabledDomain.json).toMatchObject({ error: { code: "ACTIVITY_DISABLED" } });
     });
   });
 });

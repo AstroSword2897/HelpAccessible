@@ -90,6 +90,7 @@ import * as lapThemePreferenceMem from "./memory/lapThemePreference";
 import * as parentalControlsMem from "./memory/parentalControls";
 import * as playtimeSessionsMem from "./memory/playtimeSessions";
 import * as childModeLocksMem from "./memory/childModeLocks";
+import * as playtimeSettingsMem from "./memory/playtimeSettings";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -155,6 +156,8 @@ export class MemoryStorage implements IStorage {
   nextPlaytimeSessionId = 1;
   childModeLocks: import("@shared/schema").ChildModeLockRow[] = [];
   nextChildModeLockId = 1;
+  playtimeSettings: import("@shared/schema").PlaytimeSettingsRow[] = [];
+  nextPlaytimeSettingsId = 1;
   childScreenTimeUsage: import("@shared/schema").ChildScreenTimeUsageRow[] = [];
   nextChildScreenTimeUsageId = 1;
   lapThemePreferences: import("@shared/schema").LapThemePreferenceRow[] = [];
@@ -974,6 +977,17 @@ export class MemoryStorage implements IStorage {
 
   async clearChildModeLock(tokenHash: string) {
     return childModeLocksMem.clearChildModeLock(this, tokenHash);
+  }
+
+  async getPlaytimeSettings(childId: number) {
+    return playtimeSettingsMem.getPlaytimeSettings(this, childId);
+  }
+
+  async upsertPlaytimeSettings(
+    childId: number,
+    settings: Parameters<IStorage["upsertPlaytimeSettings"]>[1],
+  ) {
+    return playtimeSettingsMem.upsertPlaytimeSettings(this, childId, settings);
   }
 
   async provisionSyntheticPool(password: string) {

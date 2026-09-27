@@ -3,6 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests } from "../storage";
 import { PLAYTIME_HEARTBEAT_TIMEOUT_MS } from "@shared/learn-and-play/playtimeSession";
+import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { withApp } from "./playtimeSessionTestHarness";
 
 async function makeCaregiverWithChild() {
@@ -130,6 +131,28 @@ describe("playtime session routes", () => {
       expect(status.status).toBe(200);
       expect(status.json.state).toBe("ENDING");
       expect(status.json.endReason).toBe("timeout");
+    });
+  });
+
+  it("a caregiver-configured sessionDurationMinutes ends an ACTIVE session predictably, even with a fresh heartbeat", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const startedAt = new Date(Date.now() - 21 * 60 * 1000); // started 21 minutes ago
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt,
+      lastHeartbeatAt: new Date(), // heartbeat is fresh — heartbeat-timeout alone would not fire
+      endedAt: null,
+    });
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      sessionDurationMinutes: 20,
+    });
+    await withApp(sessionFor(user), async (request) => {
+      const status = await request("GET", `/api/playtime/session/status?childId=${child.id}`);
+      expect(status.status).toBe(200);
+      expect(status.json.state).toBe("ENDING");
+      expect(status.json.endReason).toBe("predictable_ending");
     });
   });
 

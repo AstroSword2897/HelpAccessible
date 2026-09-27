@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import {
   insertChildProfileSchema,
+  insertPlaytimeSettingsSchema,
   insertSessionLogSchema,
   insertPromptSchema,
   insertCarePlanItemSchema,
@@ -260,6 +261,26 @@ export const childModeLockedErrorSchema = z.object({
   error: z.object({ code: z.literal('CHILD_MODE_LOCKED'), message: z.string() }),
 });
 
+export const playtimeSettingsResponseSchema = z.object({
+  childId: z.number().int().positive(),
+  playtimeEnabled: z.boolean(),
+  allowedWorldIds: z.array(z.string()),
+  allowedDomainIds: z.array(z.string()),
+  sessionDurationMinutes: z.number().int().positive().nullable(),
+  sensoryIntensity: z.enum(['calm', 'standard', 'high']),
+  reducedMotion: z.boolean(),
+  soundEnabled: z.boolean(),
+  allowedCommunicationModalities: z.array(z.string()),
+  requiredSubdomainIds: z.array(z.string()),
+});
+export const playtimeSettingsUpdateInputSchema = insertPlaytimeSettingsSchema
+  .omit({ childId: true })
+  .partial()
+  .extend({
+    childId: z.number().int().positive(),
+    playtimeEnabled: z.boolean().optional(),
+  });
+
 export const api = {
   childProfile: {
     get: {
@@ -362,6 +383,27 @@ export const api = {
       path: '/api/child-mode/status' as const,
       responses: {
         200: childModeStatusResponseSchema,
+      },
+    },
+  },
+  playtimeSettings: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/playtime/settings' as const,
+      query: z.object({ childId: z.coerce.number().int().positive().optional() }),
+      responses: {
+        200: playtimeSettingsResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    update: {
+      method: 'PATCH' as const,
+      path: '/api/playtime/settings' as const,
+      input: playtimeSettingsUpdateInputSchema,
+      responses: {
+        200: playtimeSettingsResponseSchema,
+        400: errorSchemas.validation,
+        403: childModeLockedErrorSchema,
       },
     },
   },

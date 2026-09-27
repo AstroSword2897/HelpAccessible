@@ -24,9 +24,13 @@ import type {
 import type { InstructionalSafetyDecision } from "./instructional-safety/decision";
 import type { InstructionalSupport } from "./instructional-safety/instructionalSupport";
 import type {
+  CommunicationModality,
   CommunicationOutputMode,
   MessageSegment,
 } from "./learn-and-play/play-comm/types";
+import { DOMAIN_IDS, SUBDOMAIN_IDS, type DomainId, type SubdomainId } from "./learn-and-play/taxonomy";
+import { LAP_THEME_IDS, type LapThemeId } from "./learn-and-play/themeRegistry";
+import { communicationModalitySchema } from "./learn-and-play/play-comm/schemas";
 import type { FunctionalSupportContext } from "./learn-and-play/play-comm/functionalSupport/contexts";
 import type { FunctionalSupportResponse } from "./learn-and-play/play-comm/functionalSupport/planSchema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "./instructional-safety/instructionalSupport";
@@ -348,6 +352,38 @@ export const childModeLocks = pgTable(
   },
   (t) => ({
     childModeLocksTokenHashUq: uniqueIndex("child_mode_locks_token_hash_unique").on(t.tokenHash),
+  }),
+);
+
+/**
+ * Caregiver-authoritative Playtime configuration (AU-PLAY-02) — one row per child, mirroring
+ * playtimeSessions' singleton-by-unique-index shape. Read/written only through
+ * registerPlaytimeSettingsRoutes.ts, which requires caregiver-write access and is blocked
+ * entirely for child-mode sessions by the childModeGate allowlist.
+ */
+export const playtimeSettings = pgTable(
+  "playtime_settings",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    allowedWorldIds: jsonb("allowed_world_ids").$type<LapThemeId[]>().notNull(),
+    allowedDomainIds: jsonb("allowed_domain_ids").$type<DomainId[]>().notNull(),
+    sessionDurationMinutes: integer("session_duration_minutes"),
+    sensoryIntensity: text("sensory_intensity").notNull().default("standard"),
+    reducedMotion: boolean("reduced_motion").notNull().default(false),
+    soundEnabled: boolean("sound_enabled").notNull().default(true),
+    allowedCommunicationModalities: jsonb("allowed_communication_modalities")
+      .$type<CommunicationModality[]>()
+      .notNull(),
+    requiredSubdomainIds: jsonb("required_subdomain_ids").$type<SubdomainId[]>().notNull().default([]),
+    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    playtimeSettingsChildIdUq: uniqueIndex("playtime_settings_child_id_unique").on(t.childId),
+    playtimeSettingsSensoryIntensityChk: check(
+      "playtime_settings_sensory_intensity_check",
+      sql`${t.sensoryIntensity} IN ('calm','standard','high')`,
+    ),
   }),
 );
 
@@ -1123,6 +1159,20 @@ export const insertPlaytimeSessionSchema = createInsertSchema(playtimeSessions).
   id: true,
   updatedAt: true,
 });
+export const insertPlaytimeSettingsSchema = createInsertSchema(playtimeSettings, {
+  sensoryIntensity: z.enum(["calm", "standard", "high"]),
+  allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])),
+  allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])),
+  requiredSubdomainIds: z.array(z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]])),
+})
+  .omit({ id: true, updatedAt: true })
+  .extend({
+    allowedCommunicationModalities: z
+      .array(communicationModalitySchema)
+      .refine((modalities) => modalities.includes("aac_symbol"), {
+        message: "aac_symbol cannot be removed — AAC must always remain available.",
+      }),
+  });
 export const insertSessionLogSchema = createInsertSchema(sessionLogs).omit({ id: true, createdAt: true });
 export const insertVoiceUsageEventSchema = createInsertSchema(voiceUsageEvents).omit({ id: true, createdAt: true });
 export const insertVoiceSystemEventSchema = createInsertSchema(voiceSystemEvents).omit({ id: true, createdAt: true });
@@ -1160,6 +1210,8 @@ export type PlaytimeSessionRow = typeof playtimeSessions.$inferSelect;
 export type InsertPlaytimeSessionRow = z.infer<typeof insertPlaytimeSessionSchema>;
 export type ChildModeLockRow = typeof childModeLocks.$inferSelect;
 export type InsertChildModeLockRow = typeof childModeLocks.$inferInsert;
+export type PlaytimeSettingsRow = typeof playtimeSettings.$inferSelect;
+export type InsertPlaytimeSettingsRow = z.infer<typeof insertPlaytimeSettingsSchema>;
 export type PronunciationOverrideRow = typeof pronunciationOverrides.$inferSelect;
 export type InsertPronunciationOverrideRow = typeof pronunciationOverrides.$inferInsert;
 export type SessionLog = typeof sessionLogs.$inferSelect;
