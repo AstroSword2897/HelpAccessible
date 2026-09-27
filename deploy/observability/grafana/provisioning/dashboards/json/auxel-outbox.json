@@ -71,17 +71,17 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "rate(auxel_outbox_publish_duration_ms_sum[5m]) / clamp_min(rate(auxel_outbox_publish_duration_ms_count[5m]), 1e-9)",
+          "expr": "rate(auxel_outbox_publish_duration_ms_milliseconds_sum[5m]) / clamp_min(rate(auxel_outbox_publish_duration_ms_milliseconds_count[5m]), 1e-9)",
           "legendFormat": "publish avg",
           "refId": "A"
         },
         {
-          "expr": "rate(auxel_outbox_poll_duration_ms_sum[5m]) / clamp_min(rate(auxel_outbox_poll_duration_ms_count[5m]), 1e-9)",
+          "expr": "rate(auxel_outbox_poll_duration_ms_milliseconds_sum[5m]) / clamp_min(rate(auxel_outbox_poll_duration_ms_milliseconds_count[5m]), 1e-9)",
           "legendFormat": "poll avg",
           "refId": "B"
         },
         {
-          "expr": "rate(auxel_outbox_tick_duration_ms_sum[5m]) / clamp_min(rate(auxel_outbox_tick_duration_ms_count[5m]), 1e-9)",
+          "expr": "rate(auxel_outbox_tick_duration_ms_milliseconds_sum[5m]) / clamp_min(rate(auxel_outbox_tick_duration_ms_milliseconds_count[5m]), 1e-9)",
           "legendFormat": "tick avg",
           "refId": "C"
         }
@@ -104,5 +104,5 @@
   "timezone": "browser",
   "title": "AuXel Outbox / Events",
   "uid": "auxel-outbox",
-  "version": 1
+  "version": 2
 }
