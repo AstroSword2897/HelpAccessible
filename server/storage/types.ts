@@ -574,5 +574,21 @@ export interface IStorage {
     childId: number,
     settings: import("@shared/learn-and-play/playtimeSettings").PlaytimeSettings,
   ): Promise<import("@shared/schema").PlaytimeSettingsRow>;
+
+  recordWorldActivityIfNew(
+    childId: number,
+    trialId: string,
+    locationId: import("@shared/learn-and-play/themeRegistry").LapThemeId,
+  ): Promise<boolean>;
+  getWorldActivityCountsByLocation(
+    childId: number,
+  ): Promise<Record<import("@shared/learn-and-play/themeRegistry").LapThemeId, number>>;
+  getPlaytimeWorldVisit(
+    childId: number,
+  ): Promise<import("@shared/schema").PlaytimeWorldVisitRow | null>;
+  setPlaytimeWorldVisit(
+    childId: number,
+    lastVisitedLocationId: import("@shared/learn-and-play/themeRegistry").LapThemeId | null,
+  ): Promise<import("@shared/schema").PlaytimeWorldVisitRow>;
 }
 

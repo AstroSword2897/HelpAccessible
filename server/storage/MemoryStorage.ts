@@ -91,6 +91,7 @@ import * as parentalControlsMem from "./memory/parentalControls";
 import * as playtimeSessionsMem from "./memory/playtimeSessions";
 import * as childModeLocksMem from "./memory/childModeLocks";
 import * as playtimeSettingsMem from "./memory/playtimeSettings";
+import * as playtimeWorldActivityLedgerMem from "./memory/playtimeWorldActivityLedger";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -158,6 +159,9 @@ export class MemoryStorage implements IStorage {
   nextChildModeLockId = 1;
   playtimeSettings: import("@shared/schema").PlaytimeSettingsRow[] = [];
   nextPlaytimeSettingsId = 1;
+  playtimeWorldActivityLedger: import("@shared/schema").PlaytimeWorldActivityLedgerRow[] = [];
+  nextPlaytimeWorldActivityLedgerId = 1;
+  playtimeWorldVisits: import("@shared/schema").PlaytimeWorldVisitRow[] = [];
   childScreenTimeUsage: import("@shared/schema").ChildScreenTimeUsageRow[] = [];
   nextChildScreenTimeUsageId = 1;
   lapThemePreferences: import("@shared/schema").LapThemePreferenceRow[] = [];
@@ -988,6 +992,29 @@ export class MemoryStorage implements IStorage {
     settings: Parameters<IStorage["upsertPlaytimeSettings"]>[1],
   ) {
     return playtimeSettingsMem.upsertPlaytimeSettings(this, childId, settings);
+  }
+
+  async recordWorldActivityIfNew(
+    childId: number,
+    trialId: string,
+    locationId: Parameters<IStorage["recordWorldActivityIfNew"]>[2],
+  ) {
+    return playtimeWorldActivityLedgerMem.recordWorldActivityIfNew(this, childId, trialId, locationId);
+  }
+
+  async getWorldActivityCountsByLocation(childId: number) {
+    return playtimeWorldActivityLedgerMem.getWorldActivityCountsByLocation(this, childId);
+  }
+
+  async getPlaytimeWorldVisit(childId: number) {
+    return playtimeWorldActivityLedgerMem.getPlaytimeWorldVisit(this, childId);
+  }
+
+  async setPlaytimeWorldVisit(
+    childId: number,
+    lastVisitedLocationId: Parameters<IStorage["setPlaytimeWorldVisit"]>[1],
+  ) {
+    return playtimeWorldActivityLedgerMem.setPlaytimeWorldVisit(this, childId, lastVisitedLocationId);
   }
 
   async provisionSyntheticPool(password: string) {
