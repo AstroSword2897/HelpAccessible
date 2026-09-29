@@ -1,0 +1,116 @@
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Router } from "wouter";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../../test/setup";
+import { PlayModePanel } from "./PlayModePanel";
+
+vi.mock("@/components/learn-and-play/PlayGalaxyView", () => ({
+  PlayGalaxyView: () => <div data-testid="galaxy" />,
+}));
+
+function renderPanel() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  render(
+    <QueryClientProvider client={qc}>
+      <Router>
+        <PlayModePanel reduceMotion={false} childId={1} canStartGames />
+      </Router>
+    </QueryClientProvider>,
+  );
+}
+
+function worldStateResponse(overrides: Partial<Record<string, unknown>> = {}) {
+  return {
+    completedActivityCount: 0,
+    countsByLocation: { train_station: 0, dino_dig: 0 },
+    unlockedLocationIds: ["train_station"],
+    unlockedObjectIds: [],
+    playableLocationIds: ["train_station"],
+    locationStates: { train_station: "playable", dino_dig: "locked-with-progress" },
+    lastVisitedLocationId: null,
+    ...overrides,
+  };
+}
+
+describe("PlayModePanel (My World persistent shell)", () => {
+  it("mounts on the universe map when no prior visit exists", async () => {
+    server.use(
+      http.get("/api/learn-and-play/world-state", () => HttpResponse.json(worldStateResponse(), { status: 200 })),
+    );
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playtime-universe-map")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("galaxy")).not.toBeInTheDocument();
+  });
+
+  it("restores directly into the galaxy view when lastVisitedLocationId is already set", async () => {
+    server.use(
+      http.get("/api/learn-and-play/world-state", () =>
+        HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 }),
+      ),
+    );
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("playtime-universe-map")).not.toBeInTheDocument();
+    expect(screen.getByTestId("back-to-my-world")).toBeInTheDocument();
+  });
+
+  it("tapping a playable location moves to the galaxy view and persists the visit", async () => {
+    let visitedWith: unknown = null;
+    server.use(
+      http.get("/api/learn-and-play/world-state", () => HttpResponse.json(worldStateResponse(), { status: 200 })),
+      http.post("/api/learn-and-play/world-state/visit", async ({ request }) => {
+        visitedWith = await request.json();
+        return HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), {
+          status: 200,
+        });
+      }),
+    );
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("world-location-train_station")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("world-location-train_station"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+    });
+    expect(visitedWith).toMatchObject({ childId: 1, locationId: "train_station" });
+  });
+
+  it("'back to My World' persists the cleared pointer so a remount does not resume the old location", async () => {
+    let currentLastVisited: string | null = "train_station";
+    server.use(
+      http.get("/api/learn-and-play/world-state", () =>
+        HttpResponse.json(worldStateResponse({ lastVisitedLocationId: currentLastVisited }), { status: 200 }),
+      ),
+      http.post("/api/learn-and-play/world-state/visit", async ({ request }) => {
+        const body = (await request.json()) as { locationId: string | null };
+        currentLastVisited = body.locationId;
+        return HttpResponse.json(worldStateResponse({ lastVisitedLocationId: currentLastVisited }), {
+          status: 200,
+        });
+      }),
+    );
+    renderPanel();
+
+    await waitFor(() => {
+      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+    });
+    fireEvent.click(screen.getByTestId("back-to-my-world"));
+
+    await waitFor(() => {
+      expect(screen.getByTestId("playtime-universe-map")).toBeInTheDocument();
+    });
+    expect(currentLastVisited).toBeNull();
+  });
+});

@@ -10,6 +10,7 @@
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import type { Prompt } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
@@ -53,28 +54,31 @@ const prompt: Prompt = {
 };
 
 function renderMyWorld(overrides: Partial<React.ComponentProps<typeof MyWorldPanel>> = {}) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   return render(
-    <Router>
-      <MyWorldPanel
-        reduceMotion
-        childId={1}
-        canStartGames
-        showLessons
-        hasAssessment
-        lessonActive={false}
-        activePrompt={undefined}
-        lessonPrompts={[]}
-        lessonIndex={0}
-        lessonFeedback={null}
-        isBusy={false}
-        canStartPrompts
-        instructionalSupport={DEFAULT_INSTRUCTIONAL_SUPPORT}
-        onStartLesson={vi.fn()}
-        onSubmitAnswer={vi.fn()}
-        onAdvance={vi.fn()}
-        {...overrides}
-      />
-    </Router>,
+    <QueryClientProvider client={qc}>
+      <Router>
+        <MyWorldPanel
+          reduceMotion
+          childId={1}
+          canStartGames
+          showLessons
+          hasAssessment
+          lessonActive={false}
+          activePrompt={undefined}
+          lessonPrompts={[]}
+          lessonIndex={0}
+          lessonFeedback={null}
+          isBusy={false}
+          canStartPrompts
+          instructionalSupport={DEFAULT_INSTRUCTIONAL_SUPPORT}
+          onStartLesson={vi.fn()}
+          onSubmitAnswer={vi.fn()}
+          onAdvance={vi.fn()}
+          {...overrides}
+        />
+      </Router>
+    </QueryClientProvider>,
   );
 }
 

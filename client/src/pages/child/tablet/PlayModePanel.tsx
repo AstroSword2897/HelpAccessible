@@ -1,10 +1,14 @@
+import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useLocation } from "wouter";
-import { Gamepad2 } from "lucide-react";
+import { ArrowLeft, Gamepad2 } from "lucide-react";
 import type { DomainId } from "@shared/learn-and-play";
+import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import type { AssessmentDomainScores } from "@shared/schema";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
+import { PlaytimeUniverseMap } from "@/components/learn-and-play/PlaytimeUniverseMap";
+import { useWorldState, useVisitLocation } from "@/hooks/learn-and-play/useWorldState";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { modePanelMotion } from "./modeMotion";
 import "@/components/learn-and-play/learn-and-play.css";
@@ -25,6 +29,15 @@ type Props = {
  * Owns no play-comm chrome: `MyWorldPanel` mounts a single `PlayCommShell` so
  * the AAC drawer and Fast Support tray survive a crash or an adaptive landscape
  * that forbids `startGames` (AAC_ALWAYS_AVAILABLE).
+ *
+ * AU-PLAY-03: this is now a persistent shell, not a cold-start panel. On mount it loads the
+ * child's real, server-persisted world state (unlocked/playable locations, last-visited place)
+ * and shows the Playtime Universe Map first — Train Station and Dino Dig as two coexisting,
+ * persistent locations — before the existing (unchanged) domain galaxy. Entering an activity is
+ * a route navigation that unmounts this component, so "back to My World" persists the cleared
+ * pointer server-side (via useVisitLocation(null)) rather than relying on local state alone,
+ * which would otherwise be silently undone the next time this panel remounts and re-seeds from
+ * the still-set server value.
  */
 export function PlayModePanel({
   reduceMotion,
@@ -37,6 +50,25 @@ export function PlayModePanel({
 }: Props) {
   const [, setLocation] = useLocation();
   const lapEnabled = isLearnAndPlayUiEnabled();
+  const { data: worldState, isLoading: worldStateLoading } = useWorldState(childId);
+  const { mutate: visitLocation } = useVisitLocation(childId);
+  const [selectedLocationId, setSelectedLocationId] = useState<LapThemeId | null | undefined>(undefined);
+
+  useEffect(() => {
+    if (worldState === undefined) return;
+    if (selectedLocationId !== undefined) return;
+    setSelectedLocationId(worldState?.lastVisitedLocationId ?? null);
+  }, [worldState, selectedLocationId]);
+
+  function handleSelectLocation(locationId: LapThemeId) {
+    setSelectedLocationId(locationId);
+    visitLocation(locationId);
+  }
+
+  function handleBackToMyWorld() {
+    setSelectedLocationId(null);
+    visitLocation(null);
+  }
 
   function handleSelect(domainId: DomainId) {
     onDomainSelect?.(domainId);
@@ -64,6 +96,41 @@ export function PlayModePanel({
     );
   }
 
+  if (worldStateLoading || selectedLocationId === undefined) {
+    return (
+      <motion.div
+        key="world-loading"
+        {...modePanelMotion(reduceMotion, "slide")}
+        className="flex items-center justify-center h-full w-full"
+        data-testid="play-section-loading"
+      >
+        <div
+          className="animate-spin h-10 w-10 rounded-full border-2 border-primary border-t-transparent"
+          aria-label="Loading My World"
+        />
+      </motion.div>
+    );
+  }
+
+  if (selectedLocationId === null) {
+    return (
+      <motion.div
+        key="world-universe-map"
+        {...modePanelMotion(reduceMotion, "slide")}
+        className="relative flex items-center justify-center"
+        data-testid="play-section"
+      >
+        <PlaytimeUniverseMap
+          locationStates={
+            worldState?.locationStates ?? { train_station: "playable", dino_dig: "unavailable" }
+          }
+          countsByLocation={worldState?.countsByLocation ?? {}}
+          onSelectLocation={handleSelectLocation}
+        />
+      </motion.div>
+    );
+  }
+
   return (
     <motion.div
       key="world-galaxy"
@@ -71,6 +138,15 @@ export function PlayModePanel({
       className="relative flex items-center justify-center"
       data-testid="play-section"
     >
+      <button
+        type="button"
+        onClick={handleBackToMyWorld}
+        aria-label="Back to My World"
+        data-testid="back-to-my-world"
+        className="absolute left-3 top-3 z-20 flex h-11 w-11 items-center justify-center rounded-full bg-slate-900/70 text-slate-50 hover:bg-slate-900"
+      >
+        <ArrowLeft className="h-6 w-6" />
+      </button>
       <PlayGalaxyView
         childId={childId}
         variant="tablet"

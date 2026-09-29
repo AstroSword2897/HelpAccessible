@@ -183,6 +183,44 @@ const childModeHandlers = [
   http.post("/api/child-mode/exit", () => HttpResponse.json({ active: false, childId: null }, { status: 200 })),
 ];
 
+/**
+ * Default: already at Train Station, both locations unlocked/playable — matches every existing
+ * test written before AU-PLAY-03, which all assume the galaxy renders immediately rather than
+ * the first-visit Playtime Universe Map. Tests that specifically exercise the cold-start /
+ * first-visit path override this locally.
+ */
+const learnAndPlayWorldStateHandlers = [
+  http.get("/api/learn-and-play/world-state", () =>
+    HttpResponse.json(
+      {
+        completedActivityCount: 3,
+        countsByLocation: { train_station: 3, dino_dig: 0 },
+        unlockedLocationIds: ["train_station", "dino_dig"],
+        unlockedObjectIds: [],
+        playableLocationIds: ["train_station", "dino_dig"],
+        locationStates: { train_station: "playable", dino_dig: "playable" },
+        lastVisitedLocationId: "train_station",
+      },
+      { status: 200 },
+    ),
+  ),
+  http.post("/api/learn-and-play/world-state/visit", async ({ request }) => {
+    const body = (await request.json()) as { locationId: "train_station" | "dino_dig" | null };
+    return HttpResponse.json(
+      {
+        completedActivityCount: 3,
+        countsByLocation: { train_station: 3, dino_dig: 0 },
+        unlockedLocationIds: ["train_station", "dino_dig"],
+        unlockedObjectIds: [],
+        playableLocationIds: ["train_station", "dino_dig"],
+        locationStates: { train_station: "playable", dino_dig: "playable" },
+        lastVisitedLocationId: body.locationId,
+      },
+      { status: 200 },
+    );
+  }),
+];
+
 export const server = setupServer(
   ...authHandlers,
   ...childProfileHandlers,
@@ -190,6 +228,7 @@ export const server = setupServer(
   ...parentalControlsHandlers,
   ...playtimeSettingsHandlers,
   ...childModeHandlers,
+  ...learnAndPlayWorldStateHandlers,
   http.get("/api/play-comm/support-plans/:childId", () =>
     HttpResponse.json({ childId: 1, plans: [] }, { status: 200 }),
   ),
