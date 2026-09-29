@@ -22,6 +22,11 @@ SEARCH_PATHS=(
   "$ROOT/client/src/components/learn-and-play/play-comm"
   "$ROOT/client/src/lib/learn-and-play/play-comm"
   "$ROOT/client/src/hooks/learn-and-play"
+  "$ROOT/shared/learn-and-play/worldState.ts"
+  "$ROOT/server/playtime"
+  "$ROOT/server/routes/registerPlaytimeWorldStateRoutes.ts"
+  "$ROOT/server/storage/db/playtimeWorldActivityLedger.ts"
+  "$ROOT/server/storage/memory/playtimeWorldActivityLedger.ts"
 )
 
 existing=()

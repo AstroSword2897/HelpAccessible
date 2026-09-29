@@ -27,6 +27,8 @@ import { classifyLapStarQueryError } from "../storage/db/lapStarErrors";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
+import { coerceLapThemeId } from "@shared/learn-and-play/themeRegistry";
+import { recordWorldActivityCompletion } from "../playtime/worldActivityLedger";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import {
@@ -317,6 +319,12 @@ export function registerLearnAndPlayRoutes(app: Express): void {
         });
       }
 
+      // Non-clinical Playtime "world state" (AU-PLAY-03) — recorded unconditionally, regardless
+      // of the trialById dedup below. The ledger's own DB-level uniqueness on (childId, trialId)
+      // is what actually guarantees idempotency, since trialById is in-memory/not durable and
+      // an offline-queue replay after a restart must not double-count.
+      await recordWorldActivityCompletion(trial.childId, trial.trialId, coerceLapThemeId(trial.themeId));
+
       if (trialById.has(trial.trialId)) {
         return res.json({
           accepted: 0,
@@ -550,6 +558,17 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
+}
+
+/**
+ * AU-PLAY-03: lets registerPlaytimeWorldStateRoutes.ts reconcile its "unlocked locations" view
+ * against the same IA-affinity signal /theme-resolution already uses, without duplicating
+ * access to this module's private in-memory trial store. IA (interests/affinities) independent
+ * levels are the existing, already-sanctioned non-clinical signal used for theme resolution —
+ * not behavioral/clinical data.
+ */
+export function getIaIndependentLevelsForChild(childId: number): number[] {
+  return collectIaIndependentLevels(trialsByChild.get(childId) ?? []);
 }
 
 /** Test/dev inspection only — not a public route. */

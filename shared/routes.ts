@@ -281,6 +281,18 @@ export const playtimeSettingsUpdateInputSchema = insertPlaytimeSettingsSchema
     playtimeEnabled: z.boolean().optional(),
   });
 
+const lapThemeIdSchema = z.enum(['train_station', 'dino_dig']);
+
+export const playtimeWorldStateResponseSchema = z.object({
+  completedActivityCount: z.number().int().nonnegative(),
+  countsByLocation: z.record(lapThemeIdSchema, z.number().int().nonnegative()),
+  unlockedLocationIds: z.array(lapThemeIdSchema),
+  unlockedObjectIds: z.array(z.string()),
+  playableLocationIds: z.array(lapThemeIdSchema),
+  locationStates: z.record(lapThemeIdSchema, z.enum(['playable', 'locked-with-progress', 'unavailable'])),
+  lastVisitedLocationId: lapThemeIdSchema.nullable(),
+});
+
 export const api = {
   childProfile: {
     get: {
@@ -404,6 +416,26 @@ export const api = {
         200: playtimeSettingsResponseSchema,
         400: errorSchemas.validation,
         403: childModeLockedErrorSchema,
+      },
+    },
+  },
+  learnAndPlayWorldState: {
+    get: {
+      method: 'GET' as const,
+      path: '/api/learn-and-play/world-state' as const,
+      query: z.object({ childId: z.coerce.number().int().positive().optional() }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+    visit: {
+      method: 'POST' as const,
+      path: '/api/learn-and-play/world-state/visit' as const,
+      input: z.object({ childId: z.number().int().positive(), locationId: lapThemeIdSchema.nullable() }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
       },
     },
   },
