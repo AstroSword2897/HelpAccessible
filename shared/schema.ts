@@ -320,6 +320,13 @@ export const playtimeSessions = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }),
     lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true, mode: "date" }),
     endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    // Required activities snapshotted at session start, and which of them a trial has completed
+    // since (AU-PLAY-02; migration 070). Completion counts regardless of correctness.
+    requiredSubdomainIds: jsonb("required_subdomain_ids").$type<string[]>().notNull().default([]),
+    completedRequiredSubdomainIds: jsonb("completed_required_subdomain_ids")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
@@ -366,8 +373,9 @@ export const playtimeSettings = pgTable(
   {
     id: serial("id").primaryKey(),
     childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
-    allowedWorldIds: jsonb("allowed_world_ids").$type<LapThemeId[]>().notNull(),
-    allowedDomainIds: jsonb("allowed_domain_ids").$type<DomainId[]>().notNull(),
+    // null = all allowed, [] = nothing allowed (AU-PLAY-02; migration 070).
+    allowedWorldIds: jsonb("allowed_world_ids").$type<LapThemeId[] | null>(),
+    allowedDomainIds: jsonb("allowed_domain_ids").$type<DomainId[] | null>(),
     sessionDurationMinutes: integer("session_duration_minutes"),
     sensoryIntensity: text("sensory_intensity").notNull().default("standard"),
     reducedMotion: boolean("reduced_motion").notNull().default(false),
@@ -1163,8 +1171,8 @@ export const insertPlaytimeSessionSchema = createInsertSchema(playtimeSessions).
 });
 export const insertPlaytimeSettingsSchema = createInsertSchema(playtimeSettings, {
   sensoryIntensity: z.enum(["calm", "standard", "high"]),
-  allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])),
-  allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])),
+  allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])).nullable(),
+  allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])).nullable(),
   requiredSubdomainIds: z.array(z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]])),
 })
   .omit({ id: true, updatedAt: true })

@@ -185,6 +185,7 @@ export class DatabaseStorage implements IStorage {
   grantExtraScreenTimeMinutes = parentalControlsDb.grantExtraScreenTimeMinutes;
   getPlaytimeSession = playtimeSessionsDb.getPlaytimeSession;
   upsertPlaytimeSessionState = playtimeSessionsDb.upsertPlaytimeSessionState;
+  markPlaytimeRequiredActivityComplete = playtimeSessionsDb.markPlaytimeRequiredActivityComplete;
   getChildModeLock = childModeLocksDb.getChildModeLock;
   setChildModeLock = childModeLocksDb.setChildModeLock;
   clearChildModeLock = childModeLocksDb.clearChildModeLock;

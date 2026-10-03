@@ -2,6 +2,7 @@ import type { Express, Response } from "express";
 import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess } from "../security/childAccess";
 import {
   applyPlaytimeSessionEvent,
@@ -9,7 +10,6 @@ import {
   type PlaytimeSessionEndReason,
   type PlaytimeSessionState,
 } from "@shared/learn-and-play/playtimeSession";
-import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
 import type { PlaytimeSessionRow } from "@shared/schema";
 import { requireAuth } from "./httpContext";
 
@@ -19,11 +19,22 @@ type SessionSnapshot = {
   startedAt: Date | null;
   lastHeartbeatAt: Date | null;
   endedAt: Date | null;
+  /** Read-only here: written at session start (snapshot) and by the atomic trial mark only. */
+  requiredSubdomainIds: string[];
+  completedRequiredSubdomainIds: string[];
 };
 
 function toSnapshot(row: PlaytimeSessionRow | null): SessionSnapshot {
   if (!row) {
-    return { state: "LOCKED", endReason: null, startedAt: null, lastHeartbeatAt: null, endedAt: null };
+    return {
+      state: "LOCKED",
+      endReason: null,
+      startedAt: null,
+      lastHeartbeatAt: null,
+      endedAt: null,
+      requiredSubdomainIds: [],
+      completedRequiredSubdomainIds: [],
+    };
   }
   return {
     state: row.state as PlaytimeSessionState,
@@ -31,14 +42,19 @@ function toSnapshot(row: PlaytimeSessionRow | null): SessionSnapshot {
     startedAt: row.startedAt,
     lastHeartbeatAt: row.lastHeartbeatAt,
     endedAt: row.endedAt,
+    requiredSubdomainIds: row.requiredSubdomainIds ?? [],
+    completedRequiredSubdomainIds: row.completedRequiredSubdomainIds ?? [],
   };
+}
+
+function requiredPending(snapshot: SessionSnapshot): string[] {
+  return snapshot.requiredSubdomainIds.filter((id) => !snapshot.completedRequiredSubdomainIds.includes(id));
 }
 
 /** Caregiver-configured cap (AU-PLAY-02) on top of the heartbeat check below — a session that's
  *  still actively heartbeating can still be ended once its total elapsed time exceeds this. */
 async function getSessionDurationMinutes(childId: number): Promise<number | null> {
-  const row = await storage.getPlaytimeSettings(childId);
-  return normalizePlaytimeSettings(row).sessionDurationMinutes;
+  return (await loadPlaytimeSettings(childId)).sessionDurationMinutes;
 }
 
 /** Pure projection, does not persist. STARTING/ACTIVE with a stale (or absent) heartbeat
@@ -75,11 +91,16 @@ function serialize(snapshot: SessionSnapshot) {
     startedAt: snapshot.startedAt?.toISOString() ?? null,
     lastHeartbeatAt: snapshot.lastHeartbeatAt?.toISOString() ?? null,
     endedAt: snapshot.endedAt?.toISOString() ?? null,
+    requiredPending: requiredPending(snapshot),
+    requiredIncomplete: snapshot.endedAt !== null && requiredPending(snapshot).length > 0,
   };
 }
 
+/** Persists state only. The required-activity lists are deliberately not written here, so a state
+ *  write built from a stale read can't erase a completion a concurrent trial just recorded. */
 async function persist(childId: number, snapshot: SessionSnapshot): Promise<PlaytimeSessionRow> {
-  return storage.upsertPlaytimeSessionState(childId, { ...snapshot });
+  const { requiredSubdomainIds: _required, completedRequiredSubdomainIds: _completed, ...state } = snapshot;
+  return storage.upsertPlaytimeSessionState(childId, state);
 }
 
 /** False (and responds 403) if Playtime is disabled for this child. Also force-locks any
@@ -144,14 +165,17 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         const row = await persist(input.childId, snapshot);
         return res.status(409).json(serialize(toSnapshot(row)));
       }
-      const next: SessionSnapshot = {
+      // Snapshot the caregiver's required activities for this session; later settings changes
+      // apply to the next session, not this one.
+      const row = await storage.upsertPlaytimeSessionState(input.childId, {
         state: startResult.to,
         endReason: null,
         startedAt: now,
         lastHeartbeatAt: now,
         endedAt: null,
-      };
-      const row = await persist(input.childId, next);
+        requiredSubdomainIds: [...(await loadPlaytimeSettings(input.childId)).requiredSubdomainIds],
+        completedRequiredSubdomainIds: [],
+      });
       res.json(serialize(toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
@@ -234,6 +258,22 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         now,
         sessionDurationMinutes,
       );
+      // "I'm done" waits for required activities; the time limit and abandonment never do, so a
+      // child is never kept in a session (they end as requiredIncomplete instead).
+      const pending = requiredPending(snapshot);
+      if (
+        input.reason === "completion" &&
+        pending.length > 0 &&
+        (snapshot.state === "STARTING" || snapshot.state === "ACTIVE")
+      ) {
+        return res.status(409).json({
+          error: {
+            code: "REQUIRED_ACTIVITIES_PENDING",
+            message: "Required activities are not finished yet.",
+            pending,
+          },
+        });
+      }
       const endResult = applyPlaytimeSessionEvent(snapshot.state, input.reason);
       if (!endResult.ok) {
         const row = await persist(input.childId, snapshot);

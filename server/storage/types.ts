@@ -576,6 +576,8 @@ export interface IStorage {
     childId: number,
     update: import("./db/playtimeSessions").PlaytimeSessionUpdate,
   ): Promise<import("@shared/schema").PlaytimeSessionRow>;
+  /** Atomic; false when no live session, not required, or already recorded. */
+  markPlaytimeRequiredActivityComplete(childId: number, subdomainId: string): Promise<boolean>;
 
   getChildModeLock(tokenHash: string): Promise<import("@shared/schema").ChildModeLockRow | null>;
   setChildModeLock(

@@ -23,11 +23,16 @@ import {
   type TrialResult,
 } from "@shared/learn-and-play";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { classifyLapStarQueryError } from "../storage/db/lapStarErrors";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { assertNotChildMode } from "../security/childModeGate";
-import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
+import {
+  isDomainAllowed,
+  isWorldAllowed,
+  restrictThemeToAllowedWorlds,
+} from "@shared/learn-and-play/playtimeSettings";
 import { coerceLapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { recordWorldActivityCompletion } from "../playtime/worldActivityLedger";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
@@ -260,7 +265,9 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     if (childId == null) return;
 
     try {
-      const snaps = snapshotsFromTrials(childId);
+      const settings = await loadPlaytimeSettings(childId);
+      // Activity types the caregiver disallowed are left out of the child's projection entirely.
+      const snaps = snapshotsFromTrials(childId).filter((snap) => isDomainAllowed(settings, snap.domainId));
       const projections: GameStateProjection[] = [];
       const highWaterByDomain: Record<string, ComplexityLevel> = {};
 
@@ -308,13 +315,13 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
       if (!assertPlaytimeEnabled(childProfile, res)) return;
 
-      const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(trial.childId));
-      if (!(settings.allowedWorldIds as string[]).includes(trial.themeId)) {
+      const settings = await loadPlaytimeSettings(trial.childId);
+      if (!isWorldAllowed(settings, trial.themeId)) {
         return res.status(403).json({
           error: { code: "WORLD_DISABLED", message: "This world is disabled for this child." },
         });
       }
-      if (!settings.allowedDomainIds.includes(trial.domainId)) {
+      if (!isDomainAllowed(settings, trial.domainId)) {
         return res.status(403).json({
           error: { code: "ACTIVITY_DISABLED", message: "This activity category is disabled for this child." },
         });
@@ -325,6 +332,9 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       // is what actually guarantees idempotency, since trialById is in-memory/not durable and
       // an offline-queue replay after a restart must not double-count.
       await recordWorldActivityCompletion(trial.childId, trial.trialId, coerceLapThemeId(trial.themeId));
+      // Required activities (AU-PLAY-02): any accepted trial completes its subdomain for the live
+      // session, right or wrong. Atomic and idempotent, so replays and concurrent trials are safe.
+      await storage.markPlaytimeRequiredActivityComplete(trial.childId, trial.subdomainId);
 
       if (trialById.has(trial.trialId)) {
         return res.json({
@@ -443,11 +453,11 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       const override = pref?.override ?? "auto";
       const version = pref?.version ?? 0;
       const iaIndependentLevels = collectIaIndependentLevels(trialsByChild.get(childId) ?? []);
-      const resolved = resolveLapTheme({
-        override,
-        kidPreference: null,
-        iaIndependentLevels,
-      });
+      const settings = await loadPlaytimeSettings(childId);
+      const resolved = restrictThemeToAllowedWorlds(
+        resolveLapTheme({ override, kidPreference: null, iaIndependentLevels }),
+        settings,
+      );
       recordLapThemeResolution(resolved.source);
       res.json({
         themeId: resolved.themeId,
@@ -457,6 +467,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
         kidPreference: null,
         version,
         illustratedWorld: isIllustratedWorldForChild(childId),
+        worldsAvailable: resolved.worldsAvailable,
       });
     } catch {
       recordLapThemeResolutionFallback("error");

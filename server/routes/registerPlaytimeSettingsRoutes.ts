@@ -6,6 +6,7 @@ import {
   type PlaytimeSettings,
 } from "@shared/learn-and-play/playtimeSettings";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess } from "../security/childAccess";
 import { assertNotChildMode } from "../security/childModeGate";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
@@ -49,7 +50,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
 
-    const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(childId));
+    const settings = await loadPlaytimeSettings(childId);
     res.json(
       api.playtimeSettings.childView.responses[200].parse({
         childId,
@@ -78,8 +79,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
 
-    const row = await storage.getPlaytimeSettings(childId);
-    const settings = normalizePlaytimeSettings(row);
+    const settings = await loadPlaytimeSettings(childId);
     res.json(serialize(childId, childProfile.playtimeEnabled, settings));
   });
 
@@ -109,8 +109,9 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     const existingRow = await storage.getPlaytimeSettings(parsed.childId);
     const current = normalizePlaytimeSettings(existingRow);
     const merged: PlaytimeSettings = {
-      allowedWorldIds: parsed.allowedWorldIds ?? current.allowedWorldIds,
-      allowedDomainIds: parsed.allowedDomainIds ?? current.allowedDomainIds,
+      // `null` is a real value ("all allowed"), so only an absent field keeps the current list.
+      allowedWorldIds: parsed.allowedWorldIds !== undefined ? parsed.allowedWorldIds : current.allowedWorldIds,
+      allowedDomainIds: parsed.allowedDomainIds !== undefined ? parsed.allowedDomainIds : current.allowedDomainIds,
       sessionDurationMinutes:
         parsed.sessionDurationMinutes !== undefined
           ? parsed.sessionDurationMinutes

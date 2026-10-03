@@ -15,6 +15,7 @@ import { buildHelpMeSayMoreSuggestions } from "../play-comm/expansions";
 import { maybeEnqueuePlayCommTriage } from "../play-comm/reviewTriage";
 import type { CommunicationMessageRow, FunctionalSupportPlanRow } from "@shared/schema";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertPlaytimeEnabled } from "../security/childAccess";
 import { assertTherapistAccessToChild } from "../phase4Middleware";
@@ -22,7 +23,6 @@ import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import { requireAuth } from "./httpContext";
 import {
   AAC_ALWAYS_AVAILABLE_MODALITY,
-  normalizePlaytimeSettings,
 } from "@shared/learn-and-play/playtimeSettings";
 import type { MessageSegment } from "@shared/learn-and-play/play-comm/types";
 
@@ -96,7 +96,7 @@ async function assertAllowedModalities(
   segments: Pick<MessageSegment, "modality">[],
   res: Response,
 ): Promise<boolean> {
-  const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(childId));
+  const settings = await loadPlaytimeSettings(childId);
   const disallowed = segments.find(
     (s) => s.modality !== AAC_ALWAYS_AVAILABLE_MODALITY && !settings.allowedCommunicationModalities.includes(s.modality),
   );

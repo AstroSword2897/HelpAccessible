@@ -2,6 +2,16 @@ import { useEffect, useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import { usePlaytimeSettings, useUpdatePlaytimeSettings } from "@/hooks/use-playtime-settings";
 import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import {
   DOMAIN_IDS,
   DOMAINS,
   SUBDOMAINS,
@@ -51,17 +61,28 @@ function toggleInArray<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
 }
 
+/** Server contract: null = all allowed. The form edits a concrete list, so expand null for display. */
+function expandAllowed<T extends string>(list: readonly string[] | null, all: readonly T[]): T[] {
+  return list === null ? [...all] : (list.filter((id) => (all as readonly string[]).includes(id)) as T[]);
+}
+
+/** Every option ticked is saved as null, so worlds/activities added later are allowed too. */
+function collapseAllowed<T extends string>(list: T[], all: readonly T[]): T[] | null {
+  return all.every((id) => list.includes(id)) ? null : list;
+}
+
 export function PlaytimeSettingsCard({ childId, childName }: { childId: number | null; childName: string }) {
   const { data: settings } = usePlaytimeSettings(childId);
   const { mutate: updateSettings, isPending } = useUpdatePlaytimeSettings(childId);
   const [form, setForm] = useState<EditableState | null>(null);
+  const [confirmEmpty, setConfirmEmpty] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
     setForm({
       playtimeEnabled: settings.playtimeEnabled,
-      allowedWorldIds: settings.allowedWorldIds as LapThemeId[],
-      allowedDomainIds: settings.allowedDomainIds as DomainId[],
+      allowedWorldIds: expandAllowed<LapThemeId>(settings.allowedWorldIds, LAP_THEME_IDS),
+      allowedDomainIds: expandAllowed<DomainId>(settings.allowedDomainIds, DOMAIN_IDS),
       sessionDurationMinutes: settings.sessionDurationMinutes,
       sensoryIntensity: settings.sensoryIntensity,
       reducedMotion: settings.reducedMotion,
@@ -73,8 +94,21 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
 
   if (!form) return null;
 
+  const save = () => {
+    updateSettings({
+      ...form,
+      allowedWorldIds: collapseAllowed(form.allowedWorldIds, LAP_THEME_IDS),
+      allowedDomainIds: collapseAllowed(form.allowedDomainIds, DOMAIN_IDS),
+    });
+  };
+
+  // An empty list means "nothing allowed" (Playtime shows nothing; Talk is unaffected), so ask first.
   const handleSave = () => {
-    updateSettings(form);
+    if (form.allowedWorldIds.length === 0 || form.allowedDomainIds.length === 0) {
+      setConfirmEmpty(true);
+      return;
+    }
+    save();
   };
 
   return (
@@ -257,6 +291,28 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
           {isPending ? "Saving…" : "Save Playtime settings"}
         </button>
       </div>
+      <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Turn off every {form.allowedWorldIds.length === 0 ? "world" : "activity type"}?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {childName || "Your child"} won't be able to play any Playtime games until you turn one back on.
+              Talk stays available.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={() => {
+                setConfirmEmpty(false);
+                save();
+              }}
+            >
+              Save anyway
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

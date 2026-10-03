@@ -1,13 +1,19 @@
 import { DOMAIN_IDS, type DomainId, type SubdomainId } from "./taxonomy";
-import { LAP_THEME_IDS, type LapThemeId } from "./themeRegistry";
+import { LAP_THEME_IDS, type LapThemeId, type LapThemeResolutionSource } from "./themeRegistry";
 import { communicationModalitySchema } from "./play-comm/schemas";
 import type { CommunicationModality } from "./play-comm/types";
 
 export type SensoryIntensity = "calm" | "standard" | "high";
 
+/**
+ * Allowed-list contract (AU-PLAY-02): `null` = all allowed, `[]` = nothing allowed, a non-empty
+ * list = only those. Always test membership through isWorldAllowed / isDomainAllowed.
+ */
+export type AllowedList<T extends string> = T[] | null;
+
 export type PlaytimeSettings = {
-  allowedWorldIds: LapThemeId[];
-  allowedDomainIds: DomainId[];
+  allowedWorldIds: AllowedList<LapThemeId>;
+  allowedDomainIds: AllowedList<DomainId>;
   sessionDurationMinutes: number | null;
   sensoryIntensity: SensoryIntensity;
   reducedMotion: boolean;
@@ -22,8 +28,8 @@ export const ALL_COMMUNICATION_MODALITIES = communicationModalitySchema.options;
 export const AAC_ALWAYS_AVAILABLE_MODALITY: CommunicationModality = "aac_symbol";
 
 export const DEFAULT_PLAYTIME_SETTINGS: PlaytimeSettings = {
-  allowedWorldIds: [...LAP_THEME_IDS],
-  allowedDomainIds: [...DOMAIN_IDS],
+  allowedWorldIds: null,
+  allowedDomainIds: null,
   sessionDurationMinutes: null,
   sensoryIntensity: "standard",
   reducedMotion: false,
@@ -56,21 +62,49 @@ function normalizeModalities(raw: unknown): CommunicationModality[] {
   return withAac.length > 0 ? withAac : [...ALL_COMMUNICATION_MODALITIES];
 }
 
+/**
+ * Missing or null -> null (all allowed). An array keeps only known ids, so [] stays [] (nothing
+ * allowed). Anything else, including a non-empty array of only unknown ids, fails closed to [].
+ */
+function normalizeAllowedList<T extends string>(raw: unknown, isKnown: (v: unknown) => v is T): AllowedList<T> {
+  if (raw === undefined || raw === null) return null;
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(isKnown);
+}
+
+export function isWorldAllowed(settings: Pick<PlaytimeSettings, "allowedWorldIds">, worldId: string): boolean {
+  if (!isLapThemeId(worldId)) return false;
+  return settings.allowedWorldIds === null || settings.allowedWorldIds.includes(worldId);
+}
+
+export function isDomainAllowed(settings: Pick<PlaytimeSettings, "allowedDomainIds">, domainId: string): boolean {
+  if (!isDomainId(domainId)) return false;
+  return settings.allowedDomainIds === null || settings.allowedDomainIds.includes(domainId);
+}
+
+/**
+ * Never hand gameplay a world the caregiver disallowed. A disallowed pick becomes the first allowed
+ * world (LAP_THEME_IDS order, so it is deterministic). With nothing allowed, worldsAvailable is
+ * false and the theme is left as-is purely so the shell can still render.
+ */
+export function restrictThemeToAllowedWorlds(
+  resolved: { themeId: LapThemeId; source: LapThemeResolutionSource },
+  settings: Pick<PlaytimeSettings, "allowedWorldIds">,
+): { themeId: LapThemeId; source: LapThemeResolutionSource; worldsAvailable: boolean } {
+  if (isWorldAllowed(settings, resolved.themeId)) return { ...resolved, worldsAvailable: true };
+  const firstAllowed = LAP_THEME_IDS.find((id) => isWorldAllowed(settings, id));
+  if (!firstAllowed) return { ...resolved, worldsAvailable: false };
+  return { themeId: firstAllowed, source: "allowed_worlds", worldsAvailable: true };
+}
+
 /** Untrusted/partial persisted rows -> a fully-populated, valid PlaytimeSettings. */
 export function normalizePlaytimeSettings(raw: unknown): PlaytimeSettings {
   const base: PlaytimeSettings = { ...DEFAULT_PLAYTIME_SETTINGS };
   if (raw == null || typeof raw !== "object") return base;
   const o = raw as Record<string, unknown>;
 
-  if (Array.isArray(o.allowedWorldIds)) {
-    const worlds = o.allowedWorldIds.filter(isLapThemeId);
-    base.allowedWorldIds = worlds.length > 0 ? worlds : [...LAP_THEME_IDS];
-  }
-
-  if (Array.isArray(o.allowedDomainIds)) {
-    const domains = o.allowedDomainIds.filter(isDomainId);
-    base.allowedDomainIds = domains.length > 0 ? domains : [...DOMAIN_IDS];
-  }
+  base.allowedWorldIds = normalizeAllowedList(o.allowedWorldIds, isLapThemeId);
+  base.allowedDomainIds = normalizeAllowedList(o.allowedDomainIds, isDomainId);
 
   if (typeof o.sessionDurationMinutes === "number" && Number.isFinite(o.sessionDurationMinutes)) {
     base.sessionDurationMinutes = Math.max(1, Math.round(o.sessionDurationMinutes));
