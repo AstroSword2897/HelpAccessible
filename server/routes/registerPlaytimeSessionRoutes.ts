@@ -61,6 +61,9 @@ function requiredPending(snapshot: SessionSnapshot, playableNow: readonly string
 
 async function playableRequiredNow(childId: number, snapshot: SessionSnapshot): Promise<string[]> {
   if (snapshot.requiredSubdomainIds.length === 0) return [];
+  // A finished session is a record: its requirements were narrowed to what was playable when it
+  // ended (see the end handler), so later settings changes must not alter its outcome.
+  if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") return snapshot.requiredSubdomainIds;
   const settings = await loadPlaytimeSettings(childId);
   // The snapshot (not today's list) decides WHAT is required; current settings only decide
   // whether each snapshotted requirement is still playable.
@@ -303,8 +306,17 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       // auto-finalize to COMPLETED in the same call.
       const finalizeResult = applyPlaytimeSessionEvent(endResult.to, "finalize");
       const finalState = finalizeResult.ok ? finalizeResult.to : endResult.to;
-      const next: SessionSnapshot = { ...snapshot, state: finalState, endReason: input.reason, endedAt: now };
-      const row = await persist(input.childId, next);
+      // Freeze the outcome: keep only requirements still playable at the moment it ended. (The
+      // completed list is not rewritten, so a concurrent completion can't be lost.)
+      const playableAtEnd = await playableRequiredNow(input.childId, snapshot);
+      const row = await storage.upsertPlaytimeSessionState(input.childId, {
+        state: finalState,
+        endReason: input.reason,
+        startedAt: snapshot.startedAt,
+        lastHeartbeatAt: snapshot.lastHeartbeatAt,
+        endedAt: now,
+        requiredSubdomainIds: snapshot.requiredSubdomainIds.filter((id) => playableAtEnd.includes(id)),
+      });
       res.json(await serializeFor(row.childId, toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);

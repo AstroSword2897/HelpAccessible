@@ -612,4 +612,42 @@ describe("review findings: required activities can't be bypassed or made impossi
       expect(await pending(request, child.id)).toEqual([]);
     });
   });
+
+  // Re-review round 3: a finished session's outcome is a record and must not change later.
+  it("requiredIncomplete is frozen when the session ends; later settings changes don't flip it", async () => {
+    const { child, session } = await makeCaregiverWithChild("frozen");
+    await setRequired(child.id, ["comm_request"]);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      const end = await request("POST", "/api/playtime/session/end", { childId: child.id, reason: "abandonment" });
+      expect(end.status).toBe(200);
+      expect(end.json.requiredIncomplete).toBe(true);
+
+      const patch = await request("PATCH", "/api/playtime/settings", {
+        childId: child.id,
+        allowedDomainIds: ["motor"],
+        requiredSubdomainIds: [],
+      });
+      expect(patch.status).toBe(200);
+      const after = await status(request, child.id);
+      expect(after.json.requiredIncomplete).toBe(true);
+      expect(after.json.requiredPending).toEqual(["comm_request"]);
+    });
+  });
+
+  it("a requirement that was unplayable when the session ended stays not-incomplete after it is re-allowed", async () => {
+    const { child, session } = await makeCaregiverWithChild("frozen-reverse");
+    await setRequired(child.id, ["comm_request"]);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      expect(
+        (await request("PATCH", "/api/playtime/settings", { childId: child.id, allowedDomainIds: ["motor"], requiredSubdomainIds: [] })).status,
+      ).toBe(200);
+      const end = await request("POST", "/api/playtime/session/end", { childId: child.id, reason: "abandonment" });
+      expect(end.json.requiredIncomplete).toBe(false);
+
+      expect((await request("PATCH", "/api/playtime/settings", { childId: child.id, allowedDomainIds: null })).status).toBe(200);
+      expect((await status(request, child.id)).json.requiredIncomplete).toBe(false);
+    });
+  });
 });
