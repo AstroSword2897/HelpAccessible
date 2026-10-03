@@ -18,6 +18,8 @@ export interface GalaxyDomainView {
 interface GalaxyMapProps {
   domains: GalaxyDomainView[];
   onSelect: (domainId: DomainId) => void;
+  /** Caregiver's allowed activity types: undefined/null = all, [] = none (AU-PLAY-02). */
+  allowedDomainIds?: readonly string[] | null;
 }
 
 const MAP_SIZE = 500;
@@ -50,7 +52,7 @@ function isDomainNodeTarget(target: EventTarget | null): boolean {
   return Boolean(target.closest(".lap-domain-node"));
 }
 
-export function GalaxyMap({ domains, onSelect }: GalaxyMapProps) {
+export function GalaxyMap({ domains, onSelect, allowedDomainIds }: GalaxyMapProps) {
   const [scale, setScale] = useState(1);
   /** Pan in viewBox units (same space as node coordinates). */
   const [pan, setPan] = useState({ x: 0, y: 0 });
@@ -58,8 +60,9 @@ export function GalaxyMap({ domains, onSelect }: GalaxyMapProps) {
 
   const byId = useMemo(() => new Map(domains.map((d) => [d.domainId, d])), [domains]);
 
-  const nodes = DOMAIN_IDS.map((domainId, index) => {
-    const angle = (index / DOMAIN_IDS.length) * Math.PI * 2 - Math.PI / 2;
+  const visibleDomainIds = DOMAIN_IDS.filter((id) => allowedDomainIds == null || allowedDomainIds.includes(id));
+  const nodes = visibleDomainIds.map((domainId, index) => {
+    const angle = (index / visibleDomainIds.length) * Math.PI * 2 - Math.PI / 2;
     const view = byId.get(domainId);
     return {
       domainId,

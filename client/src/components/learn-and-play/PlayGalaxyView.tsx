@@ -98,6 +98,8 @@ interface PlayGalaxyViewProps {
   variant?: "page" | "tablet";
   showStarJar?: boolean;
   nextMilestone?: number;
+  /** Caregiver's allowed activity types: undefined/null = all, [] = none (AU-PLAY-02). */
+  allowedDomainIds?: readonly string[] | null;
 }
 
 export function PlayGalaxyView({
@@ -108,6 +110,7 @@ export function PlayGalaxyView({
   variant = "page",
   showStarJar = false,
   nextMilestone = 150,
+  allowedDomainIds,
 }: PlayGalaxyViewProps) {
   const domains = useMemo(
     () => buildGalaxyDomains({ childId, domainScores, profileComplexity }),
@@ -137,9 +140,9 @@ export function PlayGalaxyView({
       <p className={`mb-4 ${isTablet ? "text-base text-slate-300" : "text-sm text-slate-300"}`}>
         Eight skill galaxies. Your badge shows the highest rank you have earned.
       </p>
-      <GalaxyMap domains={domains} onSelect={onSelectDomain} />
+      <GalaxyMap domains={domains} onSelect={onSelectDomain} allowedDomainIds={allowedDomainIds} />
       <ul className={`mt-4 ${isTablet ? "text-sm text-slate-400" : "text-xs text-slate-400"}`}>
-        {DOMAIN_IDS.map((id) => (
+        {DOMAIN_IDS.filter((id) => allowedDomainIds == null || allowedDomainIds.includes(id)).map((id) => (
           <li key={id}>
             {DOMAINS[id].label}:{" "}
             {rankLabelForLevel(domains.find((d) => d.domainId === id)?.rankLevel ?? 1)}

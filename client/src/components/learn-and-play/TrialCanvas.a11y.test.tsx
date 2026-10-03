@@ -1,9 +1,17 @@
+import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ActivityOption } from "@shared/learn-and-play";
 import { storageKeyForChild } from "@shared/learn-and-play";
 import { TrialCanvas } from "./TrialCanvas";
 import { MAX_PARTICLES } from "./gameFeel/particles";
+
+/** TrialCanvas's game feel reads caregiver settings via react-query; the app provides a client at its root. */
+function render(ui: React.ReactElement) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return rtlRender(<QueryClientProvider client={qc}>{ui}</QueryClientProvider>);
+}
 
 const CHOICES: ActivityOption[] = [
   { id: "cargo", label: "Train", audio: "Train", correct: true },
