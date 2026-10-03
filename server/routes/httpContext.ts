@@ -52,6 +52,11 @@ declare global {
       childMode?: { active: boolean; childId: number | null };
       /** Set when AUTH_VERIFY_VIA_SERVICE is on and auth-service is down / mismatched. Not an invalid session. */
       sessionVerifyUpstreamFailure?: boolean;
+      /**
+       * Set only by the in-process BLM verifier harness (server/blmVerification). No header,
+       * cookie or body field maps to it, so real HTTP clients can never set it.
+       */
+      blmVerificationContext?: boolean;
     }
   }
 }

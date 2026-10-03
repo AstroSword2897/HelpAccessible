@@ -52,6 +52,7 @@ import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
   excludeVerificationFromCaregiverFeed,
   isBlmVerificationEvent,
+  isBlmVerificationTag,
 } from "@shared/behavior/blmVerification";
 import {
   carePlanPatchFromRecommendations,
@@ -119,7 +120,11 @@ export function registerBehaviorRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
-      const contextTags = normalizeTagsForStorage(input.contextTags ?? []);
+      // Reserved blm-verify tags exclude an event from crisis/adaptive delivery and the ordinary
+      // feed, so only the verifier harness may set them; strip them from everyone else.
+      const contextTags = normalizeTagsForStorage(input.contextTags ?? []).filter(
+        (tag) => req.blmVerificationContext === true || !isBlmVerificationTag(tag),
+      );
       const row = await storage.createBehaviorEvent({
         ...input,
         childId,

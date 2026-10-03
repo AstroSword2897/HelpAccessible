@@ -67,6 +67,8 @@ async function withBehaviorApp(
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as express.Request & { sessionUser: typeof sessionUser }).sessionUser = sessionUser;
+    // In-process only: lets verification-tagged events keep their reserved tags (stripped on real HTTP).
+    req.blmVerificationContext = true;
     next();
   });
   registerBehaviorRoutes(app);
