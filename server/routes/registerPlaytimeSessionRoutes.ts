@@ -48,8 +48,23 @@ function toSnapshot(row: PlaytimeSessionRow | null): SessionSnapshot {
   };
 }
 
-function requiredPending(snapshot: SessionSnapshot): string[] {
-  return snapshot.requiredSubdomainIds.filter((id) => !snapshot.completedRequiredSubdomainIds.includes(id));
+/**
+ * Still-pending requirements from the session's snapshot, judged against the caregiver's CURRENT
+ * settings: a requirement that has since become unplayable (domain or all worlds disallowed
+ * mid-session) no longer counts, so it can never block "I'm done".
+ */
+function requiredPending(snapshot: SessionSnapshot, playableNow: readonly string[]): string[] {
+  return snapshot.requiredSubdomainIds.filter(
+    (id) => !snapshot.completedRequiredSubdomainIds.includes(id) && playableNow.includes(id),
+  );
+}
+
+async function playableRequiredNow(childId: number, snapshot: SessionSnapshot): Promise<string[]> {
+  if (snapshot.requiredSubdomainIds.length === 0) return [];
+  const settings = await loadPlaytimeSettings(childId);
+  // The snapshot (not today's list) decides WHAT is required; current settings only decide
+  // whether each snapshotted requirement is still playable.
+  return playableRequiredSubdomains({ ...settings, requiredSubdomainIds: snapshot.requiredSubdomainIds as typeof settings.requiredSubdomainIds });
 }
 
 /** Caregiver-configured cap (AU-PLAY-02) on top of the heartbeat check below — a session that's
@@ -85,15 +100,19 @@ function withLazyTimeout(
   return { ...snapshot, state: result.to, endReason: "timeout", endedAt: now };
 }
 
-function serialize(snapshot: SessionSnapshot) {
+async function serializeFor(childId: number, snapshot: SessionSnapshot) {
+  return serialize(snapshot, requiredPending(snapshot, await playableRequiredNow(childId, snapshot)));
+}
+
+function serialize(snapshot: SessionSnapshot, pending: string[]) {
   return {
     state: snapshot.state,
     endReason: snapshot.endReason,
     startedAt: snapshot.startedAt?.toISOString() ?? null,
     lastHeartbeatAt: snapshot.lastHeartbeatAt?.toISOString() ?? null,
     endedAt: snapshot.endedAt?.toISOString() ?? null,
-    requiredPending: requiredPending(snapshot),
-    requiredIncomplete: snapshot.endedAt !== null && requiredPending(snapshot).length > 0,
+    requiredPending: pending,
+    requiredIncomplete: snapshot.endedAt !== null && pending.length > 0,
   };
 }
 
@@ -164,7 +183,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       const startResult = applyPlaytimeSessionEvent(snapshot.state, "start");
       if (!startResult.ok) {
         const row = await persist(input.childId, snapshot);
-        return res.status(409).json(serialize(toSnapshot(row)));
+        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
       }
       // Snapshot the caregiver's required activities for this session; later settings changes
       // apply to the next session, not this one.
@@ -177,7 +196,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         requiredSubdomainIds: playableRequiredSubdomains(await loadPlaytimeSettings(input.childId)),
         completedRequiredSubdomainIds: [],
       });
-      res.json(serialize(toSnapshot(row)));
+      res.json(await serializeFor(row.childId, toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -203,11 +222,11 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       const result = applyPlaytimeSessionEvent(snapshot.state, "activate");
       if (!result.ok) {
         const row = await persist(input.childId, snapshot);
-        return res.status(409).json(serialize(toSnapshot(row)));
+        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
       }
       const next: SessionSnapshot = { ...snapshot, state: result.to, lastHeartbeatAt: now };
       const row = await persist(input.childId, next);
-      res.json(serialize(toSnapshot(row)));
+      res.json(await serializeFor(row.childId, toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -232,11 +251,11 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       );
       if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") {
         const row = await persist(input.childId, snapshot);
-        return res.status(409).json(serialize(toSnapshot(row)));
+        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
       }
       const next: SessionSnapshot = { ...snapshot, lastHeartbeatAt: now };
       const row = await persist(input.childId, next);
-      res.json(serialize(toSnapshot(row)));
+      res.json(await serializeFor(row.childId, toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -261,7 +280,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       );
       // "I'm done" waits for required activities; the time limit and abandonment never do, so a
       // child is never kept in a session (they end as requiredIncomplete instead).
-      const pending = requiredPending(snapshot);
+      const pending = requiredPending(snapshot, await playableRequiredNow(input.childId, snapshot));
       if (
         input.reason === "completion" &&
         pending.length > 0 &&
@@ -278,7 +297,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       const endResult = applyPlaytimeSessionEvent(snapshot.state, input.reason);
       if (!endResult.ok) {
         const row = await persist(input.childId, snapshot);
-        return res.status(409).json(serialize(toSnapshot(row)));
+        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
       }
       // ENDING is a transient bookkeeping state with no separate client-facing trigger —
       // auto-finalize to COMPLETED in the same call.
@@ -286,7 +305,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       const finalState = finalizeResult.ok ? finalizeResult.to : endResult.to;
       const next: SessionSnapshot = { ...snapshot, state: finalState, endReason: input.reason, endedAt: now };
       const row = await persist(input.childId, next);
-      res.json(serialize(toSnapshot(row)));
+      res.json(await serializeFor(row.childId, toSnapshot(row)));
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -315,6 +334,6 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       now,
       sessionDurationMinutes,
     );
-    res.json(serialize(snapshot));
+    res.json(await serializeFor(parsed.data.childId, snapshot));
   });
 }

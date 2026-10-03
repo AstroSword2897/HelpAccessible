@@ -516,20 +516,39 @@ describe("R5: ending a session with required activities", () => {
 
 // Regression tests for findings from the independent review of the first 1b commit.
 describe("review findings: required activities can't be bypassed or made impossible", () => {
-  it("a trial whose subdomain doesn't belong to its domain is rejected (400) and completes nothing", async () => {
+  // Re-review: rejecting mismatched trials with 400 jammed routine pages, which always send
+  // subdomainId "dl_chores" whatever the routine's domain (the offline queue retries 400s forever).
+  // Mismatched trials are accepted as before; they just can't credit a requirement.
+  it("a trial whose subdomain doesn't belong to its domain is accepted but completes no requirement", async () => {
     const { child, session } = await makeCaregiverWithChild("mismatch");
-    await storage.upsertPlaytimeSettings(child.id, {
-      ...DEFAULT_PLAYTIME_SETTINGS,
-      allowedDomainIds: ["motor"],
-      requiredSubdomainIds: [],
-    } as unknown as typeof DEFAULT_PLAYTIME_SETTINGS);
+    await setRequired(child.id, ["dl_chores", "comm_request"]);
     await withApp(session, async (request) => {
       await startActive(request, child.id);
-      const res = await request("POST", "/api/learn-and-play/trials", {
-        ...trial(child.id, "comm_request"),
-        domainId: "motor",
+      // Routine-style payload: communication routine labelled with a daily-living subdomain.
+      await postTrial(request, { ...trial(child.id, "comm_request"), subdomainId: "dl_chores" } as ReturnType<typeof trial>);
+      // And the reverse: a motor-labelled trial claiming a communication subdomain.
+      await postTrial(request, { ...trial(child.id, "comm_request"), domainId: "motor" } as ReturnType<typeof trial>);
+      expect(await pending(request, child.id)).toEqual(["comm_request", "dl_chores"]);
+    });
+  });
+
+  it("a requirement made impossible mid-session no longer blocks 'I'm done'", async () => {
+    const { child, session } = await makeCaregiverWithChild("mid-session");
+    await setRequired(child.id, ["comm_request"]);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      expect(await pending(request, child.id)).toEqual(["comm_request"]);
+      // Valid PATCH: removes the requirement and disallows its domain in one go.
+      const patch = await request("PATCH", "/api/playtime/settings", {
+        childId: child.id,
+        allowedDomainIds: ["motor"],
+        requiredSubdomainIds: [],
       });
-      expect(res.status).toBe(400);
+      expect(patch.status).toBe(200);
+      expect(await pending(request, child.id)).toEqual([]);
+      const end = await request("POST", "/api/playtime/session/end", { childId: child.id, reason: "completion" });
+      expect(end.status).toBe(200);
+      expect(end.json.requiredIncomplete).toBe(false);
     });
   });
 

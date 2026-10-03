@@ -15,6 +15,7 @@ import {
   DOMAIN_IDS,
   DOMAINS,
   SUBDOMAINS,
+  domainForSubdomain,
   subdomainsForDomain,
   type DomainId,
   type SubdomainId,
@@ -66,6 +67,14 @@ function expandAllowed<T extends string>(list: readonly string[] | null, all: re
   return list === null ? [...all] : (list.filter((id) => (all as readonly string[]).includes(id)) as T[]);
 }
 
+/** Shows the server's own message for a rejected save (errors arrive as { error: { message } }). */
+function saveErrorMessage(error: unknown): string {
+  const body = (error as { body?: { error?: { message?: unknown } } } | null)?.body;
+  const serverMessage = body?.error?.message;
+  if (typeof serverMessage === "string" && serverMessage) return serverMessage;
+  return "Couldn't save Playtime settings. Please try again.";
+}
+
 /** Every option ticked is saved as null, so worlds/activities added later are allowed too. */
 function collapseAllowed<T extends string>(list: T[], all: readonly T[]): T[] | null {
   return all.every((id) => list.includes(id)) ? null : list;
@@ -73,7 +82,7 @@ function collapseAllowed<T extends string>(list: T[], all: readonly T[]): T[] | 
 
 export function PlaytimeSettingsCard({ childId, childName }: { childId: number | null; childName: string }) {
   const { data: settings } = usePlaytimeSettings(childId);
-  const { mutate: updateSettings, isPending } = useUpdatePlaytimeSettings(childId);
+  const { mutate: updateSettings, isPending, error: saveError } = useUpdatePlaytimeSettings(childId);
   const [form, setForm] = useState<EditableState | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
 
@@ -88,7 +97,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
       reducedMotion: settings.reducedMotion,
       soundEnabled: settings.soundEnabled,
       allowedCommunicationModalities: settings.allowedCommunicationModalities as CommunicationModality[],
-      requiredSubdomainIds: settings.requiredSubdomainIds as SubdomainId[],
+      // A required activity can only be done in an allowed activity type; drop any that aren't
+      // (e.g. an older row), so a save never sends a combination the server rejects.
+      requiredSubdomainIds: (settings.requiredSubdomainIds as SubdomainId[]).filter((id) =>
+        expandAllowed<DomainId>(settings.allowedDomainIds, DOMAIN_IDS).includes(domainForSubdomain(id)),
+      ),
     });
   }, [settings]);
 
@@ -157,9 +170,17 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                 <input
                   type="checkbox"
                   checked={form.allowedDomainIds.includes(domainId)}
-                  onChange={() =>
-                    setForm({ ...form, allowedDomainIds: toggleInArray(form.allowedDomainIds, domainId) })
-                  }
+                  onChange={() => {
+                    const turningOff = form.allowedDomainIds.includes(domainId);
+                    setForm({
+                      ...form,
+                      allowedDomainIds: toggleInArray(form.allowedDomainIds, domainId),
+                      // Turning a category off also drops its required activities.
+                      requiredSubdomainIds: turningOff
+                        ? form.requiredSubdomainIds.filter((id) => domainForSubdomain(id) !== domainId)
+                        : form.requiredSubdomainIds,
+                    });
+                  }}
                   className="w-5 h-5 rounded"
                 />
                 <span className="text-sm">{DOMAINS[domainId].label}</span>
@@ -256,7 +277,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
         <div>
           <p className="text-sm font-medium mb-2">Required activities</p>
           <div className="space-y-3">
-            {DOMAIN_IDS.map((domainId) => (
+            {DOMAIN_IDS.filter((domainId) => form.allowedDomainIds.includes(domainId)).map((domainId) => (
               <div key={domainId}>
                 <p className="text-xs font-medium text-muted-foreground mb-1">{DOMAINS[domainId].label}</p>
                 <div className="grid grid-cols-2 gap-2 pl-2">
@@ -290,6 +311,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
         >
           {isPending ? "Saving…" : "Save Playtime settings"}
         </button>
+        {saveError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {saveErrorMessage(saveError)}
+          </p>
+        ) : null}
       </div>
       <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>
         <AlertDialogContent>

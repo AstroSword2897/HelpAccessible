@@ -310,11 +310,6 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid trial" });
     }
     const trial = parsed.data as TrialResult;
-    // The activity-type check below is on domainId, and required activities are tracked by
-    // subdomainId, so they must agree or a disallowed activity could be credited.
-    if (domainForSubdomain(trial.subdomainId) !== trial.domainId) {
-      return res.status(400).json({ message: "subdomainId does not belong to domainId" });
-    }
     try {
       const childProfile = await storage.getChildProfile(trial.childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
@@ -338,10 +333,13 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       // is what actually guarantees idempotency, since trialById is in-memory/not durable and
       // an offline-queue replay after a restart must not double-count.
       await recordWorldActivityCompletion(trial.childId, trial.trialId, coerceLapThemeId(trial.themeId));
-      // Required activities (AU-PLAY-02): any accepted Playtime game trial completes its subdomain
-      // for the live session, right or wrong. In-person and caregiver-reported trials don't count.
-      // Atomic and idempotent, so replays and concurrent trials are safe.
-      if (trial.context === "game") {
+      // Required activities (AU-PLAY-02): an accepted Playtime game trial completes its subdomain
+      // for the live session, right or wrong. In-person and caregiver-reported trials don't count,
+      // and neither does a trial whose subdomain isn't in its domain: the activity-type check above
+      // is on domainId, so a mismatched subdomain must not be credited. (Mismatched trials are still
+      // accepted: routine pages send subdomainId "dl_chores" for every routine, and the offline
+      // queue would retry a rejected trial forever.) Atomic and idempotent.
+      if (trial.context === "game" && domainForSubdomain(trial.subdomainId) === trial.domainId) {
         await storage.markPlaytimeRequiredActivityComplete(trial.childId, trial.subdomainId);
       }
 
