@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
-import { http, HttpResponse } from "msw";
+import { delay, http, HttpResponse } from "msw";
 import { server } from "../../../test/setup";
 import {
   ProtectedRoute,
@@ -119,6 +119,43 @@ describe("ProtectedRoute child-mode gate", () => {
       expect(screen.getByTestId("protected-content")).toBeInTheDocument();
     });
     expect(screen.queryByText("A child is using this tablet")).not.toBeInTheDocument();
+  });
+
+  it("never renders caregiver content while child-mode status is still loading", async () => {
+    server.use(http.get("/api/child-mode/status", async () => {
+      await delay("infinite");
+      return HttpResponse.json({ active: false, childId: null });
+    }));
+    renderProtected("/dashboard/analytics");
+
+    await waitFor(() => {
+      expect(screen.getByRole("status", { name: "Checking tablet mode" })).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("protected-content")).not.toBeInTheDocument();
+  });
+
+  it("fails closed for caregiver content when child-mode status cannot be loaded", async () => {
+    server.use(
+      http.get("/api/child-mode/status", () => HttpResponse.json({ message: "boom" }, { status: 500 })),
+    );
+    renderProtected("/dashboard/analytics");
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: "Try again" })).toBeInTheDocument();
+    });
+    expect(screen.queryByTestId("protected-content")).not.toBeInTheDocument();
+  });
+
+  it("does not delay Talk (/child) while child-mode status is still loading", async () => {
+    server.use(http.get("/api/child-mode/status", async () => {
+      await delay("infinite");
+      return HttpResponse.json({ active: true, childId: 1 });
+    }));
+    renderProtected("/child?mode=talk");
+
+    await waitFor(() => {
+      expect(screen.getByTestId("protected-content")).toBeInTheDocument();
+    });
   });
 
   it("does not lock /play (Playtime gameplay) while child mode is active", async () => {

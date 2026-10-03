@@ -26,6 +26,7 @@ import { storage } from "../storage";
 import { classifyLapStarQueryError } from "../storage/db/lapStarErrors";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
+import { assertNotChildMode } from "../security/childModeGate";
 import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
 import { coerceLapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { recordWorldActivityCompletion } from "../playtime/worldActivityLedger";
@@ -465,6 +466,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
 
   app.put("/api/learn-and-play/theme-preference", async (req, res) => {
     if (!requireAuth(req, res)) return;
+    if (!assertNotChildMode(req, res)) return;
     if (!isLapCaregiverOverrideEnabled()) {
       return res.status(404).json({
         error: { code: "FEATURE_DISABLED", message: "Caregiver theme override is not enabled" },
@@ -482,7 +484,11 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     try {
       const childProfile = await storage.getChildProfile(parsed.data.childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
-      if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
+      if (
+        !(await assertChildAccess(req, res, storage, childProfile.userId, parsed.data.childId, "write"))
+      ) {
+        return;
+      }
 
       const result = await storage.putLapThemePreference({
         childId: parsed.data.childId,

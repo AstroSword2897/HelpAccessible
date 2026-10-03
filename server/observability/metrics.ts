@@ -42,6 +42,7 @@ let aacDualWriteAttempts: Counter | null = null;
 let aacInferenceFallback: Counter | null = null;
 let aacTierIntegrityViolations: Counter | null = null;
 let aacProxyRequests: Counter | null = null;
+let childModeBlockedRequests: Counter | null = null;
 let authVerifyViaServiceTotal: Counter | null = null;
 let authVerifyViaServiceDuration: Histogram | null = null;
 let instructionalDecisionCommitted: Counter | null = null;
@@ -174,6 +175,10 @@ function ensureInstruments(): void {
   aacProxyRequests = m.createCounter("aac.proxy_requests_total", {
     description:
       "/api/aac/* proxy outcomes (label result: forwarded|unauthenticated|forbidden|child_mode_mismatch|bad_request|method_not_allowed|upstream_error).",
+  });
+  childModeBlockedRequests = m.createCounter("child_mode.blocked_requests_total", {
+    description:
+      "Requests refused with 403 CHILD_MODE_LOCKED (labels: source gate|handler, method). A spike means a tablet is probing caregiver routes.",
   });
   authVerifyViaServiceTotal = m.createCounter("auth.verify_via_service_total", {
     description:
@@ -433,6 +438,17 @@ export type AacProxyResult =
 export function recordAacProxyRequest(result: AacProxyResult): void {
   ensureInstruments();
   aacProxyRequests!.add(1, { result });
+}
+
+const CHILD_MODE_METHOD_LABELS = new Set(["GET", "POST", "PUT", "PATCH", "DELETE"]);
+
+/** source: "gate" = childModeGate allowlist; "handler" = a caregiver-write handler's own check. */
+export function recordChildModeBlocked(source: "gate" | "handler", method: string): void {
+  ensureInstruments();
+  childModeBlockedRequests!.add(1, {
+    source,
+    method: CHILD_MODE_METHOD_LABELS.has(method) ? method : "OTHER",
+  });
 }
 
 export type AuthVerifyViaServiceResult =

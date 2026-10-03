@@ -7,6 +7,7 @@ import {
 } from "@shared/learn-and-play/playtimeSettings";
 import { storage } from "../storage";
 import { assertChildAccess } from "../security/childAccess";
+import { assertNotChildMode } from "../security/childModeGate";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 
 function serialize(childId: number, playtimeEnabled: boolean, settings: PlaytimeSettings) {
@@ -25,6 +26,42 @@ function serialize(childId: number, playtimeEnabled: boolean, settings: Playtime
 }
 
 export function registerPlaytimeSettingsRoutes(app: Express): void {
+  // Tablet-facing projection. In child mode the child is always the one pinned to the session;
+  // a client-supplied childId is ignored so the tablet can't read a sibling's settings.
+  app.get(api.playtimeSettings.childView.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.playtimeSettings.childView.query.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+    }
+    let childId: number;
+    if (req.childMode?.active) {
+      if (req.childMode.childId == null) return res.status(404).json({ message: "Profile not found" });
+      childId = req.childMode.childId;
+    } else {
+      try {
+        childId = await resolveRequestedChildId(req, parsed.data.childId ?? null);
+      } catch {
+        return res.status(404).json({ message: "Profile not found" });
+      }
+    }
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
+
+    const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(childId));
+    res.json(
+      api.playtimeSettings.childView.responses[200].parse({
+        childId,
+        allowedDomainIds: settings.allowedDomainIds,
+        sensoryIntensity: settings.sensoryIntensity,
+        reducedMotion: settings.reducedMotion,
+        soundEnabled: settings.soundEnabled,
+        requiredSubdomainIds: settings.requiredSubdomainIds,
+      }),
+    );
+  });
+
   app.get(api.playtimeSettings.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.playtimeSettings.get.query.safeParse(req.query);
@@ -48,6 +85,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
 
   app.patch(api.playtimeSettings.update.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
+    if (!assertNotChildMode(req, res)) return;
     let parsed: z.infer<typeof api.playtimeSettings.update.input>;
     try {
       parsed = api.playtimeSettings.update.input.parse(req.body);
