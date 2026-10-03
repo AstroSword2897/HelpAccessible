@@ -1,9 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+  assertNotChildMode,
   matchesAllowedRoute,
   childModeGate,
   type ChildModeAllowedRoute,
 } from "./childModeGate";
+import { recordChildModeBlocked } from "../observability/metrics";
+
+vi.mock("../observability/metrics", () => ({ recordChildModeBlocked: vi.fn() }));
 
 const testAllowlist: ChildModeAllowedRoute[] = [
   { method: "GET", path: "/api/child-profile" },
@@ -86,6 +90,28 @@ describe("childModeGate", () => {
     expect(next).not.toHaveBeenCalled();
     expect(status).toHaveBeenCalledWith(403);
     expect(json).toHaveBeenCalledWith({ error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) } });
+  });
+
+  it("counts every gate 403 (source=gate) and never counts an allowed request", () => {
+    vi.mocked(recordChildModeBlocked).mockClear();
+    const blocked = mockReqRes({ active: true, childId: 1 }, "PUT", "/api/learn-and-play/theme-preference");
+    childModeGate(blocked.req, blocked.res, blocked.next);
+    const allowed = mockReqRes({ active: true, childId: 1 }, "GET", "/api/child-profile");
+    childModeGate(allowed.req, allowed.res, allowed.next);
+    expect(recordChildModeBlocked).toHaveBeenCalledTimes(1);
+    expect(recordChildModeBlocked).toHaveBeenCalledWith("gate", "PUT");
+  });
+
+  it("assertNotChildMode refuses a child-mode session (source=handler) and passes otherwise", () => {
+    vi.mocked(recordChildModeBlocked).mockClear();
+    const locked = mockReqRes({ active: true, childId: 1 }, "PATCH", "/api/playtime/settings");
+    expect(assertNotChildMode(locked.req, locked.res)).toBe(false);
+    expect(locked.status).toHaveBeenCalledWith(403);
+    expect(recordChildModeBlocked).toHaveBeenCalledWith("handler", "PATCH");
+
+    const free = mockReqRes({ active: false, childId: null }, "PATCH", "/api/playtime/settings");
+    expect(assertNotChildMode(free.req, free.res)).toBe(true);
+    expect(free.status).not.toHaveBeenCalled();
   });
 
   it("allows an allowlisted route when Express mounted the gate at /api (req.path is stripped)", () => {

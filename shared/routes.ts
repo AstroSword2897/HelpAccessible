@@ -273,6 +273,22 @@ export const playtimeSettingsResponseSchema = z.object({
   allowedCommunicationModalities: z.array(z.string()),
   requiredSubdomainIds: z.array(z.string()),
 });
+/**
+ * What the child's tablet may learn about caregiver Playtime settings (AU-PLAY-02). Strict, so a
+ * caregiver-only field (session length, modalities, the playtime on/off switch) can never be added
+ * to the child-view response without changing this schema and its test.
+ */
+export const playtimeChildViewResponseSchema = z
+  .object({
+    childId: z.number().int().positive(),
+    allowedWorldIds: z.array(z.string()),
+    allowedDomainIds: z.array(z.string()),
+    sensoryIntensity: z.enum(['calm', 'standard', 'high']),
+    reducedMotion: z.boolean(),
+    soundEnabled: z.boolean(),
+    requiredSubdomainIds: z.array(z.string()),
+  })
+  .strict();
 export const playtimeSettingsUpdateInputSchema = insertPlaytimeSettingsSchema
   .omit({ childId: true })
   .partial()
@@ -416,6 +432,15 @@ export const api = {
         200: playtimeSettingsResponseSchema,
         400: errorSchemas.validation,
         403: childModeLockedErrorSchema,
+      },
+    },
+    childView: {
+      method: 'GET' as const,
+      path: '/api/playtime/settings/child-view' as const,
+      query: z.object({ childId: z.coerce.number().int().positive().optional() }),
+      responses: {
+        200: playtimeChildViewResponseSchema,
+        404: errorSchemas.notFound,
       },
     },
   },
