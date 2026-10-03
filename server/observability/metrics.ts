@@ -41,6 +41,7 @@ let authDualWriteAttempts: Counter | null = null;
 let aacDualWriteAttempts: Counter | null = null;
 let aacInferenceFallback: Counter | null = null;
 let aacTierIntegrityViolations: Counter | null = null;
+let aacProxyRequests: Counter | null = null;
 let authVerifyViaServiceTotal: Counter | null = null;
 let authVerifyViaServiceDuration: Histogram | null = null;
 let instructionalDecisionCommitted: Counter | null = null;
@@ -169,6 +170,10 @@ function ensureInstruments(): void {
   });
   aacTierIntegrityViolations = m.createCounter("aac.tier_integrity_violation_total", {
     description: "Inference rankings that would move tiles across frequency tiers.",
+  });
+  aacProxyRequests = m.createCounter("aac.proxy_requests_total", {
+    description:
+      "/api/aac/* proxy outcomes (label result: forwarded|unauthenticated|forbidden|child_mode_mismatch|bad_request|method_not_allowed|upstream_error).",
   });
   authVerifyViaServiceTotal = m.createCounter("auth.verify_via_service_total", {
     description:
@@ -414,6 +419,20 @@ export function recordAacInferenceFallback(reason: string): void {
 export function recordAacTierIntegrityViolation(): void {
   ensureInstruments();
   aacTierIntegrityViolations!.add(1);
+}
+
+export type AacProxyResult =
+  | "forwarded"
+  | "unauthenticated"
+  | "forbidden"
+  | "child_mode_mismatch"
+  | "bad_request"
+  | "method_not_allowed"
+  | "upstream_error";
+
+export function recordAacProxyRequest(result: AacProxyResult): void {
+  ensureInstruments();
+  aacProxyRequests!.add(1, { result });
 }
 
 export type AuthVerifyViaServiceResult =

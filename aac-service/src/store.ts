@@ -27,7 +27,8 @@ export function createMemoryStore(): TabletEventStore {
       let deduped = 0;
       const out: StoredTabletEvent[] = [];
       for (const e of events) {
-        const existing = rows.find((r) => r.clientEventId === e.clientEventId);
+        // Dedupe per child: one child's clientEventId must never collide with (or mask) another's.
+        const existing = rows.find((r) => r.childId === childId && r.clientEventId === e.clientEventId);
         if (existing) {
           deduped += 1;
           out.push(existing);

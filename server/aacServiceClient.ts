@@ -16,6 +16,26 @@ export function isAacViaService(): boolean {
   return raw === "1" || raw === "true" || raw === "yes" || raw === "on";
 }
 
+/** Shared secret the /api/aac proxy presents to aac-service (X-Auxel-Service-Token). */
+export function getAacServiceToken(): string | undefined {
+  return process.env.AAC_SERVICE_TOKEN?.trim() || undefined;
+}
+
+/** Fail-closed at boot when AAC_VIA_SERVICE is on without a URL or service token. */
+export function assertAacViaServicePolicy(): void {
+  if (!isAacViaService()) return;
+  if (!getAacServiceUrl()) {
+    throw new Error(
+      "AAC_VIA_SERVICE is enabled but AAC_SERVICE_URL is unset. Set the aac-service base URL or disable the flag.",
+    );
+  }
+  if (!getAacServiceToken()) {
+    throw new Error(
+      "AAC_VIA_SERVICE is enabled but AAC_SERVICE_TOKEN is unset. aac-service rejects unauthenticated callers; set the shared service token or disable the flag.",
+    );
+  }
+}
+
 export async function fetchAacBoards(input: {
   childId: number;
   prevTileId?: string;

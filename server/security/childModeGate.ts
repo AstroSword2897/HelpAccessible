@@ -47,7 +47,9 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/play-comm/events/functional-support" },
   { method: "GET", path: "/api/play-comm/events/functional-support" },
   { method: "GET", path: "/api/play-comm/support-plans/:childId" },
-  { method: "*", path: "/api/aac/*" },
+  { method: "GET", path: "/api/aac/v1/boards" },
+  { method: "GET", path: "/api/aac/v1/tablet-events" },
+  { method: "POST", path: "/api/aac/v1/tablet-events" },
 
   // Child profile — GET always; PUT is additionally field-restricted inside the handler.
   { method: "GET", path: "/api/child-profile" },

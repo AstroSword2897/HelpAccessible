@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "@shared/routes";
 import { apiFetch, ApiError } from "@/lib/apiFetch";
+import { aacTabletEventsIngestPath } from "@/lib/aac/viaService";
 import type { TabletEventType } from "@shared/schema";
 
 type PendingTabletEvent = {
@@ -33,6 +34,8 @@ function uuid(): string {
 export function useTabletEvents(childId: number | null) {
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncPending, setSyncPending] = useState(false);
+  /** True when uploads have stopped (403 or repeated failures) — events stay queued locally. */
+  const [syncPaused, setSyncPaused] = useState(false);
   const flushingRef = useRef(false);
   const flushFailuresRef = useRef(0);
 
@@ -100,10 +103,7 @@ export function useTabletEvents(childId: number | null) {
         })),
       });
 
-      const ingestPath = import.meta.env.VITE_AAC_VIA_SERVICE === "true" || import.meta.env.VITE_AAC_VIA_SERVICE === "1"
-        ? "/api/aac/v1/tablet-events"
-        : api.tabletEvents.ingest.path;
-      await apiFetch(ingestPath, {
+      await apiFetch(aacTabletEventsIngestPath(), {
         method: api.tabletEvents.ingest.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -111,10 +111,15 @@ export function useTabletEvents(childId: number | null) {
       });
 
       flushFailuresRef.current = 0;
+      setSyncPaused(false);
       const remaining = q.slice(batch.length);
       writeQueue(remaining);
     } catch (err) {
-      flushFailuresRef.current += 1;
+      // 403 is not transient (wrong child / child-mode lock): stop retrying instead of
+      // burning the retry budget, and report the pause rather than failing silently.
+      const forbidden = err instanceof ApiError && err.status === 403;
+      flushFailuresRef.current = forbidden ? MAX_FLUSH_FAILURES : flushFailuresRef.current + 1;
+      if (flushFailuresRef.current >= MAX_FLUSH_FAILURES) setSyncPaused(true);
       const message = err instanceof ApiError ? err.message : "Tablet sync failed";
       if (import.meta.env.DEV) {
         console.warn("[tablet-events] flush failed:", message);
@@ -155,5 +160,6 @@ export function useTabletEvents(childId: number | null) {
     flushOnce,
     queuedCount,
     syncPending,
+    syncPaused,
   };
 }

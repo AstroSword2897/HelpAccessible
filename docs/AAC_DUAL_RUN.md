@@ -2,6 +2,7 @@
 
 ## Exit criteria (before write cutover)
 
+- `AAC_SERVICE_TOKEN` set to the same value on the monolith and aac-service. The monolith refuses to boot with `AAC_VIA_SERVICE` on without it; aac-service refuses to boot in production without it and rejects `/v1/*` calls lacking `X-Auxel-Service-Token`. The `/api/aac` proxy authenticates the session, authorizes the child (therapists read-only, audited), pins child-mode devices to their locked child, and only forwards `GET /v1/boards`, `GET|POST /v1/tablet-events` (boundary test: `server/routes/aacProxy.boundary.test.ts`).
 - Dual-write ≥ 7 days (`AAC_SCHEMA_DUAL_WRITE=true`)
 - Zero divergence ≥ 48h (`npm run check:aac-dual-write-consistency`)
 - Production eval bars still met (`eval_tile_baseline.py` on a fresh holdout)

@@ -19,6 +19,7 @@ import { clientErrorMessage } from "./security/clientErrorMessage";
 import { readinessHandler } from "./readiness";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
+import { assertAacViaServicePolicy } from "./aacServiceClient";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
@@ -206,6 +207,7 @@ app.get("/ready", readinessHandler);
     assertObjectStorePolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
+    assertAacViaServicePolicy();
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

@@ -12,6 +12,9 @@ servers:
   - url: https://localhost/aac
     description: Edge-terminated HTTPS (dev via Caddy)
 
+security:
+  - serviceToken: []
+
 tags:
   - name: Boards
     description: AAC board catalog and ranking
@@ -37,6 +40,8 @@ paths:
       responses:
         "200":
           description: Dual-order board list
+        "401":
+          description: Missing or invalid X-Auxel-Service-Token
   /v1/tablet-events:
     post:
       tags: [TabletEvents]
@@ -51,6 +56,8 @@ paths:
       responses:
         "200":
           description: Accepted or replay
+        "401":
+          description: Missing or invalid X-Auxel-Service-Token
     get:
       tags: [TabletEvents]
       operationId: listTabletEvents
@@ -64,10 +71,13 @@ paths:
       responses:
         "200":
           description: Event list
+        "401":
+          description: Missing or invalid X-Auxel-Service-Token
   /health:
     get:
       tags: [Health]
       operationId: health
+      security: []
       summary: Liveness probe
       description: Returns 200 when the process is running.
       responses:
@@ -77,8 +87,19 @@ paths:
     get:
       tags: [Health]
       operationId: ready
+      security: []
       summary: Readiness probe
       description: Returns 200 when the database connection pool is ready.
       responses:
         "200":
           description: Readiness
+
+components:
+  securitySchemes:
+    serviceToken:
+      type: apiKey
+      in: header
+      name: X-Auxel-Service-Token
+      description: >-
+        Shared secret (AAC_SERVICE_TOKEN) held only by the monolith /api/aac proxy, which
+        authenticates the user and authorizes the child before forwarding.
