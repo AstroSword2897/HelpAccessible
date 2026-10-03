@@ -11,6 +11,9 @@ on:
     branches: [main, master]
     paths:
       - "aac-service/**"
+      - "shared/aac-service/**"
+      - "shared/communicationBoards/**"
+      - ".github/workflows/aac-service-ci.yml"
 
 jobs:
   service:
