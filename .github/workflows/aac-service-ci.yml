@@ -6,6 +6,7 @@ on:
       - "aac-service/**"
       - "shared/aac-service/**"
       - "shared/communicationBoards/**"
+      - ".github/workflows/aac-service-ci.yml"
   push:
     branches: [main, master]
     paths:
@@ -16,3 +17,38 @@ jobs:
     uses: ./.github/workflows/service-ci-template.yml
     with:
       working-directory: aac-service
+
+  # The container must start from the image alone: no network fetch at startup, imports from
+  # ../shared resolving, and reachable through a published port.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f aac-service/Dockerfile -t auxel-aac:ci .
+      - name: Starts with networking disabled (nothing fetched at runtime)
+        run: |
+          set -euo pipefail
+          docker run -d --name aac-offline --network none auxel-aac:ci
+          for i in $(seq 1 30); do
+            if docker exec aac-offline wget -qO- http://127.0.0.1:4002/health >/dev/null 2>&1; then
+              echo "healthy offline after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          docker logs aac-offline; exit 1
+      - name: Reachable through a published port
+        run: |
+          set -euo pipefail
+          docker run -d --name aac-published -p 127.0.0.1:4002:4002 auxel-aac:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4002/health >/dev/null; then
+              echo "healthy via published port after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          docker logs aac-published; exit 1
+      - name: Remove containers
+        if: always()
+        run: docker rm -f aac-offline aac-published >/dev/null 2>&1 || true
