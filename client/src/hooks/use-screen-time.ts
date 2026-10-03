@@ -67,8 +67,12 @@ export function useGrantExtraScreenTime() {
         queryClient.setQueryData(screenTimeQueryKey(input.childId), body);
         return { ok: true, status: body as ScreenTimeStatusResponse };
       }
-      if (res.status === 401) {
+      // Wrong PIN is 401 {ok:false, remainingAttempts}; a bare 401 means the session ended.
+      if (res.status === 401 && body.ok === false) {
         return { ok: false, kind: "invalid", remainingAttempts: body.remainingAttempts ?? 0 };
+      }
+      if (res.status === 401) {
+        return { ok: false, kind: "error", message: "Your session has ended. Sign in again to continue." };
       }
       if (res.status === 423) {
         return { ok: false, kind: "locked", lockedUntil: body.lockedUntil };
