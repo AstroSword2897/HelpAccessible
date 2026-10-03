@@ -526,17 +526,17 @@ describe("Scenario: session token hashing is deterministic and collision-resista
 // ─────────────────────────────────────────────────────────────────────────────
 describe("Scenario: full auth flow using MemoryStorage", () => {
   // Lazy imports so the storage module's token import resolves
-  let MemoryStorage: typeof import("../HelpAccessible/server/storage").MemoryStorage;
+  let MemoryStorage: typeof import("../server/storage").MemoryStorage;
   let hashToken: (t: string) => string;
   let hashPassword: (p: string) => Promise<string>;
   let verifyPassword: (p: string, stored: string) => Promise<boolean>;
 
   beforeEach(async () => {
-    const storageModule = await import("./../../HelpAccessible/server/storage");
+    const storageModule = await import("../server/storage");
     MemoryStorage = storageModule.MemoryStorage;
-    const tokenModule = await import("./../../HelpAccessible/server/security/token");
+    const tokenModule = await import("../server/security/token");
     hashToken = tokenModule.hashToken;
-    const authModule = await import("./../../HelpAccessible/server/auth");
+    const authModule = await import("../server/auth");
     hashPassword = authModule.hashPassword;
     verifyPassword = authModule.verifyPassword;
   });
@@ -648,7 +648,7 @@ describe("Scenario: full auth flow using MemoryStorage", () => {
 // ─────────────────────────────────────────────────────────────────────────────
 describe("Scenario: session logs are paginated", () => {
   it("returns at most `limit` logs per page", async () => {
-    const { MemoryStorage } = await import("./../../HelpAccessible/server/storage");
+    const { MemoryStorage } = await import("../server/storage");
     const store = new MemoryStorage();
     const user = await store.createUser({ email: "pag@test.com", passwordHash: "h" });
     const child = await store.createChildProfile({ userId: user.id, name: "Pag", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
@@ -664,7 +664,7 @@ describe("Scenario: session logs are paginated", () => {
   });
 
   it("pages are non-overlapping", async () => {
-    const { MemoryStorage } = await import("./../../HelpAccessible/server/storage");
+    const { MemoryStorage } = await import("../server/storage");
     const store = new MemoryStorage();
     const user = await store.createUser({ email: "nooverlap@test.com", passwordHash: "h" });
     const child = await store.createChildProfile({ userId: user.id, name: "NoOverlap", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
@@ -692,7 +692,7 @@ describe("Scenario: prompt cache reduces storage round-trips", () => {
   });
 
   it("only calls the loader once for repeated reads within TTL", async () => {
-    const { getCachedPrompts, invalidatePromptCache } = await import("./../../HelpAccessible/server/cache/promptCache");
+    const { getCachedPrompts, invalidatePromptCache } = await import("../server/cache/promptCache");
     invalidatePromptCache();
     const loader = vi.fn().mockResolvedValue([{ id: 1, skillCategory: "social", promptText: "Hi", options: [], expectedResponse: "Hi", complexityLevel: 1, isActive: true }]);
     await getCachedPrompts(loader);
@@ -702,7 +702,7 @@ describe("Scenario: prompt cache reduces storage round-trips", () => {
   });
 
   it("reloads after the cache is manually invalidated", async () => {
-    const { getCachedPrompts, invalidatePromptCache } = await import("./../../HelpAccessible/server/cache/promptCache");
+    const { getCachedPrompts, invalidatePromptCache } = await import("../server/cache/promptCache");
     invalidatePromptCache();
     const loader = vi.fn().mockResolvedValue([]);
     await getCachedPrompts(loader);
