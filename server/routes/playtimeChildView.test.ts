@@ -12,7 +12,6 @@ import { withRealSessionApp, type JsonResponse } from "./childModeTestHarness";
 
 const CHILD_VIEW_KEYS = [
   "allowedDomainIds",
-  "allowedWorldIds",
   "childId",
   "reducedMotion",
   "requiredSubdomainIds",
@@ -67,6 +66,9 @@ describe("GET /api/playtime/settings/child-view (AU-PLAY-02 1a)", () => {
       expect(res.json).not.toHaveProperty("sessionDurationMinutes");
       expect(res.json).not.toHaveProperty("playtimeEnabled");
       expect(res.json).not.toHaveProperty("allowedCommunicationModalities");
+      // Data minimisation (PO decision 2026-10-03): the tablet learns which worlds are playable
+      // from world-state locationStates, never the caregiver's raw allowed list.
+      expect(res.json).not.toHaveProperty("allowedWorldIds");
     });
   });
 

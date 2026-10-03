@@ -53,7 +53,6 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     res.json(
       api.playtimeSettings.childView.responses[200].parse({
         childId,
-        allowedWorldIds: settings.allowedWorldIds,
         allowedDomainIds: settings.allowedDomainIds,
         sensoryIntensity: settings.sensoryIntensity,
         reducedMotion: settings.reducedMotion,

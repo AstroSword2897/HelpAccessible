@@ -7,8 +7,8 @@
 |---|---|
 | Endpoint | `GET /api/playtime/settings/child-view` (read-only, allowlisted in child mode) |
 | Who can call it | A signed-in caregiver for their own child, a linked therapist (read), or a child-mode session, which always gets the child pinned to the session (a `childId` from the client is ignored) |
-| Fields returned | `childId`, `allowedWorldIds`, `allowedDomainIds`, `sensoryIntensity`, `reducedMotion`, `soundEnabled`, `requiredSubdomainIds` |
-| Fields withheld | `playtimeEnabled`, `sessionDurationMinutes`, `allowedCommunicationModalities`, `updatedAt`, and every caregiver, PIN or parental-control field |
+| Fields returned | `childId`, `allowedDomainIds`, `sensoryIntensity`, `reducedMotion`, `soundEnabled`, `requiredSubdomainIds` |
+| Fields withheld | `allowedWorldIds` (see §3), `playtimeEnabled`, `sessionDurationMinutes`, `allowedCommunicationModalities`, `updatedAt`, and every caregiver, PIN or parental-control field |
 | Enforcement | `playtimeChildViewResponseSchema` is `.strict()` and the handler parses its output through it. `server/routes/playtimeChildView.test.ts` asserts the exact key set |
 | PII | None. The values are activity and world identifiers and presentation preferences. The child's name, DOB, avatar and caregiver identity are not included |
 | Retention | No new storage. The data is read from the existing `playtime_settings` row |
@@ -19,14 +19,8 @@
 - `PATCH /api/playtime/settings` refuses child mode in the handler as well as at the gate.
 - Caregiver pages no longer render on a tablet whose child-mode status is loading or failed (`ProtectedRoute`).
 
-## 3. Open decision for the signer
-**Should `allowedWorldIds` be in the child view?** The plan lists it. The world-state route merged in #159 deliberately does **not** send the caregiver's full `allowedWorldIds` to the tablet. It exposes a per-location `playable` / `locked-with-progress` / `unavailable` state instead.
-- **Keep it:** the tablet can hide disallowed worlds without a second request.
-- **Drop it:** the world-state `locationStates` already covers the need, and the child view gets smaller.
-
-Either is a one-line change. Tick one:
-- [ ] Keep `allowedWorldIds` in the child view
-- [ ] Remove it; the tablet uses world-state `locationStates`
+## 3. Decision: `allowedWorldIds` is not in the child view
+**Decided by the Product Owner on 2026-10-03: remove it (data minimisation).** The plan originally listed it, but the world-state route (#159) already gives the tablet a per-location `playable` / `locked-with-progress` / `unavailable` state, so the caregiver's raw list never reaches the tablet. `server/routes/playtimeChildView.test.ts` asserts the field is absent.
 
 ## 4. Commitments for later slices (Epic 3 and beyond)
 - Practice-log and setting-context fields follow the same rules: minimal fields, a strict schema, server-stamped values, and no client-supplied child ids in child mode.
@@ -42,3 +36,4 @@ Either is a one-line change. Tick one:
 | Date | Slice | Change |
 |---|---|---|
 | 2026-10-03 | 1a | Initial checklist: child-view endpoint, theme-preference lock, ProtectedRoute fail-closed |
+| 2026-10-03 | 1a | `allowedWorldIds` removed from the child view (Product Owner decision) |

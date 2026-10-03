@@ -276,12 +276,12 @@ export const playtimeSettingsResponseSchema = z.object({
 /**
  * What the child's tablet may learn about caregiver Playtime settings (AU-PLAY-02). Strict, so a
  * caregiver-only field (session length, modalities, the playtime on/off switch) can never be added
- * to the child-view response without changing this schema and its test.
+ * to the child-view response without changing this schema and its test. allowedWorldIds is
+ * deliberately absent: the tablet gets per-location playability from world-state locationStates.
  */
 export const playtimeChildViewResponseSchema = z
   .object({
     childId: z.number().int().positive(),
-    allowedWorldIds: z.array(z.string()),
     allowedDomainIds: z.array(z.string()),
     sensoryIntensity: z.enum(['calm', 'standard', 'high']),
     reducedMotion: z.boolean(),
