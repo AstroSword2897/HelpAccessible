@@ -83,3 +83,17 @@ describe("memory parentalControls", () => {
     expect(granted.extraMinutesGranted).toBe(15);
   });
 });
+
+describe("grantExtraScreenTimeMinutes override window", () => {
+  it("starts a 15-minute override and extends a running one", async () => {
+    const { MemoryStorage } = await import("../MemoryStorage");
+    const mem = new MemoryStorage();
+    const before = Date.now();
+    const first = await mem.grantExtraScreenTimeMinutes(1, "2026-09-27", 15);
+    const firstUntil = first.overrideUntil!.getTime();
+    expect(firstUntil).toBeGreaterThanOrEqual(before + 15 * 60_000);
+    const second = await mem.grantExtraScreenTimeMinutes(1, "2026-09-27", 15);
+    expect(second.overrideUntil!.getTime()).toBe(firstUntil + 15 * 60_000);
+    expect(second.extraMinutesGranted).toBe(30);
+  });
+});

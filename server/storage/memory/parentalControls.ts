@@ -103,6 +103,7 @@ function findOrCreateUsageRow(
     activeMinutes: 0,
     extraMinutesGranted: 0,
     lockedOutAt: null,
+    overrideUntil: null,
     updatedAt: new Date(),
   };
   store.childScreenTimeUsage.push(row);
@@ -128,7 +129,11 @@ export async function grantExtraScreenTimeMinutes(
   minutes: number,
 ): Promise<ChildScreenTimeUsageRow> {
   const row = findOrCreateUsageRow(store, childId, usageDate);
+  const now = Date.now();
   row.extraMinutesGranted += minutes;
-  row.updatedAt = new Date();
+  // Extend a still-running override; otherwise start a fresh one from now.
+  const base = Math.max(row.overrideUntil?.getTime() ?? now, now);
+  row.overrideUntil = new Date(base + minutes * 60_000);
+  row.updatedAt = new Date(now);
   return row;
 }

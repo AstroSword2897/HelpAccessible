@@ -115,13 +115,16 @@ export async function grantExtraScreenTimeMinutes(
 ): Promise<ChildScreenTimeUsageRow> {
   const database = requireDatabase();
   const now = new Date();
+  const freshOverride = new Date(now.getTime() + minutes * 60_000);
   const [row] = await database
     .insert(childScreenTimeUsage)
-    .values({ childId, usageDate, extraMinutesGranted: minutes, updatedAt: now })
+    .values({ childId, usageDate, extraMinutesGranted: minutes, overrideUntil: freshOverride, updatedAt: now })
     .onConflictDoUpdate({
       target: [childScreenTimeUsage.childId, childScreenTimeUsage.usageDate],
       set: {
         extraMinutesGranted: sql`${childScreenTimeUsage.extraMinutesGranted} + ${minutes}`,
+        // Extend a still-running override; otherwise start a fresh one from now.
+        overrideUntil: sql`GREATEST(COALESCE(${childScreenTimeUsage.overrideUntil}, ${now}), ${now}) + make_interval(mins => ${minutes})`,
         updatedAt: now,
       },
     })
