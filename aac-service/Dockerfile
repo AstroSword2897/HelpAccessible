@@ -15,4 +15,6 @@ COPY aac-service .
 # Bind all interfaces inside the container; compose publishes the port on host loopback only.
 ENV LISTEN_HOST=0.0.0.0
 EXPOSE 4002
+# Run unprivileged. The service writes nothing to disk (in-memory store); tsx caches in /tmp.
+USER node
 CMD ["node", "--import", "tsx", "src/index.ts"]
