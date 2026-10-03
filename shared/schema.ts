@@ -1697,6 +1697,55 @@ export const lapStarLedger = pgTable(
 
 export type LapStarLedgerRow = typeof lapStarLedger.$inferSelect;
 
+/**
+ * One row per accepted Playtime trial (AU-PLAY-03) — durable, uniqueness-constrained ledger
+ * driving the non-clinical "world state" unlock system. Unique on (childId, trialId) so a
+ * client offline-queue replay or a server restart (registerLearnAndPlayRoutes.ts's in-memory
+ * trialById dedup map is NOT durable) can never double-count. Counts are always derived by
+ * reading this table (COUNT(*) GROUP BY location_id) — nothing about location unlocks is ever
+ * stored as a mutable scalar, so it can't drift out of sync with the ledger.
+ */
+export const playtimeWorldActivityLedger = pgTable(
+  "playtime_world_activity_ledger",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    trialId: text("trial_id").notNull(),
+    locationId: text("location_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    playtimeWorldActivityLedgerChildTrialUq: uniqueIndex(
+      "playtime_world_activity_ledger_child_trial_unique",
+    ).on(t.childId, t.trialId),
+    playtimeWorldActivityLedgerChildIdx: index("idx_playtime_world_activity_ledger_child").on(
+      t.childId,
+      t.occurredAt,
+    ),
+    playtimeWorldActivityLedgerLocationChk: check(
+      "playtime_world_activity_ledger_location_check",
+      sql`${t.locationId} IN ('train_station','dino_dig')`,
+    ),
+  }),
+);
+
+export type PlaytimeWorldActivityLedgerRow = typeof playtimeWorldActivityLedger.$inferSelect;
+
+/**
+ * Singleton per child (AU-PLAY-03) — just a "where did the child last tap into" pointer.
+ * Deliberately not versioned/audited like lapThemePreference: this is child-earned/child-driven
+ * navigation state, not a caregiver-controlled setting.
+ */
+export const playtimeWorldVisit = pgTable("playtime_world_visit", {
+  childId: integer("child_id")
+    .primaryKey()
+    .references(() => childProfiles.id, { onDelete: "cascade" }),
+  lastVisitedLocationId: text("last_visited_location_id"),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export type PlaytimeWorldVisitRow = typeof playtimeWorldVisit.$inferSelect;
+
 export const lapThemePreference = pgTable("lap_theme_preference", {
   childId: integer("child_id")
     .primaryKey()

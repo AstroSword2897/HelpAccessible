@@ -23,6 +23,7 @@ import { registerMailRoutes } from "./routes/registerMailRoutes";
 import { registerPlaytimeSessionRoutes } from "./routes/registerPlaytimeSessionRoutes";
 import { registerPlaytimeSettingsRoutes } from "./routes/registerPlaytimeSettingsRoutes";
 import { registerLearnAndPlayRoutes } from "./routes/registerLearnAndPlayRoutes";
+import { registerPlaytimeWorldStateRoutes } from "./routes/registerPlaytimeWorldStateRoutes";
 import { registerPlayCommRoutes } from "./routes/registerPlayCommRoutes";
 import { registerInstructionalSafetyRoutes } from "./routes/registerInstructionalSafetyRoutes";
 import { registerSyntheticRoutes } from "./routes/registerSyntheticRoutes";
@@ -58,6 +59,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerPlaytimeSessionRoutes(app);
   registerPlaytimeSettingsRoutes(app);
   registerLearnAndPlayRoutes(app);
+  registerPlaytimeWorldStateRoutes(app);
   registerPlayCommRoutes(app);
   registerInstructionalSafetyRoutes(app);
   registerSyntheticRoutes(app);

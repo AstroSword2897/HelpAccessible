@@ -34,6 +34,8 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "GET", path: "/api/learn-and-play/theme-resolution" },
   { method: "PUT", path: "/api/learn-and-play/theme-preference" },
   { method: "POST", path: "/api/learn-and-play/rum" },
+  { method: "GET", path: "/api/learn-and-play/world-state" },
+  { method: "POST", path: "/api/learn-and-play/world-state/visit" },
 
   // Play-comm / AAC (child-originated actions only — not partner-response or support-plan writes).
   { method: "POST", path: "/api/play-comm/messages/draft" },
