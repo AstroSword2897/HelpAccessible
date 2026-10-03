@@ -44,6 +44,7 @@
     "check:no-interaction-tolerance-policies": "bash scripts/ci-no-interaction-tolerance-policies.sh",
     "check:play-comm-banned-fields": "bash scripts/ci-no-play-comm-banned-fields.sh",
     "check:dependency-audit": "node scripts/ci-dependency-audit-new.mjs origin/main",
+    "lint:changed": "node scripts/ci-eslint-new.mjs origin/main",
     "check:alertmanager-receiver": "bash scripts/ci-alertmanager-receiver.sh",
     "inventory:engine-behavior": "tsx scripts/generate-engine-behavior-inventory.ts",
     "check:engine-inventory": "tsx scripts/generate-engine-behavior-inventory.ts && git diff --exit-code -- docs/engine-behavior-inventory.md",
@@ -157,6 +158,7 @@
     "zod-validation-error": "^3.4.0"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@playwright/test": "^1.55.0",
     "@replit/vite-plugin-cartographer": "^0.4.4",
     "@replit/vite-plugin-dev-banner": "^0.1.1",
@@ -180,6 +182,8 @@
     "autoprefixer": "^10.4.20",
     "drizzle-kit": "^0.31.8",
     "esbuild": "^0.25.0",
+    "eslint": "^10.12.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
     "fake-indexeddb": "^6.2.5",
     "fast-check": "^3.23.2",
     "jsdom": "^29.0.0",
@@ -188,6 +192,7 @@
     "tailwindcss": "^3.4.17",
     "tsx": "^4.20.5",
     "typescript": "5.6.3",
+    "typescript-eslint": "^8.71.0",
     "vite": "^7.3.0",
     "vitest": "^4.1.0",
     "yaml": "^2.8.0",

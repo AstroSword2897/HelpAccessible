@@ -57,6 +57,30 @@ jobs:
         env:
           NODE_ENV: test
 
+  lint-changed:
+    # ESLint, fail-on-new: only errors this change adds to the .ts/.tsx files it touches fail.
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: ESLint (new errors in changed files)
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BASE" || "$BASE" == 0000000000000000000000000000000000000000 ]]; then
+            BASE="$(git rev-parse HEAD~1)"
+          fi
+          node scripts/ci-eslint-new.mjs "$BASE"
+
   schema-drift:
     name: schema-drift (public vs auth columns)
     runs-on: ubuntu-latest
