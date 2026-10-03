@@ -13,7 +13,9 @@
     "baseUrl": ".",
     "types": ["node"],
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../shared/*"],
+      "zod": ["./node_modules/zod"],
+      "vitest": ["./node_modules/vitest"]
     }
   }
 }
