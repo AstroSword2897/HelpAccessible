@@ -791,6 +791,10 @@ export class MemoryStorage implements IStorage {
     return behavior.listTherapistInvites(this, caregiverId, childId);
   }
 
+  async acceptTherapistInvite(row: Parameters<IStorage["acceptTherapistInvite"]>[0]) {
+    return behavior.acceptTherapistInvite(this, row);
+  }
+
   async updateTherapistInvite(id: number, updates: Partial<TherapistInvite>) {
     return behavior.updateTherapistInvite(this, id, updates);
   }

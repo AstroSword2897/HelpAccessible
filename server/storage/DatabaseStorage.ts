@@ -141,6 +141,7 @@ export class DatabaseStorage implements IStorage {
   getTherapistInviteById = behavior.getTherapistInviteById;
   listTherapistInvites = behavior.listTherapistInvites;
   updateTherapistInvite = behavior.updateTherapistInvite;
+  acceptTherapistInvite = behavior.acceptTherapistInvite;
   createTherapistChildLink = behavior.createTherapistChildLink;
   getTherapistChildLink = behavior.getTherapistChildLink;
   revokeTherapistLink = behavior.revokeTherapistLink;

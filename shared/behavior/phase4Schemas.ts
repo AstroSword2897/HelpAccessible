@@ -36,12 +36,26 @@ export const acceptInviteBodySchema = z
     displayName: z.string().trim().min(1).max(100).optional(),
     displayTitle: z.string().trim().max(50).optional(),
     organization: z.string().trim().max(100).optional(),
+    /** Required only when the invite creates a new therapist account (enforced in the handler). */
     password: passwordSchema.optional(),
   })
-  .strict()
-  .refine((data) => data.password !== undefined, {
-    message: "password is required for new therapist accounts",
-  });
+  .strict();
+
+/**
+ * Caregiver-facing invite list item. An explicit allowlist: the invite token (and its hash) is a
+ * bearer credential for accepting the invite and must never be serialized back to anyone.
+ */
+export const therapistInviteListItemSchema = z.object({
+  id: z.number().int().positive(),
+  childId: z.number().int().positive(),
+  inviteeEmail: z.string(),
+  therapistId: z.number().int().positive().nullish(),
+  status: z.string(),
+  createdAt: z.coerce.date(),
+  expiresAt: z.coerce.date(),
+  acceptedAt: z.coerce.date().nullish(),
+  revokedAt: z.coerce.date().nullish(),
+});
 
 export const acceptInviteResponseSchema = z.object({
   schemaVersion: z.literal(VERSION_INVITE),

@@ -570,6 +570,10 @@ export async function listTherapistInvites(caregiverId: number, childId?: number
   return phase4Db.dbListTherapistInvites(requireDatabase(), caregiverId, childId);
 }
 
+export async function acceptTherapistInvite(row: Parameters<IStorage["acceptTherapistInvite"]>[0]) {
+  return phase4Db.dbAcceptTherapistInvite(requireDatabase(), row);
+}
+
 export async function updateTherapistInvite(id: number, updates: Partial<TherapistInvite>) {
   return phase4Db.dbUpdateTherapistInvite(requireDatabase(), id, updates);
 }
