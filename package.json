@@ -45,6 +45,7 @@
     "check:play-comm-banned-fields": "bash scripts/ci-no-play-comm-banned-fields.sh",
     "check:migration-numbers": "bash scripts/ci-migration-numbers.sh",
     "check:dependency-audit": "node scripts/ci-dependency-audit-new.mjs origin/main",
+    "report:ai-changes": "node scripts/ai-change-report.mjs",
     "check:alertmanager-receiver": "bash scripts/ci-alertmanager-receiver.sh",
     "inventory:engine-behavior": "tsx scripts/generate-engine-behavior-inventory.ts",
     "check:engine-inventory": "tsx scripts/generate-engine-behavior-inventory.ts && git diff --exit-code -- docs/engine-behavior-inventory.md",
