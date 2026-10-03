@@ -1,0 +1,15 @@
+# Secret scanning config (used by .github/workflows/security.yml).
+# Extends gitleaks' default rules; allowlists are line-scoped, never whole files.
+
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Bibliography citation keys in the evidence registry look like generic API keys"
+regexTarget = "line"
+regexes = ['''citationKey:\s*"''']
+
+[[allowlists]]
+description = "Documented placeholders, not credentials"
+regexTarget = "line"
+regexes = ['''(?i)(replace[-_]?(me|with)|your[-_]?(api[-_]?)?key|changeme|<[a-z_-]+>)''']
