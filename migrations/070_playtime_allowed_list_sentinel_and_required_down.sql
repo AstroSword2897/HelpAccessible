@@ -13,4 +13,7 @@ ALTER TABLE playtime_settings ALTER COLUMN allowed_domain_ids SET NOT NULL;
 ALTER TABLE playtime_sessions DROP COLUMN IF EXISTS completed_required_subdomain_ids;
 ALTER TABLE playtime_sessions DROP COLUMN IF EXISTS required_subdomain_ids;
 
+-- Clear the one-shot marker so a later re-apply of 070 converts '[]' again (it means "all" again).
+DELETE FROM data_migration_markers WHERE name = '070_playtime_allowed_list_sentinel';
+
 -- The audit table is kept (it is the record of what 070 converted). Drop it manually if needed.

@@ -303,18 +303,26 @@ describe("R4: accepted trials during the session complete required subdomains", 
     });
   });
 
-  it("R4: a trial rejected by caregiver controls (disabled domain) does not complete a required subdomain", async () => {
+  // Originally set up with comm_request required while only "motor" was allowed. That configuration
+  // makes the requirement impossible, which the review found blocks "I'm done" forever; it is now
+  // rejected by PATCH and dropped at session start (see "review findings" below). The invariant under
+  // test is unchanged: a trial rejected by caregiver controls completes nothing.
+  it("R4: a trial rejected by caregiver controls (disallowed world) does not complete a required subdomain", async () => {
     const { child, session } = await makeCaregiverWithChild();
     await storage.upsertPlaytimeSettings(child.id, {
       ...DEFAULT_PLAYTIME_SETTINGS,
-      allowedWorldIds: null,
-      allowedDomainIds: ["motor"],
+      allowedWorldIds: ["train_station"],
+      allowedDomainIds: null,
       requiredSubdomainIds: ["comm_request", "mot_gross"],
     } as unknown as typeof DEFAULT_PLAYTIME_SETTINGS);
     await withApp(session, async (request) => {
       await startActive(request, child.id);
-      const rejected = await request("POST", "/api/learn-and-play/trials", trial(child.id, "comm_request"));
+      const rejected = await request("POST", "/api/learn-and-play/trials", {
+        ...trial(child.id, "comm_request"),
+        themeId: "dino_dig",
+      });
       expect(rejected.status).toBe(403);
+      expect(rejected.json).toMatchObject({ error: { code: "WORLD_DISABLED" } });
       expect(await pending(request, child.id)).toEqual(["comm_request", "mot_gross"]);
     });
   });
@@ -503,5 +511,86 @@ describe("R5: ending a session with required activities", () => {
       expect(end.status).toBe(403);
     });
     expect((await storage.getPlaytimeSession(child.id))?.state).toBe("ACTIVE");
+  });
+});
+
+// Regression tests for findings from the independent review of the first 1b commit.
+describe("review findings: required activities can't be bypassed or made impossible", () => {
+  it("a trial whose subdomain doesn't belong to its domain is rejected (400) and completes nothing", async () => {
+    const { child, session } = await makeCaregiverWithChild("mismatch");
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedDomainIds: ["motor"],
+      requiredSubdomainIds: [],
+    } as unknown as typeof DEFAULT_PLAYTIME_SETTINGS);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      const res = await request("POST", "/api/learn-and-play/trials", {
+        ...trial(child.id, "comm_request"),
+        domainId: "motor",
+      });
+      expect(res.status).toBe(400);
+    });
+  });
+
+  it("settings PATCH rejects required activities outside the allowed activity types (400 REQUIRED_NOT_ALLOWED)", async () => {
+    const { child, session } = await makeCaregiverWithChild("patch-required");
+    await withApp(session, async (request) => {
+      const res = await request("PATCH", "/api/playtime/settings", {
+        childId: child.id,
+        allowedDomainIds: ["motor"],
+        requiredSubdomainIds: ["comm_request"],
+      });
+      expect(res.status).toBe(400);
+      expect(res.json).toMatchObject({ error: { code: "REQUIRED_NOT_ALLOWED", subdomainIds: ["comm_request"] } });
+      // Disallowing a domain later must also be rejected while one of its subdomains is required.
+      expect((await request("PATCH", "/api/playtime/settings", { childId: child.id, requiredSubdomainIds: ["comm_request"] })).status).toBe(200);
+      const later = await request("PATCH", "/api/playtime/settings", { childId: child.id, allowedDomainIds: ["motor"] });
+      expect(later.status).toBe(400);
+      expect(later.json).toMatchObject({ error: { code: "REQUIRED_NOT_ALLOWED" } });
+    });
+  });
+
+  it("session start drops required activities that can't be played, so 'I'm done' is never blocked forever", async () => {
+    const { child, session } = await makeCaregiverWithChild("unplayable");
+    // Inconsistent row written directly (e.g. predates the PATCH check).
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedDomainIds: ["motor"],
+      requiredSubdomainIds: ["comm_request", "mot_gross"],
+    } as unknown as typeof DEFAULT_PLAYTIME_SETTINGS);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      expect(await pending(request, child.id)).toEqual(["mot_gross"]);
+      await postTrial(request, trial(child.id, "mot_gross"));
+      const end = await request("POST", "/api/playtime/session/end", { childId: child.id, reason: "completion" });
+      expect(end.status).toBe(200);
+    });
+  });
+
+  it("with no worlds allowed, nothing is required for the session", async () => {
+    const { child, session } = await makeCaregiverWithChild("no-worlds");
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedWorldIds: [],
+      requiredSubdomainIds: ["comm_request"],
+    } as unknown as typeof DEFAULT_PLAYTIME_SETTINGS);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      expect(await pending(request, child.id)).toEqual([]);
+    });
+  });
+
+  it("only Playtime game trials complete required activities (in_person / caregiver_report do not)", async () => {
+    const { child, session } = await makeCaregiverWithChild("context");
+    await setRequired(child.id, ["comm_request"]);
+    await withApp(session, async (request) => {
+      await startActive(request, child.id);
+      await postTrial(request, { ...trial(child.id, "comm_request"), context: "in_person" } as ReturnType<typeof trial>);
+      await postTrial(request, { ...trial(child.id, "comm_request"), context: "caregiver_report" } as ReturnType<typeof trial>);
+      expect(await pending(request, child.id)).toEqual(["comm_request"]);
+      await postTrial(request, trial(child.id, "comm_request"));
+      expect(await pending(request, child.id)).toEqual([]);
+    });
   });
 });

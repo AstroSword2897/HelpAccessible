@@ -368,6 +368,24 @@ export const childModeLocks = pgTable(
  * registerPlaytimeSettingsRoutes.ts, which requires caregiver-write access and is blocked
  * entirely for child-mode sessions by the childModeGate allowlist.
  */
+/**
+ * One-shot data migrations (e.g. 070's '[]' -> NULL conversion) record a row here so re-running
+ * every migration file never repeats them. Declared here so `drizzle-kit push` keeps the table.
+ */
+export const dataMigrationMarkers = pgTable("data_migration_markers", {
+  name: text("name").primaryKey(),
+  appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+/** Audit of migration 070: one row per allowed-list column converted from '[]' to NULL. */
+export const playtimeSettings070Audit = pgTable("playtime_settings_070_audit", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  columnName: text("column_name").notNull(),
+  oldValue: jsonb("old_value").notNull(),
+  convertedAt: timestamp("converted_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
 export const playtimeSettings = pgTable(
   "playtime_settings",
   {

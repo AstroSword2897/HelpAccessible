@@ -1,4 +1,4 @@
-import { DOMAIN_IDS, type DomainId, type SubdomainId } from "./taxonomy";
+import { DOMAIN_IDS, domainForSubdomain, SUBDOMAIN_IDS, type DomainId, type SubdomainId } from "./taxonomy";
 import { LAP_THEME_IDS, type LapThemeId, type LapThemeResolutionSource } from "./themeRegistry";
 import { communicationModalitySchema } from "./play-comm/schemas";
 import type { CommunicationModality } from "./play-comm/types";
@@ -95,6 +95,26 @@ export function restrictThemeToAllowedWorlds(
   const firstAllowed = LAP_THEME_IDS.find((id) => isWorldAllowed(settings, id));
   if (!firstAllowed) return { ...resolved, worldsAvailable: false };
   return { themeId: firstAllowed, source: "allowed_worlds", worldsAvailable: true };
+}
+
+/** Required activities whose activity type (domain) the caregiver doesn't allow; they can never be completed. */
+export function requiredOutsideAllowedDomains(
+  settings: Pick<PlaytimeSettings, "allowedDomainIds" | "requiredSubdomainIds">,
+): SubdomainId[] {
+  return settings.requiredSubdomainIds.filter(
+    (id) => !(SUBDOMAIN_IDS as readonly string[]).includes(id) || !isDomainAllowed(settings, domainForSubdomain(id)),
+  );
+}
+
+/**
+ * The required activities a session can actually ask for: playable ones only. With no worlds
+ * allowed nothing is playable, so nothing is required. This keeps "I'm done" from being blocked
+ * forever by a requirement the child cannot reach.
+ */
+export function playableRequiredSubdomains(settings: PlaytimeSettings): SubdomainId[] {
+  if (settings.allowedWorldIds !== null && settings.allowedWorldIds.length === 0) return [];
+  const notAllowed = new Set(requiredOutsideAllowedDomains(settings));
+  return settings.requiredSubdomainIds.filter((id) => !notAllowed.has(id));
 }
 
 /** Untrusted/partial persisted rows -> a fully-populated, valid PlaytimeSettings. */

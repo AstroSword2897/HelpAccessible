@@ -3,6 +3,7 @@ import { z } from "zod";
 import { api } from "@shared/routes";
 import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
+import { playableRequiredSubdomains } from "@shared/learn-and-play/playtimeSettings";
 import { assertChildAccess } from "../security/childAccess";
 import {
   applyPlaytimeSessionEvent,
@@ -173,7 +174,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         startedAt: now,
         lastHeartbeatAt: now,
         endedAt: null,
-        requiredSubdomainIds: [...(await loadPlaytimeSettings(input.childId)).requiredSubdomainIds],
+        requiredSubdomainIds: playableRequiredSubdomains(await loadPlaytimeSettings(input.childId)),
         completedRequiredSubdomainIds: [],
       });
       res.json(serialize(toSnapshot(row)));

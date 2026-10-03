@@ -169,6 +169,21 @@ describeSystem("migration 070: playtime allowed-list sentinel + required activit
     expect(await auditRows()).toEqual(auditBefore);
   });
 
+  // Review finding: the conversion must be one-shot. After 070, '[]' means "nothing allowed"; if a
+  // later re-run of all migrations converted it again, a caregiver's restriction would silently
+  // become "all allowed".
+  it("070: re-running after a caregiver saves an intentional '[]' keeps it '[]' (conversion is one-shot)", async () => {
+    const intentional = await insertChild();
+    await insertSettings(intentional, "[]", '["motor"]');
+    const auditBefore = (await auditRows()).length;
+
+    await applyMigration();
+
+    const row = (await settingsRows()).find((r) => r.child_id === intentional);
+    expect(row).toMatchObject({ allowed_world_ids: [], allowed_domain_ids: ["motor"] });
+    expect((await auditRows()).length).toBe(auditBefore);
+  });
+
   it("070: applies cleanly to the real public schema and leaves it in the post-070 shape", async () => {
     const pub = await pool!.connect();
     try {
