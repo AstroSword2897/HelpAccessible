@@ -533,3 +533,18 @@ groups:
 
   # GET /ready is not scraped in local compose. Page when that probe is 503 for 2m
   # via blackbox_exporter or the host uptime check after a hosting target exists.
+
+  - name: auxel.child_mode
+    rules:
+      # OTel counter child_mode.blocked_requests_total (server/observability/metrics.ts). The regex
+      # matches both export names: depending on the collector's Prometheus translator the counter
+      # surfaces as ..._total or ..._total_total. Not yet confirmed against a live scrape.
+      - alert: ChildModeBlockedSpike
+        expr: |
+          sum(rate({__name__=~"auxel_child_mode_blocked_requests_total(_total)?"}[10m])) > 0.2
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Child-mode sessions are hitting caregiver routes
+          description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
