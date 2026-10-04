@@ -138,6 +138,17 @@ const parentalControlsHandlers = [
 
 /** Default: Playtime fully enabled, no restrictions — matches an opted-out caregiver. */
 const playtimeSettingsHandlers = [
+  // Tablet view of caregiver Playtime settings (AU-PLAY-02): defaults (everything allowed).
+  http.get("/api/playtime/settings/child-view", ({ request }) =>
+    HttpResponse.json({
+      childId: Number(new URL(request.url).searchParams.get("childId")) || 1,
+      allowedDomainIds: null,
+      sensoryIntensity: "standard",
+      reducedMotion: false,
+      soundEnabled: true,
+      requiredSubdomainIds: [],
+    }),
+  ),
   http.get("/api/playtime/settings", () =>
     HttpResponse.json(
       {

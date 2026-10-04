@@ -45,3 +45,24 @@ export function useUpdatePlaytimeSettings(childId: number | null) {
     },
   });
 }
+
+/**
+ * The tablet's minimal view of caregiver Playtime settings (AU-PLAY-02). In child mode the server
+ * serves the pinned child whatever childId is sent. null on 401/403/404.
+ */
+export function usePlaytimeChildView(childId: number | null) {
+  return useQuery({
+    queryKey: ["playtimeChildView", childId] as const,
+    enabled: childId != null,
+    queryFn: async () => {
+      const res = await fetch(`${api.playtimeSettings.childView.path}?childId=${childId}`, {
+        credentials: "include",
+      });
+      if (res.status === 401 || res.status === 403 || res.status === 404) return null;
+      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+      return api.playtimeSettings.childView.responses[200].parse(await res.json());
+    },
+    staleTime: 30 * 1000,
+    retry: false,
+  });
+}

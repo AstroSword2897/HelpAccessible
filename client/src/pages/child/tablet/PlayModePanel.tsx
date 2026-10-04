@@ -9,6 +9,7 @@ import type { LearnerSupportAction } from "@shared/instructional-safety/learnerS
 import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
 import { PlaytimeUniverseMap } from "@/components/learn-and-play/PlaytimeUniverseMap";
 import { useWorldState, useVisitLocation } from "@/hooks/learn-and-play/useWorldState";
+import { usePlaytimeChildView } from "@/hooks/use-playtime-settings";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { modePanelMotion } from "./modeMotion";
 import "@/components/learn-and-play/learn-and-play.css";
@@ -40,7 +41,7 @@ type Props = {
  * the still-set server value.
  */
 export function PlayModePanel({
-  reduceMotion,
+  reduceMotion: reduceMotionProp,
   childId,
   canStartGames,
   domainScores = null,
@@ -52,6 +53,9 @@ export function PlayModePanel({
   const lapEnabled = isLearnAndPlayUiEnabled();
   const { data: worldState, isLoading: worldStateLoading } = useWorldState(childId);
   const { mutate: visitLocation } = useVisitLocation(childId);
+  // Caregiver Playtime settings (AU-PLAY-02): reduced motion and allowed activity types.
+  const { data: caregiver } = usePlaytimeChildView(childId ?? null);
+  const reduceMotion = reduceMotionProp || caregiver?.reducedMotion === true;
   const [selectedLocationId, setSelectedLocationId] = useState<LapThemeId | null | undefined>(undefined);
 
   useEffect(() => {
@@ -112,6 +116,26 @@ export function PlayModePanel({
     );
   }
 
+  // Nothing to play: no playable world, or the caregiver allows no activity types. Say so plainly
+  // rather than showing locked places or an empty galaxy. Talk lives outside this panel.
+  const noActivityTypes = caregiver?.allowedDomainIds?.length === 0;
+  if (worldState && (worldState.playableLocationIds.length === 0 || noActivityTypes)) {
+    return (
+      <motion.div
+        key="play-unavailable"
+        {...modePanelMotion(reduceMotion, "slide")}
+        className="flex items-center justify-center"
+        data-testid="play-unavailable"
+      >
+        <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full border-2 border-sky-200 bg-sky-50/50">
+          <Gamepad2 className="w-20 h-20 text-slate-400 mx-auto mb-6" />
+          <h2 className="text-2xl font-display font-bold text-foreground mb-4">Playtime isn't on right now</h2>
+          <p className="text-muted-foreground">You can still use Talk.</p>
+        </div>
+      </motion.div>
+    );
+  }
+
   if (selectedLocationId === null) {
     return (
       <motion.div
@@ -154,6 +178,7 @@ export function PlayModePanel({
         domainScores={domainScores}
         profileComplexity={profileComplexity}
         onSelectDomain={handleSelect}
+        allowedDomainIds={caregiver?.allowedDomainIds}
       />
       {/* Legacy Break/Stop strip only when the play-comm Fast Support tray is absent. */}
       {!lapEnabled && onLearnerSupport ? (
