@@ -158,16 +158,21 @@ jobs:
       - name: Ban new mockSnapshotsForChild imports (allowlist)
         run: bash scripts/ci-no-lap-mock-imports.sh
 
-  # The edge must never route to an internal service (AUDIT-2 AUX-AUD-01 / AUX-AUD-08): they trust
-  # the childId they are given, so only the monolith may reach them. Caddy parses the real config.
+  # The edge may only reach the monolith (AUDIT-2 AUX-AUD-01 / AUX-AUD-08): internal services trust
+  # the childId they are given. Allowlist in deploy/caddy/edge-upstreams.json; anything else fails,
+  # including services that do not exist yet. Static check on caddy's own parse of the config, plus
+  # a runtime probe that runs the real caddy with marker upstreams and asserts where requests land.
   edge-boundary:
     name: edge-boundary
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     env:
       CADDY_VERSION: "2.11.4"
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
       - name: Install caddy (checksum-verified)
         run: |
           set -euo pipefail
@@ -176,10 +181,12 @@ jobs:
           curl -sSfLO "$base/$tarball"
           curl -sSfL "$base/caddy_${CADDY_VERSION}_checksums.txt" | grep " $tarball\$" | sha512sum -c -
           tar xzf "$tarball" caddy
-      - name: Guard fixtures (must fail on every route to a service)
-        run: CADDY=./caddy bash scripts/ci-edge-boundary.test.sh
-      - name: Committed edge configs route only to the monolith
-        run: CADDY=./caddy bash scripts/ci-edge-boundary.sh
+      - name: Guard fixtures (static + runtime; must fail on every non-monolith upstream)
+        run: CADDY="$PWD/caddy" bash scripts/ci-edge-boundary.test.sh
+      - name: Static check - committed edge configs use only approved upstreams
+        run: CADDY="$PWD/caddy" bash scripts/ci-edge-boundary.sh
+      - name: Runtime probe - real caddy, marker upstreams, every request lands on the monolith
+        run: CADDY="$PWD/caddy" bash scripts/ci-edge-runtime-probe.sh
 
   behavior-gates:
     name: behavior-gates

@@ -7,7 +7,7 @@
 localhost, auxel.localhost {
 	# Everything goes to the monolith, including /api/aac/*: its proxy authenticates the session,
 	# authorizes the child and adds the service token. Never route the edge to an internal service.
-	# Enforced by scripts/ci-edge-boundary.sh.
+	# Only allowlisted upstreams (edge-upstreams.json); enforced by scripts/ci-edge-boundary.sh + scripts/ci-edge-runtime-probe.sh.
 	#
 	# Active health checks on /ready (Postgres + optional Redis) so the edge stops sending
 	# traffic to an instance whose dependencies are down. /health remains liveness-only.
