@@ -240,3 +240,51 @@ jobs:
         run: npm run test:auth-dual-write-integration
       - name: Consistency sample (public vs auth)
         run: npm run check:auth-dual-write-consistency -- --sample
+
+  # Gate G6 (AUDIT-2): deploy release N (merge-base with main), upgrade to this commit, roll back to
+  # N — each a real production build run as dist/index.cjs, proven by the release ID /health reports
+  # and a synthetic-user smoke test. The self-test ships a contract migration and requires the
+  # rollback to fail, so a green drill means rollbacks are actually safe.
+  deploy-rollback-drill:
+    name: deploy-rollback-drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_deploy_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_deploy_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      ADMIN_DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_deploy_admin
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # merge-base with main + a worktree per release
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Deploy -> upgrade -> rollback (good) + broken rollback must fail (self-test)
+        run: bash scripts/drill-deploy-rollback.test.sh

@@ -1,6 +1,7 @@
 import express, { type Request, Response, NextFunction } from "express";
 import helmet from "helmet";
 import { registerRoutes } from "./routes";
+import { healthBody } from "./release";
 import { serveStatic } from "./static";
 import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
@@ -155,7 +156,7 @@ function redactForLog(value: unknown): unknown {
 
 // Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
 app.get("/health", (_req, res) => {
-  res.json({ status: "ok" });
+  res.json(healthBody());
 });
 app.get("/ready", readinessHandler);
 

@@ -1,6 +1,23 @@
 import { build as esbuild } from "esbuild";
 import { build as viteBuild } from "vite";
 import { rm, readFile } from "fs/promises";
+import { execSync } from "child_process";
+
+/** Commit this bundle is built from, served by /health (server/release.ts). "-dirty" marks uncommitted changes. */
+function buildSha(): string {
+  if (process.env.AUXEL_BUILD_SHA?.trim()) return process.env.AUXEL_BUILD_SHA.trim();
+  try {
+    const sha = execSync("git rev-parse HEAD", { encoding: "utf8" }).trim();
+    const dirty = execSync("git status --porcelain --untracked-files=no", { encoding: "utf8" }).trim() !== "";
+    return dirty ? `${sha}-dirty` : sha;
+  } catch {
+    console.warn(
+      'build: cannot determine the commit (no AUXEL_BUILD_SHA and no git): /health will report release "unknown". ' +
+        "In Docker pass --build-arg AUXEL_BUILD_SHA=$(git rev-parse HEAD).",
+    );
+    return "unknown";
+  }
+}
 
 // server deps to bundle to reduce openat(2) syscalls
 // which helps cold start times
@@ -52,6 +69,7 @@ async function buildAll() {
     format: "cjs" as const,
     define: {
       "process.env.NODE_ENV": '"production"',
+      "process.env.AUXEL_BUILD_SHA": JSON.stringify(buildSha()),
     },
     minify: true,
     external: externals,

@@ -396,7 +396,7 @@ npm run build && NODE_ENV=production node --import ./dist/instrumentation.cjs --
 **Docker (Compose profile `app`):**
 
 ```bash
-docker compose --profile app build app
+AUXEL_BUILD_SHA=$(git rev-parse HEAD) docker compose --profile app build app
 # Needs DATABASE_URL + PUBLIC_APP_URL=https://… in `.env` — docs/OPERATIONS.md
 docker compose --profile app up -d app
 curl -sS http://127.0.0.1:3000/health

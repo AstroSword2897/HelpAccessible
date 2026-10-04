@@ -57,7 +57,7 @@ describe("API routing vs SPA fallback", () => {
       expect(res.headers["content-type"]).toMatch(/application\/json/);
       expect(res.body).not.toMatch(/<!DOCTYPE/i);
       const body = JSON.parse(res.body) as { status: string; checks?: unknown };
-      expect(body).toEqual({ status: "ok" });
+      expect(body).toEqual({ status: "ok", release: "dev" });
       expect(body).not.toHaveProperty("checks");
     });
   });

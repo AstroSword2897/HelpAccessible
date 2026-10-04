@@ -85,6 +85,9 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      args:
+        # Commit stamped into the bundle and served by /health (export it: AUXEL_BUILD_SHA=$(git rev-parse HEAD)).
+        AUXEL_BUILD_SHA: ${AUXEL_BUILD_SHA:-}
     container_name: auxel-app
     ports:
       - "127.0.0.1:3000:3000"
