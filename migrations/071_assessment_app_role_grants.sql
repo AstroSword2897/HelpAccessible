@@ -1,4 +1,5 @@
 -- 071: monolith app role DML on every assessment table (AUDIT-2 AUX-AUD-12).
+-- RFC: docs/adr/009-assessment-schema-extraction.md (decision 5: monolith app role USAGE + DML on assessment)
 --
 -- 060 grants the app role (owner of public.child_profiles) DML on ALL TABLES IN SCHEMA assessment
 -- that exist at that point. 064 later creates assessment.assessment_responses and
