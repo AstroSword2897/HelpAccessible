@@ -80,6 +80,11 @@ import {
   ensureMvpData,
 } from "./httpContext";
 
+/** Only `NODE_ENV=development` (the dev server); production, test and any other value: off. */
+export function isTestInboxEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env.NODE_ENV === "development";
+}
+
 export function registerMailRoutes(app: Express): void {
   const mailAdapter = createMailgunReceivingAdapter();
   app.post("/api/webhooks/mailgun/events", async (req, res) => {
@@ -94,6 +99,11 @@ export function registerMailRoutes(app: Express): void {
       res.status(500).json({ message: "Mailgun webhook failed" });
     }
   });
+
+  // The Test Inbox is a development tool (docs/INTEGRATION.md): it reads a shared Mailgun mailbox that
+  // receives password-reset mail. Outside development the routes do not exist — hiding the page in the
+  // client is not a boundary (AUDIT-2 AUX-AUD-02).
+  if (!isTestInboxEnabled()) return;
 
   app.get("/api/email/test-inbox", async (req, res) => {
     try {

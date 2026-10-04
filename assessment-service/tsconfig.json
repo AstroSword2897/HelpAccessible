@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*", "tests/**/*", "../shared/assessment/**/*", "../shared/assessmentSchema.ts", "../shared/events/**/*"],
+  "include": ["src/**/*", "tests/**/*", "../shared/assessment/**/*", "../shared/assessmentSchema.ts", "../shared/events/**/*", "../shared/service-auth/**/*"],
   "exclude": ["node_modules", "dist"],
   "compilerOptions": {
     "noEmit": true,
