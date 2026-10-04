@@ -1,6 +1,10 @@
 import { timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
-import { assertServiceTokenPolicy as assertSharedPolicy, type ServiceTokenMode } from "@shared/service-auth/policy";
+import {
+  assertServiceTokenPolicy as assertSharedPolicy,
+  MIN_SERVICE_TOKEN_LENGTH,
+  type ServiceTokenMode,
+} from "@shared/service-auth/policy";
 import { requestIdOf } from "./http";
 
 export const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
@@ -25,10 +29,16 @@ export function assertServiceTokenPolicy(
 export function assertInferenceClientPolicy(env: Record<string, string | undefined> = process.env): void {
   const raw = env.AAC_INFERENCE_ENABLED?.trim().toLowerCase();
   const enabled = raw === "1" || raw === "true" || raw === "yes" || raw === "on";
-  if (enabled && !env.INFERENCE_SERVICE_TOKEN?.trim()) {
+  if (!enabled) return;
+  const token = env.INFERENCE_SERVICE_TOKEN?.trim();
+  if (!token) {
     throw new Error(
       "AAC_INFERENCE_ENABLED is on but INFERENCE_SERVICE_TOKEN is unset. inference-service rejects unauthenticated callers.",
     );
+  }
+  // inference-service refuses to start with a shorter token, so every inference call would fail.
+  if (token.length < MIN_SERVICE_TOKEN_LENGTH) {
+    throw new Error(`INFERENCE_SERVICE_TOKEN must be at least ${MIN_SERVICE_TOKEN_LENGTH} characters (inference-service refuses to start with less).`);
   }
 }
 

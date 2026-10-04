@@ -1,3 +1,5 @@
+import { MIN_SERVICE_TOKEN_LENGTH } from "@shared/service-auth/policy";
+
 /**
  * Assessment-service client + feature flags (default OFF).
  */
@@ -26,9 +28,14 @@ export function assertAssessmentViaServicePolicy(env: NodeJS.ProcessEnv = proces
       "ASSESSMENT_VIA_SERVICE is enabled but ASSESSMENT_SERVICE_URL is unset. Set the assessment-service base URL or disable the flag.",
     );
   }
-  if (!getAssessmentServiceToken(env)) {
+  const token = getAssessmentServiceToken(env);
+  if (!token) {
     throw new Error(
       "ASSESSMENT_VIA_SERVICE is enabled but ASSESSMENT_SERVICE_TOKEN is unset. assessment-service rejects unauthenticated callers; set the shared service token or disable the flag.",
     );
+  }
+  // assessment-service refuses to start with a shorter token, so the proxy would only ever see 502s.
+  if (token.length < MIN_SERVICE_TOKEN_LENGTH) {
+    throw new Error(`ASSESSMENT_SERVICE_TOKEN must be at least ${MIN_SERVICE_TOKEN_LENGTH} characters (assessment-service refuses to start with less).`);
   }
 }

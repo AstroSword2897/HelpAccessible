@@ -46,6 +46,14 @@ def assert_service_token_policy(token: str | None, host: str, env: Mapping[str, 
     if env.get(DEV_UNAUTHENTICATED_FLAG) == "1":
         if is_production_env(env):
             raise RuntimeError(f"{TOKEN_ENV} is required in production; {DEV_UNAUTHENTICATED_FLAG} is ignored there.")
+        # `uvicorn main:app --host 0.0.0.0` bypasses __main__, so the real bind address is invisible
+        # here and listen_host() would silently default to loopback. Only an explicit LISTEN_HOST counts.
+        if not (env.get("LISTEN_HOST") or "").strip():
+            raise RuntimeError(
+                f"{TOKEN_ENV} is required: {DEV_UNAUTHENTICATED_FLAG}=1 also needs LISTEN_HOST set explicitly to a "
+                "loopback address (e.g. 127.0.0.1), because the bind address cannot be inferred when uvicorn is "
+                "started directly."
+            )
         if not is_loopback_host(host):
             raise RuntimeError(
                 f"{TOKEN_ENV} is required: {DEV_UNAUTHENTICATED_FLAG}=1 only applies to a loopback bind, "

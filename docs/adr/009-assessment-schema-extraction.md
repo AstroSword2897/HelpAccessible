@@ -21,7 +21,7 @@ Migration `035` reserved empty `assessment` schema and `auxel_assessment` NOLOGI
 
 **Engineering status:** scaffold `CODE_READY` / `READY_FOR_SOAK`. Flags default **OFF**.
 
-1. Service: [`assessment-service/`](../../assessment-service/) (Express, OpenAPI `openapi/v1.yaml`, health on `:4003`).
+1. Service: [`assessment-service/`](../../assessment-service/) (Express, OpenAPI `openapi/v1.yaml`, health on `:4004`; it moved off `:4003`, which inference-service uses).
 2. Flags: `ASSESSMENT_VIA_SERVICE`, `ASSESSMENT_SERVICE_URL`, client `VITE_ASSESSMENT_VIA_SERVICE` — all default off.
 3. **S3 AuthZ boundary:** Browser session AuthZ runs on the **monolith proxy** ([`registerAssessmentProxyRoutes.ts`](../../server/routes/registerAssessmentProxyRoutes.ts)). Require `requireAuth` + child ownership / `assertChildAccess` (analyze = **write**) before forwarding. assessment-service is not a public unauthenticated child API.
 4. **LLM/analyze:** OpenAI keys remain on the monolith; the service returns a deterministic summary only. Prefer keeping LLM execution on the monolith if secret separation is costly.
