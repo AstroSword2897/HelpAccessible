@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*", "../shared/aac-service/**/*", "../shared/communicationBoards/**/*"],
+  "include": ["src/**/*", "../shared/aac-service/**/*", "../shared/communicationBoards/**/*", "../shared/service-auth/**/*"],
   "exclude": ["node_modules", "dist"],
   "compilerOptions": {
     "noEmit": true,

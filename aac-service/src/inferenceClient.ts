@@ -23,6 +23,11 @@ export function getInferenceServiceUrl(): string | undefined {
   return raw ? raw.replace(/\/$/, "") : undefined;
 }
 
+/** Shared secret presented to inference-service (X-Auxel-Service-Token); required at boot when enabled. */
+export function getInferenceServiceToken(): string | undefined {
+  return process.env.INFERENCE_SERVICE_TOKEN?.trim() || undefined;
+}
+
 export async function predictTiles(input: {
   childId: number;
   boardId: string;
@@ -42,7 +47,7 @@ export async function predictTiles(input: {
   try {
     const res = await fetchImpl(`${base}/v1/predict/tiles`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Auxel-Service-Token": getInferenceServiceToken() ?? "" },
       body: JSON.stringify({
         childId: input.childId,
         boardId: input.boardId,

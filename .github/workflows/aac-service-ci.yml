@@ -33,7 +33,7 @@ jobs:
       - name: Starts with networking disabled (nothing fetched at runtime)
         run: |
           set -euo pipefail
-          docker run -d --name aac-offline --network none auxel-aac:ci
+          docker run -d --name aac-offline --network none -e AAC_SERVICE_TOKEN=ci-aac-service-token-0123 auxel-aac:ci
           for i in $(seq 1 30); do
             if docker exec aac-offline wget -qO- http://127.0.0.1:4002/health >/dev/null 2>&1; then
               echo "healthy offline after ${i}s"; exit 0
@@ -44,7 +44,7 @@ jobs:
       - name: Reachable through a published port
         run: |
           set -euo pipefail
-          docker run -d --name aac-published -p 127.0.0.1:4002:4002 auxel-aac:ci
+          docker run -d --name aac-published -p 127.0.0.1:4002:4002 -e AAC_SERVICE_TOKEN=ci-aac-service-token-0123 auxel-aac:ci
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:4002/health >/dev/null; then
               echo "healthy via published port after ${i}s"; exit 0
@@ -52,6 +52,14 @@ jobs:
             sleep 1
           done
           docker logs aac-published; exit 1
+      # Fail closed (AUDIT-2 AUX-AUD-05): without a service token the container must not serve.
+      - name: Refuses to start without a service token
+        run: |
+          set -uo pipefail
+          docker run --name aac-no-token auxel-aac:ci; code=$?
+          docker logs aac-no-token 2>&1 | tail -3
+          if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
+          docker logs aac-no-token 2>&1 | grep -q "AAC_SERVICE_TOKEN is required"
       - name: Remove containers
         if: always()
-        run: docker rm -f aac-offline aac-published >/dev/null 2>&1 || true
+        run: docker rm -f aac-offline aac-published aac-no-token >/dev/null 2>&1 || true

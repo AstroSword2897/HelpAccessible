@@ -6,6 +6,9 @@ from fastapi.testclient import TestClient
 from mlplatform.etl.feature_pipeline import FeaturePipeline
 from mlplatform.training.baseline_model import TileBaselineModel, build_tables, snapshot_hash
 
+TOKEN = "inference-test-token-0123"
+AUTH = {"x-auxel-service-token": TOKEN}
+
 
 def _write_artifact(tmp_path: Path) -> Path:
     from datetime import datetime, timezone
@@ -35,11 +38,12 @@ def _write_artifact(tmp_path: Path) -> Path:
 def test_predict_filters_to_candidates(tmp_path, monkeypatch):
     artifact = _write_artifact(tmp_path)
     monkeypatch.setenv("INFERENCE_MODEL_PATH", str(artifact))
+    monkeypatch.setenv("INFERENCE_SERVICE_TOKEN", TOKEN)
     from main import app, store
 
     store.models.clear()
     store.load_path(artifact)
-    client = TestClient(app)
+    client = TestClient(app, headers=AUTH)
     res = client.post(
         "/v1/predict/tiles",
         json={
@@ -69,9 +73,10 @@ def test_ready_fails_without_model(monkeypatch):
 def test_warmup_idempotent(tmp_path, monkeypatch):
     artifact = _write_artifact(tmp_path)
     monkeypatch.setenv("INFERENCE_MODEL_PATH", str(artifact))
+    monkeypatch.setenv("INFERENCE_SERVICE_TOKEN", TOKEN)
     from main import app, store
 
     store.models.clear()
-    client = TestClient(app)
+    client = TestClient(app, headers=AUTH)
     assert client.post("/warmup").json()["idempotent"] is True
     assert client.post("/warmup").json()["idempotent"] is True
