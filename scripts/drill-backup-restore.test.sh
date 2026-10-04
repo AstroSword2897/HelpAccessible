@@ -11,7 +11,12 @@
 #      the intentional data corruption and fail specifically because
 #      critical restored data differs.
 #
-# A green result is valid only if BOTH controls behave as expected.
+#   3. SHADOW CONTROL:
+#      DRILL_SELFTEST_CORRUPT=shadow deletes only the aac.tablet_events shadow row; the drill must
+#      fail for the same reason, so losing the AAC dual-write copy cannot pass unnoticed.
+#
+# A green result is valid only if ALL controls behave as expected. Each control sets
+# DRILL_SELFTEST_CORRUPT itself, so a value exported by the caller cannot leak into the good run.
 #
 # Requirements:
 #   - Must run in the same environment as drill-backup-restore.sh
@@ -59,9 +64,9 @@ echo
 # CONTROL 1: GOOD RESTORE
 # ---------------------------------------------------------------------------
 
-echo "[1/2] Testing known-good restore..."
+echo "[1/3] Testing known-good restore..."
 
-if run_drill "$GOOD_LOG"; then
+if DRILL_SELFTEST_CORRUPT=0 run_drill "$GOOD_LOG"; then
     echo "PASS good restore succeeded"
 else
     echo "FAIL good restore did not succeed"
@@ -78,7 +83,7 @@ echo
 # CONTROL 2: INTENTIONAL CORRUPTION
 # ---------------------------------------------------------------------------
 
-echo "[2/2] Testing corruption detection..."
+echo "[2/3] Testing corruption detection..."
 
 if DRILL_SELFTEST_CORRUPT=1 run_drill "$CORRUPT_LOG"; then
     echo "FAIL corrupted restore was accepted"
@@ -102,12 +107,32 @@ fi
 echo
 
 # ---------------------------------------------------------------------------
+# CONTROL 3: SHADOW-ONLY CORRUPTION
+# ---------------------------------------------------------------------------
+
+echo "[3/3] Testing AAC shadow corruption detection..."
+
+SHADOW_LOG="$SELFTEST_DIR/shadow.log"
+if DRILL_SELFTEST_CORRUPT=shadow run_drill "$SHADOW_LOG"; then
+    echo "FAIL a lost aac.tablet_events shadow row was accepted"
+    fail=1
+elif grep -Fq "critical data differs after restore" "$SHADOW_LOG" && grep -Fq "aac.tablet_events" "$SHADOW_LOG"; then
+    echo "PASS lost shadow row was detected in aac.tablet_events"
+else
+    echo "FAIL shadow corruption failed for an unexpected reason"
+    tail -40 "$SHADOW_LOG" || true
+    fail=1
+fi
+
+echo
+
+# ---------------------------------------------------------------------------
 # FINAL VERDICT
 # ---------------------------------------------------------------------------
 
 if (( fail == 0 )); then
     echo "PASS backup/restore drill self-test"
-    echo "Both positive and negative controls behaved correctly."
+    echo "The positive control and both negative controls behaved correctly."
 else
     echo "FAIL backup/restore drill self-test"
     echo "The drill cannot currently be considered proven."

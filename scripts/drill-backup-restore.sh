@@ -18,7 +18,8 @@
 #   REDIS_URL                 Redis for the app (auth rate limits need it; default redis://127.0.0.1:6379)
 #   DRILL_APP_PORT            port for the app under test (default 5099; must be free)
 #   DRILL_KEEP=1              keep the restored database afterwards (default: drop it)
-#   DRILL_SELFTEST_CORRUPT=1  delete the seeded tablet event after restore; the drill MUST fail
+#   DRILL_SELFTEST_CORRUPT=1       delete the seeded tablet event after restore; the drill MUST fail
+#   DRILL_SELFTEST_CORRUPT=shadow  delete only its aac.tablet_events shadow row; the drill MUST fail
 # Synthetic secret, password and caregiver PIN are generated per run and never leave this process.
 # Needs psql, pg_dump, pg_restore, curl, openssl, node. Local or CI only: never point it at production.
 set -euo pipefail
@@ -60,7 +61,7 @@ start_app() { # start_app <database-url> <log-file>
   # exec: the tracked PID is the server itself, so cleanup really stops it and releases the database.
   (cd "$ROOT" && exec env NODE_ENV=development PORT="$APP_PORT" DATABASE_URL="$1" \
     REDIS_URL="${REDIS_URL:-redis://127.0.0.1:6379}" REDIS_PREFIX="auxel-drill-$$" \
-    SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SYNTH_SECRET" SYNTHETICS_CAREGIVER_PIN="$SYNTH_PIN" \
+    AAC_SCHEMA_DUAL_WRITE=true SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SYNTH_SECRET" SYNTHETICS_CAREGIVER_PIN="$SYNTH_PIN" \
     node --import tsx server/index.ts > "$2" 2>&1) &
   APP_PID=$!
   for _ in $(seq 1 120); do
@@ -86,8 +87,8 @@ expect_status() { # expect_status <want> <what> <method> <path> [body]
 }
 
 # Critical tables: identity, children, the child's communication and session record, behavior,
-# crisis, assessment, and the synthetic pool itself.
-CRITICAL="public.users public.child_profiles public.tablet_events public.session_logs public.parental_controls public.behavior_events public.crisis_events public.synthetic_accounts auth.users assessment.item_bank"
+# crisis, assessment, the AAC dual-write shadow of tablet events, and the synthetic pool itself.
+CRITICAL="public.users public.child_profiles public.tablet_events public.session_logs public.parental_controls public.behavior_events public.crisis_events public.synthetic_accounts aac.tablet_events auth.users assessment.item_bank"
 fingerprint() { # fingerprint <database-url>: "table|count|md5" per existing critical table
   local url="$1" t
   for t in $CRITICAL; do
@@ -125,6 +126,9 @@ status="$(api POST /api/tablet/events "{\"childId\":$CHILD_ID,\"events\":[{\"cli
 [[ "$status" =~ ^20 ]] || die "tablet event ingest: HTTP $status: $(head -c 300 "$WORK/body")"
 expect_status 200 "release lease" POST /internal/synthetics/release "{\"publicId\":\"$SYNTH_ID\"}"
 stop_app
+# The AAC dual-write shadow swallows its own failures, so prove it actually wrote; otherwise the
+# aac.tablet_events comparison below would silently check an empty table.
+[[ "$(psql "$SRC_URL" -X -Atc "SELECT count(*) FROM aac.tablet_events WHERE client_event_id = '$EVENT_ID'")" == "1" ]] || die "AAC shadow row for $EVENT_ID was not written (dual-write off?)"
 log "seeded via synthetic $SYNTH_ID (power_user): child $CHILD_ID, tablet event $EVENT_ID; lease released"
 
 # 3. Fingerprint, back up, then lose the source entirely.
@@ -147,6 +151,9 @@ log "restore in $((t3 - t2))s"
 if [[ "${DRILL_SELFTEST_CORRUPT:-}" == "1" ]]; then
   log "SELF-TEST: corrupting the restore (deleting the seeded tablet event)"
   psql "$RST_URL" -X -q -c "DELETE FROM public.tablet_events WHERE client_event_id = '$EVENT_ID'"
+elif [[ "${DRILL_SELFTEST_CORRUPT:-}" == "shadow" ]]; then
+  log "SELF-TEST: corrupting the restore (deleting only the aac.tablet_events shadow row)"
+  psql "$RST_URL" -X -q -c "DELETE FROM aac.tablet_events WHERE client_event_id = '$EVENT_ID'"
 fi
 
 # 5. Schema and data must match what was backed up.
