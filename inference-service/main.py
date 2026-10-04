@@ -21,7 +21,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 from cache import TtlCache
 from model_store import ModelStore
 from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
-from mlplatform.etl.child_hash import hash_child_id
+from mlplatform.etl.child_hash import assert_hash_secret_policy, hash_child_id
 
 SERVICE_VERSION = "0.1.0"
 app = FastAPI(title="AuXel Inference Service", version=SERVICE_VERSION)
@@ -149,6 +149,7 @@ def predict_symbols(body: PredictSymbolsBody) -> dict[str, Any]:
 def _startup() -> None:
     # Fail closed: refuse to serve without the service token (AUDIT-2 AUX-AUD-08).
     assert_service_token_policy(configured_token(), listen_host(), os.environ)
+    assert_hash_secret_policy()
     store.load_from_env()
 
 

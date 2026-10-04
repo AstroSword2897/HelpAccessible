@@ -74,6 +74,8 @@ services:
       INFERENCE_MODEL_PATH: ${INFERENCE_MODEL_PATH:-}
       # Only aac-service may call /v1/* and /warmup. The container refuses to start without it.
       INFERENCE_SERVICE_TOKEN: ${INFERENCE_SERVICE_TOKEN:-}
+      # Child-id pseudonym key; must match the monolith. The container refuses to start without it.
+      TELEMETRY_HASH_SECRET: ${TELEMETRY_HASH_SECRET:-}
     ports:
       - "127.0.0.1:4003:4003"
     restart: unless-stopped
