@@ -161,11 +161,11 @@ HTTP alerts and the API dashboard use the collector-prefixed OTEL HTTP histogram
 Prove Playwright metrics reach Prometheus and the **AuXel Synthetics** dashboard.
 
 ```bash
-# 1. Observability stack
+# 1. Observability stack (set GRAFANA_ADMIN_PASSWORD in .env first — there is no default password)
 docker compose up -d otel-collector prometheus alertmanager grafana
 # Confirm: http://127.0.0.1:4318/v1/metrics → 405
 #          http://127.0.0.1:9090/targets → otel-collector UP
-#          http://127.0.0.1:3001 (admin / admin)
+#          http://127.0.0.1:3001 (admin / $GRAFANA_ADMIN_PASSWORD)
 
 # 2. Runner env (with app at https://localhost and SYNTHETICS_ENABLED on the server)
 export NODE_EXTRA_CA_CERTS="$HOME/Library/Application Support/Caddy/pki/authorities/local/root.crt"

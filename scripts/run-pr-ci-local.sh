@@ -77,7 +77,8 @@ case "$PR_NUM" in
     record run_step aac-shadow-tests npm test -- shared/learn-and-play/play-comm/aac-shadow
     ;;
   124)
-    record run_step compose-config docker compose config
+    # Validates the file only; Grafana's password has no default (AUX-AUD-04), so supply a placeholder.
+    record run_step compose-config env GRAFANA_ADMIN_PASSWORD="${GRAFANA_ADMIN_PASSWORD:-compose-config-check}" docker compose config
     ;;
 esac
 
