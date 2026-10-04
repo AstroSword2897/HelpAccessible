@@ -1,0 +1,54 @@
+# promtool test rules deploy/observability/tests/child-mode-rules.test.yml
+# Derived from the requirements: fire on a sustained spike of CHILD_MODE_LOCKED 403s, stay quiet at
+# a normal trickle, and match the counter whichever suffix the collector's translator emits
+# (OTel name child_mode.blocked_requests_total -> ..._total or ..._total_total).
+rule_files:
+  - ../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: spike fires after 10m (single _total suffix)
+    interval: 1m
+    input_series:
+      # +30/min = 0.5/s, above the 0.2/s threshold
+      - series: 'auxel_child_mode_blocked_requests_total{source="gate",method="PUT"}'
+        values: '0+30x30'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ChildModeBlockedSpike
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: ChildModeBlockedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Child-mode sessions are hitting caregiver routes
+              description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
+
+  - name: spike fires with the doubled _total_total suffix
+    interval: 1m
+    input_series:
+      - series: 'auxel_child_mode_blocked_requests_total_total{source="handler",method="PATCH"}'
+        values: '0+30x30'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: ChildModeBlockedSpike
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: Child-mode sessions are hitting caregiver routes
+              description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
+
+  - name: a normal trickle does not fire
+    interval: 1m
+    input_series:
+      # +2/min = 0.033/s, e.g. a child tapping a locked caregiver button now and then
+      - series: 'auxel_child_mode_blocked_requests_total{source="gate",method="GET"}'
+        values: '0+2x60'
+    alert_rule_test:
+      - eval_time: 55m
+        alertname: ChildModeBlockedSpike
+        exp_alerts: []
