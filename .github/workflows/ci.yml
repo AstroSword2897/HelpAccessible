@@ -158,6 +158,29 @@ jobs:
       - name: Ban new mockSnapshotsForChild imports (allowlist)
         run: bash scripts/ci-no-lap-mock-imports.sh
 
+  # The edge must never route to an internal service (AUDIT-2 AUX-AUD-01 / AUX-AUD-08): they trust
+  # the childId they are given, so only the monolith may reach them. Caddy parses the real config.
+  edge-boundary:
+    name: edge-boundary
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      CADDY_VERSION: "2.11.4"
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install caddy (checksum-verified)
+        run: |
+          set -euo pipefail
+          base="https://github.com/caddyserver/caddy/releases/download/v${CADDY_VERSION}"
+          tarball="caddy_${CADDY_VERSION}_linux_amd64.tar.gz"
+          curl -sSfLO "$base/$tarball"
+          curl -sSfL "$base/caddy_${CADDY_VERSION}_checksums.txt" | grep " $tarball\$" | sha512sum -c -
+          tar xzf "$tarball" caddy
+      - name: Guard fixtures (must fail on every route to a service)
+        run: CADDY=./caddy bash scripts/ci-edge-boundary.test.sh
+      - name: Committed edge configs route only to the monolith
+        run: CADDY=./caddy bash scripts/ci-edge-boundary.sh
+
   behavior-gates:
     name: behavior-gates
     runs-on: ubuntu-latest
