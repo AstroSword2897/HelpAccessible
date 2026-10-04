@@ -1,23 +1,44 @@
 import { timingSafeEqual } from "node:crypto";
 import type { NextFunction, Request, Response } from "express";
+import {
+  assertServiceTokenPolicy as assertSharedPolicy,
+  MIN_SERVICE_TOKEN_LENGTH,
+  type ServiceTokenMode,
+} from "@shared/service-auth/policy";
 import { requestIdOf } from "./http";
 
 export const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
-
-export function isProductionRuntime(): boolean {
-  const auxel = process.env.AUXEL_ENV?.trim().toLowerCase();
-  if (auxel === "production") return true;
-  return process.env.NODE_ENV === "production";
-}
 
 export function serviceTokenFromEnv(): string | undefined {
   return process.env.AAC_SERVICE_TOKEN?.trim() || undefined;
 }
 
-/** Fail-closed at boot: production aac-service must never accept unauthenticated callers. */
-export function assertServiceTokenPolicy(token: string | undefined): void {
-  if (!token && isProductionRuntime()) {
-    throw new Error("AAC_SERVICE_TOKEN is required in production. aac-service only trusts the monolith proxy.");
+/**
+ * Fail-closed at boot: aac-service trusts childId from its caller, so it must never run without
+ * the service token that only the monolith proxy holds. See shared/service-auth/policy.ts.
+ */
+export function assertServiceTokenPolicy(
+  token: string | undefined,
+  host: string,
+  env: Record<string, string | undefined> = process.env,
+): ServiceTokenMode {
+  return assertSharedPolicy({ serviceName: "aac-service", tokenEnvName: "AAC_SERVICE_TOKEN", token, host, env });
+}
+
+/** inference-service requires a token too; enabling inference without one is a boot error. */
+export function assertInferenceClientPolicy(env: Record<string, string | undefined> = process.env): void {
+  const raw = env.AAC_INFERENCE_ENABLED?.trim().toLowerCase();
+  const enabled = raw === "1" || raw === "true" || raw === "yes" || raw === "on";
+  if (!enabled) return;
+  const token = env.INFERENCE_SERVICE_TOKEN?.trim();
+  if (!token) {
+    throw new Error(
+      "AAC_INFERENCE_ENABLED is on but INFERENCE_SERVICE_TOKEN is unset. inference-service rejects unauthenticated callers.",
+    );
+  }
+  // inference-service refuses to start with a shorter token, so every inference call would fail.
+  if (token.length < MIN_SERVICE_TOKEN_LENGTH) {
+    throw new Error(`INFERENCE_SERVICE_TOKEN must be at least ${MIN_SERVICE_TOKEN_LENGTH} characters (inference-service refuses to start with less).`);
   }
 }
 

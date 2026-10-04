@@ -13,3 +13,8 @@ regexes = ['''citationKey:\s*"''']
 description = "Documented placeholders, not credentials"
 regexTarget = "line"
 regexes = ['''(?i)(replace[-_]?(me|with)|your[-_]?(api[-_]?)?key|changeme|<[a-z_-]+>)''']
+
+[[allowlists]]
+description = "Fake hash-secret fixture in server/observability/telemetryIds.test.ts (never a real key)"
+regexTarget = "line"
+regexes = ['''TELEMETRY_HASH_SECRET = "test-secret-0123456789"''']

@@ -55,8 +55,9 @@ services:
       PORT: "4002"
       INFERENCE_SERVICE_URL: http://inference:4003
       AAC_INFERENCE_ENABLED: ${AAC_INFERENCE_ENABLED:-false}
-      # Only the monolith /api/aac proxy may call /v1/*. Required when AUXEL_ENV=production.
+      # Only the monolith /api/aac proxy may call /v1/*. The container refuses to start without it.
       AAC_SERVICE_TOKEN: ${AAC_SERVICE_TOKEN:-}
+      INFERENCE_SERVICE_TOKEN: ${INFERENCE_SERVICE_TOKEN:-}
       AUXEL_ENV: ${AUXEL_ENV:-}
     ports:
       - "127.0.0.1:4002:4002"
@@ -71,6 +72,10 @@ services:
     environment:
       PORT: "4003"
       INFERENCE_MODEL_PATH: ${INFERENCE_MODEL_PATH:-}
+      # Only aac-service may call /v1/* and /warmup. The container refuses to start without it.
+      INFERENCE_SERVICE_TOKEN: ${INFERENCE_SERVICE_TOKEN:-}
+      # Child-id pseudonym key; must match the monolith. The container refuses to start without it.
+      TELEMETRY_HASH_SECRET: ${TELEMETRY_HASH_SECRET:-}
     ports:
       - "127.0.0.1:4003:4003"
     restart: unless-stopped

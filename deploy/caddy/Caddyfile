@@ -5,12 +5,11 @@
 }
 
 localhost, auxel.localhost {
-  handle /api/aac/* {
-    reverse_proxy host.docker.internal:4002
-  }
-  handle /api/inference/* {
-    reverse_proxy host.docker.internal:4003
-  }
+  # Everything goes to the monolith, including /api/aac/*: its proxy authenticates the session,
+  # authorizes the child and adds the service token before calling aac-service. Never route the
+  # edge to an internal service (aac, inference, assessment, auth) — they trust the childId they
+  # are given. Only allowlisted upstreams (edge-upstreams.json); enforced by scripts/ci-edge-boundary.sh + scripts/ci-edge-runtime-probe.sh.
+  #
   # /ready is the dependency probe (Postgres + optional Redis) and returns 503 when a
   # dependency is down. Active health checks on it stop the edge from routing traffic to
   # an instance that would 500 every API call. /health stays the liveness probe used by
