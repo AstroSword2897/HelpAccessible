@@ -62,7 +62,9 @@ WHERE retain_days IS NOT NULL
 
 UPDATE data_retention_policies
 SET policy_kind = 'purge_blocked'
-WHERE domain IN ('crisis_events', 'instructional_review_queue');
+WHERE domain IN ('crisis_events', 'instructional_review_queue')
+  -- Re-runnable: never overwrite a retention decision made after this migration first ran.
+  AND policy_kind NOT IN ('legal_hold', 'clinical_hold');
 
 -- Behavior domains — pending review (no engineering default retain_days).
 INSERT INTO data_retention_policies (domain, privacy_class, retain_days, policy_kind, description)

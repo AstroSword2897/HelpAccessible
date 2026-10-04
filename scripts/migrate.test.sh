@@ -63,12 +63,41 @@ rm "$fx/004_broken.sql"
 echo "-- edited" >> "$fx/001_widgets.sql"
 out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url" bash "$RUN" 2>&1)" && bad "checksum change accepted" || { [[ "$out" == *"checksum changed"*"001_widgets.sql"* ]] && ok "checksum change refused" || bad "checksum: $out"; }
 
-# 6. --baseline adopts a hand-migrated database without running anything.
+# 6. --baseline-through NNN adopts a hand-migrated database up to a chosen number without running
+#    anything; the runner then applies only what is after it. A bare --baseline no longer exists.
 newdb baseline; url2="$NEWDB_URL"
 psql "$url2" -qc "CREATE TABLE widgets (id serial PRIMARY KEY, name text NOT NULL)" >/dev/null
-out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" --baseline 2>&1)" && [[ "$out" == *"baselined 3"* ]] && ok "baseline records 3" || bad "baseline: $out"
+MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" --baseline >/dev/null 2>&1 && bad "bare --baseline still accepted" || ok "bare --baseline is gone"
+MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" --baseline-through 9x >/dev/null 2>&1 && bad "bad number accepted" || ok "--baseline-through validates NNN"
+MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" --baseline-through 099 >/dev/null 2>&1 && bad "unknown number accepted" || ok "--baseline-through refuses a number with no file"
+out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" --baseline-through 002 2>&1)" && [[ "$out" == *"baselined 2"* ]] && ok "baseline-through 002 records 2" || bad "baseline-through: $out"
 psql "$url2" -Atc "select to_regclass('gadgets')" | grep -q gadgets && bad "baseline ran a migration" || ok "baseline ran nothing"
-out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" 2>&1)" && [[ "$out" == *"applied 0"* ]] && ok "after baseline: applies 0" || bad "after baseline: $out"
+out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" 2>&1)" && [[ "$out" == *"applied 1"* ]] && ok "after baseline: applies only 003" || bad "after baseline: $out"
+psql "$url2" -Atc "select to_regclass('gadgets')" | grep -q gadgets && ok "003 really ran" || bad "003 did not run"
+
+# 6b. An invalid or missing migrations directory is an error, never "0 applied".
+MIGRATIONS_DIR="$fx/does-not-exist" DATABASE_URL="$url2" bash "$RUN" >/dev/null 2>&1; [[ $? -eq 2 ]] && ok "missing MIGRATIONS_DIR -> exit 2" || bad "missing dir did not exit 2"
+empty="$(mktemp -d)"; MIGRATIONS_DIR="$empty" DATABASE_URL="$url2" bash "$RUN" >/dev/null 2>&1 && bad "empty dir accepted" || ok "directory with no migrations -> error"
+
+# 6c. A ledger entry whose file is gone (deleted or renamed) is refused in every mode.
+mv "$fx/003_gadgets.sql" "$fx/003_gizmos.sql"
+for m in "" --status; do
+  out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" $m 2>&1)" && bad "missing applied file accepted (${m:-apply})" || { [[ "$out" == *"no longer exists"*"003_gadgets.sql"* ]] && ok "ledger entry without a file refused (${m:-apply})" || bad "missing file msg: $out"; }
+done
+mv "$fx/003_gizmos.sql" "$fx/003_gadgets.sql"
+
+# 6d. Two runners at once are serialized: a non-idempotent migration must not run twice or fail.
+newdb race; url3="$NEWDB_URL"
+race="$(mktemp -d)"
+cat > "$race/001_slow.sql" <<'SQL'
+SELECT pg_sleep(2);
+CREATE TABLE race_marker (id int);
+SQL
+(MIGRATIONS_DIR="$race" DATABASE_URL="$url3" bash "$RUN" > "$race/a.out" 2>&1; echo $? > "$race/a.rc") &
+(MIGRATIONS_DIR="$race" DATABASE_URL="$url3" bash "$RUN" > "$race/b.out" 2>&1; echo $? > "$race/b.rc") &
+wait
+[[ "$(cat "$race/a.rc")" == "0" && "$(cat "$race/b.rc")" == "0" ]] && ok "concurrent runners both succeed" || { bad "concurrent runners: a=$(cat "$race/a.rc") b=$(cat "$race/b.rc")"; head -3 "$race/a.out" "$race/b.out"; }
+total=$(cat "$race/a.out" "$race/b.out" | grep -c 'applying 001_slow.sql'); [[ "$total" == "1" ]] && ok "migration applied exactly once across both runners" || bad "applied $total times"
 
 # 7. No DATABASE_URL: usage error.
 MIGRATIONS_DIR="$fx" DATABASE_URL= bash "$RUN" >/dev/null 2>&1 && bad "ran without DATABASE_URL" || ok "requires DATABASE_URL"
