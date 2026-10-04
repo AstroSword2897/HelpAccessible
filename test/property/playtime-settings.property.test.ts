@@ -52,8 +52,9 @@ describe("normalizePlaytimeSettings properties", () => {
   it("only ever outputs known world, domain and modality ids", () => {
     fc.assert(fc.property(rawSettingsArb, (raw) => {
       const s = normalizePlaytimeSettings(raw);
-      for (const id of s.allowedWorldIds) expect(LAP_THEME_IDS).toContain(id);
-      for (const id of s.allowedDomainIds) expect(DOMAIN_IDS).toContain(id);
+      // Allowed-list contract (AU-PLAY-02 1b): null = all allowed; otherwise only known ids.
+      for (const id of s.allowedWorldIds ?? []) expect(LAP_THEME_IDS).toContain(id);
+      for (const id of s.allowedDomainIds ?? []) expect(DOMAIN_IDS).toContain(id);
       for (const m of s.allowedCommunicationModalities) expect(ALL_COMMUNICATION_MODALITIES).toContain(m);
     }));
   });
