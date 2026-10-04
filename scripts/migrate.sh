@@ -2,24 +2,42 @@
 # Migration runner with a ledger (public.schema_migrations): answers "exactly which schema version is
 # deployed?" and applies only what is pending.
 #
-#   scripts/migrate.sh             apply pending up-migrations in lexical order, record each one
-#   scripts/migrate.sh --status    read-only: deployed version, applied count, pending files
-#   scripts/migrate.sh --baseline  record every current file as applied WITHOUT running it — only for
-#                                  adopting a database that was migrated by hand (the old psql loop)
+#   scripts/migrate.sh                       apply pending up-migrations in lexical order, record each one
+#   scripts/migrate.sh --status              read-only: deployed version, applied count, pending files
+#   scripts/migrate.sh --baseline-through N  record every file numbered <= N (3 digits, e.g. 070) as applied
+#                                            WITHOUT running it — only for adopting a database that was
+#                                            migrated by hand. Files after N are then applied normally.
 #
 # Files run through `psql -v ON_ERROR_STOP=1 -f`, exactly like the CI loop, because some migrations
 # cannot run inside a transaction (049: CREATE INDEX CONCURRENTLY). A file is recorded only after it
-# succeeds. An applied file whose checksum changed is refused: write a new migration instead.
+# succeeds. An applied file whose checksum changed, or whose file is gone, is refused.
+#
+# Runners are serialized with a Postgres advisory lock held for the whole run and taken BEFORE the ledger
+# is read, so two deployments cannot both decide a migration is pending and execute it twice.
 #
 # Env: DATABASE_URL (required); MIGRATIONS_DIR (default: migrations/).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 DIR="${MIGRATIONS_DIR:-$ROOT/migrations}"
+LOCK_KEY="hashtext('auxel_schema_migrations')"
 mode="${1:-apply}"
-case "$mode" in apply | --status | --baseline) ;; *) echo "usage: $0 [--status|--baseline]" >&2; exit 2 ;; esac
+baseline_n=""
+USAGE="usage: $0 [--status | --baseline-through NNN]"
+case "$mode" in
+  apply | --status) ;;
+  --baseline-through)
+    baseline_n="${2:-}"
+    [[ "$baseline_n" =~ ^[0-9]{3}$ ]] || { echo "migrate: --baseline-through needs a 3-digit number (e.g. 070)" >&2; exit 2; }
+    ;;
+  *) echo "$USAGE" >&2; exit 2 ;;
+esac
 if [[ -z "${DATABASE_URL:-}" ]]; then
   echo "migrate: DATABASE_URL is required" >&2
+  exit 2
+fi
+if [[ ! -d "$DIR" ]]; then
+  echo "migrate: migrations directory not found: $DIR" >&2
   exit 2
 fi
 
@@ -30,6 +48,49 @@ q() { PGOPTIONS="${PGOPTIONS:-} -c client_min_messages=warning" psql "$DATABASE_
 record() { # record <filename> <sha256>
   printf "INSERT INTO public.schema_migrations (filename, sha256) VALUES (:'fn', :'sum') ON CONFLICT (filename) DO NOTHING;\n" |
     q -v fn="$1" -v sum="$2" >/dev/null
+}
+
+# Enumerate before touching the database: a failing `ls` must stop the run, not yield an empty list.
+listing="$(LC_ALL=C ls "$DIR")" || { echo "migrate: cannot list $DIR" >&2; exit 2; }
+files=()
+while IFS= read -r f; do [[ -n "$f" ]] && files+=("$f"); done < <(printf '%s\n' "$listing" | { grep -E '^[0-9]{3}_[a-z0-9_]+\.sql$' || true; } | { grep -v '_down\.sql$' || true; })
+if [[ ${#files[@]} -eq 0 ]]; then
+  echo "migrate: no migrations found in $DIR" >&2
+  exit 2
+fi
+
+work="$(mktemp -d)"
+LOCK_PID=""
+cleanup() {
+  exec 3>&- 2>/dev/null || true # EOF ends the lock session; Postgres then releases the advisory lock
+  [[ -n "$LOCK_PID" ]] && wait "$LOCK_PID" 2>/dev/null || true
+  rm -rf "$work"
+}
+trap cleanup EXIT
+
+# Hold the advisory lock in a background psql session fed through a pipe. Mutating modes only.
+if [[ "$mode" != "--status" ]]; then
+  mkfifo "$work/lock.in"
+  psql "$DATABASE_URL" -X -q -At -v ON_ERROR_STOP=1 < "$work/lock.in" > "$work/lock.out" 2> "$work/lock.err" &
+  LOCK_PID=$!
+  exec 3> "$work/lock.in"
+  printf 'SELECT pg_advisory_lock(%s);\n\\echo LOCKED\n' "$LOCK_KEY" >&3
+  waited=0
+  until grep -q LOCKED "$work/lock.out" 2>/dev/null; do
+    if ! kill -0 "$LOCK_PID" 2>/dev/null; then
+      echo "migrate: could not take the migration lock: $(head -c 300 "$work/lock.err")" >&2
+      exit 1
+    fi
+    sleep 0.2
+    waited=$((waited + 1))
+    if [[ $waited -eq 150 ]]; then echo "migrate: waiting for another migration run to finish..." >&2; fi
+  done
+fi
+assert_lock_held() {
+  if [[ -n "$LOCK_PID" ]] && ! kill -0 "$LOCK_PID" 2>/dev/null; then
+    echo "migrate: lost the migration lock (database connection ended); stopping." >&2
+    exit 1
+  fi
 }
 
 ledger_exists="$(q -Atc "SELECT to_regclass('public.schema_migrations') IS NOT NULL")"
@@ -43,20 +104,17 @@ if [[ "$mode" != "--status" && "$ledger_exists" != "t" ]]; then
 fi
 
 # Applied ledger as "filename|sha256" lines (a file, not an associative array: macOS ships bash 3.2).
-applied_file="$(mktemp)"
-trap 'rm -f "$applied_file"' EXIT
+applied_file="$work/applied"
+: > "$applied_file"
 if [[ "$ledger_exists" == "t" ]]; then
   q -At -F '|' -c "SELECT filename, sha256 FROM public.schema_migrations" > "$applied_file"
 fi
 applied_sum() { awk -F'|' -v n="$1" '$1 == n { print $2 }' "$applied_file"; }
 applied_count="$(grep -c . "$applied_file" || true)"
 
-files=()
-while IFS= read -r f; do files+=("$f"); done < <(LC_ALL=C ls "$DIR" | grep -E '^[0-9]{3}_[a-z0-9_]+\.sql$' | grep -v '_down\.sql$')
-
-# Refuse edited history before touching anything.
+# Refuse edited or vanished history before touching anything.
 changed=()
-for name in ${files[@]+"${files[@]}"}; do
+for name in "${files[@]}"; do
   recorded="$(applied_sum "$name")"
   if [[ -n "$recorded" && "$recorded" != "$(sha "$DIR/$name")" ]]; then
     changed+=("$name")
@@ -67,10 +125,22 @@ if [[ ${#changed[@]} -gt 0 ]]; then
   echo "  Applied migrations are immutable; add a new numbered migration instead." >&2
   exit 1
 fi
+missing=()
+while IFS='|' read -r name _; do
+  [[ -z "$name" ]] && continue
+  found=0
+  for f in "${files[@]}"; do [[ "$f" == "$name" ]] && found=1 && break; done
+  [[ $found -eq 0 ]] && missing+=("$name")
+done < "$applied_file"
+if [[ ${#missing[@]} -gt 0 ]]; then
+  echo "migrate: applied migration(s) whose file no longer exists in $DIR: ${missing[*]}" >&2
+  echo "  Restore or rename the file back; the ledger and the files must agree." >&2
+  exit 1
+fi
 
 pending=()
-for name in ${files[@]+"${files[@]}"}; do [[ -z "$(applied_sum "$name")" ]] && pending+=("$name"); done
-last_applied() { [[ "$ledger_exists" == "t" ]] && q -Atc "SELECT filename FROM public.schema_migrations ORDER BY filename DESC LIMIT 1" || true; }
+for name in "${files[@]}"; do [[ -z "$(applied_sum "$name")" ]] && pending+=("$name"); done
+last_applied() { if [[ "$ledger_exists" == "t" ]]; then q -Atc "SELECT filename FROM public.schema_migrations ORDER BY filename DESC LIMIT 1"; fi; }
 
 case "$mode" in
   --status)
@@ -78,14 +148,23 @@ case "$mode" in
     echo "applied: $applied_count"
     if [[ ${#pending[@]} -gt 0 ]]; then echo "pending: ${pending[*]}"; else echo "pending: none"; fi
     ;;
-  --baseline)
-    echo "migrate: --baseline records files WITHOUT running them; run the full psql loop first (see migrations/README.md)." >&2
-    for name in ${pending[@]+"${pending[@]}"}; do record "$name" "$(sha "$DIR/$name")"; done
-    echo "migrate: baselined ${#pending[@]} (version: $(last_applied))"
+  --baseline-through)
+    has_n=0
+    for f in "${files[@]}"; do [[ "${f:0:3}" == "$baseline_n" ]] && has_n=1; done
+    if [[ $has_n -eq 0 ]]; then echo "migrate: no migration numbered $baseline_n in $DIR" >&2; exit 2; fi
+    echo "migrate: recording files numbered <= $baseline_n as applied WITHOUT running them." >&2
+    n=0
+    for name in ${pending[@]+"${pending[@]}"}; do
+      [[ "${name:0:3}" > "$baseline_n" ]] && continue
+      record "$name" "$(sha "$DIR/$name")"
+      n=$((n + 1))
+    done
+    echo "migrate: baselined $n (version: $(last_applied))"
     ;;
   apply)
     n=0
     for name in ${pending[@]+"${pending[@]}"}; do
+      assert_lock_held
       echo "migrate: applying $name"
       if ! q -f "$DIR/$name" >/dev/null; then
         echo "migrate: FAILED $name (not recorded; later files not applied)" >&2

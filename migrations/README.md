@@ -5,10 +5,14 @@
 `scripts/migrate.sh` (`npm run db:migrate`) applies pending up-migrations in lexical order and records each one in `public.schema_migrations` (filename, sha256, applied_at), so a database can answer **which schema version is deployed** (`npm run db:migrate:status`).
 
 - **New database:** `npm run db:push`, then `npm run db:migrate`. Export `DATABASE_URL` first: unlike `db:push`, the runner does not read `.env`.
-- **Existing database migrated by hand** (the old `psql -f` loop) — adopt the ledger in this order:
-  1. Run the full loop once more: `for f in migrations/*.sql; do case $f in *_down.sql) continue;; esac; psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"; done`. Every migration is re-runnable (CI proves it), so this only adds what is missing — notably `071` grants.
-  2. `scripts/migrate.sh --baseline` — records every current file as applied **without running anything**. Never baseline first: a file recorded by baseline is never run, so a missing one (e.g. `071`) would be skipped for good.
-  3. From then on, `npm run db:migrate`.
+- **Existing database migrated by hand** (the old `psql -f` loop) — adopt the ledger **without replaying anything**:
+  1. Decide the last migration number that database has really applied (e.g. `070`). Do not guess: a file recorded as applied is never run.
+  2. `scripts/migrate.sh --baseline-through 070` records every file numbered `<= 070` as applied **without running it**.
+  3. `npm run db:migrate` then applies only what comes after (here `071`, the app-role grants). Check first with `npm run db:migrate:status`.
+
+  Do not replay old migrations to "catch up": some touch data (e.g. `058` sets retention policies) and replays are for fresh databases, not for ones that have since been changed by people.
+- **Concurrent deploys are safe:** the runner holds a Postgres advisory lock for the whole run, taken before it reads the ledger, so a second runner waits and then finds nothing pending.
+- **Strict about its inputs:** a missing or empty `MIGRATIONS_DIR`, or an applied ledger entry whose file is gone (deleted or renamed), is an error, never "0 applied".
 - **Applied migrations are immutable:** the runner refuses to run if an applied file's checksum changed. Fix forward with a new numbered migration.
 - Each file runs through `psql -v ON_ERROR_STOP=1 -f` (some cannot run in a transaction, e.g. 049 `CREATE INDEX CONCURRENTLY`) and is recorded only after it succeeds.
 - Every migration must stay **re-runnable**: CI applies the full set twice and fails if the second pass errors or changes the schema.
