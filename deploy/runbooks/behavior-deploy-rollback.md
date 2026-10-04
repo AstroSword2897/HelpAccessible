@@ -1,5 +1,13 @@
 # Behavior production deploy / rollback (055–057)
 
+## Automated deploy/rollback drill (every PR and nightly)
+
+`scripts/drill-deploy-rollback.sh` (CI: `ci-deep` → `deploy-rollback-drill`) deploys release N (merge-base with `main`), upgrades to the candidate, and rolls back to N. Each release is a real production build of its own commit (`npm run build` stamps the commit into the bundle; `GET /health` returns `{ status, release }`), run as `node dist/index.cjs` under the production boot policies. At every start the drill checks the release `/health` reports, then a synthetic `power_user` from the pool logs in and writes or reads tablet events: data written by N survives the upgrade, and after the rollback N serves what N+1 wrote and keeps writing. Upgrades apply migrations with the release's ledger runner (`scripts/migrate.sh`).
+
+- **Rule it enforces:** migrations must be **expand-only** — a rollback runs the old app on the new schema. `scripts/drill-deploy-rollback.test.sh` ships a contract migration on purpose and requires the rollback to fail.
+- **Verify a live deploy or rollback:** `curl -s https://<host>/health` must report the commit you meant to run.
+- **Not proven:** a real hosting target, traffic switching, or a staging run (gate G6 stays open for production until a target environment exists).
+
 Household beta checklist: [household-beta-behavior.md](./household-beta-behavior.md).
 
 Migrations:

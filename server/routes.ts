@@ -7,6 +7,7 @@ import { createMailgunReceivingAdapter } from "./mail/providers/mailgunAdapter";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import { sessionMiddleware } from "./routes/httpContext";
 import { childModeGate } from "./security/childModeGate";
+import { healthBody } from "./release";
 import { registerAuthRoutes } from "./routes/registerAuthRoutes";
 import { registerChildModeRoutes } from "./routes/registerChildModeRoutes";
 import { registerChildProfileRoutes } from "./routes/registerChildProfileRoutes";
@@ -31,7 +32,7 @@ import { readinessHandler } from "./readiness";
 
 export async function registerRoutes(httpServer: Server, app: Express): Promise<Server> {
   app.get("/health", (_req, res) => {
-    res.json({ status: "ok" });
+    res.json(healthBody());
   });
   app.get("/ready", readinessHandler);
 
