@@ -131,9 +131,10 @@ services:
   caddy:
     image: caddy:2-alpine
     container_name: auxel-caddy
+    # Loopback by default (AUDIT-2 AUX-AUD-04). Set EDGE_BIND=0.0.0.0 to serve other devices on the LAN.
     ports:
-      - "80:80"
-      - "443:443"
+      - "${EDGE_BIND:-127.0.0.1}:80:80"
+      - "${EDGE_BIND:-127.0.0.1}:443:443"
     volumes:
       - ./deploy/caddy/Caddyfile:/etc/caddy/Caddyfile:ro
       - auxel_caddy_data:/data
@@ -217,8 +218,10 @@ services:
     image: grafana/grafana:11.3.1
     container_name: auxel-grafana
     environment:
-      GF_SECURITY_ADMIN_USER: admin
-      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      # No default (AUDIT-2 AUX-AUD-04): admin/admin let anyone reaching the edge read logs and traces.
+      # Takes effect when the Grafana volume is first created; change it in Grafana afterwards.
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD in .env (no default admin password)}
       GF_AUTH_ANONYMOUS_ENABLED: "false"
       GF_USERS_ALLOW_SIGN_UP: "false"
       GF_SERVER_ROOT_URL: https://grafana.localhost
