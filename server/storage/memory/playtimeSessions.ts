@@ -23,6 +23,10 @@ export async function upsertPlaytimeSessionState(
     existing.startedAt = update.startedAt ?? null;
     existing.lastHeartbeatAt = update.lastHeartbeatAt ?? null;
     existing.endedAt = update.endedAt ?? null;
+    if (update.requiredSubdomainIds !== undefined) existing.requiredSubdomainIds = update.requiredSubdomainIds;
+    if (update.completedRequiredSubdomainIds !== undefined) {
+      existing.completedRequiredSubdomainIds = update.completedRequiredSubdomainIds;
+    }
     existing.updatedAt = now;
     return existing;
   }
@@ -34,8 +38,25 @@ export async function upsertPlaytimeSessionState(
     startedAt: update.startedAt ?? null,
     lastHeartbeatAt: update.lastHeartbeatAt ?? null,
     endedAt: update.endedAt ?? null,
+    requiredSubdomainIds: update.requiredSubdomainIds ?? [],
+    completedRequiredSubdomainIds: update.completedRequiredSubdomainIds ?? [],
     updatedAt: now,
   };
   store.playtimeSessions.push(row);
   return row;
+}
+
+/** Same contract as the DB version; synchronous here, so it is atomic within the process. */
+export async function markPlaytimeRequiredActivityComplete(
+  store: MemoryStorage,
+  childId: number,
+  subdomainId: string,
+): Promise<boolean> {
+  const row = store.playtimeSessions.find((r) => r.childId === childId);
+  if (!row || (row.state !== "STARTING" && row.state !== "ACTIVE")) return false;
+  if (!row.requiredSubdomainIds.includes(subdomainId)) return false;
+  if (row.completedRequiredSubdomainIds.includes(subdomainId)) return false;
+  row.completedRequiredSubdomainIds = [...row.completedRequiredSubdomainIds, subdomainId];
+  row.updatedAt = new Date();
+  return true;
 }

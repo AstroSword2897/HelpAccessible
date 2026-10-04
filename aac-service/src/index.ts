@@ -1,6 +1,7 @@
 import { createApp } from "./app";
 import { logger } from "./log";
 import { assertServiceTokenPolicy, serviceTokenFromEnv } from "./serviceAuth";
+import { resolveListenHost } from "./listenHost";
 
 const serviceToken = serviceTokenFromEnv();
 try {
@@ -15,8 +16,9 @@ if (!serviceToken) {
 
 const port = parseInt(process.env.PORT || "4002", 10);
 const app = createApp({ serviceToken });
-const server = app.listen(port, "127.0.0.1", () => {
-  logger.info({ port, service: "aac-service" }, "aac-service listening");
+const host = resolveListenHost();
+const server = app.listen(port, host, () => {
+  logger.info({ port, host, service: "aac-service" }, "aac-service listening");
 });
 
 function shutdown(): void {

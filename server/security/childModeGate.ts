@@ -1,4 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
+import { recordChildModeBlocked } from "../observability/metrics";
 
 export type ChildModeAllowedRoute = {
   /** "*" matches any method (used for the AAC proxy, which forwards every verb). */
@@ -23,6 +24,8 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/playtime/session/heartbeat" },
   { method: "POST", path: "/api/playtime/session/end" },
   { method: "GET", path: "/api/playtime/session/status" },
+  // Read-only, minimal projection of caregiver Playtime settings the tablet must apply (AU-PLAY-02).
+  { method: "GET", path: "/api/playtime/settings/child-view" },
   { method: "GET", path: "/api/child-mode/status" },
   { method: "POST", path: "/api/child-mode/exit" },
 
@@ -32,7 +35,7 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "GET", path: "/api/learn-and-play/projection" },
   { method: "POST", path: "/api/learn-and-play/trials" },
   { method: "GET", path: "/api/learn-and-play/theme-resolution" },
-  { method: "PUT", path: "/api/learn-and-play/theme-preference" },
+  // PUT /api/learn-and-play/theme-preference is deliberately absent: it is a caregiver setting.
   { method: "POST", path: "/api/learn-and-play/rum" },
   { method: "GET", path: "/api/learn-and-play/world-state" },
   { method: "POST", path: "/api/learn-and-play/world-state/visit" },
@@ -125,6 +128,13 @@ export function childModeRequestPath(req: { baseUrl?: string; path: string }): s
   return joined.startsWith("/") ? joined : `/${joined}`;
 }
 
+const CHILD_MODE_LOCKED_BODY = {
+  error: {
+    code: "CHILD_MODE_LOCKED",
+    message: "Not available while a child is using this tablet.",
+  },
+} as const;
+
 /**
  * Mounted globally in server/routes.ts, right after session resolution. A session not in child
  * mode passes through untouched; one that is may only reach CHILD_MODE_ALLOWED_ROUTES.
@@ -138,10 +148,18 @@ export function childModeGate(req: Request, res: Response, next: NextFunction): 
     next();
     return;
   }
-  res.status(403).json({
-    error: {
-      code: "CHILD_MODE_LOCKED",
-      message: "Not available while a child is using this tablet.",
-    },
-  });
+  recordChildModeBlocked("gate", req.method);
+  res.status(403).json(CHILD_MODE_LOCKED_BODY);
+}
+
+/**
+ * Defense in depth for caregiver-write handlers: refuses a child-mode session even if the route
+ * were ever added to the allowlist by mistake. assertChildAccess alone can't do this — a child-mode
+ * session still carries the caregiver's role. Returns false (and responds 403) when locked.
+ */
+export function assertNotChildMode(req: Request, res: Response): boolean {
+  if (!req.childMode?.active) return true;
+  recordChildModeBlocked("handler", req.method);
+  res.status(403).json(CHILD_MODE_LOCKED_BODY);
+  return false;
 }

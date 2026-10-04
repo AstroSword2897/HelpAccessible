@@ -248,6 +248,17 @@ export const playtimeSessionResponseSchema = z.object({
   startedAt: z.string().nullable(),
   lastHeartbeatAt: z.string().nullable(),
   endedAt: z.string().nullable(),
+  /** Required activities (subdomain ids) not yet completed in this session. */
+  requiredPending: z.array(z.string()),
+  /** True once the session has ended with required activities still pending. */
+  requiredIncomplete: z.boolean(),
+});
+export const playtimeRequiredPendingErrorSchema = z.object({
+  error: z.object({
+    code: z.literal('REQUIRED_ACTIVITIES_PENDING'),
+    message: z.string(),
+    pending: z.array(z.string()),
+  }),
 });
 export const playtimeSessionForbiddenSchema = z.object({
   error: z.object({ code: z.literal('PLAYTIME_DISABLED'), message: z.string() }),
@@ -264,8 +275,9 @@ export const childModeLockedErrorSchema = z.object({
 export const playtimeSettingsResponseSchema = z.object({
   childId: z.number().int().positive(),
   playtimeEnabled: z.boolean(),
-  allowedWorldIds: z.array(z.string()),
-  allowedDomainIds: z.array(z.string()),
+  /** null = all allowed, [] = nothing allowed. */
+  allowedWorldIds: z.array(z.string()).nullable(),
+  allowedDomainIds: z.array(z.string()).nullable(),
   sessionDurationMinutes: z.number().int().positive().nullable(),
   sensoryIntensity: z.enum(['calm', 'standard', 'high']),
   reducedMotion: z.boolean(),
@@ -273,6 +285,22 @@ export const playtimeSettingsResponseSchema = z.object({
   allowedCommunicationModalities: z.array(z.string()),
   requiredSubdomainIds: z.array(z.string()),
 });
+/**
+ * What the child's tablet may learn about caregiver Playtime settings (AU-PLAY-02). Strict, so a
+ * caregiver-only field (session length, modalities, the playtime on/off switch) can never be added
+ * to the child-view response without changing this schema and its test. allowedWorldIds is
+ * deliberately absent: the tablet gets per-location playability from world-state locationStates.
+ */
+export const playtimeChildViewResponseSchema = z
+  .object({
+    childId: z.number().int().positive(),
+    allowedDomainIds: z.array(z.string()).nullable(),
+    sensoryIntensity: z.enum(['calm', 'standard', 'high']),
+    reducedMotion: z.boolean(),
+    soundEnabled: z.boolean(),
+    requiredSubdomainIds: z.array(z.string()),
+  })
+  .strict();
 export const playtimeSettingsUpdateInputSchema = insertPlaytimeSettingsSchema
   .omit({ childId: true })
   .partial()
@@ -416,6 +444,15 @@ export const api = {
         200: playtimeSettingsResponseSchema,
         400: errorSchemas.validation,
         403: childModeLockedErrorSchema,
+      },
+    },
+    childView: {
+      method: 'GET' as const,
+      path: '/api/playtime/settings/child-view' as const,
+      query: z.object({ childId: z.coerce.number().int().positive().optional() }),
+      responses: {
+        200: playtimeChildViewResponseSchema,
+        404: errorSchemas.notFound,
       },
     },
   },

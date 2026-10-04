@@ -3,10 +3,13 @@ import { z } from "zod";
 import { api } from "@shared/routes";
 import {
   normalizePlaytimeSettings,
+  requiredOutsideAllowedDomains,
   type PlaytimeSettings,
 } from "@shared/learn-and-play/playtimeSettings";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess } from "../security/childAccess";
+import { assertNotChildMode } from "../security/childModeGate";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 
 function serialize(childId: number, playtimeEnabled: boolean, settings: PlaytimeSettings) {
@@ -25,6 +28,42 @@ function serialize(childId: number, playtimeEnabled: boolean, settings: Playtime
 }
 
 export function registerPlaytimeSettingsRoutes(app: Express): void {
+  // Tablet-facing projection. In child mode the child is always the one pinned to the session;
+  // a client-supplied childId is ignored so the tablet can't read a sibling's settings.
+  app.get(api.playtimeSettings.childView.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.playtimeSettings.childView.query.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+    }
+    let childId: number;
+    if (req.childMode?.active) {
+      if (req.childMode.childId == null) return res.status(404).json({ message: "Profile not found" });
+      childId = req.childMode.childId;
+    } else {
+      try {
+        childId = await resolveRequestedChildId(req, parsed.data.childId ?? null);
+      } catch {
+        return res.status(404).json({ message: "Profile not found" });
+      }
+    }
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
+
+    const settings = await loadPlaytimeSettings(childId);
+    res.json(
+      api.playtimeSettings.childView.responses[200].parse({
+        childId,
+        allowedDomainIds: settings.allowedDomainIds,
+        sensoryIntensity: settings.sensoryIntensity,
+        reducedMotion: settings.reducedMotion,
+        soundEnabled: settings.soundEnabled,
+        requiredSubdomainIds: settings.requiredSubdomainIds,
+      }),
+    );
+  });
+
   app.get(api.playtimeSettings.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.playtimeSettings.get.query.safeParse(req.query);
@@ -41,13 +80,13 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
 
-    const row = await storage.getPlaytimeSettings(childId);
-    const settings = normalizePlaytimeSettings(row);
+    const settings = await loadPlaytimeSettings(childId);
     res.json(serialize(childId, childProfile.playtimeEnabled, settings));
   });
 
   app.patch(api.playtimeSettings.update.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
+    if (!assertNotChildMode(req, res)) return;
     let parsed: z.infer<typeof api.playtimeSettings.update.input>;
     try {
       parsed = api.playtimeSettings.update.input.parse(req.body);
@@ -62,17 +101,12 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, parsed.childId, "write"))) return;
 
-    let effectivePlaytimeEnabled = childProfile.playtimeEnabled;
-    if (parsed.playtimeEnabled !== undefined) {
-      await storage.updateChildProfile(parsed.childId, { playtimeEnabled: parsed.playtimeEnabled });
-      effectivePlaytimeEnabled = parsed.playtimeEnabled;
-    }
-
     const existingRow = await storage.getPlaytimeSettings(parsed.childId);
     const current = normalizePlaytimeSettings(existingRow);
     const merged: PlaytimeSettings = {
-      allowedWorldIds: parsed.allowedWorldIds ?? current.allowedWorldIds,
-      allowedDomainIds: parsed.allowedDomainIds ?? current.allowedDomainIds,
+      // `null` is a real value ("all allowed"), so only an absent field keeps the current list.
+      allowedWorldIds: parsed.allowedWorldIds !== undefined ? parsed.allowedWorldIds : current.allowedWorldIds,
+      allowedDomainIds: parsed.allowedDomainIds !== undefined ? parsed.allowedDomainIds : current.allowedDomainIds,
       sessionDurationMinutes:
         parsed.sessionDurationMinutes !== undefined
           ? parsed.sessionDurationMinutes
@@ -84,6 +118,26 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
         parsed.allowedCommunicationModalities ?? current.allowedCommunicationModalities,
       requiredSubdomainIds: parsed.requiredSubdomainIds ?? current.requiredSubdomainIds,
     };
+
+    // Validate the merged result before any write: a required activity outside the allowed
+    // activity types could never be completed. Checked on the merge so disallowing a domain later
+    // is caught too.
+    const unreachable = requiredOutsideAllowedDomains(merged);
+    if (unreachable.length > 0) {
+      return res.status(400).json({
+        error: {
+          code: "REQUIRED_NOT_ALLOWED",
+          message: "Required activities must belong to an allowed activity type.",
+          subdomainIds: unreachable,
+        },
+      });
+    }
+
+    let effectivePlaytimeEnabled = childProfile.playtimeEnabled;
+    if (parsed.playtimeEnabled !== undefined) {
+      await storage.updateChildProfile(parsed.childId, { playtimeEnabled: parsed.playtimeEnabled });
+      effectivePlaytimeEnabled = parsed.playtimeEnabled;
+    }
     const row = await storage.upsertPlaytimeSettings(parsed.childId, merged);
     res.json(serialize(parsed.childId, effectivePlaytimeEnabled, normalizePlaytimeSettings(row)));
   });

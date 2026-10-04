@@ -34,7 +34,8 @@ export function isChildModeLockedRoute(location: string): boolean {
 export function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const [location] = useLocation();
   const { isLoading, isAuthenticated, children: authChildren, user } = useAuth();
-  const { data: childMode } = useChildModeStatus();
+  const childModeQuery = useChildModeStatus();
+  const childMode = childModeQuery.data;
 
   if (isLoading) {
     return (
@@ -46,9 +47,39 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (!isAuthenticated) return <Redirect to="/login" />;
 
-  // Fail closed: any authenticated non-child surface requires caregiver PIN while Child Mode is on.
-  if (childMode?.active && !isChildSafeRoute(location)) {
-    return <ChildModeLockedScreen />;
+  if (!isChildSafeRoute(location)) {
+    // Never flash caregiver UI on a tablet that may be in Child Mode: wait for a confirmed status.
+    // Child-safe routes (/child, /play) skip this so Talk is never delayed.
+    if (childModeQuery.isPending) {
+      return (
+        <div className="min-h-screen flex items-center justify-center">
+          <div
+            role="status"
+            aria-label="Checking tablet mode"
+            className="animate-spin w-8 h-8 border-2 border-primary rounded-full border-t-transparent"
+          />
+        </div>
+      );
+    }
+    // Fail closed: if Child Mode status can't be confirmed, don't show caregiver content.
+    if (childModeQuery.isError) {
+      return (
+        <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+          <p className="text-lg">We couldn't check whether a child is using this tablet.</p>
+          <button
+            type="button"
+            className="rounded-md bg-primary px-4 py-2 text-primary-foreground"
+            onClick={() => void childModeQuery.refetch()}
+          >
+            Try again
+          </button>
+        </div>
+      );
+    }
+    // Fail closed: any authenticated non-child surface requires caregiver PIN while Child Mode is on.
+    if (childMode?.active) {
+      return <ChildModeLockedScreen />;
+    }
   }
 
   const role = user?.role ?? "caregiver";

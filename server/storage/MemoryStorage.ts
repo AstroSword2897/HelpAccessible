@@ -975,6 +975,10 @@ export class MemoryStorage implements IStorage {
     return playtimeSessionsMem.upsertPlaytimeSessionState(this, childId, update);
   }
 
+  async markPlaytimeRequiredActivityComplete(childId: number, subdomainId: string): Promise<boolean> {
+    return playtimeSessionsMem.markPlaytimeRequiredActivityComplete(this, childId, subdomainId);
+  }
+
   async getChildModeLock(tokenHash: string) {
     return childModeLocksMem.getChildModeLock(this, tokenHash);
   }
