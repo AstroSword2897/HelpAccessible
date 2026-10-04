@@ -183,7 +183,7 @@ npm run check:instructional-all    # commit write-boundary + identifier greps
 
 ### Test Inbox (Mailgun QA)
 
-Dev dashboard **Test Inbox** (`/dashboard/test-inbox`) syncs stored Mailgun messages for investigation. Configure `EMAIL_FROM`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, and `MAILGUN_TEST_INBOX_RECIPIENT` (see `.env.example`). Trigger a password reset to that recipient, then Refresh inbox. HTML is never rendered into the page — body text / raw MIME / JSON payload only.
+Dev dashboard **Test Inbox** (`/dashboard/test-inbox`) syncs stored Mailgun messages for investigation. Its API routes (`/api/email/test-inbox*`) exist only when `NODE_ENV=development`; in production they are not registered (404). Configure `EMAIL_FROM`, `MAILGUN_API_KEY`, `MAILGUN_DOMAIN`, and `MAILGUN_TEST_INBOX_RECIPIENT` (see `.env.example`). Trigger a password reset to that recipient, then Refresh inbox. HTML is never rendered into the page — body text / raw MIME / JSON payload only.
 
 If you add new cross‑feature flows (e.g., new dashboard sections, additional tablet modes), update:
 
