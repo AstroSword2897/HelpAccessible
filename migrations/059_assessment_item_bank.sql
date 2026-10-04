@@ -16,10 +16,15 @@ CREATE TABLE IF NOT EXISTS assessment.item_bank (
 CREATE INDEX IF NOT EXISTS idx_item_bank_domain ON assessment.item_bank(domain);
 CREATE INDEX IF NOT EXISTS idx_item_bank_status ON assessment.item_bank(status);
 
--- Dev/staging seed (idempotent)
+-- Dev/staging seed (idempotent). Rows are inserted only if absent: ON CONFLICT DO NOTHING is not
+-- enough, because 064 later adds item_bank_rasch_pcm_params_check, which these 3PL seed values
+-- violate — a check violation is raised before conflict handling, so re-running 059 after 064
+-- failed (AUDIT-2 AUX-AUD-03). 064 migrates these two rows; a re-run must leave them alone.
 INSERT INTO assessment.item_bank (
   item_key, item_text, domain, discrimination_a, difficulty_b, guessing_c, status, calibration_ref
-) VALUES
+)
+SELECT seed.*
+FROM (VALUES
   (
     'comm_request_help_v1',
     'Can the child request help using AAC or speech?',
@@ -32,6 +37,7 @@ INSERT INTO assessment.item_bank (
     'social',
     1.0500, -0.5000, 0.1800, 'calibrated', 'seed-v1'
   )
-ON CONFLICT (item_key) DO NOTHING;
+) AS seed (item_key, item_text, domain, discrimination_a, difficulty_b, guessing_c, status, calibration_ref)
+WHERE NOT EXISTS (SELECT 1 FROM assessment.item_bank b WHERE b.item_key = seed.item_key);
 
 ALTER TABLE assessment.item_bank OWNER TO auxel_assessment;

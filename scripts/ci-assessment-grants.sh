@@ -21,9 +21,27 @@ for tbl in item_bank skill_assessments skill_targets skill_session_logs assessme
 done
 
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+-- has_table_privilege() is always true for a superuser, and CI connects as one, so it cannot catch
+-- a missing GRANT (AUDIT-2 AUX-AUD-12). This checks the table's actual ACL: an explicit grant to
+-- the app role, or ownership (acldefault covers the owner when relacl is NULL). Works for tables and
+-- sequences: the SERIAL ids need USAGE on their sequence for an INSERT by a non-superuser role.
+CREATE FUNCTION pg_temp.has_explicit_privilege(role_name name, tbl regclass, priv text) RETURNS boolean
+LANGUAGE sql STABLE AS $fn$
+  SELECT EXISTS (
+    SELECT 1
+    FROM pg_class c
+    CROSS JOIN LATERAL aclexplode(COALESCE(c.relacl, acldefault((CASE c.relkind WHEN 'S' THEN 's' ELSE 'r' END)::"char", c.relowner))) a
+    WHERE c.oid = tbl
+      AND a.grantee = (SELECT oid FROM pg_roles WHERE rolname = role_name)
+      AND a.privilege_type = priv
+  )
+$fn$;
+
 DO $$
 DECLARE
   app_role name;
+  t record;
+  p text;
 BEGIN
   SELECT tableowner INTO app_role
   FROM pg_tables
@@ -55,7 +73,28 @@ BEGIN
   IF NOT has_table_privilege(app_role, 'assessment.shadow_scores', 'INSERT') THEN
     RAISE EXCEPTION 'role % lacks INSERT on assessment.shadow_scores', app_role;
   END IF;
+
+  -- Superuser-proof: every assessment table carries an explicit DML grant for the app role.
+  FOR t IN SELECT c.oid::regclass AS tbl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'assessment' AND c.relkind = 'r' ORDER BY c.relname LOOP
+    FOREACH p IN ARRAY ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE'] LOOP
+      IF NOT pg_temp.has_explicit_privilege(app_role, t.tbl, p) THEN
+        RAISE EXCEPTION 'role % has no explicit % grant on % (fresh single-pass migrations must grant it)', app_role, p, t.tbl;
+      END IF;
+    END LOOP;
+  END LOOP;
+
+  -- Same for sequences: both psychometrics tables use SERIAL ids, so a missing sequence grant makes
+  -- every INSERT fail for a non-superuser app role while the table grants still look fine.
+  FOR t IN SELECT c.oid::regclass AS tbl FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+           WHERE n.nspname = 'assessment' AND c.relkind = 'S' ORDER BY c.relname LOOP
+    FOREACH p IN ARRAY ARRAY['USAGE', 'SELECT'] LOOP
+      IF NOT pg_temp.has_explicit_privilege(app_role, t.tbl, p) THEN
+        RAISE EXCEPTION 'role % has no explicit % grant on sequence % (inserts would fail)', app_role, p, t.tbl;
+      END IF;
+    END LOOP;
+  END LOOP;
 END $$;
 SQL
 
-echo "grant-smoke OK (assessment schema + responses/shadow_scores)"
+echo "grant-smoke OK (assessment schema + explicit DML grants on every assessment table and sequence)"

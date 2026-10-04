@@ -323,6 +323,32 @@ jobs:
             echo "Applying $f"
             psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f "$f"
           done
+      # AUDIT-2 AUX-AUD-03 / AUX-AUD-12: every migration must be re-runnable and a second pass must
+      # not change the schema (059 used to fail; 060 used to add grants only on a re-run).
+      - name: Re-apply every migration; the schema must not change
+        run: |
+          set -euo pipefail
+          snap() { pg_dump --schema-only --no-owner "$DATABASE_URL" | grep -vE '^\\(un)?restrict|^--'; }
+          snap > /tmp/schema-pass1.sql
+          for f in migrations/*.sql; do
+            case "$f" in *_down.sql) continue ;; esac
+            psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$f" > /dev/null
+          done
+          snap > /tmp/schema-pass2.sql
+          diff -u /tmp/schema-pass1.sql /tmp/schema-pass2.sql
+      - name: Migration runner tests (ledger, checksums, baseline)
+        run: ADMIN_DATABASE_URL="$DATABASE_URL" bash scripts/migrate.test.sh
+      - name: Migration runner on a fresh database (second run applies 0)
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -qc "CREATE DATABASE auxel_runner"
+          export DATABASE_URL="${DATABASE_URL%/*}/auxel_runner"
+          npx drizzle-kit push --force
+          bash scripts/migrate.sh | tail -1
+          second="$(bash scripts/migrate.sh | tail -1)"
+          echo "$second"
+          [[ "$second" == "migrate: applied 0 "* ]]
+          bash scripts/migrate.sh --status
       - name: Re-apply 035 (idempotency)
         run: |
           set -euo pipefail
