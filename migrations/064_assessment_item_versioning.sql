@@ -1287,6 +1287,7 @@ ALTER TABLE assessment.shadow_scores OWNER TO auxel_assessment;
 -- The monolith app role (owner of public.child_profiles) writes both tables. 060's grant only covers
 -- tables that existed when it ran, and the down migration drops these two, so this up migration
 -- grants them itself; 071 repeats the grant for databases that applied 064 before it did (AUX-AUD-12).
+-- RFC: docs/adr/009-assessment-schema-extraction.md (decision 5: monolith app role USAGE + DML on assessment)
 DO $$
 DECLARE
   app_role TEXT;
