@@ -1,5 +1,15 @@
 # Database migrations
 
+## Runner and ledger (use this to deploy)
+
+`scripts/migrate.sh` (`npm run db:migrate`) applies pending up-migrations in lexical order and records each one in `public.schema_migrations` (filename, sha256, applied_at), so a database can answer **which schema version is deployed** (`npm run db:migrate:status`).
+
+- **New database:** `npm run db:push`, then `npm run db:migrate`. Export `DATABASE_URL` first: unlike `db:push`, the runner does not read `.env`.
+- **Existing database migrated by hand** (the old `psql -f` loop): run `scripts/migrate.sh --baseline` once to record every current file as applied **without running it**, then use `db:migrate` from then on.
+- **Applied migrations are immutable:** the runner refuses to run if an applied file's checksum changed. Fix forward with a new numbered migration.
+- Each file runs through `psql -v ON_ERROR_STOP=1 -f` (some cannot run in a transaction, e.g. 049 `CREATE INDEX CONCURRENTLY`) and is recorded only after it succeeds.
+- Every migration must stay **re-runnable**: CI applies the full set twice and fails if the second pass errors or changes the schema.
+
 - **First-time setup**: Run `npm run db:push` from the project root to create all tables (uses Drizzle schema). The script loads `.env` automatically (`DATABASE_URL` required).
 - **Optional indexes**: After `db:push`, you can run `001_add_indexes.sql` against your database to add indexes for better query performance on sessions, child profiles, and logs.
 - **Numbering**: There is no `027_*.sql` (historical gap). Continue from `028` onward. Apply additive SQL files in lexical order after `db:push` when upgrading an existing database.

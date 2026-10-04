@@ -1283,3 +1283,21 @@ ON CONFLICT (item_key) DO NOTHING;
 
 ALTER TABLE assessment.assessment_responses OWNER TO auxel_assessment;
 ALTER TABLE assessment.shadow_scores OWNER TO auxel_assessment;
+
+-- The monolith app role (owner of public.child_profiles) writes both tables. 060's grant only covers
+-- tables that existed when it ran, and the down migration drops these two, so this up migration
+-- grants them itself; 071 repeats the grant for databases that applied 064 before it did (AUX-AUD-12).
+DO $$
+DECLARE
+  app_role TEXT;
+BEGIN
+  SELECT tableowner INTO app_role
+  FROM pg_tables
+  WHERE schemaname = 'public' AND tablename = 'child_profiles'
+  LIMIT 1;
+
+  IF app_role IS NOT NULL THEN
+    EXECUTE format('GRANT SELECT, INSERT, UPDATE, DELETE ON assessment.assessment_responses, assessment.shadow_scores TO %I', app_role);
+    EXECUTE format('GRANT USAGE, SELECT ON SEQUENCE assessment.assessment_responses_id_seq, assessment.shadow_scores_id_seq TO %I', app_role);
+  END IF;
+END $$;
