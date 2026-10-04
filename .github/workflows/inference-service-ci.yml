@@ -42,7 +42,7 @@ jobs:
       - name: Starts and serves /health through a published port
         run: |
           set -euo pipefail
-          docker run -d --name inference-ci -p 127.0.0.1:4003:4003 -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 auxel-inference:ci
+          docker run -d --name inference-ci -p 127.0.0.1:4003:4003 -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 -e TELEMETRY_HASH_SECRET=ci-telemetry-hash-secret-0123 auxel-inference:ci
           for i in $(seq 1 30); do
             if curl -fsS http://127.0.0.1:4003/health >/dev/null; then
               echo "healthy after ${i}s"; exit 0
@@ -59,6 +59,15 @@ jobs:
           docker logs inference-no-token 2>&1 | tail -3
           if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
           docker logs inference-no-token 2>&1 | grep -q "INFERENCE_SERVICE_TOKEN is required"
+      # AUDIT-2 AUX-AUD-09: a token alone is not enough; the pseudonym key is required too.
+      - name: Refuses to start without a child-id hash secret
+        run: |
+          set -uo pipefail
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name inference-no-hash -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 auxel-inference:ci || code=$?
+          docker logs inference-no-hash 2>&1 | tail -3
+          if [ "$code" -eq 0 ]; then echo "container exited 0 without a hash secret"; exit 1; fi
+          docker logs inference-no-hash 2>&1 | grep -q "TELEMETRY_HASH_SECRET is required"
       - name: Remove container
         if: always()
-        run: docker rm -f inference-ci inference-no-token >/dev/null 2>&1 || true
+        run: docker rm -f inference-ci inference-no-token inference-no-hash >/dev/null 2>&1 || true
