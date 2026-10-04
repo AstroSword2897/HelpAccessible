@@ -56,7 +56,8 @@ jobs:
       - name: Refuses to start without a service token
         run: |
           set -uo pipefail
-          docker run --name aac-no-token auxel-aac:ci; code=$?
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name aac-no-token auxel-aac:ci || code=$?
           docker logs aac-no-token 2>&1 | tail -3
           if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
           docker logs aac-no-token 2>&1 | grep -q "AAC_SERVICE_TOKEN is required"

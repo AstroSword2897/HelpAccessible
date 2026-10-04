@@ -54,7 +54,8 @@ jobs:
       - name: Refuses to start without a service token
         run: |
           set -uo pipefail
-          docker run --name inference-no-token auxel-inference:ci; code=$?
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name inference-no-token auxel-inference:ci || code=$?
           docker logs inference-no-token 2>&1 | tail -3
           if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
           docker logs inference-no-token 2>&1 | grep -q "INFERENCE_SERVICE_TOKEN is required"
