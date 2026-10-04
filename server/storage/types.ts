@@ -161,7 +161,8 @@ export interface IStorage {
     >,
   ): Promise<EmailDelivery | undefined>;
   getEmailDeliveryByProviderMessageId(providerMessageId: string): Promise<EmailDelivery | undefined>;
-  createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent>;
+  /** Idempotent on providerEventId: returns undefined when that provider event was already stored. */
+  createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent | undefined>;
   upsertMailProviderConnection(connection: InsertMailProviderConnection): Promise<MailProviderConnection>;
   getMailProviderConnectionByProviderAndMailbox(
     provider: MailProviderConnection["provider"],

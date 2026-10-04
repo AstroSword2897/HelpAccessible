@@ -154,7 +154,7 @@ async function recordDeliveryEvent(event: Awaited<ReturnType<ReturnType<typeof c
   const existingDelivery = event.event.providerMessageId
     ? await storage.getEmailDeliveryByProviderMessageId(event.event.providerMessageId)
     : undefined;
-  await storage.createEmailDeliveryEvent({
+  const created = await storage.createEmailDeliveryEvent({
     deliveryId: existingDelivery?.id ?? null,
     provider: "mailgun",
     providerEventId: event.event.providerEventId,
@@ -165,6 +165,13 @@ async function recordDeliveryEvent(event: Awaited<ReturnType<ReturnType<typeof c
     payload: event.event.payload,
     occurredAt: event.event.occurredAt,
   });
+  // An already-stored provider event is not applied again unless it is strictly newer than what the
+  // delivery already reflects. That keeps a re-signed old event from rolling a status back, while a
+  // retry after a failed status update (event stored, delivery not yet updated) still completes it.
+  const occurredAt = event.event.occurredAt ?? null;
+  const isNewerThanDelivery =
+    !existingDelivery?.latestEventAt || (occurredAt !== null && occurredAt.getTime() > existingDelivery.latestEventAt.getTime());
+  if (!created && !isNewerThanDelivery) return;
 
   if (existingDelivery) {
     await storage.updateEmailDelivery(existingDelivery.id, {
