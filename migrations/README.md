@@ -6,8 +6,8 @@
 
 - **New database:** `npm run db:push`, then `npm run db:migrate`. Export `DATABASE_URL` first: unlike `db:push`, the runner does not read `.env`.
 - **Existing database migrated by hand** (the old `psql -f` loop) — adopt the ledger **without replaying anything**:
-  1. Decide the last migration number that database has really applied (e.g. `070`). Do not guess: a file recorded as applied is never run.
-  2. `scripts/migrate.sh --baseline-through 070` records every file numbered `<= 070` as applied **without running it**.
+  1. Decide the last migration file that database has really applied (e.g. `070_playtime_allowed_list_sentinel_and_required.sql`). Do not guess: a file recorded as applied is never run.
+  2. `scripts/migrate.sh --baseline-through 070` records every file up to and including it as applied **without running it**. Use the number only when exactly one file has it; two files share `069`, so there the runner refuses the number and you must pass the full filename of the last one that really ran (`--baseline-through 069_screen_time_override.sql`). Files after it are applied normally.
   3. `npm run db:migrate` then applies only what comes after (here `071`, the app-role grants). Check first with `npm run db:migrate:status`.
 
   Do not replay old migrations to "catch up": some touch data (e.g. `058` sets retention policies) and replays are for fresh databases, not for ones that have since been changed by people.
