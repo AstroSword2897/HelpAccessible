@@ -29,6 +29,8 @@ WORK="$(mktemp -d "${TMPDIR:-/tmp}/auxel-deploy-drill.XXXXXX")"
 SECRET="$(openssl rand -hex 16)"
 PASSWORD="Synth-$(openssl rand -hex 6)-Aa9!"
 PIN="$(( (RANDOM % 9000) + 1000 ))"
+# Same value for every release so child pseudonyms stay stable across upgrade and rollback.
+HASH_SECRET="$(openssl rand -hex 16)"
 APP_PID=""
 VERIFIED=0
 UNVERIFIED=0
@@ -90,7 +92,7 @@ start_release() { # start_release <name> <expected-sha>
   # (synthetic logins bypass captcha), so placeholders satisfy the presence checks.
   (cd "$WORK/$1" && exec env -i PATH="$PATH" HOME="$HOME" USER="${USER:-$(id -un)}" NODE_ENV=production PORT="$PORT" \
     DATABASE_URL="$DB_URL" REDIS_URL="$REDIS" REDIS_PREFIX="auxel-deploy-drill-$$" PUBLIC_APP_URL=https://localhost \
-    OBJECT_STORE_BUCKET=auxel-drill-unused RECAPTCHA_SECRET_KEY=drill-unused-recaptcha-key \
+    OBJECT_STORE_BUCKET=auxel-drill-unused RECAPTCHA_SECRET_KEY=drill-unused-recaptcha-key TELEMETRY_HASH_SECRET="$HASH_SECRET" \
     SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SECRET" SYNTHETICS_CAREGIVER_PIN="$PIN" \
     node --import ./dist/instrumentation.cjs dist/index.cjs > "$WORK/app-$1.log" 2>&1) &
   APP_PID=$!
