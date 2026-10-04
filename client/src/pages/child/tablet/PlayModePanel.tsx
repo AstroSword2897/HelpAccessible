@@ -116,9 +116,10 @@ export function PlayModePanel({
     );
   }
 
-  // The caregiver allows no worlds (or none is playable): say so plainly rather than showing a
-  // map of locked places. Talk lives outside this panel and is unaffected.
-  if (worldState && worldState.playableLocationIds.length === 0) {
+  // Nothing to play: no playable world, or the caregiver allows no activity types. Say so plainly
+  // rather than showing locked places or an empty galaxy. Talk lives outside this panel.
+  const noActivityTypes = caregiver?.allowedDomainIds?.length === 0;
+  if (worldState && (worldState.playableLocationIds.length === 0 || noActivityTypes)) {
     return (
       <motion.div
         key="play-unavailable"

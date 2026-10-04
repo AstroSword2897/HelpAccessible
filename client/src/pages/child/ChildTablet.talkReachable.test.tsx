@@ -104,15 +104,14 @@ describe("RH5: Talk is never affected by caregiver Playtime settings", () => {
     // Talk tab is present from the start.
     expect(screen.getByRole("button", { name: /^talk$/i })).toBeInTheDocument();
 
-    // Leave Talk for Playtime (if offered), so activating Talk is a real switch.
-    const playtimeTab = screen.queryByRole("button", { name: /^playtime$/i });
-    if (playtimeTab) {
-      fireEvent.click(playtimeTab);
-      await waitFor(() => expect(window.location.search).toMatch(/mode=world/));
-      await waitFor(() =>
-        expect(screen.queryByRole("button", { name: /help me please/i })).not.toBeInTheDocument(),
-      );
-    }
+    // Leave Talk for Playtime, so activating Talk is a real switch. (Required, not optional: a
+    // missing Playtime tab must fail this test rather than silently skip the switch.)
+    const playtimeTab = screen.getByRole("button", { name: /^playtime$/i });
+    fireEvent.click(playtimeTab);
+    await waitFor(() => expect(window.location.search).toMatch(/mode=world/));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: /help me please/i })).not.toBeInTheDocument(),
+    );
 
     const talkTab = screen.getByRole("button", { name: /^talk$/i });
     expect(talkTab).toBeEnabled();

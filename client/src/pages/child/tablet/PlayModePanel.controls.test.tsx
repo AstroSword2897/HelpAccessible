@@ -128,15 +128,17 @@ describe("RH3 wiring: PlayModePanel passes the child-view's allowedDomainIds", (
     expect(domainNode("motor")).toBeNull();
   });
 
-  it("RH3: caregiver [] → the galaxy offers no domain nodes", async () => {
+  // Review: an empty galaxy with no explanation is confusing. With no activity types allowed there
+  // is nothing to play, so the panel says so, exactly as it does when no worlds are playable.
+  it("RH3: caregiver [] → no domain nodes, and 'Playtime isn't on right now' instead of an empty galaxy", async () => {
     installHandlers({
       world: { lastVisitedLocationId: "train_station" },
       childView: childView({ allowedDomainIds: [] }),
     });
     renderPanel();
 
-    await waitFor(() => expect(screen.getByTestId("play-section")).toBeInTheDocument());
-    await waitFor(() => expect(renderedDomainIds()).toEqual([]));
+    await waitFor(() => expect(screen.getByTestId("play-unavailable")).toHaveTextContent("Playtime isn't on right now"));
+    expect(renderedDomainIds()).toEqual([]);
   });
 
   it("RH3: caregiver null (all allowed) → every domain node is offered", async () => {
