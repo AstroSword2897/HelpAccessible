@@ -73,5 +73,28 @@ def test_policy_matrix():
         assert_service_token_policy(None, "0.0.0.0", {"AUXEL_ALLOW_UNAUTHENTICATED_SERVICES": "1"})
     with pytest.raises(RuntimeError, match="production"):
         assert_service_token_policy(None, "127.0.0.1", {"AUXEL_ALLOW_UNAUTHENTICATED_SERVICES": "1", "AUXEL_ENV": "production"})
-    assert assert_service_token_policy(None, "127.0.0.1", {"AUXEL_ALLOW_UNAUTHENTICATED_SERVICES": "1"}) == "unauthenticated-dev"
+    dev = {"AUXEL_ALLOW_UNAUTHENTICATED_SERVICES": "1", "LISTEN_HOST": "127.0.0.1"}
+    assert assert_service_token_policy(None, "127.0.0.1", dev) == "unauthenticated-dev"
     assert assert_service_token_policy(TOKEN, "0.0.0.0", {"AUXEL_ENV": "production"}) == "token"
+
+
+def test_dev_escape_needs_an_explicit_loopback_listen_host():
+    """`uvicorn main:app --host 0.0.0.0` skips __main__, so listen_host() would default to loopback.
+    The escape therefore only counts when LISTEN_HOST is set explicitly, never inferred."""
+    from service_auth import assert_service_token_policy, listen_host
+
+    env = {"AUXEL_ALLOW_UNAUTHENTICATED_SERVICES": "1"}
+    assert listen_host(env) == "127.0.0.1"
+    with pytest.raises(RuntimeError, match="LISTEN_HOST"):
+        assert_service_token_policy(None, listen_host(env), env)
+    with pytest.raises(RuntimeError, match="loopback"):
+        assert_service_token_policy(None, "0.0.0.0", {**env, "LISTEN_HOST": "0.0.0.0"})
+
+
+def test_requests_are_rejected_when_dev_escape_has_no_explicit_listen_host(monkeypatch):
+    monkeypatch.delenv("INFERENCE_SERVICE_TOKEN", raising=False)
+    monkeypatch.delenv("LISTEN_HOST", raising=False)
+    monkeypatch.setenv("AUXEL_ALLOW_UNAUTHENTICATED_SERVICES", "1")
+    from main import app as fastapi_app
+
+    assert TestClient(fastapi_app).post("/warmup").status_code == 401

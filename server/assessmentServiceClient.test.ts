@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { MIN_SERVICE_TOKEN_LENGTH } from "@shared/service-auth/policy";
 import {
   assertAssessmentViaServicePolicy,
   getAssessmentServiceToken,
@@ -27,6 +28,11 @@ describe("assertAssessmentViaServicePolicy (AUD-11)", () => {
   });
   it("refuses to boot when the flag is on without a URL", () => {
     expect(() => assertAssessmentViaServicePolicy({ ASSESSMENT_VIA_SERVICE: "1" } as NodeJS.ProcessEnv)).toThrow(/ASSESSMENT_SERVICE_URL/);
+  });
+  it("refuses a token shorter than assessment-service's minimum (it would refuse to start)", () => {
+    expect(() =>
+      assertAssessmentViaServicePolicy({ ...on, ASSESSMENT_SERVICE_TOKEN: "t".repeat(MIN_SERVICE_TOKEN_LENGTH - 1) } as NodeJS.ProcessEnv),
+    ).toThrow(/at least/);
   });
   it("passes when the flag is off, or on with a URL and token", () => {
     expect(() => assertAssessmentViaServicePolicy({} as NodeJS.ProcessEnv)).not.toThrow();

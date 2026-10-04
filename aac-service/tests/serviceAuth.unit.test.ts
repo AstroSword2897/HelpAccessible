@@ -44,6 +44,7 @@ describe("assertServiceTokenPolicy (fail closed)", () => {
   it("requires INFERENCE_SERVICE_TOKEN when inference is enabled", () => {
     const env = { AAC_INFERENCE_ENABLED: "true" };
     expect(() => assertInferenceClientPolicy(env)).toThrow(/INFERENCE_SERVICE_TOKEN/);
+    expect(() => assertInferenceClientPolicy({ ...env, INFERENCE_SERVICE_TOKEN: "short" })).toThrow(/at least/);
     expect(() => assertInferenceClientPolicy({ ...env, INFERENCE_SERVICE_TOKEN: TOKEN })).not.toThrow();
     expect(() => assertInferenceClientPolicy({})).not.toThrow();
   });
