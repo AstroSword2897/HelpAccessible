@@ -747,6 +747,12 @@ Engines propose. `evaluate()` is the only permission check (always returns `appl
 
 ### L7 · External Services & Tooling
 
+#### Invariant: internal service boundary
+No internal service that handles child-scoped data is reachable without an authenticated, authorized boundary. Every child-data request takes this path: browser → monolith session → child authorization (`assertChildAccess`) → service token (`X-Auxel-Service-Token`) → service. Services trust the `childId` they are given, so they must only ever hear from the monolith (or, for inference-service, from aac-service).
+- **Fail closed at boot:** aac-service (`AAC_SERVICE_TOKEN`), assessment-service (`ASSESSMENT_SERVICE_TOKEN`) and inference-service (`INFERENCE_SERVICE_TOKEN`) refuse to start without their token (min 16 chars). The only exception is local development with `AUXEL_ALLOW_UNAUTHENTICATED_SERVICES=1` **and** a loopback bind **and** not production. Rule: `shared/service-auth/policy.ts`; Python mirror: `inference-service/service_auth.py`.
+- **Callers fail closed too:** the monolith refuses to boot with `AAC_VIA_SERVICE` / `ASSESSMENT_VIA_SERVICE` on and no token; aac-service refuses to boot with `AAC_INFERENCE_ENABLED` on and no `INFERENCE_SERVICE_TOKEN`.
+- **The edge never routes to a service:** `/api/aac/*` and similar paths must reach the monolith proxy, not the sidecar.
+
 #### Component: Voice Service (Coqui XTTS microservice)
 - **Purpose:** External Python/FastAPI microservice performing neural voice cloning and TTS — multi-clip enroll (average speaker latents → `.pt`), buffered `/synthesize`, streamed `/synthesize/stream` (AUX1 frames), `/health`, and `/warmup`.
 - **Inputs:** Multipart speaker clips (enroll); text + `enrollment_id` or `speaker_wav` + optional prosody/emotion (synthesize); env `VOICE_DEVICE` (`auto`|`cuda`|`mps`|`cpu`), `COQUI_TOS_AGREED`, `XTTS_MODEL`, embed cache dirs.

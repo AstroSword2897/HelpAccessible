@@ -2,6 +2,7 @@
  * Typed client for aac-service. Timeouts match auth-service (2s, 0 retries).
  */
 import { aacBoardsResponseSchema, type AacBoardsResponse } from "@shared/aac-service/schemas";
+import { MIN_SERVICE_TOKEN_LENGTH } from "@shared/service-auth/policy";
 import { logger } from "./log";
 
 export const AAC_TOTAL_TIMEOUT_MS = 2000;
@@ -29,10 +30,15 @@ export function assertAacViaServicePolicy(): void {
       "AAC_VIA_SERVICE is enabled but AAC_SERVICE_URL is unset. Set the aac-service base URL or disable the flag.",
     );
   }
-  if (!getAacServiceToken()) {
+  const token = getAacServiceToken();
+  if (!token) {
     throw new Error(
       "AAC_VIA_SERVICE is enabled but AAC_SERVICE_TOKEN is unset. aac-service rejects unauthenticated callers; set the shared service token or disable the flag.",
     );
+  }
+  // aac-service refuses to start with a shorter token, so the proxy would only ever see 502s.
+  if (token.length < MIN_SERVICE_TOKEN_LENGTH) {
+    throw new Error(`AAC_SERVICE_TOKEN must be at least ${MIN_SERVICE_TOKEN_LENGTH} characters (aac-service refuses to start with less).`);
   }
 }
 

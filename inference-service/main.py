@@ -8,7 +8,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, HTTPException
 from fastapi.responses import PlainTextResponse
 from pydantic import BaseModel, Field
 
@@ -20,6 +20,7 @@ if str(Path(__file__).resolve().parent) not in sys.path:
 
 from cache import TtlCache
 from model_store import ModelStore
+from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
 from mlplatform.etl.child_hash import hash_child_id
 
 SERVICE_VERSION = "0.1.0"
@@ -79,7 +80,7 @@ def metrics() -> PlainTextResponse:
     return PlainTextResponse("\n".join(lines) + "\n")
 
 
-@app.post("/warmup")
+@app.post("/warmup", dependencies=[Depends(require_service_token)])
 def warmup() -> dict[str, Any]:
     global _warmed
     store.load_from_env()
@@ -87,7 +88,7 @@ def warmup() -> dict[str, Any]:
     return {"status": "ok", "models": list(store.models.keys()), "idempotent": True}
 
 
-@app.post("/v1/predict/tiles")
+@app.post("/v1/predict/tiles", dependencies=[Depends(require_service_token)])
 def predict_tiles(body: PredictTilesBody) -> dict[str, Any]:
     if not store.loaded():
         store.load_from_env()
@@ -127,12 +128,12 @@ def predict_tiles(body: PredictTilesBody) -> dict[str, Any]:
     return payload
 
 
-@app.post("/v1/cache/invalidate")
+@app.post("/v1/cache/invalidate", dependencies=[Depends(require_service_token)])
 def invalidate(child_id_hash: str) -> dict[str, int]:
     return {"removed": cache.invalidate_prefix(f"{child_id_hash}|")}
 
 
-@app.post("/v1/predict/symbols")
+@app.post("/v1/predict/symbols", dependencies=[Depends(require_service_token)])
 def predict_symbols(body: PredictSymbolsBody) -> dict[str, Any]:
     """Optional Phase 8 shape — identity rank until a symbol model is registered."""
     ids = list(dict.fromkeys(body.candidateSymbolIds))
@@ -146,4 +147,13 @@ def predict_symbols(body: PredictSymbolsBody) -> dict[str, Any]:
 
 @app.on_event("startup")
 def _startup() -> None:
+    # Fail closed: refuse to serve without the service token (AUDIT-2 AUX-AUD-08).
+    assert_service_token_policy(configured_token(), listen_host(), os.environ)
     store.load_from_env()
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    # LISTEN_HOST is the single source for the bind address so the token policy sees the real one.
+    uvicorn.run(app, host=listen_host(), port=int(os.environ.get("PORT", "4003")))

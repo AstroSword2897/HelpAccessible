@@ -1,10 +1,23 @@
 import { createApp } from "./app";
+import { resolveListenHost, resolvePort } from "./config";
 import { logger } from "./log";
+import { assertServiceTokenPolicy, serviceTokenFromEnv } from "./serviceAuth";
 
-const port = parseInt(process.env.PORT || "4003", 10);
-const app = createApp();
-const server = app.listen(port, "127.0.0.1", () => {
-  logger.info({ port, service: "assessment-service" }, "assessment-service listening");
+const serviceToken = serviceTokenFromEnv();
+const host = resolveListenHost();
+try {
+  if (assertServiceTokenPolicy(serviceToken, host) === "unauthenticated-dev") {
+    logger.info({ service: "assessment-service", host }, "ASSESSMENT_SERVICE_TOKEN unset: /v1 accepts unauthenticated callers (local dev, loopback only)");
+  }
+} catch (err) {
+  logger.error({ service: "assessment-service" }, err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
+
+const port = resolvePort();
+const app = createApp({ serviceToken });
+const server = app.listen(port, host, () => {
+  logger.info({ port, host, service: "assessment-service" }, "assessment-service listening");
 });
 
 function shutdown(): void {

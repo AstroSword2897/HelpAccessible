@@ -10,6 +10,7 @@ import { registerAssessmentProxyRoutes } from "./registerAssessmentProxyRoutes";
 vi.mock("../assessmentServiceClient", () => ({
   isAssessmentViaService: () => true,
   getAssessmentServiceUrl: () => "http://127.0.0.1:9",
+  getAssessmentServiceToken: () => "test-assessment-token-0123",
 }));
 
 type SessionUser = { id: number; email: string; name: string; role?: string };

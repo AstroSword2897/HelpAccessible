@@ -5,10 +5,15 @@ on:
     paths:
       - "inference-service/**"
       - "mlplatform/training/**"
+      - "mlplatform/etl/**"
+      - ".github/workflows/inference-service-ci.yml"
   push:
     branches: [main, master]
     paths:
       - "inference-service/**"
+      - "mlplatform/training/**"
+      - "mlplatform/etl/**"
+      - ".github/workflows/inference-service-ci.yml"
 
 jobs:
   pytest:
@@ -19,10 +24,41 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      # mlplatform is imported from source via PYTHONPATH (it is not pip-installable: flat layout).
       - name: Install
-        run: |
-          pip install -e ./mlplatform
-          pip install -r inference-service/requirements.txt
+        run: pip install -r inference-service/requirements.txt
       - name: Test
         working-directory: inference-service
         run: PYTHONPATH=..:.:$PYTHONPATH python -m pytest tests -q
+
+  # The image must build and the service must start from it — the install step used to fail.
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f inference-service/Dockerfile -t auxel-inference:ci .
+      - name: Starts and serves /health through a published port
+        run: |
+          set -euo pipefail
+          docker run -d --name inference-ci -p 127.0.0.1:4003:4003 -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 auxel-inference:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4003/health >/dev/null; then
+              echo "healthy after ${i}s"; exit 0
+            fi
+            sleep 1
+          done
+          docker logs inference-ci; exit 1
+      # Fail closed (AUDIT-2 AUX-AUD-08): without a service token the container must not serve.
+      - name: Refuses to start without a service token
+        run: |
+          set -uo pipefail
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name inference-no-token auxel-inference:ci || code=$?
+          docker logs inference-no-token 2>&1 | tail -3
+          if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
+          docker logs inference-no-token 2>&1 | grep -q "INFERENCE_SERVICE_TOKEN is required"
+      - name: Remove container
+        if: always()
+        run: docker rm -f inference-ci inference-no-token >/dev/null 2>&1 || true
