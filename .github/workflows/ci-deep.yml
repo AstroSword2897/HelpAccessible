@@ -91,6 +91,52 @@ jobs:
           if grep -E '^\s*\[(failed|degraded|inconclusive)\]' blm.log | grep -v metrics_telemetry; then exit 1; fi
           if [ "$code" != "0" ] && [ "$code" != "2" ]; then exit 1; fi
 
+  # Gate G4 (AUDIT-2): a logical backup must bring the system back. Seeds through the real API,
+  # backs up, drops the source, restores, checks schema + critical-table fingerprints, then serves
+  # login / child profile / tablet events from the restore. The self-test proves the drill fails
+  # when a restore loses data.
+  backup-restore-drill:
+    name: backup-restore-drill
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_drill_admin
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_drill_admin"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      ADMIN_DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_drill_admin
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drill (good restore passes) + self-test (corrupted restore fails)
+        run: bash scripts/drill-backup-restore.test.sh
+
   auth-dual-write-integration:
     name: auth-dual-write-integration (createUserWithChildAndSession write set)
     runs-on: ubuntu-latest

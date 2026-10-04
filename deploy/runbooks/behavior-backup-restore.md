@@ -2,6 +2,14 @@
 
 After PITR or logical restore, verify behavior module integrity before serving traffic.
 
+## Automated restore drill
+
+`scripts/drill-backup-restore.sh` (CI: `ci-deep` → `backup-restore-drill`, every PR and nightly) proves a logical backup brings the system back: it seeds a fresh, fully migrated database through the real API (user, child, tablet event), takes a `pg_dump -Fc` backup, **drops the source database**, restores into a new one, checks the schema and row-count + content-hash fingerprints of the critical tables (`users`, `child_profiles`, `tablet_events`, `behavior_events`, `crisis_events`, `auth.users`, `assessment.item_bank`), then starts the app on the restore and logs in, reads the child profile and the tablet event. `scripts/drill-backup-restore.test.sh` also runs it with a deliberately corrupted restore, which must fail.
+
+Run locally: `ADMIN_DATABASE_URL=postgres://localhost:5432/postgres REDIS_URL=redis://127.0.0.1:6379 bash scripts/drill-backup-restore.test.sh`. Never point it at production.
+
+What it does **not** prove: that production backups exist or are scheduled, PITR, encryption or retention of backups, or a production RPO/RTO. Those need the hosting provider's backup configuration and a restore exercised in staging (gate G4 stays open for production until then).
+
 ## Tables
 
 - `behavior_events`
