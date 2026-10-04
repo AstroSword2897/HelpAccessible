@@ -79,6 +79,7 @@ case "$mode" in
     if [[ ${#pending[@]} -gt 0 ]]; then echo "pending: ${pending[*]}"; else echo "pending: none"; fi
     ;;
   --baseline)
+    echo "migrate: --baseline records files WITHOUT running them; run the full psql loop first (see migrations/README.md)." >&2
     for name in ${pending[@]+"${pending[@]}"}; do record "$name" "$(sha "$DIR/$name")"; done
     echo "migrate: baselined ${#pending[@]} (version: $(last_applied))"
     ;;
