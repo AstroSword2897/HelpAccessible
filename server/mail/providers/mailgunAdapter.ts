@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   extractMailgunEventData,
   extractMailgunProviderMessageId,
@@ -113,12 +114,22 @@ function toStoredReference(item: Awaited<ReturnType<typeof listMailgunStoredMess
   };
 }
 
+/** Same payload -> same id, so a re-signed or re-delivered copy of an id-less event is still a duplicate. */
+function derivedProviderEventId(eventData: MailgunEventData): string {
+  const canonical = JSON.stringify(eventData, (_key, value) =>
+    value && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(Object.entries(value as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1)))
+      : value,
+  );
+  return `mailgun:derived:${createHash("sha256").update(canonical).digest("hex").slice(0, 32)}`;
+}
+
 function normalizeWebhookEvent(eventData: MailgunEventData): MailWebhookDeliveryEvent | null {
   if (!eventData.event) return null;
   const deliveryStatus = asRecord(eventData["delivery-status"]);
   return {
     provider: "mailgun",
-    providerEventId: eventData.id ?? `${extractMailgunProviderMessageId(eventData) ?? "mailgun"}:${Date.now()}`,
+    providerEventId: eventData.id ?? derivedProviderEventId(eventData),
     providerMessageId: extractMailgunProviderMessageId(eventData),
     eventType: eventData.event,
     recipient: typeof eventData.recipient === "string" ? eventData.recipient : null,

@@ -17,7 +17,7 @@ import {
   sendPasswordResetOtpEmail,
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
-import { claimMailgunWebhookToken, mailgunWebhookToken } from "../mailgun";
+import { claimMailgunWebhookToken, mailgunWebhookToken, releaseMailgunWebhookToken } from "../mailgun";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
@@ -98,7 +98,14 @@ export function registerMailRoutes(app: Express): void {
       if (!token || !(await claimMailgunWebhookToken(token))) {
         return res.json({ ok: true, duplicate: true });
       }
-      const result = await ingestThirdPartyWebhook(req.body);
+      let result: Awaited<ReturnType<typeof ingestThirdPartyWebhook>>;
+      try {
+        result = await ingestThirdPartyWebhook(req.body);
+      } catch (error) {
+        // Processing failed: give the claim back so Mailgun's retry of this same signed payload is handled.
+        await releaseMailgunWebhookToken(token);
+        throw error;
+      }
       res.json({ ok: true, eventType: result.eventType, messageId: result.message?.id ?? null });
     } catch (error) {
       console.error("[mailgun webhook]", error);

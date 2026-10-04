@@ -165,8 +165,13 @@ async function recordDeliveryEvent(event: Awaited<ReturnType<ReturnType<typeof c
     payload: event.event.payload,
     occurredAt: event.event.occurredAt,
   });
-  // Already-stored provider event (a replay or a duplicate delivery): never re-apply an old status.
-  if (!created) return;
+  // An already-stored provider event is not applied again unless it is strictly newer than what the
+  // delivery already reflects. That keeps a re-signed old event from rolling a status back, while a
+  // retry after a failed status update (event stored, delivery not yet updated) still completes it.
+  const occurredAt = event.event.occurredAt ?? null;
+  const isNewerThanDelivery =
+    !existingDelivery?.latestEventAt || (occurredAt !== null && occurredAt.getTime() > existingDelivery.latestEventAt.getTime());
+  if (!created && !isNewerThanDelivery) return;
 
   if (existingDelivery) {
     await storage.updateEmailDelivery(existingDelivery.id, {

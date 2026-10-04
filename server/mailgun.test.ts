@@ -9,7 +9,7 @@ import {
 } from "./mailgun";
 import { createHmac } from "crypto";
 import { server as mswServer } from "../test/setup";
-import { storage } from "./storage";
+import { storage, type MemoryStorage } from "./storage";
 import { withRealSessionApp } from "./routes/childModeTestHarness";
 import { registerMailRoutes } from "./routes/registerMailRoutes";
 
@@ -183,6 +183,56 @@ describe("Mailgun webhook freshness and replay (AUDIT-2 AUX-AUD-06)", () => {
         const stale = delivered(`evt-stale-${Date.now()}`, { timestamp: Math.floor(Date.now() / 1000) - 3600 });
         expect((await request("POST", "/api/webhooks/mailgun/events", stale)).status).toBe(401);
       });
+    });
+
+    it("a failed ingestion releases the token claim, so the same signed retry is processed (not swallowed)", async () => {
+      const id = `evt-retry-${Date.now()}`;
+      const body = delivered(id);
+      const spy = vi.spyOn(storage, "createEmailDeliveryEvent").mockRejectedValueOnce(new Error("transient db error"));
+      await withRealSessionApp(registerMailRoutes, async ({ request }) => {
+        expect((await request("POST", "/api/webhooks/mailgun/events", body)).status).toBe(500);
+        const retry = await request("POST", "/api/webhooks/mailgun/events", body);
+        expect(retry.status).toBe(200);
+        expect(retry.json.duplicate).toBeUndefined();
+      });
+      spy.mockRestore();
+      expect(await storage.createEmailDeliveryEvent({ provider: "mailgun", providerEventId: id, eventType: "delivered", payload: {} })).toBeUndefined();
+    });
+
+    it("a status update that failed after the event was stored is applied on the next attempt, and only once", async () => {
+      const id = `evt-partial-${Date.now()}`;
+      const providerMessageId = `msg-${id}@mg.example.test`;
+      await storage.createEmailDelivery({ purpose: "test", recipient: "parent@example.test", subject: "s", providerMessageId, status: "queued" });
+      const update = vi.spyOn(storage, "updateEmailDelivery");
+      update.mockRejectedValueOnce(new Error("transient db error"));
+      await withRealSessionApp(registerMailRoutes, async ({ request }) => {
+        expect((await request("POST", "/api/webhooks/mailgun/events", delivered(id, { token: "tok-a" }))).status).toBe(500);
+        expect((await storage.getEmailDeliveryByProviderMessageId(providerMessageId))?.status).toBe("queued");
+        // Same provider event, new signed token (e.g. Mailgun retry): the stored event must not block the status update.
+        expect((await request("POST", "/api/webhooks/mailgun/events", delivered(id, { token: "tok-b" }))).status).toBe(200);
+        expect((await storage.getEmailDeliveryByProviderMessageId(providerMessageId))?.status).toBe("delivered");
+        const calls = update.mock.calls.length;
+        // A further re-signed duplicate is not newer than the delivery's latest event: no second update.
+        expect((await request("POST", "/api/webhooks/mailgun/events", delivered(id, { token: "tok-c" }))).status).toBe(200);
+        expect(update.mock.calls.length).toBe(calls);
+      });
+      update.mockRestore();
+    });
+
+    it("an event without an id gets a stable derived id, so a re-signed copy is stored once", async () => {
+      const providerMessageId = `msg-noid-${Date.now()}@mg.example.test`;
+      const timestamp = Math.floor(Date.now() / 1000);
+      const noId = (token: string) => ({
+        signature: { timestamp: String(timestamp), token, signature: sign(String(timestamp), token) },
+        "event-data": { event: "delivered", recipient: "parent@example.test", timestamp, message: { headers: { "message-id": providerMessageId } } },
+      });
+      await withRealSessionApp(registerMailRoutes, async ({ request }) => {
+        expect((await request("POST", "/api/webhooks/mailgun/events", noId("tok-1"))).status).toBe(200);
+        await new Promise((r) => setTimeout(r, 15)); // a Date.now()-based id would differ here
+        expect((await request("POST", "/api/webhooks/mailgun/events", noId("tok-2"))).status).toBe(200);
+      });
+      const stored = (storage as MemoryStorage).emailDeliveryEvents.filter((e) => e.providerMessageId === providerMessageId);
+      expect(stored).toHaveLength(1);
     });
 
     it("stores a provider event once: a new token cannot re-apply an old event", async () => {

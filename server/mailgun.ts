@@ -181,6 +181,22 @@ export async function claimMailgunWebhookToken(token: string): Promise<boolean> 
   return true;
 }
 
+/**
+ * Give a token claim back after processing failed, so the same signed retry is processed instead of
+ * being acknowledged as a duplicate. Best effort: if Redis is down the claim simply expires.
+ */
+export async function releaseMailgunWebhookToken(token: string): Promise<void> {
+  seenWebhookTokens.delete(token);
+  const redis = getRateLimitRedis();
+  if (!redis) return;
+  try {
+    const prefix = process.env.REDIS_PREFIX?.trim() || "auxel";
+    await redis.del(`${prefix}:mailgun:webhook-token:${token}`);
+  } catch {
+    // Claim expires on its own (MAILGUN_WEBHOOK_TOKEN_TTL_SEC); a signed retry inside the window may be acked as a duplicate.
+  }
+}
+
 export function resetMailgunWebhookTokensForTests(): void {
   seenWebhookTokens.clear();
 }
