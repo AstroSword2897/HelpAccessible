@@ -37,7 +37,7 @@ Production-style Node image lives at the repo root [`Dockerfile`](../Dockerfile)
 
 ```bash
 # Build
-docker compose --profile app build app
+AUXEL_BUILD_SHA=$(git rev-parse HEAD) docker compose --profile app build app
 
 # Run (needs `.env` with DATABASE_URL + PUBLIC_APP_URL=https://…)
 docker compose --profile app up -d app

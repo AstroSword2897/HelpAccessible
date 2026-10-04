@@ -11,6 +11,10 @@ function buildSha(): string {
     const dirty = execSync("git status --porcelain --untracked-files=no", { encoding: "utf8" }).trim() !== "";
     return dirty ? `${sha}-dirty` : sha;
   } catch {
+    console.warn(
+      'build: cannot determine the commit (no AUXEL_BUILD_SHA and no git): /health will report release "unknown". ' +
+        "In Docker pass --build-arg AUXEL_BUILD_SHA=$(git rev-parse HEAD).",
+    );
     return "unknown";
   }
 }

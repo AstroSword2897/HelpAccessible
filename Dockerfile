@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 # AuXel Node app (API + built SPA).
-# Build: docker compose --profile app build app
-#        docker build -t auxel-app .
+# Build: AUXEL_BUILD_SHA=$(git rev-parse HEAD) docker compose --profile app build app
+#        docker build --build-arg AUXEL_BUILD_SHA=$(git rev-parse HEAD) -t auxel-app .
 FROM node:22-bookworm-slim AS build
 WORKDIR /app
 
@@ -13,6 +13,11 @@ COPY package.json package-lock.json ./
 RUN npm ci
 
 COPY . .
+# .git is not in the build context, so the commit cannot be read here: pass it in. It is stamped into the
+# bundle and served by GET /health { release }, which is how a deploy or rollback is verified.
+#   docker build --build-arg AUXEL_BUILD_SHA=$(git rev-parse HEAD) -t auxel-app .
+ARG AUXEL_BUILD_SHA=""
+ENV AUXEL_BUILD_SHA=$AUXEL_BUILD_SHA
 RUN npm run build && npm prune --omit=dev
 
 FROM node:22-bookworm-slim AS runner

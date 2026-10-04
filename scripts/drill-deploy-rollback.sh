@@ -14,7 +14,8 @@
 #                    release = N; E1 and E2 served; user writes E3
 #
 # Env: ADMIN_DATABASE_URL (required; may CREATE/DROP databases), REDIS_URL (default
-#      redis://127.0.0.1:6379), PREVIOUS_REF, CANDIDATE_REF, DRILL_APP_PORT (default 5098).
+#      redis://127.0.0.1:6379), PREVIOUS_REF, CANDIDATE_REF, DRILL_APP_PORT (default 5098),
+#      DRILL_READY_TIMEOUT_SEC (seconds to wait for /ready per start; default 120; running out is a failure).
 # Local or CI only: never point it at production.
 set -euo pipefail
 
@@ -32,6 +33,7 @@ PIN="$(( (RANDOM % 9000) + 1000 ))"
 # Same value for every release so child pseudonyms stay stable across upgrade and rollback.
 HASH_SECRET="$(openssl rand -hex 16)"
 APP_PID=""
+READY_TIMEOUT_SEC="${DRILL_READY_TIMEOUT_SEC:-120}"
 VERIFIED=0
 UNVERIFIED=0
 
@@ -66,24 +68,55 @@ log "release N+1 = $CAND_SHA"
 
 build_release() { # build_release <name> <sha>
   git -C "$ROOT" worktree add --detach "$WORK/$1" "$2" >/dev/null 2>&1 || die "worktree $1"
-  ln -s "$ROOT/node_modules" "$WORK/$1/node_modules"
+  # Each release installs ITS OWN locked dependencies: a candidate that changes dependencies must not
+  # lend them to the older release, or the rollback would run old source on new packages.
+  (cd "$WORK/$1" && npm ci --no-audit --no-fund > "$WORK/npm-$1.log" 2>&1) || { tail -20 "$WORK/npm-$1.log" >&2; die "npm ci $1"; }
   (cd "$WORK/$1" && AUXEL_BUILD_SHA="$2" npm run build > "$WORK/build-$1.log" 2>&1) || { tail -20 "$WORK/build-$1.log" >&2; die "build $1"; }
 }
 build_release prev "$PREV_SHA"
 build_release cand "$CAND_SHA"
-log "built both releases"
+log "built both releases (each with its own npm ci)"
 
-migrate() { # migrate <name>: schema push, then that release's migrations (ledger runner if it has one)
+last_up_migration() { # last up-migration file name in a release's tree
+  ls "$WORK/$1/migrations" | { grep -E '^[0-9]{3}_[a-z0-9_]+\.sql$' || true; } | { grep -v '_down\.sql$' || true; } | LC_ALL=C sort | tail -1
+}
+apply_with_psql() { # apply_with_psql <name> [skip-list-file]: psql each up-migration in order (releases without the runner)
+  local f
+  for f in "$WORK/$1"/migrations/*.sql; do
+    case "$f" in *_down.sql) continue ;; esac
+    if [[ -n "${2:-}" ]] && grep -qxF "$(basename "$f")" "$2"; then continue; fi
+    PGOPTIONS='-c client_min_messages=warning' psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$f" > /dev/null || die "migration $1 $(basename "$f")"
+  done
+}
+migrate_initial() { # migrate_initial <name>: first-time setup of an empty database — schema push is allowed here only
   (cd "$WORK/$1" && DATABASE_URL="$DB_URL" npx drizzle-kit push --force > "$WORK/push-$1.log" 2>&1) || { tail -20 "$WORK/push-$1.log" >&2; die "schema push $1"; }
   if [[ -f "$WORK/$1/scripts/migrate.sh" ]]; then
     (cd "$WORK/$1" && DATABASE_URL="$DB_URL" bash scripts/migrate.sh > "$WORK/migrate-$1.log" 2>&1) || { tail -20 "$WORK/migrate-$1.log" >&2; die "migration runner $1"; }
-    log "$1 migrations via ledger runner: $(tail -1 "$WORK/migrate-$1.log")"
-    return 0
+    log "$1 initial setup: schema push + ledger runner: $(tail -1 "$WORK/migrate-$1.log")"
+  else
+    apply_with_psql "$1"
+    log "$1 initial setup: schema push + psql migration loop"
   fi
-  for f in "$WORK/$1"/migrations/*.sql; do
-    case "$f" in *_down.sql) continue ;; esac
-    PGOPTIONS='-c client_min_messages=warning' psql "$DB_URL" -X -q -v ON_ERROR_STOP=1 -f "$f" > /dev/null || die "migration $1 $(basename "$f")"
-  done
+}
+migrate_upgrade() { # migrate_upgrade <new> <old>: the DEPLOYMENT path only — never a schema push, so a release that
+  # drops schema without a migration cannot get through here and then be "rolled back" successfully.
+  if [[ -f "$WORK/$1/scripts/migrate.sh" ]]; then
+    local has_ledger
+    has_ledger="$(psql "$DB_URL" -X -Atc "SELECT to_regclass('public.schema_migrations') IS NOT NULL")"
+    if [[ "$has_ledger" != "t" ]]; then
+      # Adopt the old release's database exactly as an operator would: record what it has applied, run nothing.
+      local last
+      last="$(last_up_migration "$2")"
+      (cd "$WORK/$1" && DATABASE_URL="$DB_URL" bash scripts/migrate.sh --baseline-through "$last" > "$WORK/baseline-$1.log" 2>&1) || { tail -20 "$WORK/baseline-$1.log" >&2; die "baseline $1 through $last"; }
+      log "$1 upgrade: adopted the old release's database through $last (no replay)"
+    fi
+    (cd "$WORK/$1" && DATABASE_URL="$DB_URL" bash scripts/migrate.sh > "$WORK/migrate-$1.log" 2>&1) || { tail -20 "$WORK/migrate-$1.log" >&2; die "migration runner $1"; }
+    log "$1 upgrade: $(tail -1 "$WORK/migrate-$1.log") (no schema push)"
+  else
+    ls "$WORK/$2/migrations" > "$WORK/old-migrations.txt"
+    apply_with_psql "$1" "$WORK/old-migrations.txt"
+    log "$1 upgrade: applied only the migration files the old release lacks (no schema push)"
+  fi
 }
 
 start_release() { # start_release <name> <expected-sha>
@@ -96,11 +129,13 @@ start_release() { # start_release <name> <expected-sha>
     SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SECRET" SYNTHETICS_CAREGIVER_PIN="$PIN" \
     node --import ./dist/instrumentation.cjs dist/index.cjs > "$WORK/app-$1.log" 2>&1) &
   APP_PID=$!
-  for _ in $(seq 1 120); do
-    [[ "$(curl -s -o /dev/null -w '%{http_code}' "$B/ready")" == "200" ]] && break
+  local ready=0 attempt
+  for attempt in $(seq 1 "$READY_TIMEOUT_SEC"); do
+    if [[ "$(curl -s -o /dev/null -w '%{http_code}' "$B/ready")" == "200" ]]; then ready=1; break; fi
     kill -0 "$APP_PID" 2>/dev/null || { tail -20 "$WORK/app-$1.log" >&2; die "$1 exited during startup"; }
     sleep 1
   done
+  if [[ $ready -ne 1 ]]; then tail -20 "$WORK/app-$1.log" >&2; die "$1 did not become ready (/ready != 200) within ${READY_TIMEOUT_SEC}s"; fi
   local release
   release="$(curl -s "$B/health" | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>process.stdout.write(String(JSON.parse(s).release||"")))')"
   if [[ -z "$release" && ! -f "$WORK/$1/server/release.ts" ]]; then
@@ -146,7 +181,7 @@ E1="deploy-drill-e1-$$"; E2="deploy-drill-e2-$$"; E3="deploy-drill-e3-$$"
 admin -c "CREATE DATABASE $DB"
 
 # 1. Deploy release N.
-migrate prev
+migrate_initial prev
 start_release prev "$PREV_SHA"
 login; write_event "$E1"; expect_events "$E1"; logout_release
 stop_app
@@ -154,7 +189,7 @@ log "step 1 ok: N deployed, synthetic $LEASED wrote $E1"
 
 # 2. Upgrade to N+1.
 t0=$(date +%s)
-migrate cand
+migrate_upgrade cand prev
 start_release cand "$CAND_SHA"
 t1=$(date +%s)
 login; expect_events "$E1"; write_event "$E2"; expect_events "$E1" "$E2"; logout_release
