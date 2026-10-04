@@ -75,6 +75,20 @@ psql "$url2" -Atc "select to_regclass('gadgets')" | grep -q gadgets && bad "base
 out="$(MIGRATIONS_DIR="$fx" DATABASE_URL="$url2" bash "$RUN" 2>&1)" && [[ "$out" == *"applied 1"* ]] && ok "after baseline: applies only 003" || bad "after baseline: $out"
 psql "$url2" -Atc "select to_regclass('gadgets')" | grep -q gadgets && ok "003 really ran" || bad "003 did not run"
 
+# 6a. Two migrations may share a number (069 does). A bare number cannot say which one ran, so it is
+#     refused; an exact filename records everything up to and including that file, and the runner then
+#     applies the other one.
+dup="$(mktemp -d)"
+echo "CREATE TABLE IF NOT EXISTS dup_a (id int);" > "$dup/001_first.sql"
+echo "CREATE TABLE IF NOT EXISTS dup_b (id int);" > "$dup/002_alpha.sql"
+echo "CREATE TABLE IF NOT EXISTS dup_c (id int);" > "$dup/002_beta.sql"
+newdb dup; url4="$NEWDB_URL"
+out="$(MIGRATIONS_DIR="$dup" DATABASE_URL="$url4" bash "$RUN" --baseline-through 002 2>&1)" && bad "ambiguous number accepted" || { [[ "$out" == *"002_alpha.sql"*"002_beta.sql"* ]] && ok "ambiguous number refused, both files listed" || bad "ambiguous msg: $out"; }
+[[ "$(psql "$url4" -Atc "select to_regclass('public.schema_migrations') is not null")" == "f" ]] && ok "refusal recorded nothing" || { n=$(psql "$url4" -Atc "select count(*) from schema_migrations"); [[ "$n" == "0" ]] && ok "refusal recorded nothing" || bad "refusal recorded $n rows"; }
+out="$(MIGRATIONS_DIR="$dup" DATABASE_URL="$url4" bash "$RUN" --baseline-through 002_alpha.sql 2>&1)" && [[ "$out" == *"baselined 2"* ]] && ok "exact filename records 001 and 002_alpha" || bad "filename baseline: $out"
+out="$(MIGRATIONS_DIR="$dup" DATABASE_URL="$url4" bash "$RUN" 2>&1)" && [[ "$out" == *"applied 1"* ]] && psql "$url4" -Atc "select to_regclass('dup_c')" | grep -q dup_c && ok "the other 002 file is applied, not skipped" || bad "after filename baseline: $out"
+MIGRATIONS_DIR="$dup" DATABASE_URL="$url4" bash "$RUN" --baseline-through 002_nope.sql >/dev/null 2>&1 && bad "unknown filename accepted" || ok "unknown filename refused"
+
 # 6b. An invalid or missing migrations directory is an error, never "0 applied".
 MIGRATIONS_DIR="$fx/does-not-exist" DATABASE_URL="$url2" bash "$RUN" >/dev/null 2>&1; [[ $? -eq 2 ]] && ok "missing MIGRATIONS_DIR -> exit 2" || bad "missing dir did not exit 2"
 empty="$(mktemp -d)"; MIGRATIONS_DIR="$empty" DATABASE_URL="$url2" bash "$RUN" >/dev/null 2>&1 && bad "empty dir accepted" || ok "directory with no migrations -> error"

@@ -4,9 +4,12 @@
 #
 #   scripts/migrate.sh                       apply pending up-migrations in lexical order, record each one
 #   scripts/migrate.sh --status              read-only: deployed version, applied count, pending files
-#   scripts/migrate.sh --baseline-through N  record every file numbered <= N (3 digits, e.g. 070) as applied
-#                                            WITHOUT running it — only for adopting a database that was
-#                                            migrated by hand. Files after N are then applied normally.
+#   scripts/migrate.sh --baseline-through X  record every file up to and including X as applied WITHOUT
+#                                            running it — only for adopting a database that was migrated by
+#                                            hand. X is a 3-digit number (070) when exactly one file has it,
+#                                            otherwise the full filename (069_screen_time_override.sql):
+#                                            two files may share a number, so a number alone could skip one
+#                                            that never ran. Files after X are then applied normally.
 #
 # Files run through `psql -v ON_ERROR_STOP=1 -f`, exactly like the CI loop, because some migrations
 # cannot run inside a transaction (049: CREATE INDEX CONCURRENTLY). A file is recorded only after it
@@ -28,7 +31,10 @@ case "$mode" in
   apply | --status) ;;
   --baseline-through)
     baseline_n="${2:-}"
-    [[ "$baseline_n" =~ ^[0-9]{3}$ ]] || { echo "migrate: --baseline-through needs a 3-digit number (e.g. 070)" >&2; exit 2; }
+    [[ "$baseline_n" =~ ^[0-9]{3}$ || "$baseline_n" =~ ^[0-9]{3}_[a-z0-9_]+\.sql$ ]] || {
+      echo "migrate: --baseline-through needs a 3-digit number (070) or a full filename (069_screen_time_override.sql)" >&2
+      exit 2
+    }
     ;;
   *) echo "$USAGE" >&2; exit 2 ;;
 esac
@@ -149,13 +155,22 @@ case "$mode" in
     if [[ ${#pending[@]} -gt 0 ]]; then echo "pending: ${pending[*]}"; else echo "pending: none"; fi
     ;;
   --baseline-through)
-    has_n=0
-    for f in "${files[@]}"; do [[ "${f:0:3}" == "$baseline_n" ]] && has_n=1; done
-    if [[ $has_n -eq 0 ]]; then echo "migrate: no migration numbered $baseline_n in $DIR" >&2; exit 2; fi
-    echo "migrate: recording files numbered <= $baseline_n as applied WITHOUT running them." >&2
+    # Resolve the argument to ONE exact file; refuse anything ambiguous before recording anything.
+    matches=()
+    for f in "${files[@]}"; do
+      if [[ "$f" == "$baseline_n" || ( ${#baseline_n} -eq 3 && "${f:0:3}" == "$baseline_n" ) ]]; then matches+=("$f"); fi
+    done
+    if [[ ${#matches[@]} -eq 0 ]]; then echo "migrate: no migration matching $baseline_n in $DIR" >&2; exit 2; fi
+    if [[ ${#matches[@]} -gt 1 ]]; then
+      echo "migrate: $baseline_n is ambiguous: ${matches[*]}" >&2
+      echo "  Pass the full filename of the LAST file the database has really applied." >&2
+      exit 2
+    fi
+    through="${matches[0]}"
+    echo "migrate: recording files up to and including $through as applied WITHOUT running them." >&2
     n=0
     for name in ${pending[@]+"${pending[@]}"}; do
-      [[ "${name:0:3}" > "$baseline_n" ]] && continue
+      [[ "$name" > "$through" ]] && continue
       record "$name" "$(sha "$DIR/$name")"
       n=$((n + 1))
     done
