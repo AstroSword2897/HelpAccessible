@@ -393,7 +393,7 @@ export class MemoryStorage implements IStorage {
     return mail.getEmailDeliveryByProviderMessageId(this, providerMessageId);
   }
 
-  async createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent> {
+  async createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent | undefined> {
     return mail.createEmailDeliveryEvent(this, event);
   }
 

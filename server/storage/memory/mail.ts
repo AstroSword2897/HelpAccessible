@@ -125,7 +125,9 @@ export async function getEmailDeliveryByProviderMessageId(store: MemoryStorage, 
   return Array.from(store.emailDeliveries.values()).find((row) => row.providerMessageId === providerMessageId);
 }
 
-export async function createEmailDeliveryEvent(store: MemoryStorage, event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent> {
+export async function createEmailDeliveryEvent(store: MemoryStorage, event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent | undefined> {
+  // Same contract as the unique index on provider_event_id in Postgres.
+  if (store.emailDeliveryEvents.some((e) => e.providerEventId === event.providerEventId)) return undefined;
   const row: EmailDeliveryEvent = {
     id: store.nextEmailDeliveryEventId++,
     deliveryId: event.deliveryId ?? null,
