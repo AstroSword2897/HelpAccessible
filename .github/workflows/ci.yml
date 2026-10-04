@@ -373,3 +373,36 @@ jobs:
         run: npm test -- server/storageParity.test.ts
       - name: Behavior window pagination (DatabaseStorage)
         run: npm test -- server/storage/db/behavior.window-pagination.test.ts
+
+  # The assessment-service image must build and start from the image alone (its tsx launcher is a
+  # runtime dependency) and must fail closed without a service token. Nothing built it before.
+  assessment-image:
+    name: assessment-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f assessment-service/Dockerfile -t auxel-assessment:ci .
+      - name: Starts, answers /health, enforces the service token
+        run: |
+          set -euo pipefail
+          docker run -d --name assessment-ci -p 127.0.0.1:4004:4004 -e ASSESSMENT_SERVICE_TOKEN=ci-assessment-token-0123 auxel-assessment:ci
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4004/health >/dev/null; then break; fi
+            if [ "$i" -eq 30 ]; then docker logs assessment-ci; exit 1; fi
+            sleep 1
+          done
+          [ "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4004/v1/assessment/item-bank)" = "401" ]
+          [ "$(curl -s -o /dev/null -w '%{http_code}' -H 'x-auxel-service-token: ci-assessment-token-0123' http://127.0.0.1:4004/v1/assessment/item-bank)" = "200" ]
+      - name: Refuses to start without a service token
+        run: |
+          set -uo pipefail
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name assessment-no-token auxel-assessment:ci || code=$?
+          docker logs assessment-no-token 2>&1 | tail -3
+          if [ "$code" -eq 0 ]; then echo "container exited 0 without a token"; exit 1; fi
+          docker logs assessment-no-token 2>&1 | grep -q "ASSESSMENT_SERVICE_TOKEN is required"
+      - name: Remove containers
+        if: always()
+        run: docker rm -f assessment-ci assessment-no-token >/dev/null 2>&1 || true
