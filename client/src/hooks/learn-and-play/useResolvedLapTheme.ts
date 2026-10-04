@@ -12,6 +12,8 @@ export type ThemeResolutionPayload = {
   kidPreference: LapThemeId | null;
   version: number;
   illustratedWorld: boolean;
+  /** false when the caregiver allows no worlds; Playtime then shows nothing playable. */
+  worldsAvailable: boolean;
 };
 
 const RESOLUTION_SOURCES: readonly LapThemeResolutionSource[] = [
@@ -19,6 +21,7 @@ const RESOLUTION_SOURCES: readonly LapThemeResolutionSource[] = [
   "kid_preference",
   "ia_affinity",
   "default",
+  "allowed_worlds",
 ];
 
 /**
@@ -47,6 +50,8 @@ export function normalizeThemeResolution(raw: unknown): ThemeResolutionPayload {
     kidPreference: isLapThemeId(r.kidPreference) ? r.kidPreference : null,
     version,
     illustratedWorld: r.illustratedWorld === true,
+    // Older servers don't send it; absence means worlds are available.
+    worldsAvailable: r.worldsAvailable !== false,
   };
 }
 
@@ -97,6 +102,7 @@ export function fallbackThemeResolution(): ThemeResolutionPayload {
     kidPreference: null,
     version: 0,
     illustratedWorld: false,
+    worldsAvailable: true,
   };
 }
 

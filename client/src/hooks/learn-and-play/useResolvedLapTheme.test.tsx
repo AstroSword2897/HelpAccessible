@@ -12,6 +12,7 @@ describe("normalizeThemeResolution", () => {
       kidPreference: null,
       version: 3,
       illustratedWorld: true,
+      worldsAvailable: true,
     });
 
     expect(payload).toEqual({
@@ -22,7 +23,16 @@ describe("normalizeThemeResolution", () => {
       kidPreference: null,
       version: 3,
       illustratedWorld: true,
+      worldsAvailable: true,
     });
+  });
+
+  it("keeps worldsAvailable:false and the allowed_worlds source; an older server without the field means available", () => {
+    expect(normalizeThemeResolution({ themeId: "train_station", source: "allowed_worlds", worldsAvailable: false })).toMatchObject({
+      source: "allowed_worlds",
+      worldsAvailable: false,
+    });
+    expect(normalizeThemeResolution({ themeId: "train_station", source: "default" }).worldsAvailable).toBe(true);
   });
 
   it("coerces a legacy 'default' themeId to the fallback theme", () => {

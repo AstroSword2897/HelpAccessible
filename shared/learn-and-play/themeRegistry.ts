@@ -5,7 +5,9 @@ export type LapThemeResolutionSource =
   | "override"
   | "kid_preference"
   | "ia_affinity"
-  | "default";
+  | "default"
+  /** The resolver's pick was not in the caregiver's allowed worlds (AU-PLAY-02). */
+  | "allowed_worlds";
 
 export const FALLBACK_THEME_ID: LapThemeId = "train_station";
 

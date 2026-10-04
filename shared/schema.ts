@@ -320,6 +320,13 @@ export const playtimeSessions = pgTable(
     startedAt: timestamp("started_at", { withTimezone: true, mode: "date" }),
     lastHeartbeatAt: timestamp("last_heartbeat_at", { withTimezone: true, mode: "date" }),
     endedAt: timestamp("ended_at", { withTimezone: true, mode: "date" }),
+    // Required activities snapshotted at session start, and which of them a trial has completed
+    // since (AU-PLAY-02; migration 070). Completion counts regardless of correctness.
+    requiredSubdomainIds: jsonb("required_subdomain_ids").$type<string[]>().notNull().default([]),
+    completedRequiredSubdomainIds: jsonb("completed_required_subdomain_ids")
+      .$type<string[]>()
+      .notNull()
+      .default([]),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
@@ -361,13 +368,32 @@ export const childModeLocks = pgTable(
  * registerPlaytimeSettingsRoutes.ts, which requires caregiver-write access and is blocked
  * entirely for child-mode sessions by the childModeGate allowlist.
  */
+/**
+ * One-shot data migrations (e.g. 070's '[]' -> NULL conversion) record a row here so re-running
+ * every migration file never repeats them. Declared here so `drizzle-kit push` keeps the table.
+ */
+export const dataMigrationMarkers = pgTable("data_migration_markers", {
+  name: text("name").primaryKey(),
+  appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+/** Audit of migration 070: one row per allowed-list column converted from '[]' to NULL. */
+export const playtimeSettings070Audit = pgTable("playtime_settings_070_audit", {
+  id: serial("id").primaryKey(),
+  childId: integer("child_id").notNull(),
+  columnName: text("column_name").notNull(),
+  oldValue: jsonb("old_value").notNull(),
+  convertedAt: timestamp("converted_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
 export const playtimeSettings = pgTable(
   "playtime_settings",
   {
     id: serial("id").primaryKey(),
     childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
-    allowedWorldIds: jsonb("allowed_world_ids").$type<LapThemeId[]>().notNull(),
-    allowedDomainIds: jsonb("allowed_domain_ids").$type<DomainId[]>().notNull(),
+    // null = all allowed, [] = nothing allowed (AU-PLAY-02; migration 070).
+    allowedWorldIds: jsonb("allowed_world_ids").$type<LapThemeId[] | null>(),
+    allowedDomainIds: jsonb("allowed_domain_ids").$type<DomainId[] | null>(),
     sessionDurationMinutes: integer("session_duration_minutes"),
     sensoryIntensity: text("sensory_intensity").notNull().default("standard"),
     reducedMotion: boolean("reduced_motion").notNull().default(false),
@@ -1163,8 +1189,8 @@ export const insertPlaytimeSessionSchema = createInsertSchema(playtimeSessions).
 });
 export const insertPlaytimeSettingsSchema = createInsertSchema(playtimeSettings, {
   sensoryIntensity: z.enum(["calm", "standard", "high"]),
-  allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])),
-  allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])),
+  allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])).nullable(),
+  allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])).nullable(),
   requiredSubdomainIds: z.array(z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]])),
 })
   .omit({ id: true, updatedAt: true })

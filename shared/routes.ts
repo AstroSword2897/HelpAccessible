@@ -248,6 +248,17 @@ export const playtimeSessionResponseSchema = z.object({
   startedAt: z.string().nullable(),
   lastHeartbeatAt: z.string().nullable(),
   endedAt: z.string().nullable(),
+  /** Required activities (subdomain ids) not yet completed in this session. */
+  requiredPending: z.array(z.string()),
+  /** True once the session has ended with required activities still pending. */
+  requiredIncomplete: z.boolean(),
+});
+export const playtimeRequiredPendingErrorSchema = z.object({
+  error: z.object({
+    code: z.literal('REQUIRED_ACTIVITIES_PENDING'),
+    message: z.string(),
+    pending: z.array(z.string()),
+  }),
 });
 export const playtimeSessionForbiddenSchema = z.object({
   error: z.object({ code: z.literal('PLAYTIME_DISABLED'), message: z.string() }),
@@ -264,8 +275,9 @@ export const childModeLockedErrorSchema = z.object({
 export const playtimeSettingsResponseSchema = z.object({
   childId: z.number().int().positive(),
   playtimeEnabled: z.boolean(),
-  allowedWorldIds: z.array(z.string()),
-  allowedDomainIds: z.array(z.string()),
+  /** null = all allowed, [] = nothing allowed. */
+  allowedWorldIds: z.array(z.string()).nullable(),
+  allowedDomainIds: z.array(z.string()).nullable(),
   sessionDurationMinutes: z.number().int().positive().nullable(),
   sensoryIntensity: z.enum(['calm', 'standard', 'high']),
   reducedMotion: z.boolean(),
@@ -282,7 +294,7 @@ export const playtimeSettingsResponseSchema = z.object({
 export const playtimeChildViewResponseSchema = z
   .object({
     childId: z.number().int().positive(),
-    allowedDomainIds: z.array(z.string()),
+    allowedDomainIds: z.array(z.string()).nullable(),
     sensoryIntensity: z.enum(['calm', 'standard', 'high']),
     reducedMotion: z.boolean(),
     soundEnabled: z.boolean(),

@@ -64,7 +64,7 @@ describe("playtime settings routes", () => {
     });
   });
 
-  it("GET with no prior row returns defaults (all worlds/domains, AAC always present)", async () => {
+  it("GET with no prior row returns defaults (null = all worlds/domains, AAC always present)", async () => {
     const { user, child } = await makeCaregiverWithChild();
     await withApp(sessionFor(user), async (request) => {
       const res = await request("GET", `/api/playtime/settings?childId=${child.id}`);
@@ -72,7 +72,9 @@ describe("playtime settings routes", () => {
       expect(res.json).toMatchObject({
         childId: child.id,
         playtimeEnabled: true,
-        allowedWorldIds: ["train_station", "dino_dig"],
+        // Allowed-list contract (AU-PLAY-02 1b): null = all allowed.
+        allowedWorldIds: null,
+        allowedDomainIds: null,
         sessionDurationMinutes: null,
         sensoryIntensity: "standard",
       });
@@ -94,17 +96,8 @@ describe("playtime settings routes", () => {
         allowedWorldIds: ["train_station"],
         sessionDurationMinutes: 20,
         reducedMotion: true,
-        // untouched fields keep their defaults
-        allowedDomainIds: [
-          "communication",
-          "social",
-          "daily_living",
-          "self_regulation",
-          "play_leisure",
-          "motor",
-          "learning",
-          "interests_affinities",
-        ],
+        // untouched fields keep their defaults (null = all allowed)
+        allowedDomainIds: null,
       });
 
       const get = await request("GET", `/api/playtime/settings?childId=${child.id}`);

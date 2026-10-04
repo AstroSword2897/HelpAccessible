@@ -61,4 +61,66 @@ describe("PlaytimeSettingsCard", () => {
       "dino_dig",
     );
   });
+
+  // Re-review of AU-PLAY-02 1b: the server rejects required activities outside the allowed
+  // activity types, so the card must never send that combination and must show a rejected save.
+  it("unticking an activity category drops its required activities from the form and the save", async () => {
+    let patchedBody: Record<string, unknown> | null = null;
+    server.use(
+      http.get("/api/playtime/settings", () =>
+        HttpResponse.json({
+          childId: 1,
+          playtimeEnabled: true,
+          allowedWorldIds: null,
+          allowedDomainIds: null,
+          sessionDurationMinutes: null,
+          sensoryIntensity: "standard",
+          reducedMotion: false,
+          soundEnabled: true,
+          allowedCommunicationModalities: ["aac_symbol"],
+          requiredSubdomainIds: ["comm_request"],
+        }),
+      ),
+      http.patch("/api/playtime/settings", async ({ request }) => {
+        patchedBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({ ...patchedBody, childId: 1 }, { status: 200 });
+      }),
+    );
+    renderCard();
+    await waitFor(() => expect(screen.getByLabelText("Requesting")).toBeInTheDocument());
+    expect((screen.getByLabelText("Requesting") as HTMLInputElement).checked).toBe(true);
+
+    fireEvent.click(screen.getByLabelText("Communication"));
+    // Communication's required activities are no longer offered once the category is off.
+    expect(screen.queryByLabelText("Requesting")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText("Save Playtime settings"));
+    await waitFor(() => expect(patchedBody).not.toBeNull());
+    const body = patchedBody as unknown as { allowedDomainIds: string[]; requiredSubdomainIds: string[] };
+    expect(body.allowedDomainIds).not.toContain("communication");
+    expect(body.requiredSubdomainIds).not.toContain("comm_request");
+  });
+
+  it("shows the server's message when a save is rejected", async () => {
+    server.use(
+      http.patch("/api/playtime/settings", () =>
+        HttpResponse.json(
+          {
+            error: {
+              code: "REQUIRED_NOT_ALLOWED",
+              message: "Required activities must belong to an allowed activity type.",
+              subdomainIds: ["comm_request"],
+            },
+          },
+          { status: 400 },
+        ),
+      ),
+    );
+    renderCard();
+    await waitFor(() => expect(screen.getByText("Save Playtime settings")).toBeInTheDocument());
+    fireEvent.click(screen.getByText("Save Playtime settings"));
+    await waitFor(() =>
+      expect(screen.getByRole("alert")).toHaveTextContent("Required activities must belong to an allowed activity type."),
+    );
+  });
 });

@@ -2,21 +2,28 @@ import type { Express } from "express";
 import { api } from "@shared/routes";
 import { resolveLapTheme, LAP_THEME_IDS, type LapThemeId } from "@shared/learn-and-play";
 import { computeWorldState } from "@shared/learn-and-play/worldState";
-import { normalizePlaytimeSettings } from "@shared/learn-and-play/playtimeSettings";
+import {
+  isWorldAllowed,
+  restrictThemeToAllowedWorlds,
+  type PlaytimeSettings,
+} from "@shared/learn-and-play/playtimeSettings";
 import { assertNoBannedPlayCommFields } from "@shared/learn-and-play/play-comm";
 import { storage } from "../storage";
+import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { getIaIndependentLevelsForChild } from "./registerLearnAndPlayRoutes";
 
-async function resolveActiveThemeId(childId: number): Promise<LapThemeId> {
+/** The world the child is actually placed in: the same restricted pick /theme-resolution returns.
+ *  null when the caregiver allows no worlds. */
+async function resolveActiveThemeId(childId: number, settings: PlaytimeSettings): Promise<LapThemeId | null> {
   const pref = await storage.getLapThemePreference(childId);
   const iaIndependentLevels = getIaIndependentLevelsForChild(childId);
-  return resolveLapTheme({
-    override: pref?.override ?? "auto",
-    kidPreference: null,
-    iaIndependentLevels,
-  }).themeId;
+  const restricted = restrictThemeToAllowedWorlds(
+    resolveLapTheme({ override: pref?.override ?? "auto", kidPreference: null, iaIndependentLevels }),
+    settings,
+  );
+  return restricted.worldsAvailable ? restricted.themeId : null;
 }
 
 /**
@@ -29,17 +36,16 @@ async function resolveActiveThemeId(childId: number): Promise<LapThemeId> {
 async function computeReconciledWorldState(childId: number) {
   const countsByLocation = await storage.getWorldActivityCountsByLocation(childId);
   const { unlockedLocationIds, unlockedObjectIds } = computeWorldState(countsByLocation);
-  const settings = normalizePlaytimeSettings(await storage.getPlaytimeSettings(childId));
-  const allowedWorldIds = settings.allowedWorldIds as LapThemeId[];
-  const activeThemeId = await resolveActiveThemeId(childId);
+  const settings = await loadPlaytimeSettings(childId);
+  const activeThemeId = await resolveActiveThemeId(childId, settings);
 
   const unlockedSet = new Set<LapThemeId>(unlockedLocationIds);
-  unlockedSet.add(activeThemeId);
+  if (activeThemeId) unlockedSet.add(activeThemeId);
 
   const playableSet = new Set<LapThemeId>(
-    LAP_THEME_IDS.filter((id) => unlockedSet.has(id) && allowedWorldIds.includes(id)),
+    LAP_THEME_IDS.filter((id) => unlockedSet.has(id) && isWorldAllowed(settings, id)),
   );
-  if (allowedWorldIds.includes(activeThemeId)) playableSet.add(activeThemeId);
+  if (activeThemeId) playableSet.add(activeThemeId);
 
   const visit = await storage.getPlaytimeWorldVisit(childId);
   const lastVisitedLocationId =
@@ -62,7 +68,7 @@ async function computeReconciledWorldState(childId: number) {
   for (const id of LAP_THEME_IDS) {
     locationStates[id] = playableSet.has(id)
       ? "playable"
-      : allowedWorldIds.includes(id)
+      : isWorldAllowed(settings, id)
         ? "locked-with-progress"
         : "unavailable";
   }
