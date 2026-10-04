@@ -91,6 +91,62 @@ jobs:
           if grep -E '^\s*\[(failed|degraded|inconclusive)\]' blm.log | grep -v metrics_telemetry; then exit 1; fi
           if [ "$code" != "0" ] && [ "$code" != "2" ]; then exit 1; fi
 
+  # AUDIT-2 AUX-AUD-02: the Test Inbox boundary checked in the REAL bootstrap, not a test harness.
+  # Builds the production artifact and boots it under the production policies: a signed-in
+  # synthetic user must get the catch-all 404 on every test-inbox path. The development entry
+  # point is the control (routes present), so a probe that always saw 404 cannot pass.
+  test-inbox-boundary-probe:
+    name: test-inbox-boundary-probe (real bootstrap)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_probe
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel -d auxel_probe"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGPASSWORD: auxel
+      DATABASE_URL: postgres://auxel:auxel@localhost:5432/auxel_probe
+      REDIS_URL: redis://localhost:6379
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Drizzle push + migrations
+        run: |
+          set -euo pipefail
+          npx drizzle-kit push --force
+          for f in migrations/*.sql; do
+            case "$f" in *_down.sql) continue ;; esac
+            psql "$DATABASE_URL" -q -v ON_ERROR_STOP=1 -f "$f" > /dev/null
+          done
+      - name: Build the production artifact
+        run: npm run build
+      - name: Probe the real bootstrap (production -> no route; development control -> route)
+        run: bash scripts/probe-test-inbox-boundary.sh
+
   auth-dual-write-integration:
     name: auth-dual-write-integration (createUserWithChildAndSession write set)
     runs-on: ubuntu-latest
