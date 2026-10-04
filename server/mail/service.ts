@@ -154,7 +154,7 @@ async function recordDeliveryEvent(event: Awaited<ReturnType<ReturnType<typeof c
   const existingDelivery = event.event.providerMessageId
     ? await storage.getEmailDeliveryByProviderMessageId(event.event.providerMessageId)
     : undefined;
-  await storage.createEmailDeliveryEvent({
+  const created = await storage.createEmailDeliveryEvent({
     deliveryId: existingDelivery?.id ?? null,
     provider: "mailgun",
     providerEventId: event.event.providerEventId,
@@ -165,6 +165,8 @@ async function recordDeliveryEvent(event: Awaited<ReturnType<ReturnType<typeof c
     payload: event.event.payload,
     occurredAt: event.event.occurredAt,
   });
+  // Already-stored provider event (a replay or a duplicate delivery): never re-apply an old status.
+  if (!created) return;
 
   if (existingDelivery) {
     await storage.updateEmailDelivery(existingDelivery.id, {

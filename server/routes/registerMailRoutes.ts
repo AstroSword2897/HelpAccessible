@@ -17,6 +17,7 @@ import {
   sendPasswordResetOtpEmail,
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
+import { claimMailgunWebhookToken, mailgunWebhookToken } from "../mailgun";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
@@ -86,6 +87,11 @@ export function registerMailRoutes(app: Express): void {
     try {
       if (!mailAdapter.verifyWebhookSignature(req.body)) {
         return res.status(401).json({ message: "Invalid Mailgun signature" });
+      }
+      // A replayed (already seen) token is acknowledged without processing it again.
+      const token = mailgunWebhookToken(req.body);
+      if (!token || !(await claimMailgunWebhookToken(token))) {
+        return res.json({ ok: true, duplicate: true });
       }
       const result = await ingestThirdPartyWebhook(req.body);
       res.json({ ok: true, eventType: result.eventType, messageId: result.message?.id ?? null });

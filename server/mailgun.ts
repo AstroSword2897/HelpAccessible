@@ -1,5 +1,6 @@
 import { createHmac, timingSafeEqual } from "crypto";
 import { isSyntheticEmail } from "@shared/synthetics/email";
+import { getRateLimitRedis } from "./security/rateLimitRedis";
 
 export type MailgunFailureReason = "not_configured" | "provider_rejected" | "request_failed";
 
@@ -114,27 +115,74 @@ export function extractMailgunEventData(payload: unknown): MailgunEventData | nu
   return payload as MailgunEventData;
 }
 
-export function verifyMailgunWebhookSignature(payload: unknown): boolean {
-  const signingKey = getMailgunConfig().webhookSigningKey;
-  if (!signingKey) return false;
-  if (!payload || typeof payload !== "object") return false;
+/** Mailgun's guidance: reject webhooks whose timestamp is too far from now (replay window). */
+export const MAILGUN_WEBHOOK_MAX_SKEW_SEC = 300;
+/** Used tokens are remembered a little longer than the accepted window. */
+const MAILGUN_WEBHOOK_TOKEN_TTL_SEC = 900;
 
+function webhookSignatureFields(payload: unknown): { timestamp: string; token: string; signature: string } | null {
+  if (!payload || typeof payload !== "object") return null;
   const sig =
     "signature" in (payload as Record<string, unknown>)
       ? ((payload as Record<string, unknown>).signature as MailgunWebhookSignature | undefined)
       : undefined;
-
   const timestamp = getString(sig?.timestamp);
   const token = getString(sig?.token);
   const signature = getString(sig?.signature);
-  if (!timestamp || !token || !signature) return false;
+  return timestamp && token && signature ? { timestamp, token, signature } : null;
+}
 
-  const expected = createHmac("sha256", signingKey).update(`${timestamp}${token}`).digest("hex");
+/** HMAC(timestamp + token) matches AND the timestamp is within MAILGUN_WEBHOOK_MAX_SKEW_SEC of now. */
+export function verifyMailgunWebhookSignature(payload: unknown, nowMs: number = Date.now()): boolean {
+  const signingKey = getMailgunConfig().webhookSigningKey;
+  if (!signingKey) return false;
+  const fields = webhookSignatureFields(payload);
+  if (!fields) return false;
+
+  const expected = createHmac("sha256", signingKey).update(`${fields.timestamp}${fields.token}`).digest("hex");
+  let signatureOk: boolean;
   try {
-    return timingSafeEqual(Buffer.from(expected), Buffer.from(signature));
+    signatureOk = timingSafeEqual(Buffer.from(expected), Buffer.from(fields.signature));
   } catch {
-    return false;
+    signatureOk = false;
   }
+  if (!signatureOk) return false;
+
+  const ts = Number(fields.timestamp);
+  if (!Number.isFinite(ts)) return false;
+  return Math.abs(nowMs / 1000 - ts) <= MAILGUN_WEBHOOK_MAX_SKEW_SEC;
+}
+
+export function mailgunWebhookToken(payload: unknown): string | null {
+  return webhookSignatureFields(payload)?.token ?? null;
+}
+
+const seenWebhookTokens = new Map<string, number>();
+
+/**
+ * True the first time a webhook token is seen, false on a replay. Shared across replicas through
+ * Redis (SET NX EX) when configured; otherwise per process.
+ */
+export async function claimMailgunWebhookToken(token: string): Promise<boolean> {
+  const redis = getRateLimitRedis();
+  if (redis) {
+    try {
+      const prefix = process.env.REDIS_PREFIX?.trim() || "auxel";
+      const res = await redis.set(`${prefix}:mailgun:webhook-token:${token}`, "1", "EX", MAILGUN_WEBHOOK_TOKEN_TTL_SEC, "NX");
+      return res === "OK";
+    } catch {
+      // Redis unavailable: fall back to the per-process cache rather than accept every replay.
+    }
+  }
+  const now = Date.now();
+  for (const [t, exp] of seenWebhookTokens) if (exp <= now) seenWebhookTokens.delete(t);
+  if (seenWebhookTokens.has(token)) return false;
+  seenWebhookTokens.set(token, now + MAILGUN_WEBHOOK_TOKEN_TTL_SEC * 1000);
+  return true;
+}
+
+export function resetMailgunWebhookTokensForTests(): void {
+  seenWebhookTokens.clear();
 }
 
 export async function sendMailgunMessage(args: {

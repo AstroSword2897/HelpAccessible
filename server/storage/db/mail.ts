@@ -151,9 +151,13 @@ export async function getEmailDeliveryByProviderMessageId(providerMessageId: str
   return row;
 }
 
-export async function createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent> {
+export async function createEmailDeliveryEvent(event: InsertEmailDeliveryEvent): Promise<EmailDeliveryEvent | undefined> {
   const database = requireDatabase();
-  const [row] = await database.insert(emailDeliveryEvents).values(event).returning();
+  const [row] = await database
+    .insert(emailDeliveryEvents)
+    .values(event)
+    .onConflictDoNothing({ target: emailDeliveryEvents.providerEventId })
+    .returning();
   return row;
 }
 
