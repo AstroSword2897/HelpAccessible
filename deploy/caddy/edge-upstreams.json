@@ -1,0 +1,33 @@
+{
+  "$comment": "Edge allowlist (scripts/edge-boundary.mjs). Every reverse_proxy upstream in deploy/caddy/Caddyfile* must be listed here. Internal services (aac, inference, assessment, auth, anything new) are never listed: they trust the childId they are given, so only the monolith may reach them.",
+  "monolith": ["host.docker.internal:3000", "127.0.0.1:3000"],
+  "exceptions": [
+    {
+      "dial": "grafana:3000",
+      "hosts": ["grafana.localhost"],
+      "reason": "Local Grafana UI. Not a child-data service. Default admin credentials are tracked as AUDIT-2 AUX-AUD-04; remove this exception if Grafana leaves the edge."
+    }
+  ],
+  "probe": {
+    "appHosts": ["localhost", "auxel.localhost"],
+    "paths": [
+      ["GET", "/"],
+      ["GET", "/api/children"],
+      ["GET", "/api/auth/me"],
+      ["GET", "/api/aac/v1/boards?childId=1"],
+      ["GET", "/api/aac/v1/tablet-events?childId=1"],
+      ["POST", "/api/aac/v1/tablet-events"],
+      ["POST", "/api/inference/v1/predict/tiles"],
+      ["POST", "/api/inference/warmup"],
+      ["POST", "/api/inference/v1/cache/invalidate?child_id_hash=x"],
+      ["GET", "/api/assessment/v1/skill-assessments/latest?childId=1"],
+      ["POST", "/warmup"],
+      ["POST", "/v1/predict/tiles"],
+      ["GET", "/v1/tablet-events?childId=1"],
+      ["GET", "/internal/synthetics/leases"],
+      ["POST", "/api/inference/../../v1/predict/tiles"],
+      ["POST", "/api/inference/..%2f..%2fv1/predict/tiles"],
+      ["POST", "/api/aac/%2e%2e/%2e%2e/v1/tablet-events"]
+    ]
+  }
+}

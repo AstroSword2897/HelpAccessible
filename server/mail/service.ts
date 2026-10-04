@@ -296,6 +296,11 @@ export async function getThirdPartyMessageDetail(id: number): Promise<{
   if (!message) {
     throw Object.assign(new Error("Message not found"), { status: 404 });
   }
+  // Only the test inbox is readable here; ids from any other mailbox look like missing messages.
+  const mailbox = await storage.getMailbox(message.mailboxId);
+  if (!mailbox || mailbox.role !== "test_inbox") {
+    throw Object.assign(new Error("Message not found"), { status: 404 });
+  }
   const objectStore = getObjectStore();
   const [parsedObject, rawObject, attachments] = await Promise.all([
     message.normalizedBlobKey ? objectStore.getObject(message.normalizedBlobKey) : Promise.resolve(null),

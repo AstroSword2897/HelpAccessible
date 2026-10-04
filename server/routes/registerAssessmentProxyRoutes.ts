@@ -2,7 +2,7 @@ import type { Express, Request, Response } from "express";
 import { storage } from "../storage";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess } from "../security/childAccess";
-import { getAssessmentServiceUrl, isAssessmentViaService } from "../assessmentServiceClient";
+import { getAssessmentServiceToken, getAssessmentServiceUrl, isAssessmentViaService } from "../assessmentServiceClient";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { logger } from "../log";
 import { api } from "@shared/routes";
@@ -24,7 +24,7 @@ async function forwardToAssessmentService(
   try {
     const upstream = await fetch(url, {
       method: req.method,
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "X-Auxel-Service-Token": getAssessmentServiceToken() ?? "" },
       body: req.method === "GET" || req.method === "HEAD" ? undefined : JSON.stringify(req.body),
       signal: ac.signal,
     });

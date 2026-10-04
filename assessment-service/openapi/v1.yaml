@@ -9,7 +9,7 @@ info:
     name: AuXel Platform
 
 servers:
-  - url: http://localhost:4003
+  - url: http://localhost:4004
     description: Local assessment-service
   - url: https://localhost/assessment
     description: Edge-terminated HTTPS (dev)
