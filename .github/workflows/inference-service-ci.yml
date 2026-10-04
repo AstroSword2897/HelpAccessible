@@ -63,7 +63,8 @@ jobs:
       - name: Refuses to start without a child-id hash secret
         run: |
           set -uo pipefail
-          docker run --name inference-no-hash -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 auxel-inference:ci; code=$?
+          # GitHub runs steps with bash -e: capture the expected non-zero exit instead of letting it abort the step.
+          code=0; docker run --name inference-no-hash -e INFERENCE_SERVICE_TOKEN=ci-inference-token-0123 auxel-inference:ci || code=$?
           docker logs inference-no-hash 2>&1 | tail -3
           if [ "$code" -eq 0 ]; then echo "container exited 0 without a hash secret"; exit 1; fi
           docker logs inference-no-hash 2>&1 | grep -q "TELEMETRY_HASH_SECRET is required"
