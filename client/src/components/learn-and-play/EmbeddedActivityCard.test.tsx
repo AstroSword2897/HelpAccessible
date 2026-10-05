@@ -142,6 +142,57 @@ describe("EmbeddedActivityCard", () => {
     expect(onComplete).toHaveBeenCalledWith(expect.objectContaining({ correct: false }));
   });
 
+  it("a wrong choice announces the right answer and stays up long enough to read it", () => {
+    vi.useFakeTimers();
+    try {
+      const { onDismiss } = renderCard(choiceVariant);
+      fireEvent.click(screen.getByRole("button", { name: "Movie Ticket" }));
+      const status = screen.getByTestId("embedded-activity-outcome");
+      expect(status).toHaveAttribute("role", "status");
+      expect(status).toHaveTextContent("Almost! The right one is Train Ticket.");
+      vi.advanceTimersByTime(1000);
+      expect(onDismiss).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1600);
+      expect(onDismiss).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a right choice announces success", () => {
+    renderCard(choiceVariant);
+    fireEvent.click(screen.getByRole("button", { name: "Train Ticket" }));
+    expect(screen.getByTestId("embedded-activity-outcome")).toHaveTextContent("You got it!");
+  });
+
+  it("a wrong order shows the right order", () => {
+    renderCard(sequenceVariant, "Board the Train");
+    for (const step of ["Board the train", "Buy a ticket", "Wait on the platform"]) {
+      fireEvent.click(screen.getByRole("button", { name: step }));
+    }
+    expect(screen.getByTestId("embedded-activity-outcome")).toHaveTextContent(
+      "Almost! The order is: Buy a ticket, then Wait on the platform, then Board the train.",
+    );
+  });
+
+  it("a wrong placement shows where each item goes", () => {
+    renderCard(placeVariant, "Departure Board");
+    fireEvent.click(screen.getByRole("button", { name: "Mountain Train" }));
+    fireEvent.click(screen.getByRole("button", { name: "Place in Beach" }));
+    fireEvent.click(screen.getByRole("button", { name: "Beach Train" }));
+    fireEvent.click(screen.getByRole("button", { name: "Place in Mountains" }));
+    expect(screen.getByTestId("embedded-activity-outcome")).toHaveTextContent(
+      "Almost! Mountain Train goes to Mountains. Beach Train goes to Beach.",
+    );
+  });
+
+  it("a discovery shows only its reveal, with no right/wrong result line", () => {
+    renderCard(discoverVariant, "Dig Site A");
+    fireEvent.click(screen.getByRole("button", { name: "Dig here" }));
+    expect(screen.getByText("A fossil!")).toBeInTheDocument();
+    expect(screen.queryByTestId("embedded-activity-outcome")).not.toBeInTheDocument();
+  });
+
   it("all interactive elements are real <button> elements, not draggable divs", () => {
     const { container } = render(
       <EmbeddedActivityCard
