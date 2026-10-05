@@ -1,4 +1,4 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { playtimeSessions } from "@shared/schema";
 import type { PlaytimeSessionRow } from "@shared/schema";
@@ -69,6 +69,60 @@ export async function upsertPlaytimeSessionState(
     })
     .returning();
   return row;
+}
+
+/** What a request read: the session's state and start time, or null when the child had no row yet.
+ *  startedAt identifies the session (a restart sets a new one); state identifies its phase. */
+export type PlaytimeSessionVersion = { state: PlaytimeSessionState; startedAt: Date | null } | null;
+
+/**
+ * Compare-and-set write: persists `update` only if the child's row is still the session and phase
+ * the caller read (same state and startedAt, or still absent). Returns null when another request
+ * changed it in between, so a stale read can never overwrite a newer session (e.g. a delayed /end
+ * ending a session /start just created). A required-activity mark changes neither field, so it
+ * never makes this fail.
+ */
+export async function updatePlaytimeSessionStateIfUnchanged(
+  childId: number,
+  expected: PlaytimeSessionVersion,
+  update: PlaytimeSessionUpdate,
+): Promise<PlaytimeSessionRow | null> {
+  const database = requireDatabase();
+  const now = new Date();
+  const set = {
+    state: update.state,
+    endReason: update.endReason ?? null,
+    startedAt: update.startedAt ?? null,
+    lastHeartbeatAt: update.lastHeartbeatAt ?? null,
+    endedAt: update.endedAt ?? null,
+    ...(update.requiredSubdomainIds !== undefined ? { requiredSubdomainIds: update.requiredSubdomainIds } : {}),
+    ...(update.completedRequiredSubdomainIds !== undefined
+      ? { completedRequiredSubdomainIds: update.completedRequiredSubdomainIds }
+      : {}),
+    updatedAt: now,
+  };
+  if (expected === null) {
+    const [created] = await database
+      .insert(playtimeSessions)
+      .values({ childId, requiredSubdomainIds: [], completedRequiredSubdomainIds: [], ...set })
+      .onConflictDoNothing({ target: playtimeSessions.childId })
+      .returning();
+    return created ?? null;
+  }
+  const [row] = await database
+    .update(playtimeSessions)
+    .set(set)
+    .where(
+      and(
+        eq(playtimeSessions.childId, childId),
+        eq(playtimeSessions.state, expected.state),
+        expected.startedAt === null
+          ? isNull(playtimeSessions.startedAt)
+          : eq(playtimeSessions.startedAt, expected.startedAt),
+      ),
+    )
+    .returning();
+  return row ?? null;
 }
 
 /**
