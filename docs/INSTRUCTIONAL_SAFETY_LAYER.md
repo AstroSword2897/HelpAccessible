@@ -116,6 +116,8 @@ Defined once here as `EVALUATE_STEPS` (exported tuple). A snapshot test asserts 
 
 When applied decisions compete for the same target (landscape, choices, …), deterministic decisions resolve before ML ones (`filterEvaluationByDecisions` in [`gate.ts`](shared/instructional-safety/gate.ts)). An ML suggestion can only fill a target no rule claimed.
 
+**ML is advisory-only.** `canAutoApply` in [`commit.ts`](shared/instructional-safety/commit.ts) applies a `source: "ml"` decision only after a reviewer approves it in the review queue (`reviewQueueApproved`), and only if it is eligible. This is enforced there, not in `evaluate`, because `canAutoApply` is the only place a decision becomes applied. It holds whatever `evaluate` returns or the registry says.
+
 **Safety-critical allowlist (the only bypass of registry/draft).** Adding a bypass requires a PR that edits this frozen set in `evaluate.ts` plus a test. Candidates **must not** carry `safetyCritical: boolean`.
 
 ```ts
