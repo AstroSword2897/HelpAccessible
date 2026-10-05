@@ -13,7 +13,11 @@ import {
 } from "./evaluate";
 import { explanationContainsBannedLanguage } from "./bannedExplanation";
 import { migrateV1AdaptiveState } from "./compat/v1State";
-import { resolveGatedAdaptiveView } from "./gate";
+import { filterEvaluationByDecisions, resolveGatedAdaptiveView } from "./gate";
+import {
+  BANNED_INSTRUCTIONAL_ML_TARGETS,
+  PERMITTED_INSTRUCTIONAL_ML_TARGET_CLASSES,
+} from "./mlTargetLabels";
 import { reduceAdaptiveState } from "@shared/adaptive/reducer";
 import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
 
@@ -39,6 +43,7 @@ function policyCandidate(actionId: string, payload: unknown): InstructionalCandi
 describe("evaluate", () => {
   it("snapshots EVALUATE_STEPS order", () => {
     expect(EVALUATE_STEPS).toEqual([
+      "banned_ml_target",
       "learner_support",
       "communication_safety",
       "choice_limit",
@@ -48,9 +53,12 @@ describe("evaluate", () => {
       "safety_critical_allowlist",
       "unmapped_strategy",
       "registry",
-      "banned_ml_target",
       "approved",
     ]);
+  });
+
+  it("checks the ML target first, before any step that can approve (AUX-90)", () => {
+    expect(EVALUATE_STEPS[0]).toBe("banned_ml_target");
   });
 
   it("keeps Talk available on every landscape contract", () => {
@@ -171,6 +179,54 @@ describe("evaluate", () => {
       ctx(),
     );
     expect(decision.reason).toBe("banned_ml_target");
+  });
+
+  it("rejects ML targets that are not on the permitted list (deny by default)", () => {
+    for (const mlTargetLabel of ["landscape_preference", undefined]) {
+      const decision = evaluate(
+        { source: "ml", actionId: "ml-landscape", strategyId: "visual_prompt", mlTargetLabel, payload: {} },
+        ctx(),
+      );
+      expect(decision.reason).toBe("banned_ml_target");
+      expect(decision.eligible).toBe(false);
+    }
+  });
+
+  it("permitted and banned ML target lists never overlap", () => {
+    const banned = new Set<string>(BANNED_INSTRUCTIONAL_ML_TARGETS);
+    expect(PERMITTED_INSTRUCTIONAL_ML_TARGET_CLASSES.filter((label) => banned.has(label))).toEqual([]);
+  });
+
+  it("an ML candidate cannot borrow a learner-support, safety-critical or choice-floor approval", () => {
+    const flagsOn = ctx({
+      flags: { ...defaultInstructionalSafetyFlags(), autoLandscape: true },
+      learnerOptIn: true,
+    });
+    for (const actionId of ["break_requested", "stop_requested", ...SAFETY_CRITICAL_ACTION_IDS, "support-high-executive-need"]) {
+      const decision = evaluate(
+        {
+          source: "ml",
+          actionId,
+          mlTargetLabel: "observable_prompt_level",
+          payload: { type: "SELECT_LANDSCAPE", landscape: "MINIMAL_OVERLOAD" },
+        },
+        flagsOn,
+      );
+      expect(decision.reason).not.toBe("learner_requested");
+      expect(decision.reason).not.toBe("safety_critical_accommodation");
+      expect(decision.reason).not.toBe("approved");
+      expect(canAutoApply(decision)).toBe(false);
+    }
+  });
+
+  it("the same actionIds keep their deterministic approvals for non-ML sources", () => {
+    expect(evaluate({ source: "learner_support", actionId: "break_requested", payload: {} }, ctx()).reason).toBe(
+      "learner_requested",
+    );
+    expect(
+      evaluate(policyCandidate("safety-high-sensory-load", { type: "SET_SENSORY_INTENSITY", channel: "audio", value: "low" }), ctx())
+        .reason,
+    ).toBe("safety_critical_accommodation");
   });
 
   it("bans noncompliance and construct names in explanations", () => {
@@ -363,5 +419,46 @@ describe("gated adaptive view", () => {
     });
     expect(gated.uiContract.landscape).toBe("ADAPTIVE_DEFAULT");
     expect(gated.uiContract.communicationAlwaysAvailable).toBe(true);
+  });
+
+  function landscapeDecisions() {
+    const state = createAdaptiveStateVector({
+      soundEnabled: true,
+      vibrationEnabled: true,
+      visualFeedbackEnabled: true,
+    });
+    const evaluation = evaluateCompiledPolicies(compiled, state);
+    const rule = {
+      ...evaluate(policyCandidate("default-structured-aac", { type: "SELECT_LANDSCAPE", landscape: "STRUCTURED_AAC" }), ctx()),
+      applied: true,
+    };
+    const ml = {
+      ...evaluate(
+        {
+          source: "ml",
+          actionId: "ml-landscape",
+          strategyId: "visual_prompt",
+          mlTargetLabel: "observable_prompt_level",
+          payload: { type: "SELECT_LANDSCAPE", landscape: "FOCUSED_LEARNING" },
+        },
+        ctx(),
+      ),
+      applied: true,
+    };
+    return { evaluation, rule, ml };
+  }
+
+  it("a deterministic decision keeps the landscape even when an ML decision is listed first (AUX-90)", () => {
+    const { evaluation, rule, ml } = landscapeDecisions();
+    const filtered = filterEvaluationByDecisions(evaluation, [ml, rule]);
+    expect(filtered.resolvedActions.filter((action) => action.type === "SELECT_LANDSCAPE")).toEqual([
+      { type: "SELECT_LANDSCAPE", landscape: "STRUCTURED_AAC" },
+    ]);
+  });
+
+  it("an ML decision can only fill a target no deterministic decision claimed", () => {
+    const { evaluation, ml } = landscapeDecisions();
+    const filtered = filterEvaluationByDecisions(evaluation, [ml]);
+    expect(filtered.resolvedActions).toEqual([{ type: "SELECT_LANDSCAPE", landscape: "FOCUSED_LEARNING" }]);
   });
 });
