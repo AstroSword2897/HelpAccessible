@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
-import { useLocation } from "wouter";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Gamepad2 } from "lucide-react";
 import type { DomainId } from "@shared/learn-and-play";
 import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import type { AssessmentDomainScores } from "@shared/schema";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
-import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
 import { PlaytimeUniverseMap } from "@/components/learn-and-play/PlaytimeUniverseMap";
+import { LocationEnvironment } from "./environments/LocationEnvironment";
 import { useWorldState, useVisitLocation } from "@/hooks/learn-and-play/useWorldState";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { modePanelMotion } from "./modeMotion";
@@ -30,26 +30,22 @@ type Props = {
  * the AAC drawer and Fast Support tray survive a crash or an adaptive landscape
  * that forbids `startGames` (AAC_ALWAYS_AVAILABLE).
  *
- * AU-PLAY-03: this is now a persistent shell, not a cold-start panel. On mount it loads the
+ * AU-PLAY-03: this is a persistent shell, not a cold-start panel. On mount it loads the
  * child's real, server-persisted world state (unlocked/playable locations, last-visited place)
  * and shows the Playtime Universe Map first — Train Station and Dino Dig as two coexisting,
- * persistent locations — before the existing (unchanged) domain galaxy. Entering an activity is
- * a route navigation that unmounts this component, so "back to My World" persists the cleared
- * pointer server-side (via useVisitLocation(null)) rather than relying on local state alone,
- * which would otherwise be silently undone the next time this panel remounts and re-seeds from
- * the still-set server value.
+ * persistent locations. "Back to My World" persists the cleared pointer server-side (via
+ * useVisitLocation(null)) rather than relying on local state alone, which would otherwise be
+ * silently undone the next time this panel remounts and re-seeds from the still-set server value.
+ *
+ * AU-PLAY-04: selecting a location renders that location's real interactive environment
+ * (LocationEnvironment), not the generic domain galaxy — entering Train Station and entering
+ * Dino Dig now look and feel different. Embedded activities inside an environment submit
+ * trials directly (no route navigation into /play/domain/...), so completing one invalidates
+ * the world-state query here to pick up newly-unlocked objects/locations live.
  */
-export function PlayModePanel({
-  reduceMotion,
-  childId,
-  canStartGames,
-  domainScores = null,
-  profileComplexity = null,
-  onDomainSelect,
-  onLearnerSupport,
-}: Props) {
-  const [, setLocation] = useLocation();
+export function PlayModePanel({ reduceMotion, childId, canStartGames, onLearnerSupport }: Props) {
   const lapEnabled = isLearnAndPlayUiEnabled();
+  const queryClient = useQueryClient();
   const { data: worldState, isLoading: worldStateLoading } = useWorldState(childId);
   const { mutate: visitLocation } = useVisitLocation(childId);
   const [selectedLocationId, setSelectedLocationId] = useState<LapThemeId | null | undefined>(undefined);
@@ -70,11 +66,8 @@ export function PlayModePanel({
     visitLocation(null);
   }
 
-  function handleSelect(domainId: DomainId) {
-    onDomainSelect?.(domainId);
-    if (lapEnabled) {
-      setLocation(`/play/domain/${domainId}`);
-    }
+  function handleActivityCompleted() {
+    void queryClient.invalidateQueries({ queryKey: ["learnAndPlayWorldState", childId] });
   }
 
   if (!canStartGames) {
@@ -147,13 +140,13 @@ export function PlayModePanel({
       >
         <ArrowLeft className="h-6 w-6" />
       </button>
-      <PlayGalaxyView
+      <LocationEnvironment
+        locationId={selectedLocationId}
         childId={childId}
-        variant="tablet"
-        showStarJar
-        domainScores={domainScores}
-        profileComplexity={profileComplexity}
-        onSelectDomain={handleSelect}
+        unlockedObjectIds={worldState?.unlockedObjectIds ?? []}
+        sensoryControls={worldState?.sensoryControls ?? null}
+        osReducedMotion={reduceMotion}
+        onActivityCompleted={handleActivityCompleted}
       />
       {/* Legacy Break/Stop strip only when the play-comm Fast Support tray is absent. */}
       {!lapEnabled && onLearnerSupport ? (

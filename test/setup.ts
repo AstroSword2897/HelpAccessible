@@ -200,6 +200,7 @@ const learnAndPlayWorldStateHandlers = [
         playableLocationIds: ["train_station", "dino_dig"],
         locationStates: { train_station: "playable", dino_dig: "playable" },
         lastVisitedLocationId: "train_station",
+        sensoryControls: { sensoryIntensity: "standard", reducedMotion: false, soundEnabled: true },
       },
       { status: 200 },
     ),
@@ -215,6 +216,7 @@ const learnAndPlayWorldStateHandlers = [
         playableLocationIds: ["train_station", "dino_dig"],
         locationStates: { train_station: "playable", dino_dig: "playable" },
         lastVisitedLocationId: body.locationId,
+        sensoryControls: { sensoryIntensity: "standard", reducedMotion: false, soundEnabled: true },
       },
       { status: 200 },
     );

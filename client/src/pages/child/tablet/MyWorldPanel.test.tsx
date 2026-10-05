@@ -6,8 +6,8 @@ import { Router } from "wouter";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 import { MyWorldPanel } from "./MyWorldPanel";
 
-vi.mock("@/components/learn-and-play/PlayGalaxyView", () => ({
-  PlayGalaxyView: () => <div data-testid="galaxy" />,
+vi.mock("@/pages/child/tablet/environments/LocationEnvironment", () => ({
+  LocationEnvironment: () => <div data-testid="galaxy" />,
 }));
 
 const lap = { enabled: true };

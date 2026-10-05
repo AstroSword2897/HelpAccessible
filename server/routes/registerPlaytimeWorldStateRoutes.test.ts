@@ -110,7 +110,7 @@ describe("playtime world-state routes", () => {
     });
   });
 
-  it("response has exactly the documented seven keys", async () => {
+  it("response has exactly the documented eight keys", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await withApp(sessionFor(caregiver), async (request) => {
       const res = await request("GET", `/api/learn-and-play/world-state?childId=${child.id}`);
@@ -121,10 +121,40 @@ describe("playtime world-state routes", () => {
           "lastVisitedLocationId",
           "locationStates",
           "playableLocationIds",
+          "sensoryControls",
           "unlockedLocationIds",
           "unlockedObjectIds",
         ].sort(),
       );
+    });
+  });
+
+  it("sensoryControls reflects the caregiver's PlaytimeSettings", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withApp(sessionFor(caregiver), async (request) => {
+      const fresh = await request("GET", `/api/learn-and-play/world-state?childId=${child.id}`);
+      expect(fresh.json.sensoryControls).toEqual({
+        sensoryIntensity: "standard",
+        reducedMotion: false,
+        soundEnabled: true,
+      });
+    });
+
+    const mem = storage as MemoryStorage;
+    await mem.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      sensoryIntensity: "calm",
+      reducedMotion: true,
+      soundEnabled: false,
+    });
+
+    await withApp(sessionFor(caregiver), async (request) => {
+      const updated = await request("GET", `/api/learn-and-play/world-state?childId=${child.id}`);
+      expect(updated.json.sensoryControls).toEqual({
+        sensoryIntensity: "calm",
+        reducedMotion: true,
+        soundEnabled: false,
+      });
     });
   });
 

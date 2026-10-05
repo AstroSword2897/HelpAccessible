@@ -81,6 +81,11 @@ async function computeReconciledWorldState(childId: number) {
     playableLocationIds: Array.from(playableSet),
     locationStates,
     lastVisitedLocationId,
+    sensoryControls: {
+      sensoryIntensity: settings.sensoryIntensity,
+      reducedMotion: settings.reducedMotion,
+      soundEnabled: settings.soundEnabled,
+    },
   };
 }
 
