@@ -17,7 +17,8 @@ type Props = {
   variant: EnvironmentActivityVariant;
   childId: number | null;
   reducedMotion: boolean;
-  /** Caregiver PlaytimeSettings.sensoryIntensity === "calm" — independent of OS/Quiet Mode gating. */
+  /** No success burst: the caller sets this for calm intensity or the combined reduced-motion
+   *  setting (OS or caregiver), on top of this card's own OS / Quiet Mode gating. */
   disableParticles?: boolean;
   /** Called once, the moment the interaction resolves — never for "explore". */
   onComplete: (result: EmbeddedActivityResult) => void;
@@ -26,6 +27,29 @@ type Props = {
 };
 
 const OUTCOME_PAUSE_MS = 900;
+/** Long enough to read (or hear) the right answer before the card closes. */
+const FAILURE_PAUSE_MS = 2500;
+
+/** The corrective cue shown after a wrong answer: what the right answer was. */
+function correctAnswerText(variant: EnvironmentActivityVariant): string {
+  switch (variant.kind) {
+    case "choice": {
+      const right = variant.options.find((option) => option.correct);
+      return right ? `The right one is ${right.label}.` : "";
+    }
+    case "sequence":
+      return `The order is: ${variant.steps.map((step) => step.label).join(", then ")}.`;
+    case "place":
+      return variant.items
+        .map((item) => {
+          const slot = variant.slots.find((s) => s.id === item.targetSlotId);
+          return `${item.label} goes to ${slot?.label ?? item.targetSlotId}.`;
+        })
+        .join(" ");
+    default:
+      return "";
+  }
+}
 
 const cardButtonClass =
   "rounded-xl border border-slate-500 bg-slate-800/90 p-3 text-base text-slate-50 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:opacity-50";
@@ -57,7 +81,7 @@ export function EmbeddedActivityCard({
 
   useEffect(() => {
     if (!outcome) return;
-    const t = window.setTimeout(onDismiss, OUTCOME_PAUSE_MS);
+    const t = window.setTimeout(onDismiss, outcome === "failure" ? FAILURE_PAUSE_MS : OUTCOME_PAUSE_MS);
     return () => window.clearTimeout(t);
   }, [outcome, onDismiss]);
 
@@ -122,6 +146,13 @@ export function EmbeddedActivityCard({
             onResolve={resolve}
           />
         )}
+        {/* Announced result for every answered activity (discover already announces its reveal):
+            a wrong answer says so and shows the right one before the card closes. */}
+        {outcome && variant.kind !== "discover" && variant.kind !== "explore" ? (
+          <p role="status" data-testid="embedded-activity-outcome" className="mt-3 text-lg font-semibold">
+            {outcome === "success" ? "You got it!" : `Almost! ${correctAnswerText(variant)}`.trim()}
+          </p>
+        ) : null}
       </div>
     </motion.div>
   );
