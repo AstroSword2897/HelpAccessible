@@ -17,6 +17,10 @@ export function canAutoApply(
   decision: InstructionalSafetyDecision,
   reviewQueueApproved = false,
 ): boolean {
+  // ML is advisory-only (AUX-90): it applies only after a reviewer approves it in the review
+  // queue — never automatically, whatever evaluate() decided or the registry row says. Enforced
+  // here because this is the only place a decision becomes applied.
+  if (decision.source === "ml") return reviewQueueApproved && decision.eligible;
   if (reviewQueueApproved && decision.eligible) return true;
   if (!decision.eligible) return false;
   if (decision.requiresHumanReview) return false;
