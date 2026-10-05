@@ -7,7 +7,7 @@ import type { InstructionalSafetyDecision } from "./decision";
 import type { EvidenceTier, ReviewState } from "./evidenceTiers";
 import { closedExplanation, type InstructionalExplanation } from "./explanations";
 import { learnerSupportActionSchema } from "./learnerSupportActions";
-import { isBannedInstructionalMlTarget } from "./mlTargetLabels";
+import { isPermittedInstructionalMlTargetClass } from "./mlTargetLabels";
 import { SAFETY_CRITICAL_ACTION_IDS, isSafetyCriticalActionId } from "./safetyCriticalIds";
 import { isRegistryApproved, isRegistryExpired, lookupStrategy } from "./strategyRegistry";
 import {
@@ -20,6 +20,8 @@ import {
 export { SAFETY_CRITICAL_ACTION_IDS, isSafetyCriticalActionId };
 
 export const EVALUATE_STEPS = [
+  // First (AUX-90): an ML candidate must never reach a branch that approves early.
+  "banned_ml_target",
   "learner_support",
   "communication_safety",
   "choice_limit",
@@ -29,7 +31,6 @@ export const EVALUATE_STEPS = [
   "safety_critical_allowlist",
   "unmapped_strategy",
   "registry",
-  "banned_ml_target",
   "approved",
 ] as const;
 
@@ -110,6 +111,8 @@ function wouldViolateChoiceFloor(candidate: InstructionalCandidate, cap: number)
 }
 
 function isLearnerSupportCandidate(candidate: InstructionalCandidate): boolean {
+  // A model is never the learner: an ML candidate reusing a break/stop actionId gets no shortcut.
+  if (candidate.source === "ml") return false;
   if (candidate.source === "learner_support") return true;
   return learnerSupportActionSchema.safeParse(candidate.actionId).success;
 }
@@ -129,6 +132,16 @@ export function evaluate(
   candidate: InstructionalCandidate,
   ctx: InstructionalSafetyContext,
 ): InstructionalSafetyDecision {
+  // ADR-004: ML enters only with a permitted observable target. Deny by default — a missing,
+  // banned or unknown label is rejected before any branch that could approve.
+  if (candidate.source === "ml" && !isPermittedInstructionalMlTargetClass(candidate.mlTargetLabel)) {
+    return decide(candidate, {
+      eligible: false,
+      requiresHumanReview: true,
+      reason: "banned_ml_target",
+    });
+  }
+
   if (isLearnerSupportCandidate(candidate)) {
     return decide(candidate, {
       eligible: true,
@@ -160,7 +173,9 @@ export function evaluate(
     });
   }
 
-  const allowlisted = isSafetyCriticalActionId(candidate.actionId);
+  // The allowlist bypass is for the deterministic safety rules only; an ML candidate reusing one
+  // of those actionIds goes through the halt flags, pilot opt-in and registry like any other.
+  const allowlisted = candidate.source !== "ml" && isSafetyCriticalActionId(candidate.actionId);
 
   if (ctx.flags.safetyCriticalHalt && allowlisted) {
     return decide(candidate, {
@@ -230,7 +245,7 @@ export function evaluate(
     });
   }
 
-  if (CHOICE_FLOOR_ACTION_IDS.has(candidate.actionId)) {
+  if (candidate.source !== "ml" && CHOICE_FLOOR_ACTION_IDS.has(candidate.actionId)) {
     return decide(candidate, {
       eligible: true,
       requiresHumanReview: false,
@@ -242,20 +257,12 @@ export function evaluate(
     });
   }
 
-  if (NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS.has(candidate.actionId)) {
+  if (candidate.source !== "ml" && NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS.has(candidate.actionId)) {
     return decide(candidate, {
       eligible: true,
       requiresHumanReview: true,
       reason: "not_approved",
       explanation: "This is an optional support idea from ABC and tablet logs.",
-    });
-  }
-
-  if (candidate.source === "ml" && isBannedInstructionalMlTarget(candidate.mlTargetLabel)) {
-    return decide(candidate, {
-      eligible: false,
-      requiresHumanReview: true,
-      reason: "banned_ml_target",
     });
   }
 
@@ -313,17 +320,6 @@ export function evaluate(
         candidate.source === "instructional_ladder"
           ? displayExplanationFor(candidate)
           : "A reviewer must approve this change before it applies.",
-    });
-  }
-
-  if (candidate.source === "ml" && isBannedInstructionalMlTarget(candidate.mlTargetLabel)) {
-    return decide(candidate, {
-      eligible: false,
-      requiresHumanReview: true,
-      reason: "banned_ml_target",
-      reviewState: row.reviewState,
-      evidenceTier: row.evidenceTier,
-      strategyId: row.strategyId,
     });
   }
 
