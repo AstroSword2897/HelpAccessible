@@ -131,7 +131,13 @@ export function LocationEnvironment({
         })}
         <AnimatePresence>
           {activeHotspot && activeVariant ? (
-            <motion.div className="absolute inset-x-4 bottom-4 z-30" key={activeHotspot.id}>
+            // Never taller than the scene (which clips overflow): on a short screen the card scrolls
+            // so its controls and close button stay reachable.
+            <motion.div
+              className="absolute inset-x-4 bottom-4 z-30 max-h-[calc(100%-2rem)] overflow-y-auto overscroll-contain"
+              data-testid="embedded-activity-container"
+              key={activeHotspot.id}
+            >
               <EmbeddedActivityCard
                 label={activeHotspot.label}
                 variant={activeVariant}
