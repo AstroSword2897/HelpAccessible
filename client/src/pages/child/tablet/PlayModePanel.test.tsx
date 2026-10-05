@@ -13,6 +13,14 @@ vi.mock("@/pages/child/tablet/environments/LocationEnvironment", () => ({
   ),
 }));
 
+vi.mock("@/components/learn-and-play/PlayGalaxyView", () => ({
+  PlayGalaxyView: (props: { onSelectDomain: (domainId: string) => void }) => (
+    <button type="button" data-testid="galaxy" onClick={() => props.onSelectDomain("communication")}>
+      Communication
+    </button>
+  ),
+}));
+
 function renderPanel() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   render(
@@ -115,5 +123,27 @@ describe("PlayModePanel (My World persistent shell)", () => {
       expect(screen.getByTestId("playtime-universe-map")).toBeInTheDocument();
     });
     expect(currentLastVisited).toBeNull();
+  });
+
+  it("inside a location the domain galaxy stays below the scene, so domain play is still reachable", async () => {
+    server.use(
+      http.get("/api/learn-and-play/world-state", () =>
+        HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 }),
+      ),
+    );
+    const onDomainSelect = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Router>
+          <PlayModePanel reduceMotion={false} childId={1} canStartGames onDomainSelect={onDomainSelect} />
+        </Router>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("location-environment")).toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "All activities" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("galaxy"));
+    expect(onDomainSelect).toHaveBeenCalledWith("communication");
   });
 });
