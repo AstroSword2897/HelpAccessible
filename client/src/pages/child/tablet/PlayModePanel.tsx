@@ -1,11 +1,13 @@
 import { useEffect, useState } from "react";
 import { motion } from "framer-motion";
 import { useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import { ArrowLeft, Gamepad2 } from "lucide-react";
 import type { DomainId } from "@shared/learn-and-play";
 import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import type { AssessmentDomainScores } from "@shared/schema";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
+import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
 import { PlaytimeUniverseMap } from "@/components/learn-and-play/PlaytimeUniverseMap";
 import { LocationEnvironment } from "./environments/LocationEnvironment";
 import { useWorldState, useVisitLocation } from "@/hooks/learn-and-play/useWorldState";
@@ -41,9 +43,20 @@ type Props = {
  * (LocationEnvironment), not the generic domain galaxy — entering Train Station and entering
  * Dino Dig now look and feel different. Embedded activities inside an environment submit
  * trials directly (no route navigation into /play/domain/...), so completing one invalidates
- * the world-state query here to pick up newly-unlocked objects/locations live.
+ * the world-state query here to pick up newly-unlocked objects/locations live. The domain galaxy
+ * stays below the environment, so structured domain play (/play/domain/...) remains reachable
+ * from My World.
  */
-export function PlayModePanel({ reduceMotion, childId, canStartGames, onLearnerSupport }: Props) {
+export function PlayModePanel({
+  reduceMotion,
+  childId,
+  canStartGames,
+  domainScores = null,
+  profileComplexity = null,
+  onDomainSelect,
+  onLearnerSupport,
+}: Props) {
+  const [, setLocation] = useLocation();
   const lapEnabled = isLearnAndPlayUiEnabled();
   const queryClient = useQueryClient();
   const { data: worldState, isLoading: worldStateLoading } = useWorldState(childId);
@@ -68,6 +81,13 @@ export function PlayModePanel({ reduceMotion, childId, canStartGames, onLearnerS
 
   function handleActivityCompleted() {
     void queryClient.invalidateQueries({ queryKey: ["learnAndPlayWorldState", childId] });
+  }
+
+  function handleSelectDomain(domainId: DomainId) {
+    onDomainSelect?.(domainId);
+    if (lapEnabled) {
+      setLocation(`/play/domain/${domainId}`);
+    }
   }
 
   if (!canStartGames) {
@@ -128,7 +148,7 @@ export function PlayModePanel({ reduceMotion, childId, canStartGames, onLearnerS
     <motion.div
       key="world-galaxy"
       {...modePanelMotion(reduceMotion, "slide")}
-      className="relative flex items-center justify-center"
+      className="relative flex flex-col items-stretch gap-4"
       data-testid="play-section"
     >
       <button
@@ -148,6 +168,16 @@ export function PlayModePanel({ reduceMotion, childId, canStartGames, onLearnerS
         osReducedMotion={reduceMotion}
         onActivityCompleted={handleActivityCompleted}
       />
+      <section aria-label="All activities" data-testid="domain-activities">
+        <PlayGalaxyView
+          childId={childId}
+          variant="tablet"
+          showStarJar
+          domainScores={domainScores}
+          profileComplexity={profileComplexity}
+          onSelectDomain={handleSelectDomain}
+        />
+      </section>
       {/* Legacy Break/Stop strip only when the play-comm Fast Support tray is absent. */}
       {!lapEnabled && onLearnerSupport ? (
         <div className="absolute bottom-6 right-6 flex gap-3">
