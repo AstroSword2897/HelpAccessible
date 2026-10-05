@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 110">
+  <defs>
+    <linearGradient id="car-body" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d75752"/>
+      <stop offset="62%" stop-color="#c0403c"/>
+      <stop offset="100%" stop-color="#9c312e"/>
+    </linearGradient>
+    <linearGradient id="car-glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#eaf6ff"/>
+      <stop offset="100%" stop-color="#b9dcf2"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="100" cy="100" rx="78" ry="7" fill="#000" opacity="0.16"/>
+
+  <rect x="10" y="22" width="180" height="58" rx="14" fill="url(#car-body)"/>
+  <rect x="10" y="22" width="180" height="58" rx="14" fill="none" stroke="#862624" stroke-width="2.5"/>
+  <rect x="10" y="40" width="180" height="6" fill="#f0c572" opacity="0.9"/>
+  <rect x="16" y="26" width="168" height="7" rx="3.5" fill="#e8807c" opacity="0.55"/>
+
+  <g fill="url(#car-glass)" stroke="#8a2d2a" stroke-width="2">
+    <rect x="26" y="50" width="34" height="22" rx="4"/>
+    <rect x="76" y="50" width="34" height="22" rx="4"/>
+    <rect x="126" y="50" width="34" height="22" rx="4"/>
+  </g>
+  <g fill="#ffffff" opacity="0.35">
+    <path d="M28,70 L44,52 h8 L36,70 Z"/>
+    <path d="M78,70 L94,52 h8 L86,70 Z"/>
+    <path d="M128,70 L144,52 h8 L136,70 Z"/>
+  </g>
+
+  <rect x="168" y="50" width="16" height="22" rx="3" fill="#8a2d2a"/>
+  <circle cx="176" cy="61" r="2.4" fill="#f0c572"/>
+
+  <g>
+    <circle cx="52" cy="86" r="13" fill="#2f3339"/>
+    <circle cx="52" cy="86" r="5.5" fill="#8d9199"/>
+    <circle cx="52" cy="86" r="2" fill="#5a5f66"/>
+    <circle cx="148" cy="86" r="13" fill="#2f3339"/>
+    <circle cx="148" cy="86" r="5.5" fill="#8d9199"/>
+    <circle cx="148" cy="86" r="2" fill="#5a5f66"/>
+  </g>
+  <rect x="44" y="78" width="112" height="5" rx="2.5" fill="#6b4a2f" opacity="0.6"/>
+</svg>

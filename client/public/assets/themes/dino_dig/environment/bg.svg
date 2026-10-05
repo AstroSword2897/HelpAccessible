@@ -1,0 +1,74 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="dd-canvas" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f6ead2"/>
+      <stop offset="100%" stop-color="#e2d2b2"/>
+    </linearGradient>
+    <linearGradient id="dd-canvas-shade" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d8c4a2"/>
+      <stop offset="100%" stop-color="#c0a985"/>
+    </linearGradient>
+    <linearGradient id="dd-crate" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a9825a"/>
+      <stop offset="100%" stop-color="#8a6845"/>
+    </linearGradient>
+  </defs>
+
+  <!-- left tent -->
+  <g>
+    <path d="M108,296 L182,196 L256,296 Z" fill="url(#dd-canvas)"/>
+    <path d="M182,196 L256,296 L220,296 Z" fill="url(#dd-canvas-shade)"/>
+    <path d="M162,296 L182,240 L202,296 Z" fill="#6f4f33"/>
+    <path d="M108,296 L182,196 L256,296" fill="none" stroke="#9c7d55" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="104" y="292" width="156" height="8" rx="4" fill="#7a5c3e"/>
+    <path d="M182,196 L182,184" stroke="#6f4f33" stroke-width="4" stroke-linecap="round"/>
+    <path d="M182,188 L206,180" stroke="#c9433f" stroke-width="3" stroke-linecap="round"/>
+    <g stroke="#9c7d55" stroke-width="2" opacity="0.8">
+      <path d="M116,290 L96,300 M248,290 L268,300"/>
+    </g>
+  </g>
+
+  <!-- right tent -->
+  <g>
+    <path d="M520,300 L606,186 L692,300 Z" fill="url(#dd-canvas)"/>
+    <path d="M606,186 L692,300 L648,300 Z" fill="url(#dd-canvas-shade)"/>
+    <path d="M582,300 L606,236 L630,300 Z" fill="#6f4f33"/>
+    <path d="M520,300 L606,186 L692,300" fill="none" stroke="#9c7d55" stroke-width="2.5" stroke-linejoin="round"/>
+    <rect x="516" y="296" width="180" height="8" rx="4" fill="#7a5c3e"/>
+    <path d="M606,186 L606,172" stroke="#6f4f33" stroke-width="4" stroke-linecap="round"/>
+    <g stroke="#9c7d55" stroke-width="2" opacity="0.8">
+      <path d="M528,294 L506,304 M684,294 L706,304"/>
+    </g>
+  </g>
+
+  <!-- supply crates -->
+  <g>
+    <rect x="316" y="252" width="66" height="48" rx="5" fill="url(#dd-crate)"/>
+    <g fill="#6f5338" opacity="0.75">
+      <rect x="322" y="262" width="54" height="6" rx="3"/>
+      <rect x="322" y="282" width="54" height="6" rx="3"/>
+    </g>
+    <rect x="316" y="252" width="66" height="48" rx="5" fill="none" stroke="#6f5338" stroke-width="2"/>
+    <rect x="386" y="270" width="50" height="30" rx="4" fill="#9c7a52"/>
+    <rect x="390" y="278" width="42" height="5" rx="2.5" fill="#6f5338" opacity="0.7"/>
+  </g>
+
+  <!-- wheelbarrow -->
+  <g>
+    <path d="M430,246 L486,246 L478,274 L438,274 Z" fill="#8d8d95"/>
+    <path d="M430,246 L486,246 L482,254 L434,254 Z" fill="#a7a7af"/>
+    <path d="M478,274 L500,288" stroke="#5f5f68" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="448" cy="286" r="11" fill="#4a3c30"/>
+    <circle cx="448" cy="286" r="4" fill="#857769"/>
+  </g>
+
+  <!-- tool rack -->
+  <g stroke="#6f4f33" stroke-width="5" stroke-linecap="round">
+    <path d="M272,300 L292,238"/>
+    <path d="M296,300 L284,238"/>
+  </g>
+  <path d="M286,232 a9,9 0 0 1 14,0 l-6,10 h-4 Z" fill="#9aa0a6"/>
+  <rect x="276" y="230" width="18" height="8" rx="3" fill="#9aa0a6"/>
+
+  <rect x="0" y="296" width="800" height="10" fill="#c89f6f" opacity="0.5"/>
+</svg>

@@ -1,0 +1,78 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="ts-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbf0dd"/>
+      <stop offset="100%" stop-color="#eddcc0"/>
+    </linearGradient>
+    <linearGradient id="ts-roof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d4784a"/>
+      <stop offset="100%" stop-color="#ad5a35"/>
+    </linearGradient>
+    <linearGradient id="ts-window" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffdf9f"/>
+      <stop offset="100%" stop-color="#f6b45f"/>
+    </linearGradient>
+  </defs>
+
+  <!-- clock tower -->
+  <g>
+    <rect x="432" y="128" width="72" height="196" rx="5" fill="url(#ts-wall)"/>
+    <rect x="432" y="128" width="72" height="196" rx="5" fill="none" stroke="#d8c3a2" stroke-width="2"/>
+    <path d="M422,130 L468,86 L514,130 Z" fill="url(#ts-roof)"/>
+    <path d="M468,86 L468,74" stroke="#8d4b2c" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="468" cy="70" r="5" fill="#e8b93f"/>
+    <rect x="424" y="126" width="88" height="10" rx="4" fill="#c2683f"/>
+    <circle cx="468" cy="168" r="23" fill="#fff8ec" stroke="#b08a5e" stroke-width="3"/>
+    <circle cx="468" cy="168" r="2.5" fill="#6b5340"/>
+    <path d="M468,168 L468,154 M468,168 L478,174" stroke="#6b5340" stroke-width="3" stroke-linecap="round"/>
+    <rect x="452" y="212" width="32" height="40" rx="6" fill="url(#ts-window)" stroke="#b08a5e" stroke-width="2.5"/>
+    <path d="M468,212 L468,252" stroke="#b08a5e" stroke-width="2"/>
+  </g>
+
+  <!-- station hall -->
+  <g>
+    <path d="M96,198 L254,122 L412,198 Z" fill="url(#ts-roof)"/>
+    <path d="M96,198 L254,122 L412,198 Z" fill="none" stroke="#9a4f2d" stroke-width="2" stroke-linejoin="round"/>
+    <rect x="86" y="196" width="336" height="14" rx="6" fill="#c2683f"/>
+    <rect x="104" y="208" width="300" height="118" rx="6" fill="url(#ts-wall)"/>
+    <rect x="104" y="208" width="300" height="118" rx="6" fill="none" stroke="#d8c3a2" stroke-width="2"/>
+
+    <!-- arched windows with warm interior light -->
+    <g stroke="#b08a5e" stroke-width="3">
+      <path d="M138,290 v-30 a18,18 0 0 1 36,0 v30 Z" fill="url(#ts-window)"/>
+      <path d="M212,290 v-30 a18,18 0 0 1 36,0 v30 Z" fill="url(#ts-window)"/>
+      <path d="M286,290 v-30 a18,18 0 0 1 36,0 v30 Z" fill="url(#ts-window)"/>
+    </g>
+    <g stroke="#b08a5e" stroke-width="1.6" opacity="0.8">
+      <path d="M156,242 v48 M138,266 h36"/>
+      <path d="M230,242 v48 M212,266 h36"/>
+      <path d="M304,242 v48 M286,266 h36"/>
+    </g>
+
+    <!-- doorway -->
+    <path d="M344,326 v-44 a19,19 0 0 1 38,0 v44 Z" fill="#8a6a49"/>
+    <path d="M344,326 v-44 a19,19 0 0 1 38,0 v44 Z" fill="none" stroke="#6d5238" stroke-width="2.5"/>
+    <circle cx="372" cy="302" r="2.6" fill="#e8c67a"/>
+
+    <!-- station nameplate -->
+    <rect x="186" y="214" width="138" height="22" rx="6" fill="#4b5f73"/>
+    <rect x="192" y="220" width="126" height="10" rx="4" fill="#9fc0d8" opacity="0.65"/>
+  </g>
+
+  <!-- platform canopy -->
+  <g>
+    <rect x="520" y="196" width="280" height="12" rx="5" fill="#c2683f"/>
+    <path d="M520,208 h280 v8 a6,6 0 0 1 -6,6 H526 a6,6 0 0 1 -6,-6 Z" fill="#a5542f" opacity="0.65"/>
+    <g fill="#6d5238">
+      <rect x="560" y="216" width="7" height="108" rx="3"/>
+      <rect x="676" y="216" width="7" height="108" rx="3"/>
+      <rect x="784" y="216" width="7" height="108" rx="3"/>
+    </g>
+    <g fill="#e8b93f" opacity="0.85">
+      <circle cx="618" cy="226" r="7"/>
+      <circle cx="730" cy="226" r="7"/>
+    </g>
+  </g>
+
+  <rect x="0" y="322" width="800" height="10" fill="#cdb698" opacity="0.55"/>
+</svg>

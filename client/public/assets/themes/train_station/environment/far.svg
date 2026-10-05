@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="ts-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffd9a0"/>
+      <stop offset="32%" stop-color="#ffb894"/>
+      <stop offset="62%" stop-color="#e493ab"/>
+      <stop offset="100%" stop-color="#9a7cb4"/>
+    </linearGradient>
+    <radialGradient id="ts-sunglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#fff3d2" stop-opacity="0.95"/>
+      <stop offset="55%" stop-color="#ffd9a0" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#ffd9a0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ts-hill-far" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#b49ccb"/>
+      <stop offset="100%" stop-color="#9d85ba"/>
+    </linearGradient>
+    <linearGradient id="ts-hill-mid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#8e76ad"/>
+      <stop offset="100%" stop-color="#75608f"/>
+    </linearGradient>
+    <linearGradient id="ts-hill-near" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#5f5078"/>
+      <stop offset="100%" stop-color="#4b3f61"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="800" height="450" fill="url(#ts-sky)"/>
+
+  <circle cx="648" cy="132" r="150" fill="url(#ts-sunglow)"/>
+  <circle cx="648" cy="132" r="46" fill="#fff4d8"/>
+  <circle cx="648" cy="132" r="46" fill="none" stroke="#fff9ec" stroke-opacity="0.55" stroke-width="3"/>
+
+  <g fill="#fff2e0" opacity="0.5">
+    <path d="M88,104 a22,22 0 0 1 42,-9 a26,26 0 0 1 46,9 a16,16 0 0 1 -6,19 H96 a15,15 0 0 1 -8,-19 Z"/>
+    <path d="M292,70 a16,16 0 0 1 31,-7 a19,19 0 0 1 34,7 a12,12 0 0 1 -5,14 H297 a11,11 0 0 1 -5,-14 Z"/>
+  </g>
+  <g fill="#fff6ea" opacity="0.38">
+    <path d="M520,186 a14,14 0 0 1 27,-6 a17,17 0 0 1 30,6 a10,10 0 0 1 -4,12 H524 a10,10 0 0 1 -4,-12 Z"/>
+    <path d="M150,196 a11,11 0 0 1 21,-5 a13,13 0 0 1 23,5 a8,8 0 0 1 -3,9 H153 a8,8 0 0 1 -3,-9 Z"/>
+  </g>
+
+  <g stroke="#6b5a86" stroke-opacity="0.5" stroke-width="2.5" fill="none" stroke-linecap="round">
+    <path d="M404,96 q8,-7 16,0 M420,96 q8,-7 16,0"/>
+    <path d="M452,124 q6,-5 12,0 M464,124 q6,-5 12,0"/>
+  </g>
+
+  <path d="M0,286 C78,258 134,268 196,252 C268,234 318,252 382,240 C452,227 512,244 572,232 C648,217 716,232 800,222 L800,450 L0,450 Z" fill="url(#ts-hill-far)"/>
+  <path d="M0,320 C92,296 158,312 238,294 C312,278 372,296 452,284 C530,272 606,288 684,276 C730,269 768,276 800,272 L800,450 L0,450 Z" fill="url(#ts-hill-mid)"/>
+  <g fill="#6a5a86" opacity="0.6">
+    <path d="M92,300 l9,-22 l9,22 Z"/>
+    <path d="M118,296 l7,-17 l7,17 Z"/>
+    <path d="M612,286 l8,-20 l8,20 Z"/>
+    <path d="M636,290 l6,-15 l6,15 Z"/>
+  </g>
+  <path d="M0,352 C120,334 212,348 318,334 C420,320 508,338 606,326 C676,317 744,326 800,320 L800,450 L0,450 Z" fill="url(#ts-hill-near)"/>
+</svg>

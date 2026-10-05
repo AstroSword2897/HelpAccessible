@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <linearGradient id="dd-boulder" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#a68b6b"/>
+      <stop offset="100%" stop-color="#7f684f"/>
+    </linearGradient>
+    <linearGradient id="dd-agave" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7f9a5e"/>
+      <stop offset="100%" stop-color="#5c7742"/>
+    </linearGradient>
+  </defs>
+
+  <!-- left boulder cluster -->
+  <g>
+    <path d="M6,432 q14,-40 46,-42 q34,-2 44,42 Z" fill="url(#dd-boulder)"/>
+    <path d="M22,430 q10,-28 30,-30 q-6,14 -4,30 Z" fill="#b89b79" opacity="0.65"/>
+    <path d="M6,432 q14,-40 46,-42 q34,-2 44,42" fill="none" stroke="#6b573f" stroke-width="2.5" stroke-linejoin="round"/>
+    <ellipse cx="112" cy="436" rx="26" ry="13" fill="#95795b"/>
+  </g>
+
+  <!-- right boulder cluster -->
+  <g>
+    <path d="M700,438 q16,-46 52,-48 q38,-2 48,48 Z" fill="url(#dd-boulder)"/>
+    <path d="M718,436 q11,-31 33,-34 q-7,16 -4,34 Z" fill="#b89b79" opacity="0.65"/>
+    <path d="M700,438 q16,-46 52,-48 q38,-2 48,48" fill="none" stroke="#6b573f" stroke-width="2.5" stroke-linejoin="round"/>
+    <ellipse cx="676" cy="440" rx="24" ry="12" fill="#95795b"/>
+  </g>
+
+  <!-- left agave -->
+  <g>
+    <g fill="url(#dd-agave)" stroke="#4e6838" stroke-width="2" stroke-linejoin="round">
+      <path d="M150,440 L132,386 L146,398 Z"/>
+      <path d="M150,440 L150,374 L160,392 Z"/>
+      <path d="M150,440 L172,384 L170,400 Z"/>
+      <path d="M150,440 L190,404 L178,414 Z"/>
+      <path d="M150,440 L112,406 L126,414 Z"/>
+    </g>
+  </g>
+
+  <!-- right desert shrub -->
+  <g>
+    <g fill="url(#dd-agave)" stroke="#4e6838" stroke-width="2" stroke-linejoin="round">
+      <path d="M628,442 L612,398 L624,408 Z"/>
+      <path d="M628,442 L628,388 L637,404 Z"/>
+      <path d="M628,442 L648,396 L646,410 Z"/>
+      <path d="M628,442 L662,412 L652,420 Z"/>
+    </g>
+  </g>
+
+  <!-- scattered foreground pebbles -->
+  <g fill="#8c7257" opacity="0.8">
+    <ellipse cx="248" cy="440" rx="9" ry="5"/>
+    <ellipse cx="276" cy="446" rx="6" ry="3.5"/>
+    <ellipse cx="470" cy="444" rx="10" ry="5"/>
+    <ellipse cx="500" cy="438" rx="6" ry="3.5"/>
+    <ellipse cx="368" cy="446" rx="7" ry="4"/>
+  </g>
+</svg>

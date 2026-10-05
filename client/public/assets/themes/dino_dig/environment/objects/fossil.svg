@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 100">
+  <defs>
+    <linearGradient id="fossil-rock" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c49f6f"/>
+      <stop offset="100%" stop-color="#a07d52"/>
+    </linearGradient>
+    <linearGradient id="fossil-bone" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbf4e4"/>
+      <stop offset="100%" stop-color="#e4d7ba"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="70" cy="90" rx="58" ry="8" fill="#000" opacity="0.13"/>
+  <path d="M12,86 q6,-44 58,-46 q54,-2 58,46 Z" fill="url(#fossil-rock)" stroke="#86653f" stroke-width="2.5" stroke-linejoin="round"/>
+  <path d="M26,82 q6,-32 42,-35 q-14,14 -18,35 Z" fill="#d4b483" opacity="0.6"/>
+
+  <!-- ammonite spiral -->
+  <g transform="translate(52,54)">
+    <path d="M0,0 a16,16 0 1 1 10,14" fill="none" stroke="#9a7850" stroke-width="7" stroke-linecap="round"/>
+    <path d="M0,0 a16,16 0 1 1 10,14" fill="none" stroke="url(#fossil-bone)" stroke-width="4" stroke-linecap="round"/>
+    <path d="M-7,-6 a9,9 0 1 0 6,10" fill="none" stroke="#efe3c8" stroke-width="3" stroke-linecap="round"/>
+  </g>
+
+  <!-- small bone fragments -->
+  <g fill="url(#fossil-bone)" stroke="#bda887" stroke-width="2">
+    <path d="M86,48 q10,-6 20,0 q10,6 18,0 q4,6 -3,9 q-16,5 -32,1 q-8,-3 -3,-10 Z"/>
+    <circle cx="96" cy="68" r="6"/>
+    <circle cx="112" cy="72" r="5"/>
+  </g>
+</svg>
