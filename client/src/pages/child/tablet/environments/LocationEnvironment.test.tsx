@@ -136,4 +136,80 @@ describe("LocationEnvironment", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close Bench" }));
     expect(completeMock).not.toHaveBeenCalled();
   });
+
+  it("a discovery reveal is play, not a trial: no submission, no stars", () => {
+    const onActivityCompleted = vi.fn();
+    render(
+      <LocationEnvironment
+        locationId="dino_dig"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+        onActivityCompleted={onActivityCompleted}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-dig_site_a"));
+    fireEvent.click(screen.getByRole("button", { name: "Dig here to see what you find." }));
+    expect(screen.getByText("A fossil!")).toBeInTheDocument();
+    expect(completeMock).not.toHaveBeenCalled();
+    expect(onActivityCompleted).not.toHaveBeenCalled();
+  });
+
+  it("a solo ordering task records problem solving, not cooperative play", async () => {
+    render(
+      <LocationEnvironment
+        locationId="train_station"
+        childId={3}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-board_the_train"));
+    for (const step of ["Buy a ticket", "Wait on the platform", "Board the train"]) {
+      fireEvent.click(screen.getByRole("button", { name: step }));
+    }
+    await waitFor(() => expect(completeMock).toHaveBeenCalled());
+    expect(completeMock).toHaveBeenCalledWith(
+      expect.objectContaining({ domainId: "learning", subdomainId: "lrn_problem_solve" }),
+    );
+  });
+
+  it("tells the child when the activity could not be saved, and clears it on the next activity", async () => {
+    completeMock.mockRejectedValueOnce(new Error("IndexedDB unavailable"));
+    render(
+      <LocationEnvironment
+        locationId="train_station"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-ticket_booth"));
+    fireEvent.click(screen.getByRole("button", { name: "Train Ticket" }));
+    const status = await screen.findByTestId("activity-save-failed");
+    expect(status).toHaveAttribute("role", "status");
+    expect(status).toHaveTextContent("That one didn't save. Try it again.");
+
+    fireEvent.click(screen.getByTestId("hotspot-bench"));
+    expect(screen.queryByTestId("activity-save-failed")).not.toBeInTheDocument();
+  });
+
+  it("the activity card is capped to the scene height and scrolls instead of being clipped", () => {
+    render(
+      <LocationEnvironment
+        locationId="train_station"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-departure_board"));
+    const container = screen.getByTestId("embedded-activity-container");
+    expect(container.className).toContain("max-h-[calc(100%-2rem)]");
+    expect(container.className).toContain("overflow-y-auto");
+  });
 });
