@@ -5,6 +5,8 @@ import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { playableRequiredSubdomains } from "@shared/learn-and-play/playtimeSettings";
 import { assertChildAccess } from "../security/childAccess";
+import { assertChildModeChild } from "../security/childModeGate";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import {
   applyPlaytimeSessionEvent,
   PLAYTIME_HEARTBEAT_TIMEOUT_MS,
@@ -154,10 +156,22 @@ function zodError(res: Response, err: z.ZodError): void {
 }
 
 export function registerPlaytimeSessionRoutes(app: Express): void {
+  // ENABLE_LEARN_AND_PLAY is the global kill switch (AU-PLAY-01); same shape as
+  // registerLearnAndPlayRoutes / registerPlayCommRoutes.
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/playtime/session", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Playtime is not enabled" },
+      });
+    });
+    return;
+  }
+
   app.post(api.playtimeSession.start.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.start.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -210,6 +224,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.activate.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -240,6 +255,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.heartbeat.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -269,6 +285,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.end.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -330,6 +347,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
     }
+    if (!assertChildModeChild(req, res, parsed.data.childId)) return;
     const profile = await storage.getChildProfile(parsed.data.childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, profile.userId, parsed.data.childId, "read"))) return;
