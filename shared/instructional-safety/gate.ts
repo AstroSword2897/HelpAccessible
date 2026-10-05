@@ -124,8 +124,15 @@ export function filterEvaluationByDecisions(
   );
   const claimed = new Set<string>();
   const resolvedActions: AdaptivePolicyAction[] = [];
+  // First applied decision claims a target key. Deterministic decisions always go first, so an
+  // ML suggestion can only fill a key no rule claimed — never displace one (AUX-90), whatever
+  // order the caller collected candidates in.
+  const deterministicFirst = [
+    ...decisions.filter((decision) => decision.source !== "ml"),
+    ...decisions.filter((decision) => decision.source === "ml"),
+  ];
 
-  for (const decision of decisions) {
+  for (const decision of deterministicFirst) {
     if (!decision.applied) continue;
     for (const action of payloadActions(decision.candidate)) {
       const key = actionTargetKey(action);
