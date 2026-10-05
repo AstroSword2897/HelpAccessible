@@ -4,6 +4,7 @@ import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { themeLabel } from "@shared/learn-and-play/themeRegistry";
 import {
   hotspotsForLocation,
+  isAssessedInteraction,
   pickVariant,
   type EnvironmentHotspot,
 } from "@shared/learn-and-play/environmentActivity";
@@ -83,7 +84,8 @@ export function LocationEnvironment({
   }
 
   async function handleComplete(hotspot: EnvironmentHotspot, result: EmbeddedActivityResult) {
-    if (hotspot.kind === "explore") return;
+    // Discoveries and explore cards are play, not trials: no stars, high-water or world credit.
+    if (!isAssessedInteraction(hotspot.kind)) return;
     try {
       await completeActivityTrial({
         childId,
