@@ -24,7 +24,7 @@ export function QuestCard({
   const progress = Math.min(100, (trialsDone / Math.max(1, trialsNeeded)) * 100);
   return (
     <aside className="mt-4 rounded-xl border border-slate-600 bg-slate-900 p-4">
-      <h3 className="text-lg font-semibold">Quest: {title}</h3>
+      <h3 className="text-lg font-semibold text-slate-50">Quest: {title}</h3>
       <p className="text-sm text-slate-300">
         Difficulty: {"★".repeat(plannedLevel)}
         {"☆".repeat(5 - plannedLevel)} (L{plannedLevel})
@@ -38,7 +38,7 @@ export function QuestCard({
       {mismatchReason ? <p className="mt-2 text-sm text-rose-300">{mismatchReason}</p> : null}
       <button
         type="button"
-        className="mt-3 rounded bg-emerald-600 px-3 py-2 text-sm disabled:opacity-40"
+        className="mt-3 rounded bg-emerald-600 px-3 py-2 text-sm text-white disabled:opacity-40"
         disabled={startDisabled}
         onClick={onStart}
       >
