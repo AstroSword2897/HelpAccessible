@@ -58,7 +58,11 @@ const TRANSITIONS: Record<PlaytimeSessionState, Partial<Record<PlaytimeSessionEv
   },
   STARTING: {
     activate: "ACTIVE",
+    // A session that never activates must still be leavable and still capped by the caregiver's
+    // time limit; "completion" stays ACTIVE-only (nothing was played yet).
+    abandonment: "ENDING",
     timeout: "ENDING",
+    predictable_ending: "ENDING",
     flag_disabled: "LOCKED",
   },
   ACTIVE: {
