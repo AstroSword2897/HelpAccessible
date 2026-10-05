@@ -279,6 +279,15 @@ export const ENVIRONMENT_HOTSPOTS: Record<LapThemeId, EnvironmentHotspot[]> = {
   ],
 };
 
+/**
+ * Only interactions the child can get right or wrong are submitted as trials (stars, high-water,
+ * world progress). "discover" is a one-tap reveal that is always "correct" and "explore" has no
+ * answer, so recording either would credit a skill the child never showed.
+ */
+export function isAssessedInteraction(kind: EnvironmentInteractionKind): boolean {
+  return kind === "choice" || kind === "sequence" || kind === "place";
+}
+
 export function hotspotsForLocation(locationId: LapThemeId): EnvironmentHotspot[] {
   return ENVIRONMENT_HOTSPOTS[locationId];
 }
