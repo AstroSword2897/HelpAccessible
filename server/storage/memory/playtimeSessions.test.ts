@@ -96,4 +96,66 @@ describe("memory playtimeSessions", () => {
     expect(row.state).toBe("COMPLETED");
     expect(row.endReason).toBe("completion");
   });
+
+  it("compare-and-set writes only when state and startedAt still match what was read", async () => {
+    const store = new MemoryStorage();
+    const { child } = await makeChild(store, "cas");
+    const startedAt = new Date("2026-01-01T00:00:00Z");
+    const ended = { state: "ENDING" as const, endReason: "timeout" as const, startedAt, lastHeartbeatAt: startedAt, endedAt: startedAt };
+    await store.upsertPlaytimeSessionState(child.id, ended);
+
+    const read = { state: "ENDING" as const, startedAt };
+    const restarted = new Date("2026-01-01T00:30:00Z");
+    // Another request restarts the session after `read` was taken.
+    await store.upsertPlaytimeSessionState(child.id, {
+      state: "STARTING",
+      endReason: null,
+      startedAt: restarted,
+      lastHeartbeatAt: restarted,
+      endedAt: null,
+    });
+
+    expect(await store.updatePlaytimeSessionStateIfUnchanged(child.id, read, { ...ended, state: "COMPLETED" })).toBeNull();
+    expect((await store.getPlaytimeSession(child.id))?.state).toBe("STARTING");
+
+    const current = { state: "STARTING" as const, startedAt: new Date(restarted.getTime()) };
+    const ok = await store.updatePlaytimeSessionStateIfUnchanged(child.id, current, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt: restarted,
+      lastHeartbeatAt: restarted,
+      endedAt: null,
+    });
+    expect(ok?.state).toBe("ACTIVE");
+  });
+
+  it("compare-and-set with no row read creates it once; a second create sees the row and refuses", async () => {
+    const store = new MemoryStorage();
+    const { child } = await makeChild(store, "cas-new");
+    const write = { state: "STARTING" as const, endReason: null, startedAt: new Date(), lastHeartbeatAt: new Date(), endedAt: null };
+    expect((await store.updatePlaytimeSessionStateIfUnchanged(child.id, null, write))?.state).toBe("STARTING");
+    expect(await store.updatePlaytimeSessionStateIfUnchanged(child.id, null, write)).toBeNull();
+  });
+
+  it("a required-activity mark does not invalidate a compare-and-set version", async () => {
+    const store = new MemoryStorage();
+    const { child } = await makeChild(store, "cas-mark");
+    const startedAt = new Date("2026-01-01T00:00:00Z");
+    await store.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt,
+      lastHeartbeatAt: startedAt,
+      endedAt: null,
+      requiredSubdomainIds: ["mot_gross"],
+      completedRequiredSubdomainIds: [],
+    });
+    expect(await store.markPlaytimeRequiredActivityComplete(child.id, "mot_gross")).toBe(true);
+    const row = await store.updatePlaytimeSessionStateIfUnchanged(
+      child.id,
+      { state: "ACTIVE", startedAt },
+      { state: "ACTIVE", endReason: null, startedAt, lastHeartbeatAt: new Date(), endedAt: null },
+    );
+    expect(row?.completedRequiredSubdomainIds).toEqual(["mot_gross"]);
+  });
 });
