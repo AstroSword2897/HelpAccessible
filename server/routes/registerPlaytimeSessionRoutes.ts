@@ -185,9 +185,14 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         sessionDurationMinutes,
       );
 
-      // Housekeeping chain: COMPLETED must close to LOCKED, and LOCKED must recheck to
-      // AVAILABLE, before "start" is valid — each step is itself a legitimate, table-validated
-      // transition; this just chains them in response to one client action.
+      // Housekeeping chain: ENDING (a session the timeout or time cap ended lazily; a heartbeat
+      // may have persisted it) must finalize to COMPLETED, COMPLETED must close to LOCKED, and
+      // LOCKED must recheck to AVAILABLE, before "start" is valid — each step is itself a
+      // legitimate, table-validated transition; this just chains them in response to one client action.
+      if (snapshot.state === "ENDING") {
+        const finalizeResult = applyPlaytimeSessionEvent(snapshot.state, "finalize");
+        if (finalizeResult.ok) snapshot = { ...snapshot, state: finalizeResult.to };
+      }
       if (snapshot.state === "COMPLETED") {
         const closeResult = applyPlaytimeSessionEvent(snapshot.state, "close");
         if (closeResult.ok) snapshot = { ...snapshot, state: closeResult.to };
@@ -298,6 +303,16 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
         now,
         sessionDurationMinutes,
       );
+      // Already ended by the timeout or time cap (lazily, possibly persisted as ENDING): finish it
+      // with its recorded reason. The session is over either way, so this is not a 409.
+      if (snapshot.state === "ENDING") {
+        const finalizeResult = applyPlaytimeSessionEvent(snapshot.state, "finalize");
+        const row = await persist(
+          input.childId,
+          finalizeResult.ok ? { ...snapshot, state: finalizeResult.to } : snapshot,
+        );
+        return res.json(await serializeFor(row.childId, toSnapshot(row)));
+      }
       // "I'm done" waits for required activities; the time limit and abandonment never do, so a
       // child is never kept in a session (they end as requiredIncomplete instead).
       const pending = requiredPending(snapshot, await playableRequiredNow(input.childId, snapshot));
