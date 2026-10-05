@@ -2,8 +2,14 @@ import { readFileSync } from "fs";
 import { dirname, join } from "path";
 import { fileURLToPath } from "url";
 import { describe, expect, it } from "vitest";
-import { ENVIRONMENT_HOTSPOTS, hotspotsForLocation, pickVariant } from "./environmentActivity";
+import {
+  ENVIRONMENT_HOTSPOTS,
+  hotspotsForLocation,
+  isAssessedInteraction,
+  pickVariant,
+} from "./environmentActivity";
 import { LAP_THEME_IDS } from "./themeRegistry";
+import { SUBDOMAINS } from "./taxonomy";
 
 const here = dirname(fileURLToPath(import.meta.url));
 
@@ -112,5 +118,32 @@ describe("environment hotspot catalog shape", () => {
     const dinoBlock = src.slice(src.indexOf("dino_dig: ["), src.indexOf("};\n\nexport function hotspotsForLocation"));
     expect(trainBlock).not.toMatch(/dino_dig|fossil|dig_site/);
     expect(dinoBlock).not.toMatch(/train_station|ticket_booth|departure_board/);
+  });
+});
+
+describe("environment activities credit only what the child actually did", () => {
+  const allHotspots = LAP_THEME_IDS.flatMap((id) => ENVIRONMENT_HOTSPOTS[id]);
+
+  it("only choice, sequence and place are assessed; discover and explore are not", () => {
+    expect(isAssessedInteraction("choice")).toBe(true);
+    expect(isAssessedInteraction("sequence")).toBe(true);
+    expect(isAssessedInteraction("place")).toBe(true);
+    expect(isAssessedInteraction("discover")).toBe(false);
+    expect(isAssessedInteraction("explore")).toBe(false);
+  });
+
+  it("no assessed (solo) hotspot records a social skill", () => {
+    const social = new Set(["pl_cooperative", "pl_parallel"]);
+    const offenders = allHotspots
+      .filter((h) => isAssessedInteraction(h.kind))
+      .filter((h) => social.has(h.subdomainId) || SUBDOMAINS[h.subdomainId].domainId === "social")
+      .map((h) => `${h.locationId}.${h.id}:${h.subdomainId}`);
+    expect(offenders).toEqual([]);
+  });
+
+  it("every hotspot's subdomain belongs to its domain", () => {
+    for (const h of allHotspots) {
+      expect(SUBDOMAINS[h.subdomainId].domainId, `${h.locationId}.${h.id}`).toBe(h.domainId);
+    }
   });
 });
