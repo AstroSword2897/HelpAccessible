@@ -8,6 +8,11 @@ import {
   type EnvironmentLayerName,
 } from "./environmentAssetRegistry";
 
+/** Every environment layer is drawn on an 800×450 viewBox. */
+export const SCENE_ART_WIDTH = 800;
+export const SCENE_ART_HEIGHT = 450;
+export const SCENE_ASPECT_RATIO = `${SCENE_ART_WIDTH} / ${SCENE_ART_HEIGHT}`;
+
 const LAYER_STYLE: CSSProperties = {
   position: "absolute",
   inset: 0,
@@ -134,9 +139,18 @@ export function PlaytimeEnvironmentScene({ locationId, unlockedObjectIds, reduce
 
   return (
     <div
-      className="lap-environment-scene relative w-full overflow-hidden rounded-2xl"
+      className="lap-environment-scene relative overflow-hidden rounded-2xl"
       data-location={locationId}
-      style={{ height: "60vh", backgroundColor: "#f7f5f2" }}
+      data-aspect={SCENE_ASPECT_RATIO}
+      style={{
+        // Same shape as the artwork, so `cover` never crops it and every percentage-placed
+        // hotspot or object stays on the feature it names, in portrait as in landscape.
+        // At most 60vh tall: the width shrinks rather than the art being cropped.
+        aspectRatio: SCENE_ASPECT_RATIO,
+        width: `min(100%, calc(60vh * ${SCENE_ART_WIDTH} / ${SCENE_ART_HEIGHT}))`,
+        marginInline: "auto",
+        backgroundColor: "#f7f5f2",
+      }}
     >
       {stack.map(([name, y, z]) => (
         <img
