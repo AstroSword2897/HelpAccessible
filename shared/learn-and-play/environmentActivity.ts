@@ -94,8 +94,9 @@ export const ENVIRONMENT_HOTSPOTS: Record<LapThemeId, EnvironmentHotspot[]> = {
       id: "board_the_train",
       locationId: "train_station",
       label: "Board the Train",
-      domainId: "play_leisure",
-      subdomainId: "pl_cooperative",
+      // A solo ordering task: it exercises problem solving, not cooperative play.
+      domainId: "learning",
+      subdomainId: "lrn_problem_solve",
       kind: "sequence",
       variants: [
         {
@@ -131,8 +132,9 @@ export const ENVIRONMENT_HOTSPOTS: Record<LapThemeId, EnvironmentHotspot[]> = {
       id: "departure_board",
       locationId: "train_station",
       label: "Departure Board",
-      domainId: "play_leisure",
-      subdomainId: "pl_parallel",
+      // A solo matching task: problem solving, not parallel play.
+      domainId: "learning",
+      subdomainId: "lrn_problem_solve",
       kind: "place",
       variants: [
         {
@@ -218,8 +220,9 @@ export const ENVIRONMENT_HOTSPOTS: Record<LapThemeId, EnvironmentHotspot[]> = {
       id: "sifting_tray",
       locationId: "dino_dig",
       label: "Sifting Tray",
-      domainId: "play_leisure",
-      subdomainId: "pl_parallel",
+      // A solo sorting task: problem solving, not parallel play.
+      domainId: "learning",
+      subdomainId: "lrn_problem_solve",
       kind: "place",
       variants: [
         {
