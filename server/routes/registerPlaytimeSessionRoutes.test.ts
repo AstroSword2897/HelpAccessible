@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests } from "../storage";
 import { PLAYTIME_HEARTBEAT_TIMEOUT_MS } from "@shared/learn-and-play/playtimeSession";
@@ -41,6 +41,25 @@ describe("playtime session routes", () => {
   beforeEach(() => {
     resetStorageForTests();
   });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  /** Makes the next session read for this child return the row as it is, then lands `concurrent`
+   *  (another request's write) before the handler gets to write — the window a stale write hits. */
+  function concurrentWriteAfterRead(childId: number, concurrent: () => Promise<unknown>) {
+    const read = storage.getPlaytimeSession.bind(storage);
+    let fired = false;
+    vi.spyOn(storage, "getPlaytimeSession").mockImplementation(async (id: number) => {
+      const row = await read(id);
+      if (fired || id !== childId) return row;
+      fired = true;
+      const stale = row ? { ...row } : row; // copy: MemoryStorage returns its live row
+      await concurrent();
+      return stale;
+    });
+  }
 
   it("unauthenticated → 401", async () => {
     await withApp(null, async (request) => {
@@ -154,6 +173,212 @@ describe("playtime session routes", () => {
       expect(status.json.state).toBe("ENDING");
       expect(status.json.endReason).toBe("predictable_ending");
     });
+  });
+
+  it("global kill switch off (ENABLE_LEARN_AND_PLAY=0) → 404 FEATURE_DISABLED even with the per-child flag on", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const prev = process.env.ENABLE_LEARN_AND_PLAY;
+    process.env.ENABLE_LEARN_AND_PLAY = "0";
+    try {
+      await withApp(sessionFor(user), async (request) => {
+        const start = await request("POST", "/api/playtime/session/start", { childId: child.id });
+        expect(start.status).toBe(404);
+        expect(start.json).toEqual({
+          error: { code: "FEATURE_DISABLED", message: "Playtime is not enabled" },
+        });
+        const status = await request("GET", `/api/playtime/session/status?childId=${child.id}`);
+        expect(status.status).toBe(404);
+      });
+    } finally {
+      if (prev === undefined) delete process.env.ENABLE_LEARN_AND_PLAY;
+      else process.env.ENABLE_LEARN_AND_PLAY = prev;
+    }
+    expect(await storage.getPlaytimeSession(child.id)).toBeNull();
+  });
+
+  it("a STARTING session (never activated) can be abandoned", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      const start = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(start.json.state).toBe("STARTING");
+
+      const end = await request("POST", "/api/playtime/session/end", {
+        childId: child.id,
+        reason: "abandonment",
+      });
+      expect(end.status).toBe(200);
+      expect(end.json.state).toBe("COMPLETED");
+      expect(end.json.endReason).toBe("abandonment");
+    });
+  });
+
+  it("the caregiver's session cap ends a STARTING session that keeps heartbeating", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "STARTING",
+      endReason: null,
+      startedAt: new Date(Date.now() - 21 * 60 * 1000),
+      lastHeartbeatAt: new Date(), // fresh heartbeat: only the cap can end it
+      endedAt: null,
+    });
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      sessionDurationMinutes: 20,
+    });
+    await withApp(sessionFor(user), async (request) => {
+      const heartbeat = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(heartbeat.status).toBe(409);
+      expect(heartbeat.json.state).toBe("ENDING");
+      expect(heartbeat.json.endReason).toBe("predictable_ending");
+    });
+  });
+
+  it("a capped STARTING session persisted as ENDING can be restarted (not stuck)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "STARTING",
+      endReason: null,
+      startedAt: new Date(Date.now() - 21 * 60 * 1000),
+      lastHeartbeatAt: new Date(),
+      endedAt: null,
+    });
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      sessionDurationMinutes: 20,
+    });
+    await withApp(sessionFor(user), async (request) => {
+      // The heartbeat persists the lazily-computed ENDING state.
+      const heartbeat = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(heartbeat.json.state).toBe("ENDING");
+      expect((await storage.getPlaytimeSession(child.id))?.state).toBe("ENDING");
+
+      const restart = await request("POST", "/api/playtime/session/start", { childId: child.id });
+      expect(restart.status).toBe(200);
+      expect(restart.json.state).toBe("STARTING");
+      expect(restart.json.endReason).toBeNull();
+    });
+  });
+
+  it("ending a session already persisted as ENDING finalizes it with its recorded reason", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const stale = new Date(Date.now() - PLAYTIME_HEARTBEAT_TIMEOUT_MS - 1000);
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt: stale,
+      lastHeartbeatAt: stale,
+      endedAt: null,
+    });
+    await withApp(sessionFor(user), async (request) => {
+      const heartbeat = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(heartbeat.json.state).toBe("ENDING");
+
+      const end = await request("POST", "/api/playtime/session/end", {
+        childId: child.id,
+        reason: "abandonment",
+      });
+      expect(end.status).toBe(200);
+      expect(end.json.state).toBe("COMPLETED");
+      expect(end.json.endReason).toBe("timeout");
+    });
+    expect((await storage.getPlaytimeSession(child.id))?.state).toBe("COMPLETED");
+  });
+
+  it("a delayed /end cannot end a session /start restarted after /end read it (Greptile P1)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const endedLazily = new Date(Date.now() - 60_000);
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ENDING",
+      endReason: "timeout",
+      startedAt: new Date(Date.now() - 10 * 60_000),
+      lastHeartbeatAt: endedLazily,
+      endedAt: endedLazily,
+    });
+    const restartedAt = new Date();
+    // /start lands between /end's read (ENDING) and its write.
+    concurrentWriteAfterRead(child.id, () =>
+      storage.upsertPlaytimeSessionState(child.id, {
+        state: "STARTING",
+        endReason: null,
+        startedAt: restartedAt,
+        lastHeartbeatAt: restartedAt,
+        endedAt: null,
+      }),
+    );
+    await withApp(sessionFor(user), async (request) => {
+      const end = await request("POST", "/api/playtime/session/end", {
+        childId: child.id,
+        reason: "abandonment",
+      });
+      expect(end.status).toBe(409);
+      expect(end.json.state).toBe("STARTING");
+    });
+    const persisted = await storage.getPlaytimeSession(child.id);
+    expect(persisted?.state).toBe("STARTING");
+    expect(persisted?.startedAt?.getTime()).toBe(restartedAt.getTime());
+  });
+
+  it("a heartbeat in flight cannot reopen a session /end completed meanwhile", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const startedAt = new Date(Date.now() - 60_000);
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ACTIVE",
+      endReason: null,
+      startedAt,
+      lastHeartbeatAt: new Date(),
+      endedAt: null,
+    });
+    concurrentWriteAfterRead(child.id, () =>
+      storage.upsertPlaytimeSessionState(child.id, {
+        state: "COMPLETED",
+        endReason: "abandonment",
+        startedAt,
+        lastHeartbeatAt: new Date(),
+        endedAt: new Date(),
+      }),
+    );
+    await withApp(sessionFor(user), async (request) => {
+      const heartbeat = await request("POST", "/api/playtime/session/heartbeat", { childId: child.id });
+      expect(heartbeat.status).toBe(409);
+      expect(heartbeat.json.state).toBe("COMPLETED");
+    });
+    expect((await storage.getPlaytimeSession(child.id))?.state).toBe("COMPLETED");
+  });
+
+  it("ending a lazily-ended session drops requirements that became unplayable (Greptile P2)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const endedLazily = new Date(Date.now() - 60_000);
+    await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ENDING",
+      endReason: "timeout",
+      startedAt: new Date(Date.now() - 10 * 60_000),
+      lastHeartbeatAt: endedLazily,
+      endedAt: endedLazily,
+      requiredSubdomainIds: ["comm_request", "mot_gross"],
+      completedRequiredSubdomainIds: [],
+    });
+    // The caregiver then disallows the communication activities: comm_request is no longer playable.
+    await storage.upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      allowedDomainIds: ["motor"],
+      requiredSubdomainIds: [],
+    });
+    await withApp(sessionFor(user), async (request) => {
+      const end = await request("POST", "/api/playtime/session/end", {
+        childId: child.id,
+        reason: "abandonment",
+      });
+      expect(end.status).toBe(200);
+      expect(end.json.state).toBe("COMPLETED");
+      expect(end.json.requiredPending).toEqual(["mot_gross"]);
+      expect(end.json.requiredIncomplete).toBe(true);
+
+      // Frozen: re-allowing communication later does not bring comm_request back.
+      await storage.upsertPlaytimeSettings(child.id, { ...DEFAULT_PLAYTIME_SETTINGS, requiredSubdomainIds: [] });
+      const status = await request("GET", `/api/playtime/session/status?childId=${child.id}`);
+      expect(status.json.requiredPending).toEqual(["mot_gross"]);
+    });
+    expect((await storage.getPlaytimeSession(child.id))?.requiredSubdomainIds).toEqual(["mot_gross"]);
   });
 
   it("flipping playtimeEnabled off mid-ACTIVE-session force-locks on the next touch", async () => {

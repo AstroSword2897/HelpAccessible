@@ -67,4 +67,38 @@ describe("registerPlaytimeWorldStateRoutes: child-mode allowlist", () => {
       expect(decoy.json).toEqual({ error: { code: "CHILD_MODE_LOCKED", message: expect.any(String) } });
     });
   });
+
+  it("a child-mode session cannot read or move a sibling's world (same caregiver)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const sibling = await storage.createChildProfile({
+      userId: user.id,
+      name: "Sibling",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+      sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+    });
+    const otherChildBody = {
+      error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." },
+    };
+    await withRealSessionApp(register, async ({ request, loginAs }) => {
+      const cookie = await loginAs(user);
+      await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
+
+      const get = await request("GET", `/api/learn-and-play/world-state?childId=${sibling.id}`, undefined, cookie);
+      expect(get.status).toBe(403);
+      expect(get.json).toEqual(otherChildBody);
+
+      const visit = await request(
+        "POST",
+        "/api/learn-and-play/world-state/visit",
+        { childId: sibling.id, locationId: "train_station" },
+        cookie,
+      );
+      expect(visit.status).toBe(403);
+      expect(visit.json).toEqual(otherChildBody);
+    });
+    expect(await storage.getPlaytimeWorldVisit(sibling.id)).toBeFalsy();
+  });
 });

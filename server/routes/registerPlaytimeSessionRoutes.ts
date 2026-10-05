@@ -5,6 +5,8 @@ import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { playableRequiredSubdomains } from "@shared/learn-and-play/playtimeSettings";
 import { assertChildAccess } from "../security/childAccess";
+import { assertChildModeChild } from "../security/childModeGate";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import {
   applyPlaytimeSessionEvent,
   PLAYTIME_HEARTBEAT_TIMEOUT_MS,
@@ -12,6 +14,7 @@ import {
   type PlaytimeSessionState,
 } from "@shared/learn-and-play/playtimeSession";
 import type { PlaytimeSessionRow } from "@shared/schema";
+import type { PlaytimeSessionUpdate, PlaytimeSessionVersion } from "../storage/db/playtimeSessions";
 import { requireAuth } from "./httpContext";
 
 type SessionSnapshot = {
@@ -62,8 +65,12 @@ function requiredPending(snapshot: SessionSnapshot, playableNow: readonly string
 async function playableRequiredNow(childId: number, snapshot: SessionSnapshot): Promise<string[]> {
   if (snapshot.requiredSubdomainIds.length === 0) return [];
   // A finished session is a record: its requirements were narrowed to what was playable when it
-  // ended (see the end handler), so later settings changes must not alter its outcome.
-  if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") return snapshot.requiredSubdomainIds;
+  // ended (see the end handler), so later settings changes must not alter its outcome. ENDING is
+  // not finished yet — a session the timeout or time cap ended lazily, not yet finalized or
+  // narrowed — so it is still judged against current settings.
+  if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE" && snapshot.state !== "ENDING") {
+    return snapshot.requiredSubdomainIds;
+  }
   const settings = await loadPlaytimeSettings(childId);
   // The snapshot (not today's list) decides WHAT is required; current settings only decide
   // whether each snapshotted requirement is still playable.
@@ -119,11 +126,43 @@ function serialize(snapshot: SessionSnapshot, pending: string[]) {
   };
 }
 
-/** Persists state only. The required-activity lists are deliberately not written here, so a state
- *  write built from a stale read can't erase a completion a concurrent trial just recorded. */
-async function persist(childId: number, snapshot: SessionSnapshot): Promise<PlaytimeSessionRow> {
+/** The persisted session plus the version this request read (state + startedAt, or null for no row),
+ *  taken right after the read so it is the row as this request saw it. Every write below is a
+ *  compare-and-set against it. */
+async function readSession(childId: number): Promise<{ row: SessionSnapshot; version: PlaytimeSessionVersion }> {
+  const row = await storage.getPlaytimeSession(childId);
+  const version: PlaytimeSessionVersion = row
+    ? { state: row.state as PlaytimeSessionState, startedAt: row.startedAt }
+    : null;
+  return { row: toSnapshot(row), version };
+}
+
+/** State only. The required-activity lists are deliberately not written here, so a state write
+ *  can't erase a completion a concurrent trial just recorded. */
+function stateOnly(snapshot: SessionSnapshot): PlaytimeSessionUpdate {
   const { requiredSubdomainIds: _required, completedRequiredSubdomainIds: _completed, ...state } = snapshot;
-  return storage.upsertPlaytimeSessionState(childId, state);
+  return state;
+}
+
+/** Writes only if the session is still the one this request read, then responds. If another
+ *  request changed it in between (e.g. /start restarted it while this /end was in flight), nothing
+ *  is written and the answer is 409 with the session as it is now: a stale request never
+ *  overwrites a newer session or phase. */
+async function writeAndRespond(
+  res: Response,
+  childId: number,
+  version: PlaytimeSessionVersion,
+  update: PlaytimeSessionUpdate,
+  status: 200 | 409,
+): Promise<void> {
+  const row = await storage.updatePlaytimeSessionStateIfUnchanged(childId, version, update);
+  if (row) {
+    res.status(status).json(await serializeFor(row.childId, toSnapshot(row)));
+    return;
+  }
+  const { row: latest } = await readSession(childId);
+  const current = withLazyTimeout(latest, new Date(), await getSessionDurationMinutes(childId));
+  res.status(409).json(await serializeFor(childId, current));
 }
 
 /** False (and responds 403) if Playtime is disabled for this child. Also force-locks any
@@ -136,11 +175,17 @@ async function enforcePlaytimeFlag(
   res: Response,
 ): Promise<boolean> {
   if (profile.playtimeEnabled) return true;
-  const existing = toSnapshot(await storage.getPlaytimeSession(childId));
+  const { row: existing, version } = await readSession(childId);
   if (existing.state !== "LOCKED") {
     const result = applyPlaytimeSessionEvent(existing.state, "flag_disabled");
+    // Compare-and-set like every other write; if another request changed the row meanwhile, the
+    // next request (every handler checks the flag first) locks it.
     if (result.ok) {
-      await persist(childId, { ...existing, state: result.to, endReason: "flag_disabled", endedAt: new Date() });
+      await storage.updatePlaytimeSessionStateIfUnchanged(
+        childId,
+        version,
+        stateOnly({ ...existing, state: result.to, endReason: "flag_disabled", endedAt: new Date() }),
+      );
     }
   }
   res.status(403).json({
@@ -154,10 +199,22 @@ function zodError(res: Response, err: z.ZodError): void {
 }
 
 export function registerPlaytimeSessionRoutes(app: Express): void {
+  // ENABLE_LEARN_AND_PLAY is the global kill switch (AU-PLAY-01); same shape as
+  // registerLearnAndPlayRoutes / registerPlayCommRoutes.
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/playtime/session", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Playtime is not enabled" },
+      });
+    });
+    return;
+  }
+
   app.post(api.playtimeSession.start.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.start.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -165,15 +222,17 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
 
       const now = new Date();
       const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
-      let snapshot = withLazyTimeout(
-        toSnapshot(await storage.getPlaytimeSession(input.childId)),
-        now,
-        sessionDurationMinutes,
-      );
+      const read = await readSession(input.childId);
+      let snapshot = withLazyTimeout(read.row, now, sessionDurationMinutes);
 
-      // Housekeeping chain: COMPLETED must close to LOCKED, and LOCKED must recheck to
-      // AVAILABLE, before "start" is valid — each step is itself a legitimate, table-validated
-      // transition; this just chains them in response to one client action.
+      // Housekeeping chain: ENDING (a session the timeout or time cap ended lazily; a heartbeat
+      // may have persisted it) must finalize to COMPLETED, COMPLETED must close to LOCKED, and
+      // LOCKED must recheck to AVAILABLE, before "start" is valid — each step is itself a
+      // legitimate, table-validated transition; this just chains them in response to one client action.
+      if (snapshot.state === "ENDING") {
+        const finalizeResult = applyPlaytimeSessionEvent(snapshot.state, "finalize");
+        if (finalizeResult.ok) snapshot = { ...snapshot, state: finalizeResult.to };
+      }
       if (snapshot.state === "COMPLETED") {
         const closeResult = applyPlaytimeSessionEvent(snapshot.state, "close");
         if (closeResult.ok) snapshot = { ...snapshot, state: closeResult.to };
@@ -185,21 +244,26 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
 
       const startResult = applyPlaytimeSessionEvent(snapshot.state, "start");
       if (!startResult.ok) {
-        const row = await persist(input.childId, snapshot);
-        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
+        await writeAndRespond(res, input.childId, read.version, stateOnly(snapshot), 409);
+        return;
       }
       // Snapshot the caregiver's required activities for this session; later settings changes
       // apply to the next session, not this one.
-      const row = await storage.upsertPlaytimeSessionState(input.childId, {
-        state: startResult.to,
-        endReason: null,
-        startedAt: now,
-        lastHeartbeatAt: now,
-        endedAt: null,
-        requiredSubdomainIds: playableRequiredSubdomains(await loadPlaytimeSettings(input.childId)),
-        completedRequiredSubdomainIds: [],
-      });
-      res.json(await serializeFor(row.childId, toSnapshot(row)));
+      await writeAndRespond(
+        res,
+        input.childId,
+        read.version,
+        {
+          state: startResult.to,
+          endReason: null,
+          startedAt: now,
+          lastHeartbeatAt: now,
+          endedAt: null,
+          requiredSubdomainIds: playableRequiredSubdomains(await loadPlaytimeSettings(input.childId)),
+          completedRequiredSubdomainIds: [],
+        },
+        200,
+      );
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -210,6 +274,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.activate.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -217,19 +282,15 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
 
       const now = new Date();
       const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
-      const snapshot = withLazyTimeout(
-        toSnapshot(await storage.getPlaytimeSession(input.childId)),
-        now,
-        sessionDurationMinutes,
-      );
+      const read = await readSession(input.childId);
+      const snapshot = withLazyTimeout(read.row, now, sessionDurationMinutes);
       const result = applyPlaytimeSessionEvent(snapshot.state, "activate");
       if (!result.ok) {
-        const row = await persist(input.childId, snapshot);
-        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
+        await writeAndRespond(res, input.childId, read.version, stateOnly(snapshot), 409);
+        return;
       }
       const next: SessionSnapshot = { ...snapshot, state: result.to, lastHeartbeatAt: now };
-      const row = await persist(input.childId, next);
-      res.json(await serializeFor(row.childId, toSnapshot(row)));
+      await writeAndRespond(res, input.childId, read.version, stateOnly(next), 200);
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -240,6 +301,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.heartbeat.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -247,18 +309,14 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
 
       const now = new Date();
       const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
-      const snapshot = withLazyTimeout(
-        toSnapshot(await storage.getPlaytimeSession(input.childId)),
-        now,
-        sessionDurationMinutes,
-      );
+      const read = await readSession(input.childId);
+      const snapshot = withLazyTimeout(read.row, now, sessionDurationMinutes);
       if (snapshot.state !== "STARTING" && snapshot.state !== "ACTIVE") {
-        const row = await persist(input.childId, snapshot);
-        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
+        await writeAndRespond(res, input.childId, read.version, stateOnly(snapshot), 409);
+        return;
       }
       const next: SessionSnapshot = { ...snapshot, lastHeartbeatAt: now };
-      const row = await persist(input.childId, next);
-      res.json(await serializeFor(row.childId, toSnapshot(row)));
+      await writeAndRespond(res, input.childId, read.version, stateOnly(next), 200);
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -269,6 +327,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     try {
       const input = api.playtimeSession.end.input.parse(req.body);
+      if (!assertChildModeChild(req, res, input.childId)) return;
       const profile = await storage.getChildProfile(input.childId);
       if (!profile) return res.status(404).json({ message: "Profile not found" });
       if (!(await assertChildAccess(req, res, storage, profile.userId, input.childId, "write"))) return;
@@ -276,11 +335,26 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
 
       const now = new Date();
       const sessionDurationMinutes = await getSessionDurationMinutes(input.childId);
-      const snapshot = withLazyTimeout(
-        toSnapshot(await storage.getPlaytimeSession(input.childId)),
-        now,
-        sessionDurationMinutes,
-      );
+      const read = await readSession(input.childId);
+      const snapshot = withLazyTimeout(read.row, now, sessionDurationMinutes);
+      // Already ended by the timeout or time cap (lazily, possibly persisted as ENDING): finish it
+      // with its recorded reason. The session is over either way, so this is not a 409. Freeze the
+      // outcome like the normal end path does: keep only requirements still playable now.
+      if (snapshot.state === "ENDING") {
+        const finalizeResult = applyPlaytimeSessionEvent(snapshot.state, "finalize");
+        const playableAtEnd = await playableRequiredNow(input.childId, snapshot);
+        await writeAndRespond(
+          res,
+          input.childId,
+          read.version,
+          {
+            ...stateOnly(finalizeResult.ok ? { ...snapshot, state: finalizeResult.to } : snapshot),
+            requiredSubdomainIds: snapshot.requiredSubdomainIds.filter((id) => playableAtEnd.includes(id)),
+          },
+          200,
+        );
+        return;
+      }
       // "I'm done" waits for required activities; the time limit and abandonment never do, so a
       // child is never kept in a session (they end as requiredIncomplete instead).
       const pending = requiredPending(snapshot, await playableRequiredNow(input.childId, snapshot));
@@ -299,8 +373,8 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       }
       const endResult = applyPlaytimeSessionEvent(snapshot.state, input.reason);
       if (!endResult.ok) {
-        const row = await persist(input.childId, snapshot);
-        return res.status(409).json(await serializeFor(row.childId, toSnapshot(row)));
+        await writeAndRespond(res, input.childId, read.version, stateOnly(snapshot), 409);
+        return;
       }
       // ENDING is a transient bookkeeping state with no separate client-facing trigger —
       // auto-finalize to COMPLETED in the same call.
@@ -309,15 +383,20 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
       // Freeze the outcome: keep only requirements still playable at the moment it ended. (The
       // completed list is not rewritten, so a concurrent completion can't be lost.)
       const playableAtEnd = await playableRequiredNow(input.childId, snapshot);
-      const row = await storage.upsertPlaytimeSessionState(input.childId, {
-        state: finalState,
-        endReason: input.reason,
-        startedAt: snapshot.startedAt,
-        lastHeartbeatAt: snapshot.lastHeartbeatAt,
-        endedAt: now,
-        requiredSubdomainIds: snapshot.requiredSubdomainIds.filter((id) => playableAtEnd.includes(id)),
-      });
-      res.json(await serializeFor(row.childId, toSnapshot(row)));
+      await writeAndRespond(
+        res,
+        input.childId,
+        read.version,
+        {
+          state: finalState,
+          endReason: input.reason,
+          startedAt: snapshot.startedAt,
+          lastHeartbeatAt: snapshot.lastHeartbeatAt,
+          endedAt: now,
+          requiredSubdomainIds: snapshot.requiredSubdomainIds.filter((id) => playableAtEnd.includes(id)),
+        },
+        200,
+      );
     } catch (err) {
       if (err instanceof z.ZodError) return zodError(res, err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -330,6 +409,7 @@ export function registerPlaytimeSessionRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
     }
+    if (!assertChildModeChild(req, res, parsed.data.childId)) return;
     const profile = await storage.getChildProfile(parsed.data.childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, profile.userId, parsed.data.childId, "read"))) return;

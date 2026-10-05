@@ -163,3 +163,20 @@ export function assertNotChildMode(req: Request, res: Response): boolean {
   res.status(403).json(CHILD_MODE_LOCKED_BODY);
   return false;
 }
+
+const CHILD_MODE_OTHER_CHILD_BODY = {
+  error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." },
+} as const;
+
+/**
+ * For allowlisted child-mode routes that take a childId: the tablet may only act on the child
+ * pinned to its session. assertChildAccess can't catch a sibling — a child-mode session still
+ * carries the caregiver's role, and the caregiver owns both children. Returns false (and
+ * responds 403) when a child-mode session names a different child.
+ */
+export function assertChildModeChild(req: Request, res: Response, childId: number): boolean {
+  if (!req.childMode?.active || req.childMode.childId === childId) return true;
+  recordChildModeBlocked("handler", req.method);
+  res.status(403).json(CHILD_MODE_OTHER_CHILD_BODY);
+  return false;
+}

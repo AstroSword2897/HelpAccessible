@@ -577,6 +577,13 @@ export interface IStorage {
     childId: number,
     update: import("./db/playtimeSessions").PlaytimeSessionUpdate,
   ): Promise<import("@shared/schema").PlaytimeSessionRow>;
+  /** Compare-and-set: writes only if the row still has the state and startedAt the caller read
+   *  (or is still absent); null when another request changed it in between. */
+  updatePlaytimeSessionStateIfUnchanged(
+    childId: number,
+    expected: import("./db/playtimeSessions").PlaytimeSessionVersion,
+    update: import("./db/playtimeSessions").PlaytimeSessionUpdate,
+  ): Promise<import("@shared/schema").PlaytimeSessionRow | null>;
   /** Atomic; false when no live session, not required, or already recorded. */
   markPlaytimeRequiredActivityComplete(childId: number, subdomainId: string): Promise<boolean>;
 
