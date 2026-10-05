@@ -11,6 +11,7 @@ import { assertNoBannedPlayCommFields } from "@shared/learn-and-play/play-comm";
 import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
+import { assertChildModeChild } from "../security/childModeGate";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { getIaIndependentLevelsForChild } from "./registerLearnAndPlayRoutes";
 
@@ -97,6 +98,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     } catch {
       return res.status(404).json({ message: "Profile not found" });
     }
+    if (!assertChildModeChild(req, res, childId)) return;
     const childProfile = await storage.getChildProfile(childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "read"))) return;
@@ -113,6 +115,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!parsed.success) {
       return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
     }
+    if (!assertChildModeChild(req, res, parsed.data.childId)) return;
     const childProfile = await storage.getChildProfile(parsed.data.childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!(await assertChildAccess(req, res, storage, childProfile.userId, parsed.data.childId, "write"))) return;
