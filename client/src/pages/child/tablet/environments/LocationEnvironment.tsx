@@ -53,6 +53,8 @@ export function LocationEnvironment({
   const [activeHotspotId, setActiveHotspotId] = useState<string | null>(null);
   /** How many times each hotspot has been opened this visit — drives variant rotation. */
   const [openCounts, setOpenCounts] = useState<Record<string, number>>({});
+  /** The last activity's trial could not be saved or queued (e.g. IndexedDB refused the write). */
+  const [saveFailed, setSaveFailed] = useState(false);
   const activeHotspot = hotspots.find((h) => h.id === activeHotspotId) ?? null;
   const activeVariant = activeHotspot
     ? pickVariant(activeHotspot, (openCounts[activeHotspot.id] ?? 1) - 1)
@@ -81,6 +83,7 @@ export function LocationEnvironment({
   };
 
   function openHotspot(hotspotId: string) {
+    setSaveFailed(false);
     setOpenCounts((counts) => ({ ...counts, [hotspotId]: (counts[hotspotId] ?? 0) + 1 }));
     setActiveHotspotId(hotspotId);
   }
@@ -101,8 +104,9 @@ export function LocationEnvironment({
         choice: result,
       });
     } catch {
-      // An embedded activity is a lightweight flavor interaction; a failed trial submit must
-      // never block the child from continuing to explore the scene.
+      // Never block exploring, but never hide it either: the trial was neither saved nor queued,
+      // so it won't count and no world unlock will follow. Say so, and let the child retry.
+      setSaveFailed(true);
     } finally {
       onActivityCompleted?.();
     }
@@ -112,6 +116,15 @@ export function LocationEnvironment({
     <PlaytimeEnvironmentScene locationId={locationId} unlockedObjectIds={unlockedObjectIds} reducedMotion={reducedMotion}>
       <div ref={attachRoot} className="relative h-full w-full" data-testid={`location-environment-${locationId}`}>
         <h2 className="sr-only">{themeLabel(locationId)}</h2>
+        {saveFailed ? (
+          <p
+            role="status"
+            data-testid="activity-save-failed"
+            className="absolute inset-x-4 top-4 z-20 rounded-xl border border-amber-300 bg-slate-950/90 px-4 py-2 text-base text-slate-50"
+          >
+            That one didn&apos;t save. Try it again.
+          </p>
+        ) : null}
         {hotspots.map((hotspot, index) => {
           const pos = hotspotPosition(locationId, hotspot.id);
           return (
