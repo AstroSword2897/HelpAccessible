@@ -1,6 +1,6 @@
 import type { PlaytimeSessionRow } from "@shared/schema";
 import type { MemoryStorage } from "../MemoryStorage";
-import type { PlaytimeSessionUpdate } from "../db/playtimeSessions";
+import type { PlaytimeSessionUpdate, PlaytimeSessionVersion } from "../db/playtimeSessions";
 
 export async function getPlaytimeSession(
   store: MemoryStorage,
@@ -44,6 +44,25 @@ export async function upsertPlaytimeSessionState(
   };
   store.playtimeSessions.push(row);
   return row;
+}
+
+function isSameVersion(row: PlaytimeSessionRow | null, expected: PlaytimeSessionVersion): boolean {
+  if (expected === null) return row === null;
+  if (!row || row.state !== expected.state) return false;
+  return (row.startedAt?.getTime() ?? null) === (expected.startedAt?.getTime() ?? null);
+}
+
+/** Same compare-and-set contract as the DB version; no await between check and write, so it is
+ *  atomic within the process. */
+export async function updatePlaytimeSessionStateIfUnchanged(
+  store: MemoryStorage,
+  childId: number,
+  expected: PlaytimeSessionVersion,
+  update: PlaytimeSessionUpdate,
+): Promise<PlaytimeSessionRow | null> {
+  const existing = store.playtimeSessions.find((r) => r.childId === childId) ?? null;
+  if (!isSameVersion(existing, expected)) return null;
+  return upsertPlaytimeSessionState(store, childId, update);
 }
 
 /** Same contract as the DB version; synchronous here, so it is atomic within the process. */
