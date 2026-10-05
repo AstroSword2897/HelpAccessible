@@ -18,6 +18,15 @@ import {
   BANNED_INSTRUCTIONAL_ML_TARGETS,
   PERMITTED_INSTRUCTIONAL_ML_TARGET_CLASSES,
 } from "./mlTargetLabels";
+import { STRATEGY_REGISTRY } from "./strategyRegistry";
+import {
+  AUTO_LANDSCAPE_ACTION_IDS,
+  AUTO_PROGRESSION_ACTION_IDS,
+  CHOICE_FLOOR_ACTION_IDS,
+  NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS,
+} from "./strategyMaps";
+import { learnerSupportActionSchema } from "./learnerSupportActions";
+import type { InstructionalSafetyDecision } from "./decision";
 import { reduceAdaptiveState } from "@shared/adaptive/reducer";
 import { ADAPTIVE_EVENT_SCHEMA_VERSION } from "@shared/adaptive/constants";
 
@@ -227,6 +236,62 @@ describe("evaluate", () => {
       evaluate(policyCandidate("safety-high-sensory-load", { type: "SET_SENSORY_INTENSITY", channel: "audio", value: "low" }), ctx())
         .reason,
     ).toBe("safety_critical_accommodation");
+  });
+
+  it("canAutoApply never applies an ML decision without reviewer approval, even one evaluate() approved", () => {
+    // Forged to the most permissive shape evaluate() could ever return, so this holds no matter
+    // which branch or registry row produced it (AUX-90: advisory-only).
+    const approvedMl: InstructionalSafetyDecision = {
+      ...evaluate({ source: "ml", actionId: "ml-x", mlTargetLabel: "observable_prompt_level", payload: {} }, ctx()),
+      eligible: true,
+      requiresHumanReview: false,
+      reason: "approved",
+    };
+    expect(canAutoApply(approvedMl)).toBe(false);
+    expect(canAutoApply(approvedMl, true)).toBe(true);
+    expect(canAutoApply({ ...approvedMl, eligible: false }, true)).toBe(false);
+  });
+
+  it("no ML candidate auto-applies under any flag, opt-in, strategy or actionId", () => {
+    const actionIds = [
+      "ml-unlisted-landscape",
+      ...AUTO_LANDSCAPE_ACTION_IDS,
+      ...AUTO_PROGRESSION_ACTION_IDS,
+      ...CHOICE_FLOOR_ACTION_IDS,
+      ...NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS,
+      ...SAFETY_CRITICAL_ACTION_IDS,
+      ...learnerSupportActionSchema.options,
+    ];
+    let checked = 0;
+    for (const bits of [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]) {
+      const flags = {
+        autoLandscape: (bits & 1) !== 0,
+        autoProgression: (bits & 2) !== 0,
+        pilotHalt: (bits & 4) !== 0,
+        safetyCriticalHalt: (bits & 8) !== 0,
+      };
+      for (const learnerOptIn of [false, true]) {
+        for (const { strategyId } of STRATEGY_REGISTRY) {
+          for (const actionId of actionIds) {
+            for (const mlTargetLabel of PERMITTED_INSTRUCTIONAL_ML_TARGET_CLASSES) {
+              const decision = evaluate(
+                {
+                  source: "ml",
+                  actionId,
+                  strategyId,
+                  mlTargetLabel,
+                  payload: { type: "SELECT_LANDSCAPE", landscape: "FOCUSED_LEARNING" },
+                },
+                ctx({ flags, learnerOptIn }),
+              );
+              expect(canAutoApply(decision)).toBe(false);
+              checked += 1;
+            }
+          }
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(1000);
   });
 
   it("bans noncompliance and construct names in explanations", () => {
