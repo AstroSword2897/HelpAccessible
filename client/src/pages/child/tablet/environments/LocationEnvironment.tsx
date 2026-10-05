@@ -58,7 +58,9 @@ export function LocationEnvironment({
     ? pickVariant(activeHotspot, (openCounts[activeHotspot.id] ?? 1) - 1)
     : null;
   const reducedMotion = osReducedMotion || (sensoryControls?.reducedMotion ?? false);
-  const disableParticles = sensoryControls?.sensoryIntensity === "calm";
+  // Particles are motion too: the combined reduced-motion setting (OS or caregiver) turns them
+  // off, as does the caregiver's calm intensity.
+  const disableParticles = reducedMotion || sensoryControls?.sensoryIntensity === "calm";
 
   const rumStarted = useRef(false);
   const rumClockStart = useRef(typeof performance !== "undefined" ? performance.now() : Date.now());
