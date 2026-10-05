@@ -106,4 +106,81 @@ describeSystem("required activities (Postgres)", () => {
     expect(await storage.markPlaytimeRequiredActivityComplete(child.id, "a")).toBe(false);
     expect(await storage.markPlaytimeRequiredActivityComplete((await makeChild()).id, "a")).toBe(false);
   });
+
+  it("compare-and-set refuses a write from a stale read (a /start landed first) and keeps the new session", async () => {
+    const child = await makeChild();
+    const ended = await storage.upsertPlaytimeSessionState(child.id, {
+      state: "ENDING",
+      endReason: "timeout",
+      startedAt: new Date(Date.now() - 600_000),
+      lastHeartbeatAt: new Date(Date.now() - 60_000),
+      endedAt: new Date(Date.now() - 60_000),
+    });
+    const read = { state: "ENDING" as const, startedAt: ended.startedAt };
+    const restarted = await storage.upsertPlaytimeSessionState(child.id, {
+      state: "STARTING",
+      endReason: null,
+      startedAt: new Date(),
+      lastHeartbeatAt: new Date(),
+      endedAt: null,
+    });
+
+    const stale = await storage.updatePlaytimeSessionStateIfUnchanged(child.id, read, {
+      state: "COMPLETED",
+      endReason: "timeout",
+      startedAt: ended.startedAt,
+      lastHeartbeatAt: ended.lastHeartbeatAt,
+      endedAt: ended.endedAt,
+    });
+    expect(stale).toBeNull();
+    const row = await storage.getPlaytimeSession(child.id);
+    expect(row?.state).toBe("STARTING");
+    expect(row?.startedAt?.getTime()).toBe(restarted.startedAt?.getTime());
+
+    // The version read back from Postgres matches, so a current write goes through.
+    const fresh = await storage.updatePlaytimeSessionStateIfUnchanged(
+      child.id,
+      { state: "STARTING", startedAt: row!.startedAt },
+      { state: "ACTIVE", endReason: null, startedAt: row!.startedAt, lastHeartbeatAt: new Date(), endedAt: null },
+    );
+    expect(fresh?.state).toBe("ACTIVE");
+  });
+
+  it("compare-and-set: of two concurrent writes from the same read, exactly one wins", async () => {
+    const child = await makeChild();
+    const started = await startSession(child.id, []);
+    const read = { state: "ACTIVE" as const, startedAt: started.startedAt };
+    const end = (endReason: "completion" | "abandonment") =>
+      storage.updatePlaytimeSessionStateIfUnchanged(child.id, read, {
+        state: "COMPLETED",
+        endReason,
+        startedAt: started.startedAt,
+        lastHeartbeatAt: started.lastHeartbeatAt,
+        endedAt: new Date(),
+      });
+    const results = await Promise.all([end("completion"), end("abandonment")]);
+    expect(results.filter((r) => r !== null)).toHaveLength(1);
+  });
+
+  it("compare-and-set with no row read inserts once; the second insert is refused", async () => {
+    const child = await makeChild();
+    const write = { state: "STARTING" as const, endReason: null, startedAt: new Date(), lastHeartbeatAt: new Date(), endedAt: null };
+    const results = await Promise.all([
+      storage.updatePlaytimeSessionStateIfUnchanged(child.id, null, write),
+      storage.updatePlaytimeSessionStateIfUnchanged(child.id, null, write),
+    ]);
+    expect(results.filter((r) => r !== null)).toHaveLength(1);
+  });
+
+  it("a required-activity mark does not invalidate a compare-and-set version", async () => {
+    const child = await makeChild();
+    const started = await startSession(child.id, ["a"]);
+    await storage.markPlaytimeRequiredActivityComplete(child.id, "a");
+    const row = await storage.updatePlaytimeSessionStateIfUnchanged(
+      child.id,
+      { state: "ACTIVE", startedAt: started.startedAt },
+      { state: "ACTIVE", endReason: null, startedAt: started.startedAt, lastHeartbeatAt: new Date(), endedAt: null },
+    );
+    expect(row?.completedRequiredSubdomainIds).toEqual(["a"]);
+  });
 });
