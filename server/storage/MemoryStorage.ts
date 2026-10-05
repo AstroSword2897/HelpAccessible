@@ -975,6 +975,14 @@ export class MemoryStorage implements IStorage {
     return playtimeSessionsMem.upsertPlaytimeSessionState(this, childId, update);
   }
 
+  async updatePlaytimeSessionStateIfUnchanged(
+    childId: number,
+    expected: import("./db/playtimeSessions").PlaytimeSessionVersion,
+    update: Parameters<IStorage["upsertPlaytimeSessionState"]>[1],
+  ) {
+    return playtimeSessionsMem.updatePlaytimeSessionStateIfUnchanged(this, childId, expected, update);
+  }
+
   async markPlaytimeRequiredActivityComplete(childId: number, subdomainId: string): Promise<boolean> {
     return playtimeSessionsMem.markPlaytimeRequiredActivityComplete(this, childId, subdomainId);
   }
