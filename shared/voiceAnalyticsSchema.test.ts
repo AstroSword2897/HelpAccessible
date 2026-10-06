@@ -1,5 +1,10 @@
-import { describe, expect, it } from "vitest";
-import { voiceAnalyticsEventIngestSchema, voiceAnalyticsSummarySchema } from "./routes";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  VOICE_TELEMETRY_MAX_DELAY_MS,
+  VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS,
+  voiceAnalyticsEventIngestSchema,
+  voiceAnalyticsSummarySchema,
+} from "./routes";
 
 describe("voice analytics ingest schema", () => {
   it("accepts bounded privacy-safe telemetry fields", () => {
@@ -59,5 +64,87 @@ describe("voice analytics ingest schema", () => {
 
     expect(parsed.childVoiceSummary.childId).toBe(3);
     expect(parsed.systemHealthSummary.providerUnavailableCount).toBe(1);
+  });
+});
+
+describe("voice analytics latency rules (AUX-60)", () => {
+  const issuePaths = (input: Record<string, unknown>) => {
+    const parsed = voiceAnalyticsEventIngestSchema.safeParse(input);
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issue.path.join("."));
+  };
+
+  it.each([
+    ["tts_succeeded", "server"],
+    ["tts_succeeded", "browser"],
+    ["tts_failed", "server"],
+    ["tts_failed", "browser"],
+    ["fallback_used", "browser"],
+  ])("requires latencyMs on %s from %s", (eventType, provider) => {
+    expect(issuePaths({ eventType, provider })).toEqual(["latencyMs"]);
+    expect(issuePaths({ eventType, provider, latencyMs: 300 })).toEqual([]);
+  });
+
+  it.each(["tts_requested", "voice_sample_enrolled", "voice_sample_removed"])(
+    "refuses latencyMs on %s, where nothing is timed",
+    (eventType) => {
+      expect(issuePaths({ eventType, provider: "server", latencyMs: 300 })).toEqual(["latencyMs"]);
+      expect(issuePaths({ eventType, provider: "server" })).toEqual([]);
+    },
+  );
+
+  it.each(["server", "unknown"])("leaves latencyMs optional on fallback_used from %s (untimed retry)", (provider) => {
+    expect(issuePaths({ eventType: "fallback_used", provider })).toEqual([]);
+    expect(issuePaths({ eventType: "fallback_used", provider, latencyMs: 300 })).toEqual([]);
+  });
+
+  it("applies the default provider before the rule: fallback_used without provider is optional", () => {
+    expect(issuePaths({ eventType: "fallback_used" })).toEqual([]);
+  });
+
+  it("bounds latencyMs to 0..120000", () => {
+    expect(issuePaths({ eventType: "tts_succeeded", provider: "server", latencyMs: 120_000 })).toEqual([]);
+    expect(issuePaths({ eventType: "tts_succeeded", provider: "server", latencyMs: 120_001 })).toEqual(["latencyMs"]);
+    expect(issuePaths({ eventType: "tts_succeeded", provider: "server", latencyMs: -1 })).toEqual(["latencyMs"]);
+  });
+});
+
+describe("voice analytics delivery window (AUX-60)", () => {
+  const NOW = Date.parse("2026-10-06T12:00:00.000Z");
+  const at = (offsetMs: number) => ({
+    eventType: "tts_requested",
+    provider: "browser",
+    clientEventId: "5a0c1d9e-1b7a-4c51-9a53-0f4f6e2f1c11",
+    occurredAt: new Date(NOW + offsetMs).toISOString(),
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it("accepts occurredAt from MAX_DELAY ago up to MAX_FUTURE_SKEW ahead, and nothing outside", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+
+    expect(voiceAnalyticsEventIngestSchema.safeParse(at(-VOICE_TELEMETRY_MAX_DELAY_MS)).success).toBe(true);
+    expect(voiceAnalyticsEventIngestSchema.safeParse(at(-VOICE_TELEMETRY_MAX_DELAY_MS - 1)).success).toBe(false);
+    expect(voiceAnalyticsEventIngestSchema.safeParse(at(VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS)).success).toBe(true);
+    expect(voiceAnalyticsEventIngestSchema.safeParse(at(VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS + 1)).success).toBe(false);
+  });
+
+  it("accepts an occurredAt with a non-UTC offset and refuses one without an offset", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), occurredAt: "2026-10-06T14:00:00+02:00" }).success).toBe(true);
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), occurredAt: "2026-10-06 12:00" }).success).toBe(false);
+  });
+
+  it("refuses a clientEventId that is too long or not [A-Za-z0-9-]", () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(NOW);
+
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "a".repeat(64) }).success).toBe(true);
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "a".repeat(65) }).success).toBe(false);
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "child 4 water" }).success).toBe(false);
   });
 });
