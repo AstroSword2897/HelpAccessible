@@ -24,6 +24,7 @@ fi
 bash "$ROOT/scripts/ci-instructional-decision-boundary.sh"
 bash "$ROOT/scripts/ci-no-cognitive-construct-names.sh"
 bash "$ROOT/scripts/ci-ml-target-labels.sh"
+bash "$ROOT/scripts/ci-ml-target-labels.test.sh"
 bash "$ROOT/scripts/ci-no-adaptation-events-name.sh"
 bash "$ROOT/scripts/ci-instructional-strategies.sh"
 bash "$ROOT/scripts/ci-no-interaction-tolerance-policies.sh"
