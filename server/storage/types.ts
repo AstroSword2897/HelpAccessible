@@ -195,7 +195,8 @@ export interface IStorage {
     options: { since: Date; eventType?: string },
   ): Promise<Array<{ day: string; count: number }>>;
 
-  createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent>;
+  /** Null when (childId, clientEventId) was already recorded: a re-sent device event. */
+  createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent | null>;
   listVoiceUsageEvents(childId: number, options?: { limit?: number; offset?: number }): Promise<VoiceUsageEvent[]>;
   getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary>;
   createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent>;
