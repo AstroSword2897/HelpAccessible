@@ -1,6 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { randomUUID } from "crypto";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "./storage";
 import { recordBehavioralVoiceEvent, recordSystemVoiceEvent } from "./voiceTelemetry";
+
+const voiceCounters = vi.hoisted(() => ({ recordVoiceTtsFailure: vi.fn(), recordVoiceTtsFallback: vi.fn() }));
+vi.mock("./observability/metrics", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("./observability/metrics")>()),
+  ...voiceCounters,
+}));
+
+beforeEach(() => {
+  voiceCounters.recordVoiceTtsFailure.mockClear();
+  voiceCounters.recordVoiceTtsFallback.mockClear();
+});
 
 const consentedBoard = {
   icons: {},
@@ -128,5 +140,93 @@ describe("voice telemetry firewall", () => {
     expect(summary.streamFailedCount).toBe(1);
     expect(summary.serverLatencyP50Ms).toBe(180);
     expect(summary.serverLatencyP95Ms).toBe(180);
+  });
+});
+
+describe("voice telemetry re-sends (AUX-60)", () => {
+  type BehavioralEvent = Parameters<typeof recordBehavioralVoiceEvent>[1];
+
+  /** A browser fallback as the client queue sends it: fresh clientEventId, device time a minute ago. */
+  const browserFallback = (): BehavioralEvent => ({
+    childId: 8,
+    board: consentedBoard,
+    eventType: "fallback_used",
+    provider: "browser",
+    uiActionId: "boardTileTap",
+    latencyMs: 1500,
+    failureCode: "speak_failed",
+    clientEventId: randomUUID(),
+    occurredAt: new Date(Date.now() - 60_000).toISOString(),
+  });
+
+  it("stores a re-sent (childId, clientEventId) once and counts its fallback once, labelled browser", async () => {
+    const storage = new MemoryStorage();
+    const event = browserFallback();
+
+    await expect(recordBehavioralVoiceEvent(storage, event)).resolves.toEqual({ ok: true });
+    await expect(recordBehavioralVoiceEvent(storage, event)).resolves.toEqual({ ok: true });
+
+    await expect(storage.listVoiceUsageEvents(8)).resolves.toHaveLength(1);
+    expect(voiceCounters.recordVoiceTtsFallback).toHaveBeenCalledTimes(1);
+    expect(voiceCounters.recordVoiceTtsFallback).toHaveBeenCalledWith("browser");
+  });
+
+  it("counts a re-sent tts_failed once", async () => {
+    const storage = new MemoryStorage();
+    const event: BehavioralEvent = { ...browserFallback(), eventType: "tts_failed", failureCode: "browser_tts_failed" };
+
+    await recordBehavioralVoiceEvent(storage, event);
+    await recordBehavioralVoiceEvent(storage, event);
+
+    expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledTimes(1);
+    expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledWith("browser_tts_failed");
+  });
+
+  it("treats the same clientEventId for two children as two events", async () => {
+    const storage = new MemoryStorage();
+    const event = browserFallback();
+
+    await recordBehavioralVoiceEvent(storage, event);
+    await recordBehavioralVoiceEvent(storage, { ...event, childId: 9 });
+
+    expect(voiceCounters.recordVoiceTtsFallback).toHaveBeenCalledTimes(2);
+  });
+
+  it("still stores and counts every event sent without a clientEventId", async () => {
+    const storage = new MemoryStorage();
+    const event: BehavioralEvent = { ...browserFallback(), clientEventId: undefined };
+
+    await recordBehavioralVoiceEvent(storage, event);
+    await recordBehavioralVoiceEvent(storage, event);
+
+    await expect(storage.listVoiceUsageEvents(8)).resolves.toHaveLength(2);
+    expect(voiceCounters.recordVoiceTtsFallback).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps the device time in occurredAt apart from the receive time in createdAt", async () => {
+    const storage = new MemoryStorage();
+    const event = browserFallback();
+
+    await recordBehavioralVoiceEvent(storage, event);
+
+    const [row] = await storage.listVoiceUsageEvents(8);
+    expect(row.clientEventId).toBe(event.clientEventId);
+    expect(row.occurredAt?.toISOString()).toBe(event.occurredAt);
+    expect(row.createdAt.getTime()).toBeGreaterThan(row.occurredAt!.getTime());
+  });
+
+  it("applies the ingest latency rules to server-side producers too", async () => {
+    const storage = new MemoryStorage();
+
+    await expect(
+      recordBehavioralVoiceEvent(storage, {
+        childId: 8,
+        board: consentedBoard,
+        eventType: "voice_sample_enrolled",
+        provider: "server",
+        latencyMs: 40,
+      }),
+    ).rejects.toThrow(/latencyMs is not measured/);
+    await expect(storage.listVoiceUsageEvents(8)).resolves.toEqual([]);
   });
 });
