@@ -26,7 +26,7 @@ import {
   DEFAULT_ENABLED_BOARD_IDS,
   type AacHotspot,
 } from "@shared/communicationBoards";
-import { speakCommunicationPhrase, speakBrowserText, warmVoiceService } from "@/lib/voiceTts";
+import { fallbackToBrowserSpeech, speakCommunicationPhrase, warmVoiceService } from "@/lib/voiceTts";
 import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
@@ -400,7 +400,7 @@ export default function ChildTablet() {
             });
           }
         },
-        onServerUnavailable: () => {
+        onServerUnavailable: (failure) => {
           if (configuredTtsMode === "server" && !serverFallbackNotified.current) {
             serverFallbackNotified.current = true;
             toast({
@@ -409,9 +409,8 @@ export default function ChildTablet() {
               duration: 3500,
             });
           }
-          void speakBrowserText(text, { childId: childId ?? undefined }).catch(() => {
-            /* browser speech unsupported */
-          });
+          // Speaks and records fallback_used / tts_failed together (AUX-60); never rejects.
+          void fallbackToBrowserSpeech(text, failure, { childId: childId ?? undefined, uiActionId });
         },
       });
     } catch {
