@@ -106,10 +106,22 @@ import {
 import type { IStorage } from "../types";
 import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
 // Domain: voice (DatabaseStorage)
-export async function createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+/**
+ * Returns null only when a row with the same (child_id, client_event_id) already exists: the
+ * conflict target is exactly the partial unique index from migration 072, so any other conflict
+ * still raises. Rows without a clientEventId never conflict and are always inserted.
+ */
+export async function createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent | null> {
   const database = requireDatabase();
-  const [row] = await database.insert(voiceUsageEvents).values(event).returning();
-  return row;
+  const [row] = await database
+    .insert(voiceUsageEvents)
+    .values(event)
+    .onConflictDoNothing({
+      target: [voiceUsageEvents.childId, voiceUsageEvents.clientEventId],
+      where: sql`${voiceUsageEvents.clientEventId} IS NOT NULL`,
+    })
+    .returning();
+  return row ?? null;
 }
 
 export async function listVoiceUsageEvents(
