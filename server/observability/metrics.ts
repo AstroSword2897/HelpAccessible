@@ -29,6 +29,9 @@ let crisisEvaluations: Counter | null = null;
 let crisisFired: Counter | null = null;
 let crisisSuppressed: Counter | null = null;
 let crisisOutcomes: Counter | null = null;
+let crisisEvaluationDuration: Histogram | null = null;
+let crisisAlertDelivery: Counter | null = null;
+let crisisAlertDeliveryLatency: Histogram | null = null;
 let adaptiveSnapshotConflicts: Counter | null = null;
 let adaptiveEventInserts: Counter | null = null;
 let adaptiveSnapshotWrites: Counter | null = null;
@@ -134,6 +137,17 @@ function ensureInstruments(): void {
   });
   crisisOutcomes = m.createCounter("crisis.outcomes", {
     description: "Crisis trigger outcomes labeled by trigger_type and outcome",
+  });
+  crisisEvaluationDuration = m.createHistogram("crisis.evaluation.duration_ms", {
+    description: "Crisis trigger evaluation duration, labeled by outcome (fired | none | error)",
+    unit: "ms",
+  });
+  crisisAlertDelivery = m.createCounter("crisis.alert.delivery", {
+    description: "Crisis alert delivery attempts, labeled by channel and outcome (delivered | failed | failed_permanent)",
+  });
+  crisisAlertDeliveryLatency = m.createHistogram("crisis.alert.delivery_latency_ms", {
+    description: "Time from a crisis firing to its alert being delivered, labeled by channel and attempt",
+    unit: "ms",
   });
   adaptiveSnapshotConflicts = m.createCounter("adaptive.snapshot_conflict_count", {
     description: "Adaptive state transition unique/conflict failures",
@@ -362,6 +376,37 @@ export function recordCrisisEvaluation(result: {
 export function recordCrisisOutcome(triggerType: string, outcome: "fired" | "suppressed" | "none"): void {
   ensureInstruments();
   crisisOutcomes!.add(1, { trigger_type: triggerType, outcome });
+}
+
+export type CrisisEvaluationOutcome = "fired" | "none" | "error";
+
+/** One crisis evaluation's wall time. No child id: labels are bounded to the outcome. */
+export function recordCrisisEvaluationDuration(durationMs: number, outcome: CrisisEvaluationOutcome): void {
+  ensureInstruments();
+  crisisEvaluationDuration!.record(Math.max(0, durationMs), { outcome });
+}
+
+export type CrisisAlertDeliveryOutcome = "delivered" | "failed" | "failed_permanent";
+
+/**
+ * One crisis alert delivery attempt. `latencyMs` (crisis fired → delivered) is recorded only for a
+ * delivered alert. `attempt` is bounded by the retry count, so it is a safe label; no recipient or
+ * child id is ever a label.
+ */
+export function recordCrisisAlertDelivery(args: {
+  channel: "email";
+  outcome: CrisisAlertDeliveryOutcome;
+  attempt: number;
+  latencyMs?: number;
+}): void {
+  ensureInstruments();
+  crisisAlertDelivery!.add(1, { channel: args.channel, outcome: args.outcome });
+  if (args.outcome === "delivered" && args.latencyMs !== undefined) {
+    crisisAlertDeliveryLatency!.record(Math.max(0, args.latencyMs), {
+      channel: args.channel,
+      attempt: String(args.attempt),
+    });
+  }
 }
 
 export function recordAdaptiveSnapshotConflict(): void {
