@@ -173,11 +173,17 @@ export function evaluate(
     });
   }
 
-  // The allowlist bypass is for the deterministic safety rules only; an ML candidate reusing one
-  // of those actionIds goes through the halt flags, pilot opt-in and registry like any other.
-  const allowlisted = candidate.source !== "ml" && isSafetyCriticalActionId(candidate.actionId);
+  // Two different questions, kept apart on purpose:
+  // - safetyCriticalAction: does this candidate propose a safety-critical action? The
+  //   safety-critical halt stops every such candidate, whatever its source.
+  // - allowlisted: may it take the allowlist shortcut (approval even while the registry row is
+  //   draft, exemption from the pilot halt)? Only the deterministic safety rules may; an ML
+  //   candidate reusing one of those actionIds goes through the pilot halt, pilot opt-in and
+  //   registry like any other.
+  const safetyCriticalAction = isSafetyCriticalActionId(candidate.actionId);
+  const allowlisted = candidate.source !== "ml" && safetyCriticalAction;
 
-  if (ctx.flags.safetyCriticalHalt && allowlisted) {
+  if (ctx.flags.safetyCriticalHalt && safetyCriticalAction) {
     return decide(candidate, {
       eligible: false,
       requiresHumanReview: true,
