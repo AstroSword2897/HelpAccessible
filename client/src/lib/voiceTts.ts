@@ -143,14 +143,22 @@ export async function speakBrowserText(
     u.rate = speakable.length > 48 ? 0.84 : 0.9;
     u.pitch = 1;
     let started = false;
+    let failed = false;
+    // onStart fires at most once, never after an error, and always before a successful end.
     const markStart = () => {
-      if (started) return;
+      if (started || failed) return;
       started = true;
       opts?.onStart?.();
     };
     u.onstart = () => markStart();
-    u.onend = () => resolve();
-    u.onerror = () => reject(new Error("Browser speech failed"));
+    u.onend = () => {
+      markStart();
+      resolve();
+    };
+    u.onerror = () => {
+      failed = true;
+      reject(new Error("Browser speech failed"));
+    };
     window.speechSynthesis.speak(u);
     // Some engines skip onstart for very short phrases.
     window.setTimeout(markStart, 80);
