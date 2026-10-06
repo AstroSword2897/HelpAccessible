@@ -5,10 +5,11 @@
  *
  * Latency telemetry is time-to-first-audio (TTFA), not full utterance duration.
  */
-import { api } from "@shared/routes";
+import { api, VOICE_TELEMETRY_MAX_LATENCY_MS } from "@shared/routes";
 import type { VoiceCloneTtsMode } from "@shared/schema";
 import type { VoiceAnalyticsEventInput, VoiceSpeakInput } from "@shared/routes";
 import { prepareSpeakableText } from "@/lib/prepareSpeakableText";
+import { getVoiceTelemetryQueue } from "@/lib/voiceTelemetryQueue";
 
 const VOICE_UI_ACTION_ID = "aacSpeakButton";
 
@@ -34,10 +35,13 @@ export function humanizeVoiceUiAction(uiActionId: string | null | undefined): st
   );
 }
 
-type VoiceTelemetryContext = {
+export type VoiceTelemetryContext = {
   childId?: number;
   uiActionId?: string;
 };
+
+/** Passed to onServerUnavailable. requestedAt is Date.now() when the phrase was requested. */
+export type ServerSpeechFailure = { cause: unknown; requestedAt: number };
 
 function buildVoiceEvent(
   event: Omit<VoiceAnalyticsEventInput, "childId" | "uiActionId">,
@@ -50,14 +54,17 @@ function buildVoiceEvent(
   };
 }
 
-/** Never block speech on telemetry. */
+/** Never block speech on telemetry. The queue stores the event and re-sends it until the server answers (AUX-60). */
 function trackVoiceEvent(event: VoiceAnalyticsEventInput): void {
-  void fetch(api.voiceAnalytics.event.path, {
-    method: api.voiceAnalytics.event.method,
-    credentials: "include",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(event),
-  }).catch(() => {});
+  void getVoiceTelemetryQueue().enqueue(event);
+}
+
+/**
+ * ms since startedAt, capped at VOICE_TELEMETRY_MAX_LATENCY_MS: the server refuses larger values,
+ * so a slower attempt is recorded as the cap (meaning "at least this long") instead of being lost.
+ */
+function elapsedMs(startedAt: number): number {
+  return Math.min(VOICE_TELEMETRY_MAX_LATENCY_MS, Math.max(0, Date.now() - startedAt));
 }
 
 function errorToFailureCode(err: unknown, fallback = "unknown_error"): string {
@@ -309,7 +316,7 @@ export async function speakServerTts(
         {
           eventType: "tts_succeeded",
           provider: "server",
-          latencyMs: Date.now() - startedAt,
+          latencyMs: elapsedMs(startedAt),
         },
         telemetry,
       ),
@@ -378,7 +385,7 @@ export async function speakServerTts(
         {
           eventType: "tts_failed",
           provider: "server",
-          latencyMs: Date.now() - startedAt,
+          latencyMs: elapsedMs(startedAt),
           failureCode: errorToFailureCode(err, "server_tts_failed"),
         },
         telemetry,
@@ -395,7 +402,8 @@ export async function speakCommunicationPhrase(
     childId?: number;
     uiActionId?: string;
     emotion?: string;
-    onServerUnavailable?: () => void;
+    /** Server voice failed; pass to fallbackToBrowserSpeech so the fallback is spoken and recorded together. */
+    onServerUnavailable?: (failure: ServerSpeechFailure) => void;
     /** Called after speech with tokens that used G2P (for caregiver Fix UI). */
     onPrepared?: (info: { displayText: string; speakable: string; g2pTokens: string[] }) => void;
   },
@@ -437,7 +445,7 @@ export async function speakCommunicationPhrase(
               {
                 eventType: "tts_succeeded",
                 provider: "browser",
-                latencyMs: Date.now() - startedAt,
+                latencyMs: elapsedMs(startedAt),
               },
               telemetry,
             ),
@@ -450,7 +458,7 @@ export async function speakCommunicationPhrase(
             {
               eventType: "tts_succeeded",
               provider: "browser",
-              latencyMs: Date.now() - startedAt,
+              latencyMs: elapsedMs(startedAt),
             },
             telemetry,
           ),
@@ -462,7 +470,7 @@ export async function speakCommunicationPhrase(
           {
             eventType: "tts_failed",
             provider: "browser",
-            latencyMs: Date.now() - startedAt,
+            latencyMs: elapsedMs(startedAt),
             failureCode: errorToFailureCode(err, "browser_tts_failed"),
           },
           telemetry,
@@ -481,13 +489,56 @@ export async function speakCommunicationPhrase(
     });
   });
 
+  const requestedAt = Date.now();
   try {
     await speakServerTts(
       text,
       options?.emotion ? { emotion: options.emotion as VoiceSpeakInput["emotion"] } : undefined,
       telemetry,
     );
-  } catch {
-    options?.onServerUnavailable?.();
+  } catch (cause) {
+    options?.onServerUnavailable?.({ cause, requestedAt });
+  }
+}
+
+/**
+ * Speaks with the browser after the server voice failed, and records what happened (AUX-60):
+ *   fallback_used (provider "browser") when browser speech starts; failureCode is the server failure's code
+ *   tts_failed (provider "browser") when browser speech errors or is unsupported
+ * latencyMs runs from failure.requestedAt, so it is how long the child waited. Never rejects.
+ */
+export async function fallbackToBrowserSpeech(
+  text: string,
+  failure: ServerSpeechFailure,
+  telemetry: VoiceTelemetryContext,
+): Promise<void> {
+  try {
+    await speakBrowserText(text, {
+      childId: telemetry.childId,
+      onStart: () =>
+        trackVoiceEvent(
+          buildVoiceEvent(
+            {
+              eventType: "fallback_used",
+              provider: "browser",
+              latencyMs: elapsedMs(failure.requestedAt),
+              failureCode: errorToFailureCode(failure.cause, "server_tts_failed"),
+            },
+            telemetry,
+          ),
+        ),
+    });
+  } catch (err) {
+    trackVoiceEvent(
+      buildVoiceEvent(
+        {
+          eventType: "tts_failed",
+          provider: "browser",
+          latencyMs: elapsedMs(failure.requestedAt),
+          failureCode: errorToFailureCode(err, "browser_tts_failed"),
+        },
+        telemetry,
+      ),
+    );
   }
 }
