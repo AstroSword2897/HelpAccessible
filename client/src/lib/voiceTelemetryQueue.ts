@@ -1,0 +1,296 @@
+import { api, VOICE_TELEMETRY_MAX_DELAY_MS, type VoiceAnalyticsEventInput } from "@shared/routes";
+
+/**
+ * Durable delivery for voice telemetry (AUX-60). Each event is stamped with a clientEventId and
+ * occurredAt, stored, and sent until the server accepts or refuses it. The server records a
+ * (childId, clientEventId) once (migration 072), so re-sending after an unknown outcome is safe.
+ * The sender and the store are injectable, so delivery can be pointed at another endpoint later.
+ */
+
+const DB_NAME = "voice_telemetry_outbox";
+const STORE = "events";
+/** Stored with every envelope; an envelope with another version is dropped on read. */
+export const VOICE_TELEMETRY_ENVELOPE_VERSION = 1;
+/** Beyond this many queued envelopes the oldest are dropped, so an outage can't grow storage without bound. */
+export const VOICE_TELEMETRY_MAX_QUEUED = 500;
+const RETRY_BASE_MS = 2_000;
+const RETRY_MAX_MS = 5 * 60 * 1000;
+
+export type QueuedVoiceEvent = VoiceAnalyticsEventInput & { clientEventId: string; occurredAt: string };
+
+export interface VoiceTelemetryEnvelope {
+  version: typeof VOICE_TELEMETRY_ENVELOPE_VERSION;
+  clientEventId: string;
+  /** Failed send attempts; envelopes that failed more often are sent after fresh ones. */
+  attempts: number;
+  event: QueuedVoiceEvent;
+}
+
+/** delivered: stored (or already stored) by the server. rejected: refused for good. retry: try later. */
+export type VoiceTelemetrySendOutcome = "delivered" | "rejected" | "retry";
+export type VoiceTelemetrySender = (event: QueuedVoiceEvent) => Promise<VoiceTelemetrySendOutcome>;
+
+export interface VoiceTelemetryStore {
+  all(): Promise<VoiceTelemetryEnvelope[]>;
+  put(envelope: VoiceTelemetryEnvelope): Promise<void>;
+  remove(clientEventIds: string[]): Promise<void>;
+}
+
+export interface VoiceTelemetryQueue {
+  /** Stamps, stores and starts sending the event. Never rejects: telemetry must not block speech. */
+  enqueue(event: VoiceAnalyticsEventInput): Promise<QueuedVoiceEvent>;
+  flush(): Promise<void>;
+  /** Flushes now, when the device comes online and when the page becomes visible. Returns a detach. */
+  start(): () => void;
+}
+
+export interface VoiceTelemetryQueueOptions {
+  send?: VoiceTelemetrySender;
+  store?: VoiceTelemetryStore;
+  now?: () => number;
+  /** Runs `run` after `delayMs`; returns a cancel. */
+  setTimer?: (run: () => void, delayMs: number) => () => void;
+}
+
+/**
+ * 401 may clear after sign-in, 408 and 429 are transient. Any other 4xx won't succeed on retry:
+ * 400 invalid event, 403 no caregiver consent or not the owner, 404 no profile.
+ */
+export function classifyVoiceTelemetryStatus(status: number): VoiceTelemetrySendOutcome {
+  if (status >= 200 && status < 300) return "delivered";
+  if (status === 401 || status === 408 || status === 429) return "retry";
+  if (status >= 400 && status < 500) return "rejected";
+  return "retry";
+}
+
+export const postVoiceTelemetryEvent: VoiceTelemetrySender = async (event) => {
+  try {
+    const res = await fetch(api.voiceAnalytics.event.path, {
+      method: api.voiceAnalytics.event.method,
+      credentials: "include",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(event),
+    });
+    return classifyVoiceTelemetryStatus(res.status);
+  } catch {
+    return "retry";
+  }
+};
+
+/** RFC 4122 v4. crypto.randomUUID is missing outside secure contexts (plain-http LAN tablets). */
+export function newClientEventId(): string {
+  if (typeof globalThis.crypto?.randomUUID === "function") return globalThis.crypto.randomUUID();
+  const bytes = globalThis.crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function requestResult<T>(req: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function transactionDone(tx: IDBTransaction): Promise<void> {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error);
+  });
+}
+
+export function createIndexedDbVoiceTelemetryStore(factory: IDBFactory): VoiceTelemetryStore {
+  const open = (): Promise<IDBDatabase> => {
+    const req = factory.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      if (!req.result.objectStoreNames.contains(STORE)) {
+        req.result.createObjectStore(STORE, { keyPath: "clientEventId" });
+      }
+    };
+    return requestResult(req);
+  };
+  const write = async (apply: (store: IDBObjectStore) => void): Promise<void> => {
+    const db = await open();
+    try {
+      const tx = db.transaction(STORE, "readwrite");
+      apply(tx.objectStore(STORE));
+      await transactionDone(tx);
+    } finally {
+      db.close();
+    }
+  };
+  return {
+    async all() {
+      const db = await open();
+      try {
+        return (await requestResult(db.transaction(STORE, "readonly").objectStore(STORE).getAll())) as VoiceTelemetryEnvelope[];
+      } finally {
+        db.close();
+      }
+    },
+    put: (envelope) => write((store) => store.put(envelope)),
+    remove: async (ids) => {
+      if (ids.length === 0) return;
+      await write((store) => ids.forEach((id) => store.delete(id)));
+    },
+  };
+}
+
+/** Lasts for the page only; used where IndexedDB is unavailable (some private-browsing modes). */
+export function createMemoryVoiceTelemetryStore(): VoiceTelemetryStore {
+  let rows = new Map<string, VoiceTelemetryEnvelope>();
+  return {
+    all: async () => [...rows.values()],
+    put: async (envelope) => {
+      rows = new Map(rows).set(envelope.clientEventId, envelope);
+    },
+    remove: async (ids) => {
+      rows = new Map([...rows].filter(([id]) => !ids.includes(id)));
+    },
+  };
+}
+
+const occurredMs = (envelope: VoiceTelemetryEnvelope): number => Date.parse(envelope.event.occurredAt);
+
+function isLive(envelope: VoiceTelemetryEnvelope, nowMs: number): boolean {
+  return envelope.version === VOICE_TELEMETRY_ENVELOPE_VERSION && nowMs - occurredMs(envelope) <= VOICE_TELEMETRY_MAX_DELAY_MS;
+}
+
+/** Fewest failed attempts first, then oldest, so one failing event can't block the rest. */
+function deliveryOrder(a: VoiceTelemetryEnvelope, b: VoiceTelemetryEnvelope): number {
+  return a.attempts - b.attempts || occurredMs(a) - occurredMs(b);
+}
+
+const retryDelayMs = (consecutiveFailures: number): number =>
+  Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** (consecutiveFailures - 1));
+
+const defaultSetTimer = (run: () => void, delayMs: number): (() => void) => {
+  const handle = setTimeout(run, delayMs);
+  return () => clearTimeout(handle);
+};
+
+function defaultStore(): VoiceTelemetryStore {
+  return typeof indexedDB === "undefined"
+    ? createMemoryVoiceTelemetryStore()
+    : createIndexedDbVoiceTelemetryStore(indexedDB);
+}
+
+export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = {}): VoiceTelemetryQueue {
+  const send = options.send ?? postVoiceTelemetryEvent;
+  const store = options.store ?? defaultStore();
+  const now = options.now ?? Date.now;
+  const setTimer = options.setTimer ?? defaultSetTimer;
+  let consecutiveFailures = 0;
+  let blockedUntil = 0;
+  let cancelTimer: (() => void) | null = null;
+  let running: Promise<void> | null = null;
+  let rerun = false;
+
+  const scheduleRetry = (): void => {
+    cancelTimer?.();
+    cancelTimer = setTimer(() => {
+      cancelTimer = null;
+      void flush();
+    }, Math.max(0, blockedUntil - now()));
+  };
+
+  async function drain(): Promise<void> {
+    if (now() < blockedUntil) return;
+    const envelopes = await store.all();
+    const nowMs = now();
+    await store.remove(envelopes.filter((e) => !isLive(e, nowMs)).map((e) => e.clientEventId));
+    for (const envelope of envelopes.filter((e) => isLive(e, nowMs)).sort(deliveryOrder)) {
+      if ((await send(envelope.event)) === "retry") {
+        await store.put({ ...envelope, attempts: envelope.attempts + 1 });
+        consecutiveFailures += 1;
+        blockedUntil = now() + retryDelayMs(consecutiveFailures);
+        scheduleRetry();
+        return;
+      }
+      await store.remove([envelope.clientEventId]);
+      consecutiveFailures = 0;
+    }
+  }
+
+  function flush(): Promise<void> {
+    if (running) {
+      rerun = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          rerun = false;
+          await drain();
+        } while (rerun);
+      } catch {
+        // Storage unavailable; the next enqueue, online or visibility event tries again.
+      } finally {
+        running = null;
+      }
+    })();
+    return running;
+  }
+
+  async function persist(envelope: VoiceTelemetryEnvelope): Promise<void> {
+    const existing = await store.all();
+    const overflow = existing.length - (VOICE_TELEMETRY_MAX_QUEUED - 1);
+    if (overflow > 0) {
+      const oldest = [...existing].sort((a, b) => occurredMs(a) - occurredMs(b)).slice(0, overflow);
+      await store.remove(oldest.map((e) => e.clientEventId));
+    }
+    await store.put(envelope);
+  }
+
+  async function enqueue(event: VoiceAnalyticsEventInput): Promise<QueuedVoiceEvent> {
+    const stamped: QueuedVoiceEvent = {
+      ...event,
+      clientEventId: event.clientEventId ?? newClientEventId(),
+      occurredAt: event.occurredAt ?? new Date(now()).toISOString(),
+    };
+    try {
+      await persist({ version: VOICE_TELEMETRY_ENVELOPE_VERSION, clientEventId: stamped.clientEventId, attempts: 0, event: stamped });
+    } catch {
+      // Storage failed: one direct attempt, so the event isn't silently lost.
+      await send(stamped).catch(() => "retry" as const);
+      return stamped;
+    }
+    await flush();
+    return stamped;
+  }
+
+  function start(): () => void {
+    if (typeof window === "undefined") return () => {};
+    const onOnline = () => {
+      blockedUntil = 0;
+      void flush();
+    };
+    const onVisible = () => {
+      if (document.visibilityState === "visible") void flush();
+    };
+    window.addEventListener("online", onOnline);
+    document.addEventListener("visibilitychange", onVisible);
+    void flush();
+    return () => {
+      window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
+      cancelTimer?.();
+    };
+  }
+
+  return { enqueue, flush, start };
+}
+
+let appQueue: VoiceTelemetryQueue | null = null;
+
+/** The app-wide queue, created and started on first use; events left from an earlier visit are sent then. */
+export function getVoiceTelemetryQueue(): VoiceTelemetryQueue {
+  if (!appQueue) {
+    appQueue = createVoiceTelemetryQueue();
+    appQueue.start();
+  }
+  return appQueue;
+}
