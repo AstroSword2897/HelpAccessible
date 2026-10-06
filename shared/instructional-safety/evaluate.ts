@@ -111,10 +111,23 @@ function wouldViolateChoiceFloor(candidate: InstructionalCandidate, cap: number)
 }
 
 function isLearnerSupportCandidate(candidate: InstructionalCandidate): boolean {
-  // A model is never the learner: an ML candidate reusing a break/stop actionId gets no shortcut.
-  if (candidate.source === "ml") return false;
   if (candidate.source === "learner_support") return true;
   return learnerSupportActionSchema.safeParse(candidate.actionId).success;
+}
+
+/**
+ * The ML policy (AUX-90, ADR-004), decided in one place:
+ * 1. An ML candidate needs a permitted observable target. Checked first in `evaluate`, so no
+ *    branch can approve it before its label is checked.
+ * 2. It never takes a shortcut. The learner-request, safety-critical allowlist, choice-floor
+ *    and display-only branches approve without the registry, so they are for deterministic
+ *    sources only; a model is never the learner and never a safety rule. An ML candidate goes
+ *    through the halts, pilot opt-in and the registry like anything else.
+ * 3. It is advisory-only: `canAutoApply` (commit.ts) applies it only after reviewer approval.
+ * The safety-critical halt is not a shortcut: it stops every source, ML included.
+ */
+function mayTakeShortcuts(candidate: InstructionalCandidate): boolean {
+  return candidate.source !== "ml";
 }
 
 function isDisplayOnlySource(candidate: InstructionalCandidate): boolean {
@@ -142,7 +155,9 @@ export function evaluate(
     });
   }
 
-  if (isLearnerSupportCandidate(candidate)) {
+  const shortcuts = mayTakeShortcuts(candidate);
+
+  if (shortcuts && isLearnerSupportCandidate(candidate)) {
     return decide(candidate, {
       eligible: true,
       requiresHumanReview: false,
@@ -177,11 +192,10 @@ export function evaluate(
   // - safetyCriticalAction: does this candidate propose a safety-critical action? The
   //   safety-critical halt stops every such candidate, whatever its source.
   // - allowlisted: may it take the allowlist shortcut (approval even while the registry row is
-  //   draft, exemption from the pilot halt)? Only the deterministic safety rules may; an ML
-  //   candidate reusing one of those actionIds goes through the pilot halt, pilot opt-in and
-  //   registry like any other.
+  //   draft, exemption from the pilot halt)? Only sources that may take shortcuts
+  //   (mayTakeShortcuts), so never ML.
   const safetyCriticalAction = isSafetyCriticalActionId(candidate.actionId);
-  const allowlisted = candidate.source !== "ml" && safetyCriticalAction;
+  const allowlisted = shortcuts && safetyCriticalAction;
 
   if (ctx.flags.safetyCriticalHalt && safetyCriticalAction) {
     return decide(candidate, {
@@ -251,7 +265,7 @@ export function evaluate(
     });
   }
 
-  if (candidate.source !== "ml" && CHOICE_FLOOR_ACTION_IDS.has(candidate.actionId)) {
+  if (shortcuts && CHOICE_FLOOR_ACTION_IDS.has(candidate.actionId)) {
     return decide(candidate, {
       eligible: true,
       requiresHumanReview: false,
@@ -263,7 +277,7 @@ export function evaluate(
     });
   }
 
-  if (candidate.source !== "ml" && NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS.has(candidate.actionId)) {
+  if (shortcuts && NON_INSTRUCTIONAL_DISPLAY_ACTION_IDS.has(candidate.actionId)) {
     return decide(candidate, {
       eligible: true,
       requiresHumanReview: true,
