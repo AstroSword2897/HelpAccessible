@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   VOICE_TELEMETRY_MAX_DELAY_MS,
@@ -113,7 +114,7 @@ describe("voice analytics delivery window (AUX-60)", () => {
   const at = (offsetMs: number) => ({
     eventType: "tts_requested",
     provider: "browser",
-    clientEventId: "5a0c1d9e-1b7a-4c51-9a53-0f4f6e2f1c11",
+    clientEventId: randomUUID(),
     occurredAt: new Date(NOW + offsetMs).toISOString(),
   });
 
@@ -143,8 +144,10 @@ describe("voice analytics delivery window (AUX-60)", () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(NOW);
 
-    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "a".repeat(64) }).success).toBe(true);
-    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "a".repeat(65) }).success).toBe(false);
-    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: "child 4 water" }).success).toBe(false);
+    const generated = `${randomUUID()}${randomUUID()}`;
+
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: generated.slice(0, 64) }).success).toBe(true);
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: generated.slice(0, 65) }).success).toBe(false);
+    expect(voiceAnalyticsEventIngestSchema.safeParse({ ...at(0), clientEventId: `${randomUUID()} ${randomUUID()}` }).success).toBe(false);
   });
 });
