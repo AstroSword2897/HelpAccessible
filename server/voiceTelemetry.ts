@@ -7,7 +7,13 @@ import type {
   VoiceSystemSummary,
   VoiceUsageSummary,
 } from "@shared/schema";
-import { voiceAnalyticsEventIngestSchema, voiceTelemetryProviderSchema, voiceUsageEventTypeSchema } from "@shared/routes";
+import {
+  checkVoiceAnalyticsEvent,
+  VOICE_TELEMETRY_MAX_LATENCY_MS,
+  voiceAnalyticsEventFieldsSchema,
+  voiceTelemetryProviderSchema,
+  voiceUsageEventTypeSchema,
+} from "@shared/routes";
 import type { IStorage } from "./storage";
 import { recordVoiceTtsFailure, recordVoiceTtsFallback } from "./observability/metrics";
 
@@ -23,15 +29,16 @@ const systemEventTypeSchema = z.enum([
   "stream_failed",
 ]);
 
-const behavioralEventSchema = voiceAnalyticsEventIngestSchema.extend({
-  childId: z.number().int().positive(),
-});
+/** Same cross-field rules as the ingest route, so server-side producers can't bypass them. */
+const behavioralEventSchema = voiceAnalyticsEventFieldsSchema
+  .extend({ childId: z.number().int().positive() })
+  .superRefine(checkVoiceAnalyticsEvent);
 
 const systemEventSchema = z.object({
   component: systemComponentSchema,
   eventType: systemEventTypeSchema,
   provider: voiceTelemetryProviderSchema.default("unknown"),
-  latencyMs: z.number().int().min(0).max(120_000).optional(),
+  latencyMs: z.number().int().min(0).max(VOICE_TELEMETRY_MAX_LATENCY_MS).optional(),
   statusCode: z.number().int().min(100).max(599).optional(),
   failureCode: failureCodeSchema.optional(),
 });
@@ -46,6 +53,8 @@ function sanitizeBehavioralInsert(input: z.input<typeof behavioralEventSchema>):
     uiActionId: parsed.uiActionId,
     latencyMs: parsed.latencyMs,
     failureCode: parsed.failureCode,
+    clientEventId: parsed.clientEventId,
+    occurredAt: parsed.occurredAt === undefined ? undefined : new Date(parsed.occurredAt),
   };
 }
 
@@ -75,12 +84,14 @@ export async function recordBehavioralVoiceEvent(
     return { ok: false, reason: "consent_required" };
   }
   const payload = sanitizeBehavioralInsert(args);
-  await storage.createVoiceUsageEvent(payload);
+  const row = await storage.createVoiceUsageEvent(payload);
+  // Null means this (childId, clientEventId) was already recorded: a re-send counts once.
+  if (!row) return { ok: true };
   if (payload.eventType === "tts_failed" && payload.failureCode) {
     recordVoiceTtsFailure(payload.failureCode);
   }
   if (payload.eventType === "fallback_used") {
-    recordVoiceTtsFallback();
+    recordVoiceTtsFallback(payload.provider ?? "unknown");
   }
   return { ok: true };
 }
