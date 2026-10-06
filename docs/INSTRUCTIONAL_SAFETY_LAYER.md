@@ -326,7 +326,7 @@ Render on [`Overview.tsx`](client/src/pages/dashboard/Overview.tsx) (replace “
 |--------|---------|
 | [`scripts/ci-instructional-decision-boundary.sh`](scripts/ci-instructional-decision-boundary.sh) | Production files other than `commit.ts` import `insertInstructionalDecision` **or** call `mapStateToLandscape` / `deriveUiContract` with unfiltered policy actions (allowlist: commit, evaluate tests, adaptiveEngine after commit) |
 | [`scripts/ci-no-cognitive-construct-names.sh`](scripts/ci-no-cognitive-construct-names.sh) | `cognitiveProcessingSpeed` / `cognitiveLoadScore` outside compat + allowlist |
-| [`scripts/ci-ml-target-labels.sh`](scripts/ci-ml-target-labels.sh) | production `commit` of `source: "ml"` |
+| [`scripts/ci-ml-target-labels.sh`](scripts/ci-ml-target-labels.sh) | Production code producing ML candidates: any `source: "ml"` construction (any quoting or spacing), and any `"ml"` string literal outside the gate files (`candidate.ts`, `evaluate.ts`, `gate.ts`, `commit.ts`, `registerInstructionalSafetyRoutes.ts`), which catches indirection through a variable. Self-tested by [`ci-ml-target-labels.test.sh`](scripts/ci-ml-target-labels.test.sh) |
 | [`scripts/ci-no-adaptation-events-name.sh`](scripts/ci-no-adaptation-events-name.sh) | any new identifier `adaptation_events` (the confusing name is banned) |
 | [`scripts/ci-instructional-all.sh`](scripts/ci-instructional-all.sh) | any of the above, plus strategies, interaction-tolerance policies, and engine inventory drift |
 
