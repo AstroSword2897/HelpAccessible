@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { IDBFactory } from "fake-indexeddb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { VOICE_TELEMETRY_MAX_DELAY_MS, type VoiceAnalyticsEventInput } from "@shared/routes";
@@ -77,13 +78,17 @@ describe("voice telemetry queue", () => {
   it("stamps a v4 clientEventId and the device time, keeping ids the caller already set", async () => {
     const h = harness();
 
+    const callerId = randomUUID();
+    const callerTime = new Date(T0 - 60_000).toISOString();
+
     const stamped = await h.queue.enqueue(fallbackEvent);
-    const kept = await h.queue.enqueue({ ...fallbackEvent, clientEventId: "caller-id", occurredAt: "2026-10-06T11:59:00.000Z" });
+    const kept = await h.queue.enqueue({ ...fallbackEvent, clientEventId: callerId, occurredAt: callerTime });
 
     expect(stamped.clientEventId).toMatch(UUID_V4);
+    expect(stamped.clientEventId).not.toBe(callerId);
     expect(stamped.occurredAt).toBe(new Date(T0).toISOString());
-    expect(kept.clientEventId).toBe("caller-id");
-    expect(kept.occurredAt).toBe("2026-10-06T11:59:00.000Z");
+    expect(kept.clientEventId).toBe(callerId);
+    expect(kept.occurredAt).toBe(callerTime);
   });
 
   it("sends a delivered event once and removes it", async () => {
@@ -135,21 +140,23 @@ describe("voice telemetry queue", () => {
 
   it("drops envelopes past the delivery window or from another envelope version without sending them", async () => {
     const store = createMemoryVoiceTelemetryStore();
-    await store.put(envelope("too-old", new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS - 1).toISOString()));
-    await store.put(envelope("other-version", new Date(T0).toISOString(), { version: 2 as typeof VOICE_TELEMETRY_ENVELOPE_VERSION }));
-    await store.put(envelope("at-limit", new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS).toISOString()));
+    const [tooOld, otherVersion, atLimit] = [randomUUID(), randomUUID(), randomUUID()];
+    await store.put(envelope(tooOld, new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS - 1).toISOString()));
+    await store.put(envelope(otherVersion, new Date(T0).toISOString(), { version: 2 as typeof VOICE_TELEMETRY_ENVELOPE_VERSION }));
+    await store.put(envelope(atLimit, new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS).toISOString()));
     const h = harness([], store);
 
     await h.queue.flush();
 
-    expect(h.sent.map((e) => e.clientEventId)).toEqual(["at-limit"]);
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([atLimit]);
     await expect(store.all()).resolves.toEqual([]);
   });
 
   it("drops the oldest envelope when the queue is full", async () => {
     const store = createMemoryVoiceTelemetryStore();
-    for (let i = 0; i < VOICE_TELEMETRY_MAX_QUEUED; i += 1) {
-      await store.put(envelope(`old-${i}`, new Date(T0 - (VOICE_TELEMETRY_MAX_QUEUED - i) * 1000).toISOString()));
+    const queuedIds = Array.from({ length: VOICE_TELEMETRY_MAX_QUEUED }, () => randomUUID());
+    for (const [i, id] of queuedIds.entries()) {
+      await store.put(envelope(id, new Date(T0 - (VOICE_TELEMETRY_MAX_QUEUED - i) * 1000).toISOString()));
     }
     const h = harness(["retry"], store);
 
@@ -157,8 +164,8 @@ describe("voice telemetry queue", () => {
 
     const ids = (await store.all()).map((e) => e.clientEventId);
     expect(ids).toHaveLength(VOICE_TELEMETRY_MAX_QUEUED);
-    expect(ids).not.toContain("old-0");
-    expect(ids).toContain("old-1");
+    expect(ids).not.toContain(queuedIds[0]);
+    expect(ids).toContain(queuedIds[1]);
     expect(ids).toContain(stamped.clientEventId);
   });
 
@@ -210,7 +217,7 @@ describe("classifyVoiceTelemetryStatus", () => {
 });
 
 describe("postVoiceTelemetryEvent", () => {
-  const event = { ...fallbackEvent, clientEventId: "id-1", occurredAt: new Date(T0).toISOString() } as QueuedVoiceEvent;
+  const event = { ...fallbackEvent, clientEventId: randomUUID(), occurredAt: new Date(T0).toISOString() } as QueuedVoiceEvent;
 
   it("posts the stamped event as JSON and maps the status", async () => {
     const fetchMock = vi.fn(async () => new Response(null, { status: 403 }));
@@ -243,16 +250,15 @@ describe("newClientEventId", () => {
 describe("IndexedDB voice telemetry store", () => {
   it("keeps one envelope per clientEventId and removes by id", async () => {
     const store = createIndexedDbVoiceTelemetryStore(new IDBFactory());
-    await store.put(envelope("a", new Date(T0).toISOString()));
-    await store.put(envelope("a", new Date(T0).toISOString(), { attempts: 3 }));
-    await store.put(envelope("b", new Date(T0).toISOString()));
+    const [first, second] = [randomUUID(), randomUUID()];
+    await store.put(envelope(first, new Date(T0).toISOString()));
+    await store.put(envelope(first, new Date(T0).toISOString(), { attempts: 3 }));
+    await store.put(envelope(second, new Date(T0).toISOString()));
 
-    expect((await store.all()).map((e) => [e.clientEventId, e.attempts])).toEqual([
-      ["a", 3],
-      ["b", 0],
-    ]);
+    const attemptsById = new Map((await store.all()).map((e) => [e.clientEventId, e.attempts]));
+    expect(attemptsById).toEqual(new Map([[first, 3], [second, 0]]));
 
-    await store.remove(["a"]);
-    expect((await store.all()).map((e) => e.clientEventId)).toEqual(["b"]);
+    await store.remove([first]);
+    expect((await store.all()).map((e) => e.clientEventId)).toEqual([second]);
   });
 });
