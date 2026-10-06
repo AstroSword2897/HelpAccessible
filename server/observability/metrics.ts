@@ -390,9 +390,10 @@ export function recordVoiceTtsFailure(failureCode: string): void {
   voiceTtsFailures!.add(1, { failure_code: failureCode.slice(0, 64) });
 }
 
-export function recordVoiceTtsFallback(): void {
+/** `provider` tells the browser speech fallback (AUX-60) from the server stream → buffered one. */
+export function recordVoiceTtsFallback(provider: "browser" | "server" | "unknown" = "unknown"): void {
   ensureInstruments();
-  voiceTtsFallbacks!.add(1);
+  voiceTtsFallbacks!.add(1, { provider });
 }
 
 export function recordAuthDualWriteAttempt(args: {
