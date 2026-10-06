@@ -102,17 +102,21 @@ Defined once here as `EVALUATE_STEPS` (exported tuple). A snapshot test asserts 
 
 `evaluate` is **pure and in-memory** (no DB/Redis). Budget: p99 **< 5ms** in a unit bench of 1k candidates (fail the bench if exceeded).
 
-1. Learner Break/Stop/Help (`source: "learner_support"`) → allow (`learner_requested`). **Neither halt flag blocks this.**
-2. Would hide Talk / `communicate` → reject (`communication_safety_violation`), fallback keep Talk.
-3. Would set choices below caregiver `choiceLimitCap` → reject (`choice_limit_violation`), fallback the floor.
-4. `INSTRUCTIONAL_SAFETY_CRITICAL_HALT` → reject **allowlisted** overload/sensory ids (`safety_path_halted`), fallback `ADAPTIVE_DEFAULT`. Learner requests still allowed.
-5. `INSTRUCTIONAL_PILOT_HALT` → reject non-allowlist, non-learner (`halt_active`).
-6. Auto landscape/progression while flag off or child not opted in → reject (`pilot_disabled` or `learner_opt_out`).
-7. `actionId` **in** `SAFETY_CRITICAL_ACTION_IDS` (hard-coded in [`evaluate.ts`](shared/instructional-safety/evaluate.ts), **not** a field on the candidate) → allow (`safety_critical_accommodation`) even if registry is `draft`.
-8. No `strategyId` → reject (`unmapped_strategy`). Allowlist ids are exempt.
-9. Registry not approved / expired / insufficient → no auto-apply (`not_approved` / `expired` / `insufficient_evidence`). Caregiver **display** may still be eligible with `requiresHumanReview: true`.
-10. `source: "ml"` with a banned target → reject (`banned_ml_target`).
+1. `source: "ml"` whose `mlTargetLabel` is not in `PERMITTED_INSTRUCTIONAL_ML_TARGET_CLASSES` (missing, banned or unknown) → reject (`banned_ml_target`). Deny by default. This step is first on purpose (AUX-90): when it was step 10, an ML candidate reusing a learner-support or safety-critical `actionId` was approved by an earlier step without its label ever being checked.
+2. Learner Break/Stop/Help (`source: "learner_support"`) → allow (`learner_requested`). **Neither halt flag blocks this.** Never for `source: "ml"`.
+3. Would hide Talk / `communicate` → reject (`communication_safety_violation`), fallback keep Talk.
+4. Would set choices below caregiver `choiceLimitCap` → reject (`choice_limit_violation`), fallback the floor.
+5. `INSTRUCTIONAL_SAFETY_CRITICAL_HALT` → reject **every** candidate whose `actionId` is a safety-critical (overload/sensory) id, whatever its source, ML included (`safety_path_halted`), fallback `ADAPTIVE_DEFAULT`. Learner requests still allowed. The halt asks "is this action safety-critical?", which is a separate question from step 8's "may this candidate take the allowlist shortcut?". Only deterministic rules may take the shortcut (AUX-90).
+6. `INSTRUCTIONAL_PILOT_HALT` → reject non-allowlist, non-learner (`halt_active`).
+7. Auto landscape/progression while flag off or child not opted in → reject (`pilot_disabled` or `learner_opt_out`).
+8. `actionId` **in** `SAFETY_CRITICAL_ACTION_IDS` (hard-coded in [`evaluate.ts`](shared/instructional-safety/evaluate.ts), **not** a field on the candidate) → allow (`safety_critical_accommodation`) even if registry is `draft`. Never for `source: "ml"`; the choice-floor and display-only shortcuts are likewise not available to ML.
+9. No `strategyId` → reject (`unmapped_strategy`). Allowlist ids are exempt.
+10. Registry not approved / expired / insufficient → no auto-apply (`not_approved` / `expired` / `insufficient_evidence`). Caregiver **display** may still be eligible with `requiresHumanReview: true`.
 11. Else registry approved and not expired → allow (`approved`). `emerging` always `requiresHumanReview: true`.
+
+When applied decisions compete for the same target (landscape, choices, …), deterministic decisions resolve before ML ones (`filterEvaluationByDecisions` in [`gate.ts`](shared/instructional-safety/gate.ts)). An ML suggestion can only fill a target no rule claimed.
+
+**ML is advisory-only.** `canAutoApply` in [`commit.ts`](shared/instructional-safety/commit.ts) applies a `source: "ml"` decision only after a reviewer approves it in the review queue (`reviewQueueApproved`), and only if it is eligible. This is enforced there, not in `evaluate`, because `canAutoApply` is the only place a decision becomes applied. It holds whatever `evaluate` returns or the registry says.
 
 **Safety-critical allowlist (the only bypass of registry/draft).** Adding a bypass requires a PR that edits this frozen set in `evaluate.ts` plus a test. Candidates **must not** carry `safetyCritical: boolean`.
 
