@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { randomUUID } from "crypto";
+import { and, eq } from "drizzle-orm";
+import { outboxEvents } from "@shared/schema";
+import { db as pgDb } from "./db";
 import { DatabaseStorage, MemoryStorage } from "./storage";
 import type { IStorage } from "./storage";
 import { FIXED_FORM_ITEM_COUNT } from "@shared/assessment/fixedForm";
@@ -138,12 +141,25 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect(memListed).toHaveLength(1);
     expect(dbListed[0].behavior).toBe(memListed[0].behavior);
 
-    const dbOutbox = await db.claimUnpublishedOutboxEvents({ limit: 20, maxAttempts: 100 });
+    // The Postgres database is shared with every other test file in the run, so read this event's
+    // own outbox row (aggregate = the behavior event) instead of claiming the oldest unpublished
+    // rows, which belong to whichever test wrote first. MemoryStorage is private to this test.
+    const dbBeh = await pgDb!
+      .select()
+      .from(outboxEvents)
+      .where(
+        and(
+          eq(outboxEvents.aggregateType, "behavior_event"),
+          eq(outboxEvents.aggregateId, String(dbRow.id)),
+          eq(outboxEvents.eventType, "behavior_event.created.v1"),
+        ),
+      );
     const memOutbox = await mem.claimUnpublishedOutboxEvents({ limit: 20, maxAttempts: 100 });
-    const dbBeh = dbOutbox.filter((r) => r.eventType === "behavior_event.created.v1");
-    const memBeh = memOutbox.filter((r) => r.eventType === "behavior_event.created.v1");
-    expect(dbBeh.length).toBeGreaterThanOrEqual(1);
-    expect(memBeh.length).toBeGreaterThanOrEqual(1);
+    const memBeh = memOutbox.filter(
+      (r) => r.eventType === "behavior_event.created.v1" && r.aggregateId === String(memRow.id),
+    );
+    expect(dbBeh).toHaveLength(1);
+    expect(memBeh).toHaveLength(1);
     const dbPayload = dbBeh[0].payload as { payload?: { observedBehavior?: string } };
     const memPayload = memBeh[0].payload as { payload?: { observedBehavior?: string } };
     expect(dbPayload.payload?.observedBehavior).toBe("Crying");
