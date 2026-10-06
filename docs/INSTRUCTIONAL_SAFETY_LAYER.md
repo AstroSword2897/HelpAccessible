@@ -106,7 +106,7 @@ Defined once here as `EVALUATE_STEPS` (exported tuple). A snapshot test asserts 
 2. Learner Break/Stop/Help (`source: "learner_support"`) → allow (`learner_requested`). **Neither halt flag blocks this.** Never for `source: "ml"`.
 3. Would hide Talk / `communicate` → reject (`communication_safety_violation`), fallback keep Talk.
 4. Would set choices below caregiver `choiceLimitCap` → reject (`choice_limit_violation`), fallback the floor.
-5. `INSTRUCTIONAL_SAFETY_CRITICAL_HALT` → reject **allowlisted** overload/sensory ids (`safety_path_halted`), fallback `ADAPTIVE_DEFAULT`. Learner requests still allowed.
+5. `INSTRUCTIONAL_SAFETY_CRITICAL_HALT` → reject **every** candidate whose `actionId` is a safety-critical (overload/sensory) id, whatever its source, ML included (`safety_path_halted`), fallback `ADAPTIVE_DEFAULT`. Learner requests still allowed. The halt asks "is this action safety-critical?", which is a separate question from step 8's "may this candidate take the allowlist shortcut?". Only deterministic rules may take the shortcut (AUX-90).
 6. `INSTRUCTIONAL_PILOT_HALT` → reject non-allowlist, non-learner (`halt_active`).
 7. Auto landscape/progression while flag off or child not opted in → reject (`pilot_disabled` or `learner_opt_out`).
 8. `actionId` **in** `SAFETY_CRITICAL_ACTION_IDS` (hard-coded in [`evaluate.ts`](shared/instructional-safety/evaluate.ts), **not** a field on the candidate) → allow (`safety_critical_accommodation`) even if registry is `draft`. Never for `source: "ml"`; the choice-floor and display-only shortcuts are likewise not available to ML.
