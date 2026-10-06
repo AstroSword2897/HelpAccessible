@@ -502,9 +502,20 @@ export const voiceUsageEvents = pgTable(
     uiActionId: text("ui_action_id"),
     latencyMs: integer("latency_ms"),
     failureCode: text("failure_code"),
+    /** Device-generated id; a re-sent event with the same (childId, clientEventId) is ignored (migration 072). */
+    clientEventId: text("client_event_id"),
+    /** When the event happened on the device; createdAt is when the server received it. */
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
+    voiceUsageEventsChildClientEventUq: uniqueIndex("voice_usage_events_child_client_event_unique")
+      .on(t.childId, t.clientEventId)
+      .where(sql`${t.clientEventId} IS NOT NULL`),
+    voiceUsageEventsClientEventIdChk: check(
+      "voice_usage_events_client_event_id_check",
+      sql`${t.clientEventId} IS NULL OR char_length(${t.clientEventId}) <= 64`,
+    ),
     voiceUsageEventsChildIdIdx: index("idx_voice_usage_events_child_id").on(t.childId),
     voiceUsageEventsCreatedAtIdx: index("idx_voice_usage_events_created_at").on(t.createdAt),
     voiceUsageEventsEventTypeIdx: index("idx_voice_usage_events_event_type").on(t.eventType),
