@@ -228,6 +228,41 @@ describe("evaluate", () => {
     }
   });
 
+  it("the safety-critical halt stops a strategy-bearing ML candidate, even after review (Greptile P1)", () => {
+    const halted = ctx({ flags: { ...defaultInstructionalSafetyFlags(), safetyCriticalHalt: true } });
+    for (const actionId of SAFETY_CRITICAL_ACTION_IDS) {
+      const decision = evaluate(
+        {
+          source: "ml",
+          actionId,
+          strategyId: "sensory_reduction", // approved in the registry, so only the halt can stop it
+          mlTargetLabel: "observable_prompt_level",
+          payload: { type: "SET_SENSORY_INTENSITY", channel: "audio", value: "low" },
+        },
+        halted,
+      );
+      expect(decision.reason, actionId).toBe("safety_path_halted");
+      expect(decision.eligible).toBe(false);
+      expect(canAutoApply(decision, true)).toBe(false);
+    }
+  });
+
+  it("without the halt, the same ML candidate is only a review item, never auto-applied", () => {
+    const decision = evaluate(
+      {
+        source: "ml",
+        actionId: "safety-high-sensory-load",
+        strategyId: "sensory_reduction",
+        mlTargetLabel: "observable_prompt_level",
+        payload: { type: "SET_SENSORY_INTENSITY", channel: "audio", value: "low" },
+      },
+      ctx(),
+    );
+    expect(decision.reason).not.toBe("safety_critical_accommodation");
+    expect(decision.requiresHumanReview).toBe(true);
+    expect(canAutoApply(decision)).toBe(false);
+  });
+
   it("the same actionIds keep their deterministic approvals for non-ML sources", () => {
     expect(evaluate({ source: "learner_support", actionId: "break_requested", payload: {} }, ctx()).reason).toBe(
       "learner_requested",
@@ -285,6 +320,12 @@ describe("evaluate", () => {
                 ctx({ flags, learnerOptIn }),
               );
               expect(canAutoApply(decision)).toBe(false);
+              // Under the safety-critical halt, a safety-critical ML candidate is not even
+              // eligible, so reviewer approval cannot apply it either.
+              if (flags.safetyCriticalHalt && (SAFETY_CRITICAL_ACTION_IDS as readonly string[]).includes(actionId)) {
+                expect(decision.reason).toBe("safety_path_halted");
+                expect(canAutoApply(decision, true)).toBe(false);
+              }
               checked += 1;
             }
           }
