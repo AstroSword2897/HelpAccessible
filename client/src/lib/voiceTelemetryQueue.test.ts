@@ -1,0 +1,258 @@
+import { IDBFactory } from "fake-indexeddb";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { VOICE_TELEMETRY_MAX_DELAY_MS, type VoiceAnalyticsEventInput } from "@shared/routes";
+import {
+  classifyVoiceTelemetryStatus,
+  createIndexedDbVoiceTelemetryStore,
+  createMemoryVoiceTelemetryStore,
+  createVoiceTelemetryQueue,
+  newClientEventId,
+  postVoiceTelemetryEvent,
+  VOICE_TELEMETRY_ENVELOPE_VERSION,
+  VOICE_TELEMETRY_MAX_QUEUED,
+  type QueuedVoiceEvent,
+  type VoiceTelemetryEnvelope,
+  type VoiceTelemetrySendOutcome,
+  type VoiceTelemetryStore,
+} from "./voiceTelemetryQueue";
+
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const T0 = Date.parse("2026-10-06T12:00:00.000Z");
+
+const fallbackEvent: VoiceAnalyticsEventInput = {
+  childId: 4,
+  eventType: "fallback_used",
+  provider: "browser",
+  uiActionId: "aacSpeakButton",
+  latencyMs: 1200,
+  failureCode: "speak_failed",
+};
+
+function harness(outcomes: VoiceTelemetrySendOutcome[] = [], store: VoiceTelemetryStore = createMemoryVoiceTelemetryStore()) {
+  let nowMs = T0;
+  const timers: { run: () => void; dueAt: number }[] = [];
+  const sent: QueuedVoiceEvent[] = [];
+  const send = vi.fn(async (event: QueuedVoiceEvent) => {
+    sent.push(event);
+    return outcomes.shift() ?? "delivered";
+  });
+  const queue = createVoiceTelemetryQueue({
+    send,
+    store,
+    now: () => nowMs,
+    setTimer: (run, delayMs) => {
+      const timer = { run, dueAt: nowMs + delayMs };
+      timers.push(timer);
+      return () => timers.splice(timers.indexOf(timer), 1);
+    },
+  });
+  return {
+    queue,
+    store,
+    send,
+    sent,
+    timers,
+    advance: (ms: number) => {
+      nowMs += ms;
+    },
+  };
+}
+
+function envelope(clientEventId: string, occurredAt: string, overrides: Partial<VoiceTelemetryEnvelope> = {}): VoiceTelemetryEnvelope {
+  return {
+    version: VOICE_TELEMETRY_ENVELOPE_VERSION,
+    clientEventId,
+    attempts: 0,
+    event: { ...fallbackEvent, clientEventId, occurredAt } as QueuedVoiceEvent,
+    ...overrides,
+  };
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
+
+describe("voice telemetry queue", () => {
+  it("stamps a v4 clientEventId and the device time, keeping ids the caller already set", async () => {
+    const h = harness();
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+    const kept = await h.queue.enqueue({ ...fallbackEvent, clientEventId: "caller-id", occurredAt: "2026-10-06T11:59:00.000Z" });
+
+    expect(stamped.clientEventId).toMatch(UUID_V4);
+    expect(stamped.occurredAt).toBe(new Date(T0).toISOString());
+    expect(kept.clientEventId).toBe("caller-id");
+    expect(kept.occurredAt).toBe("2026-10-06T11:59:00.000Z");
+  });
+
+  it("sends a delivered event once and removes it", async () => {
+    const h = harness(["delivered"]);
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+
+    expect(h.sent).toEqual([stamped]);
+    await expect(h.store.all()).resolves.toEqual([]);
+  });
+
+  it("drops an event the server refuses for good and never resends it", async () => {
+    const h = harness(["rejected"]);
+
+    await h.queue.enqueue(fallbackEvent);
+    await h.queue.flush();
+
+    expect(h.send).toHaveBeenCalledTimes(1);
+    await expect(h.store.all()).resolves.toEqual([]);
+  });
+
+  it("keeps a failed event, waits out the backoff, then delivers the same clientEventId", async () => {
+    const h = harness(["retry", "delivered"]);
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+    expect(await h.store.all()).toEqual([expect.objectContaining({ clientEventId: stamped.clientEventId, attempts: 1 })]);
+
+    await h.queue.flush();
+    expect(h.send).toHaveBeenCalledTimes(1);
+
+    expect(h.timers).toHaveLength(1);
+    h.advance(h.timers[0].dueAt - T0);
+    h.timers[0].run();
+    await h.queue.flush();
+
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([stamped.clientEventId, stamped.clientEventId]);
+    await expect(h.store.all()).resolves.toEqual([]);
+  });
+
+  it("sends events that never failed before one that keeps failing", async () => {
+    const h = harness(["retry"]);
+    const failing = await h.queue.enqueue(fallbackEvent);
+    h.advance(10 * 60 * 1000);
+
+    const fresh = await h.queue.enqueue({ ...fallbackEvent, eventType: "tts_failed" });
+
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([failing.clientEventId, fresh.clientEventId, failing.clientEventId]);
+  });
+
+  it("drops envelopes past the delivery window or from another envelope version without sending them", async () => {
+    const store = createMemoryVoiceTelemetryStore();
+    await store.put(envelope("too-old", new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS - 1).toISOString()));
+    await store.put(envelope("other-version", new Date(T0).toISOString(), { version: 2 as typeof VOICE_TELEMETRY_ENVELOPE_VERSION }));
+    await store.put(envelope("at-limit", new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS).toISOString()));
+    const h = harness([], store);
+
+    await h.queue.flush();
+
+    expect(h.sent.map((e) => e.clientEventId)).toEqual(["at-limit"]);
+    await expect(store.all()).resolves.toEqual([]);
+  });
+
+  it("drops the oldest envelope when the queue is full", async () => {
+    const store = createMemoryVoiceTelemetryStore();
+    for (let i = 0; i < VOICE_TELEMETRY_MAX_QUEUED; i += 1) {
+      await store.put(envelope(`old-${i}`, new Date(T0 - (VOICE_TELEMETRY_MAX_QUEUED - i) * 1000).toISOString()));
+    }
+    const h = harness(["retry"], store);
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+
+    const ids = (await store.all()).map((e) => e.clientEventId);
+    expect(ids).toHaveLength(VOICE_TELEMETRY_MAX_QUEUED);
+    expect(ids).not.toContain("old-0");
+    expect(ids).toContain("old-1");
+    expect(ids).toContain(stamped.clientEventId);
+  });
+
+  it("makes one direct attempt when storage fails", async () => {
+    const broken: VoiceTelemetryStore = {
+      all: async () => [],
+      put: async () => {
+        throw new Error("QuotaExceededError");
+      },
+      remove: async () => {},
+    };
+    const h = harness(["retry"], broken);
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+
+    expect(h.sent).toEqual([stamped]);
+  });
+
+  it("flushes as soon as the device comes back online, ignoring the remaining backoff", async () => {
+    const h = harness(["retry", "delivered"]);
+    const detach = h.queue.start();
+    await h.queue.enqueue(fallbackEvent);
+    expect(h.send).toHaveBeenCalledTimes(1);
+
+    window.dispatchEvent(new Event("online"));
+    await h.queue.flush();
+
+    expect(h.send).toHaveBeenCalledTimes(2);
+    await expect(h.store.all()).resolves.toEqual([]);
+    detach();
+  });
+});
+
+describe("classifyVoiceTelemetryStatus", () => {
+  it.each([
+    [201, "delivered"],
+    [200, "delivered"],
+    [400, "rejected"],
+    [403, "rejected"],
+    [404, "rejected"],
+    [401, "retry"],
+    [408, "retry"],
+    [429, "retry"],
+    [500, "retry"],
+    [503, "retry"],
+  ] as const)("status %i → %s", (status, outcome) => {
+    expect(classifyVoiceTelemetryStatus(status)).toBe(outcome);
+  });
+});
+
+describe("postVoiceTelemetryEvent", () => {
+  const event = { ...fallbackEvent, clientEventId: "id-1", occurredAt: new Date(T0).toISOString() } as QueuedVoiceEvent;
+
+  it("posts the stamped event as JSON and maps the status", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(postVoiceTelemetryEvent(event)).resolves.toBe("rejected");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "/api/voice-analytics/event",
+      expect.objectContaining({ method: "POST", body: JSON.stringify(event) }),
+    );
+  });
+
+  it("treats a network error as retry", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      throw new TypeError("Failed to fetch");
+    }));
+
+    await expect(postVoiceTelemetryEvent(event)).resolves.toBe("retry");
+  });
+});
+
+describe("newClientEventId", () => {
+  it("builds a v4 id from getRandomValues where randomUUID is missing (plain-http origins)", () => {
+    vi.stubGlobal("crypto", { getRandomValues: (bytes: Uint8Array) => bytes.fill(0xff) });
+
+    expect(newClientEventId()).toBe("ffffffff-ffff-4fff-bfff-ffffffffffff");
+  });
+});
+
+describe("IndexedDB voice telemetry store", () => {
+  it("keeps one envelope per clientEventId and removes by id", async () => {
+    const store = createIndexedDbVoiceTelemetryStore(new IDBFactory());
+    await store.put(envelope("a", new Date(T0).toISOString()));
+    await store.put(envelope("a", new Date(T0).toISOString(), { attempts: 3 }));
+    await store.put(envelope("b", new Date(T0).toISOString()));
+
+    expect((await store.all()).map((e) => [e.clientEventId, e.attempts])).toEqual([
+      ["a", 3],
+      ["b", 0],
+    ]);
+
+    await store.remove(["a"]);
+    expect((await store.all()).map((e) => e.clientEventId)).toEqual(["b"]);
+  });
+});
