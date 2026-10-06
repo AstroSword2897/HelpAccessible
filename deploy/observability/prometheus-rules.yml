@@ -106,6 +106,36 @@ groups:
             "no crises" — check server/crisisEngine.ts wiring and the cron before assuming calm.
             Tune the window to real traffic volume after first live scrape.
 
+      # AUX-95. Each expr also catches a series that did not exist 15m earlier: increase() misses a
+      # counter's first appearance, which for these is the first failure ever.
+      - alert: CrisisAlertDeliveryFailedPermanent
+        expr: |
+          sum(increase(auxel_crisis_alert_delivery_total{outcome="failed_permanent"}[15m])) > 0
+          or sum(auxel_crisis_alert_delivery_total{outcome="failed_permanent"}
+                 unless auxel_crisis_alert_delivery_total{outcome="failed_permanent"} offset 15m) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: A crisis alert email could not be delivered
+          description: >
+            A crisis alert email failed on every retry, so a caregiver or therapist may not know a
+            crisis fired. Check the email provider and crisis_alert_deliveries rows with status
+            failed_permanent, and reach the recipient another way.
+
+      - alert: CrisisEvaluationFailing
+        expr: |
+          sum(increase(auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"}[15m])) > 0
+          or sum(auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"}
+                 unless auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"} offset 15m) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Crisis evaluation is failing
+          description: >
+            crisis.evaluate threw, so a crisis may go undetected for that child. Unlike
+            CrisisEvalErrors this does not depend on span metrics. Check the server error logs
+            for the evaluation failure.
+
   - name: auxel.adaptive
     rules:
       - alert: AdaptiveSnapshotConflicts
