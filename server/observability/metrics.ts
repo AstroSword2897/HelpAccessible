@@ -41,8 +41,10 @@ let voiceEnrollmentRequests: Counter | null = null;
 const VOICE_FALLBACK_PROVIDERS = ["browser", "server", "unknown"] as const;
 export type VoiceFallbackProvider = (typeof VOICE_FALLBACK_PROVIDERS)[number];
 /**
- * not_configured: VOICE_TTS_SERVICE_URL unset · unreachable: fetch failed · upstream_client_error: 4xx
- * (e.g. clip too short) · upstream_server_error: 5xx · bad_response: 2xx without an enrollment id.
+ * success: enrolled, sample stored and profile updated · not_configured: VOICE_TTS_SERVICE_URL unset ·
+ * unreachable: fetch failed · upstream_client_error: 4xx (e.g. clip too short) · upstream_server_error:
+ * 5xx · bad_response: 2xx whose body is not JSON or has no enrollment id · save_failed: the voice service
+ * enrolled but storing the sample or updating the profile failed.
  */
 const VOICE_ENROLLMENT_OUTCOMES = [
   "success",
@@ -51,6 +53,7 @@ const VOICE_ENROLLMENT_OUTCOMES = [
   "upstream_client_error",
   "upstream_server_error",
   "bad_response",
+  "save_failed",
 ] as const;
 export type VoiceEnrollmentOutcome = (typeof VOICE_ENROLLMENT_OUTCOMES)[number];
 let redisPublishDuration: Histogram | null = null;
