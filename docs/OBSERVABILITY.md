@@ -97,6 +97,57 @@ Spans: `outbox.relay.tick`; `crisis.evaluate` + stages `load` / `pattern_thresho
 
 Prometheus scrape namespace prefix from the collector exporter is typically `auxel_` (e.g. `auxel_outbox_queue_depth`).
 
+## Instance identity and query rules
+
+Every app process describes itself with these resource attributes (`otelResourceAttributes` in
+[`server/instrumentation.ts`](../server/instrumentation.ts)):
+
+| Attribute | Value | Where it shows in Prometheus |
+|---|---|---|
+| `service.name` | `OTEL_SERVICE_NAME`, else `auxel` | `exported_job` on every series |
+| `service.instance.id` | `OTEL_SERVICE_INSTANCE_ID` if the deployment sets one, else a new UUID per process start | `exported_instance` on every series |
+| `deployment.environment` | `DEPLOYMENT_ENVIRONMENT`, else `NODE_ENV`, else `development` | `deployment_environment` on `auxel_target_info` |
+| `service.version` | `SERVICE_VERSION`, else the build's commit SHA (the `release` in `/health`), `dev` from source | `service_version` on `auxel_target_info` |
+
+The collector exposes `job` and `instance`. Prometheus renames them `exported_job` / `exported_instance`
+because the `otel-collector` scrape job keeps its own `job` and `instance`. There is one SDK per process,
+even though the production build bundles the instrumentation module twice, and it is flushed on SIGTERM.
+
+**Why the instance label matters.** Without it, two processes produce identical series. The collector keeps
+whichever data point arrived last, so the value it exposes flips between processes. In a local repro
+(otelcol-contrib 0.114.0, Prometheus 3.15, two processes counting 1/s and 5/s), Prometheus stored one
+process only: a smooth series reporting 1.0/s for a true 6.0/s, with no counter resets to give it away.
+With per-process ids the same repro reports 1.0 + 5.0 = 6.0/s.
+
+**Query rules for `auxel_*` metrics.** Each rule gives the same result with one instance as with many.
+
+- **Counters** (rates, increases): aggregate before comparing, `sum(rate(x[5m])) > t`. A threshold is meant for
+  the whole app, not for each instance.
+- **Histograms:** `histogram_quantile(q, sum by (le) (rate(x_bucket[5m])))`. Averages divide sums:
+  `sum(rate(x_sum[5m])) / sum(rate(x_count[5m]))`.
+- **Gauges every instance reports for the same shared thing** (`outbox.queue_depth`, `outbox.stuck_count`
+  read the shared outbox table): `max(...)`. `sum` would multiply the value by the number of instances.
+- **Per-process health** (`redis.publisher_up`, event-loop delay and utilization, relay liveness):
+  `... by (exported_instance)`, so one bad process stays visible and alerts name it.
+- **Joining an aggregate with `and`/`or`:** use `on()` (or `on (exported_instance)`). A plain `and`
+  between a labelled series and an unlabelled `sum()` matches nothing. `CrisisEvaluationsSilent` could
+  never fire for that reason before it was fixed.
+- **A counter that may not exist yet:** `(sum(increase(x[w])) or on() vector(0))`. OTel creates a series
+  on its first increment, so "never happened" and "absent" look the same.
+
+`deploy/observability/tests/instance-aggregation-rules.test.yml` checks every rewritten alert with two instances.
+
+**Series cost.** Each process start adds a fresh set of series, about 175 for an idle app process in the
+local repro. The collector drops a stopped instance's series 5 minutes after its last export (the
+exporter's default `metric_expiration`, observed in the repro). Prometheus keeps them in its head block
+for a few hours. A deployment that sets a stable `OTEL_SERVICE_INSTANCE_ID` (for example the pod name)
+avoids the per-restart growth.
+
+**Detected resource attributes.** The SDK's default detectors (env, process, host) also put `host.name`,
+`host.id`, `process.pid` and `process.command.args` on `auxel_target_info`. In production the command
+line is `node --import ./dist/instrumentation.cjs dist/index.cjs`. Configuration comes from the
+environment, not arguments.
+
 ## Grafana dashboards (provisioned)
 
 Under **AuXel** folder:
