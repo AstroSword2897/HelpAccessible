@@ -72,6 +72,13 @@ let crisisEvalTruncatedInput: Counter | null = null;
 let lapThemeResolutionTotal: Counter | null = null;
 let lapThemeResolutionFallbackTotal: Counter | null = null;
 let lapActivityInteractiveMs: Histogram | null = null;
+/**
+ * Bucket edges for Playtime time-to-interactive (AUX-146). The default OTel buckets jump from 2500 to
+ * 5000, so a p95 around the 4000 ms rollback threshold could not be resolved. Edges sit on both
+ * targets (2500 cached, 4000 rollback) and stop at the client's 8000 ms timeout, which is reported as a
+ * status, not a latency.
+ */
+export const LAP_INTERACTIVE_BUCKETS_MS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 8000];
 let lapFpsBelow30Total: Counter | null = null;
 let lapFpsSampleTotal: Counter | null = null;
 let assessmentShadowRuns: Counter | null = null;
@@ -272,6 +279,7 @@ function ensureInstruments(): void {
   lapActivityInteractiveMs = m.createHistogram("lap.activity_interactive_ms", {
     description: "Time from ActivityPlay mount to first interactive control",
     unit: "ms",
+    advice: { explicitBucketBoundaries: LAP_INTERACTIVE_BUCKETS_MS },
   });
   lapFpsBelow30Total = m.createCounter("lap.fps_below_30_total", {
     description: "LAP RUM samples with steady fps below 30",
