@@ -325,7 +325,7 @@ groups:
           (
             sum(rate(auxel_behavior_apply_duplicate_total[15m]))
             /
-            clamp_min(sum(rate(auxel_behavior_apply_total_total[15m])), 1e-9)
+            clamp_min(sum(rate(auxel_behavior_apply_total[15m])), 1e-9)
           ) > 0.3
         for: 15m
         labels:
