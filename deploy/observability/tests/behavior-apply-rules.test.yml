@@ -1,0 +1,36 @@
+# promtool test rules deploy/observability/tests/behavior-apply-rules.test.yml
+# BehaviorApplyDuplicateSpike against the names the collector exports: behavior.apply.total becomes
+# auxel_behavior_apply_total (the collector does not double _total), so the old denominator was empty.
+rule_files:
+- ../prometheus-rules.yml
+evaluation_interval: 1m
+tests:
+- name: '40% of care-plan applies are duplicates: fires'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_apply_duplicate_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+4x90
+  - series: auxel_behavior_apply_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+10x90
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: BehaviorApplyDuplicateSpike
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Care-plan apply duplicate rate above 30%
+        description: 'Client UUID retries vs real double-submit. 409 is expected for the same key. If keys are colliding, check useApplyCarePlanRecommendations UUID generation.
+
+          '
+- name: '20% duplicates: quiet'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_apply_duplicate_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+2x90
+  - series: auxel_behavior_apply_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+10x90
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: BehaviorApplyDuplicateSpike
+    exp_alerts: []
