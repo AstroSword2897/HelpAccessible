@@ -13,7 +13,7 @@ Source of instrument names: `server/observability/metrics.ts`. Grafana: `auxel-b
 | `behavior.pipeline.events_truncated` | `*_events_truncated_total` | Load hit `BEHAVIOR_PIPELINE_MAX_EVENTS` |
 | `behavior.cache.redis_unavailable` | `*_redis_unavailable_total` | Get/set/invalidate errors (graceful miss) |
 | `behavior.loader.shadow.*` | `*_shadow_*_diff_count_total` | Shadow vs legacy mismatch |
-| `behavior.apply.total` / `duplicate` | `auxel_behavior_apply_total_total` / `*_duplicate_total` | Apply attempts / 409 |
+| `behavior.apply.total` / `duplicate` | `auxel_behavior_apply_total` / `*_duplicate_total` | Apply attempts / 409 |
 | `crisis.eval.truncated_input` | `auxel_crisis_eval_truncated_input_total` | Crisis ran on truncated recs |
 
 ## Alert → action
