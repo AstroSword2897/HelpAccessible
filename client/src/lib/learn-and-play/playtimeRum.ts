@@ -12,6 +12,8 @@ export type VisualVariant = "illustrated" | "css_fallback";
 export type TrafficType = "household" | "synthetic";
 export type InteractiveStatus = "ok" | "timeout";
 export type FpsStatus = "ok" | "abandoned" | "unavailable";
+/** Where the activity's resources came from between mount and first interactive (see classifyLoadCache). */
+export type LoadCache = "cached" | "cold" | "none" | "unavailable";
 
 export type PlaytimeRumPayload = {
   rumSessionId: string;
@@ -25,6 +27,20 @@ export type PlaytimeRumPayload = {
   fpsStatus: FpsStatus;
   interactiveMs?: number;
   fps?: number;
+  loadCache?: LoadCache;
+};
+
+/** Trial finished → result rendered, from the same sampled mount (same rumSessionId). */
+export type PlaytimeRumTransitionPayload = {
+  kind: "transition";
+  rumSessionId: string;
+  themeId: PlaytimeRumPayload["themeId"];
+  visualVariant: VisualVariant;
+  uaClass: UaClass;
+  trafficType: TrafficType;
+  transition: "trial_result";
+  status: "ok" | "error";
+  transitionMs: number;
 };
 
 export const DEFAULT_RUM_SAMPLE_RATE = 0.25;
@@ -77,7 +93,7 @@ export function newRumSessionId(): string {
   return `rum-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export async function postPlaytimeRum(payload: PlaytimeRumPayload): Promise<void> {
+export async function postPlaytimeRum(payload: PlaytimeRumPayload | PlaytimeRumTransitionPayload): Promise<void> {
   try {
     await fetch("/api/learn-and-play/rum", {
       method: "POST",
@@ -134,6 +150,30 @@ export function measureInteractiveMs(
       resolve({ status: "timeout" });
     }, timeoutMs);
   });
+}
+
+type ResourceEntry = Pick<PerformanceResourceTiming, "startTime" | "transferSize" | "decodedBodySize">;
+
+/**
+ * Classifies the resources fetched in [from, to] (performance.now() times):
+ *   cold        at least one came over the network (transferSize > 0, including a 304 revalidation)
+ *   cached      every measurable one came from the HTTP cache (transferSize 0)
+ *   none        nothing was fetched in the window (everything was already in memory)
+ *   unavailable no Resource Timing, or only entries whose sizes the browser hides (cross-origin
+ *               without Timing-Allow-Origin report decodedBodySize 0)
+ */
+export function classifyLoadCache(entries: readonly ResourceEntry[] | null, from: number, to: number): LoadCache {
+  if (!entries) return "unavailable";
+  const inWindow = entries.filter((e) => e.startTime >= from && e.startTime <= to);
+  if (inWindow.length === 0) return "none";
+  const measurable = inWindow.filter((e) => e.decodedBodySize > 0);
+  if (measurable.length === 0) return "unavailable";
+  return measurable.some((e) => e.transferSize > 0) ? "cold" : "cached";
+}
+
+function resourceEntries(): ResourceEntry[] | null {
+  if (typeof performance === "undefined" || typeof performance.getEntriesByType !== "function") return null;
+  return performance.getEntriesByType("resource") as PerformanceResourceTiming[];
 }
 
 export type FpsMeasurement =
@@ -232,9 +272,40 @@ export function schedulePlaytimeRum(opts: {
       interactiveStatus: interactive.status,
       fpsStatus: fps.status,
     };
-    if (interactive.status === "ok") payload.interactiveMs = interactive.ms;
+    if (interactive.status === "ok") {
+      payload.interactiveMs = interactive.ms;
+      payload.loadCache = classifyLoadCache(resourceEntries(), opts.startedAt, opts.startedAt + interactive.ms);
+    }
     if (fps.status === "ok") payload.fps = fps.fps;
 
     await postPlaytimeRum(payload);
   })();
+}
+
+/**
+ * Reports trial finished → result rendered for a sampled mount. Pass the mount's sampling decision and
+ * rumSessionId so both measurements describe the same visit. Fire-and-forget, like the mount payload.
+ */
+export function reportTrialResultTransition(opts: {
+  sampled: boolean;
+  rumSessionId: string;
+  themeId: PlaytimeRumPayload["themeId"];
+  visualVariant: VisualVariant;
+  trafficType?: TrafficType;
+  startedAt: number;
+  endedAt: number;
+  status: "ok" | "error";
+}): void {
+  if (!opts.sampled) return;
+  void postPlaytimeRum({
+    kind: "transition",
+    rumSessionId: opts.rumSessionId,
+    themeId: opts.themeId,
+    visualVariant: opts.visualVariant,
+    uaClass: classifyUa(),
+    trafficType: opts.trafficType ?? "household",
+    transition: "trial_result",
+    status: opts.status,
+    transitionMs: Math.min(120_000, Math.max(0, opts.endedAt - opts.startedAt)),
+  });
 }
