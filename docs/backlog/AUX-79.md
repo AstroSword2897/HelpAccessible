@@ -18,18 +18,31 @@ Repository baseline: `main` @ `9167fcc`.
   060 was always a no-op there. The new system test creates a throwaway database with the pre-060 shape,
   seeds rows, runs 060 and checks:
   - the tables moved and the rows are unchanged;
-  - all four foreign keys are kept, with `ON DELETE CASCADE`, across schemas;
-  - a child's deletion still cascades;
-  - the id sequences moved with their tables;
+  - the three foreign keys that 023 and 024 created are kept, with `ON DELETE CASCADE`, across schemas;
+  - `skill_assessments` has no foreign key before or after the move;
+  - deleting a child cascades into `skill_targets` and `skill_session_logs` but leaves its
+    `skill_assessments` rows;
+  - each table's id sequence moved with it, and new rows in each table continue the ids;
   - `auxel_assessment` owns the tables, and the app role keeps SELECT, INSERT, UPDATE and DELETE;
-  - the `skill_assessments` indexes exist;
+  - the `skill_assessments` indexes are in `assessment`;
   - a re-run changes nothing.
 
-  Mutation evidence: dropping one table's `SET SCHEMA` fails six cases; dropping its grant fails one. It
-  runs in the `ci-deep` system-test job.
-- **ADR 009 records the foreign-key drift.** Migrated databases have the foreign keys; databases built by
-  `drizzle-kit push` don't. Today only the synthetics cleanup deletes children, and it leaves orphaned
-  assessment rows on pushed databases.
+  The pre-060 `skill_assessments` is the table `drizzle-kit push` created from its last pre-extraction
+  definition (`shared/schema.ts` at `cbc71ba^`). Its DDL was taken from a push of that definition: no
+  foreign key, `completed_at` without time zone, and two indexes.
+
+  Mutation evidence:
+  - dropping one table's `SET SCHEMA` fails six cases; dropping its grant fails one;
+  - a `skill_session_logs` sequence that lost its ownership before the move stays in `public` and
+    fails the sequence check. The first version of this test checked only `skill_targets` and passed it.
+
+  It runs in the `ci-deep` system-test job.
+- **ADR 009 records the foreign-key drift.**
+  - Migrated databases have the three foreign keys from 023 and 024; databases built by
+    `drizzle-kit push` have none.
+  - `skill_assessments` has no foreign key on any database.
+  - Today only the synthetics cleanup deletes children. On every database it leaves the deleted
+    children's `skill_assessments` rows, and on pushed databases their targets and session logs too.
 
 ## Decisions for owners (TO CONFIRM)
 
@@ -39,9 +52,11 @@ Repository baseline: `main` @ `9167fcc`.
     and date."
   - Reverting 060 is not recommended: there's no evidence of each environment's current data, and `064`
     refuses to run when the tables are in `public`.
-- **DR-15 (assessment / data):** align pushed and migrated databases.
+- **DR-15 (assessment / data / privacy):** give all three tables their foreign keys on every database.
+  - Today a deleted child's `skill_assessments` rows (domain scores, free responses, AI summary)
+    stay behind on every database, because that table never had a foreign key.
   - The change: declare the references in `shared/assessmentSchema.ts`, plus an idempotent migration
-    that adds the missing foreign keys.
+    that adds the missing foreign keys, including the `skill_assessments` key.
   - That migration first needs a decision on orphaned rows already present, which is a data-deletion
     choice.
 
