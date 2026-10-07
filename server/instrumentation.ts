@@ -24,10 +24,12 @@ import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
+  ATTR_SERVICE_INSTANCE_ID,
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
   SEMRESATTRS_DEPLOYMENT_ENVIRONMENT,
 } from "@opentelemetry/semantic-conventions";
+import { randomUUID } from "node:crypto";
 
 function isOtelEnabled(): boolean {
   if (process.env.OTEL_SDK_DISABLED === "true" || process.env.OTEL_SDK_DISABLED === "1") {
@@ -49,6 +51,23 @@ function getSampleRatio(): number {
 }
 
 /**
+ * Resource attributes for this process's telemetry.
+ * `service.instance.id` tells instances of one service apart. Without it, every instance exports
+ * identical series and the collector keeps whichever arrived last. A local repro showed one of two
+ * processes vanishing from Prometheus: 1.0/s reported for a true 6.0/s, with no counter resets.
+ * A deployment sets OTEL_SERVICE_INSTANCE_ID to a stable id; otherwise each process start gets a
+ * new UUID.
+ */
+export function otelResourceAttributes(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return {
+    [ATTR_SERVICE_NAME]: env.OTEL_SERVICE_NAME?.trim() || "auxel",
+    [ATTR_SERVICE_VERSION]: env.npm_package_version || env.SERVICE_VERSION || "unknown",
+    [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: env.NODE_ENV || env.DEPLOYMENT_ENVIRONMENT || "development",
+    [ATTR_SERVICE_INSTANCE_ID]: env.OTEL_SERVICE_INSTANCE_ID?.trim() || randomUUID(),
+  };
+}
+
+/**
  * One SDK per process. The production build bundles this module twice: dist/instrumentation.cjs (the
  * --import preload) and a copy inside dist/index.cjs, which the shutdown handler imports. Module-level
  * state would give each copy its own SDK, so the shutdown import started a second SDK and the preloaded
@@ -62,9 +81,9 @@ export function startOpenTelemetry(): void {
   if (sdkHolder[SDK_KEY]) return;
 
   const base = normalizeOtlpBase(process.env.OTEL_EXPORTER_OTLP_ENDPOINT!.trim());
-  const serviceName = process.env.OTEL_SERVICE_NAME?.trim() || "auxel";
-  const serviceVersion = process.env.npm_package_version || process.env.SERVICE_VERSION || "unknown";
-  const environment = process.env.NODE_ENV || process.env.DEPLOYMENT_ENVIRONMENT || "development";
+  const resourceAttributes = otelResourceAttributes();
+  const serviceName = resourceAttributes[ATTR_SERVICE_NAME];
+  const environment = resourceAttributes[SEMRESATTRS_DEPLOYMENT_ENVIRONMENT];
 
   // Short timeout so an unreachable collector cannot hang startup or export ticks
   const exporterTimeoutMillis = 5_000;
@@ -93,11 +112,7 @@ export function startOpenTelemetry(): void {
   });
 
   const sdk = new NodeSDK({
-    resource: resourceFromAttributes({
-      [ATTR_SERVICE_NAME]: serviceName,
-      [ATTR_SERVICE_VERSION]: serviceVersion,
-      [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: environment,
-    }),
+    resource: resourceFromAttributes(resourceAttributes),
 
     // Explicit sampling — critical for cost & volume control
     sampler: new ParentBasedSampler({
