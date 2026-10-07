@@ -75,8 +75,13 @@ Repository baseline: `main` @ `788ddef`.
 - **V-2, queue lifetime on the device** (privacy):
   - Queued events stay on the tablet for up to 7 days. That's the default shipped here, not an approved
     value.
-- **V-3, shared tablets** (privacy): should the queue be cleared at logout? Child-linked events stay on
-  the device until delivered or expired.
+- **V-3, shared tablets** (privacy): should the queue be cleared at logout?
+  - **Correctness part fixed after the PR #189 review:** queued events belong to the account that queued
+    them, so another caregiver's session never sends them. That had recorded events without a child id
+    against the new caregiver's default child. Switching account deletes them.
+  - **Still open (privacy):** while signed out, the events stay on the device, paused, until the same
+    account signs back in or they expire. Clearing them at sign-out would trade delivery for
+    on-device minimisation.
 - **V-4, failure-code wording shown to caregivers** (product):
   - Codes are derived from error text.
   - An offline tablet and an unreachable server both read `server_tts_failed`.
