@@ -5,8 +5,8 @@
  * In CI, `drizzle-kit push` creates `assessment.*` before migrations run, so 060's SET SCHEMA is a
  * no-op there and the real move was never exercised. 060 names its schemas explicitly, so it can't be
  * redirected into a scratch schema: this test creates its own throwaway database, builds the pre-060
- * shape (035 roles and schemas, a child_profiles stub, the Drizzle-era skill_assessments with its
- * foreign key, 023, 024), seeds rows, runs 060 and checks what moved. The database is dropped after.
+ * shape (035 roles and schemas, a child_profiles stub, the Drizzle-created skill_assessments, 023,
+ * 024), seeds rows, runs 060 and checks what moved. The database is dropped after.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -21,18 +21,25 @@ const MIGRATIONS = path.resolve(__dirname, "../../migrations");
 const readMigration = (name: string) => fs.readFileSync(path.join(MIGRATIONS, name), "utf8");
 const TABLES = ["skill_assessments", "skill_targets", "skill_session_logs"] as const;
 
-/** skill_assessments as it existed in public before 060 (Drizzle-created, foreign key per ADR 009). */
+/**
+ * skill_assessments as `drizzle-kit push` created it in public from its last pre-extraction
+ * definition (shared/schema.ts at cbc71ba^; DDL taken from a push of that definition). No
+ * migration ever created this table, and neither the definition nor any migration declares a
+ * foreign key on it. completed_at is without time zone, and both indexes come with it.
+ */
 const PRE_060_SKILL_ASSESSMENTS = `
   CREATE TABLE public.skill_assessments (
-    id SERIAL PRIMARY KEY,
-    child_id INTEGER NOT NULL REFERENCES public.child_profiles(id) ON DELETE CASCADE,
-    domain_scores JSONB NOT NULL,
-    support_level INTEGER NOT NULL,
-    recommended_complexity INTEGER NOT NULL DEFAULT 1,
-    free_response_data JSONB,
-    ai_summary TEXT,
-    completed_at TIMESTAMPTZ DEFAULT NOW()
-  );`;
+    id serial PRIMARY KEY,
+    child_id integer NOT NULL,
+    domain_scores jsonb NOT NULL,
+    support_level integer NOT NULL,
+    recommended_complexity integer DEFAULT 1 NOT NULL,
+    free_response_data jsonb,
+    ai_summary text,
+    completed_at timestamp without time zone DEFAULT now()
+  );
+  CREATE INDEX idx_skill_assessments_child_id ON public.skill_assessments USING btree (child_id);
+  CREATE INDEX idx_skill_assessments_completed_at ON public.skill_assessments USING btree (completed_at);`;
 
 describeSystem("migration 060: skill tables move into the assessment schema with their data (AUX-79)", () => {
   const dbName = `auxel_m060_${randomBytes(6).toString("hex")}`;
@@ -116,49 +123,65 @@ describeSystem("migration 060: skill tables move into the assessment schema with
     for (const t of TABLES) expect(await rows("assessment", t)).toEqual(before[t]);
   });
 
-  it("keeps the foreign keys, now pointing across schemas to public.child_profiles", async () => {
+  it("keeps the three foreign keys 023 and 024 created, now pointing across schemas", async () => {
     const after = await constraints();
 
-    expect(constraintsBefore.map((c) => [c.conname, c.references])).toEqual([
-      ["skill_assessments_child_id_fkey", "public.child_profiles"],
-      ["skill_session_logs_child_id_fkey", "public.child_profiles"],
-      ["skill_session_logs_skill_target_id_fkey", "public.skill_targets"],
-      ["skill_targets_child_id_fkey", "public.child_profiles"],
+    // 023 gives skill_targets one key and 024 gives skill_session_logs two; all cascade.
+    expect(constraintsBefore.map((c) => [c.conname, c.table, c.references, c.onDelete])).toEqual([
+      ["skill_session_logs_child_id_fkey", "public.skill_session_logs", "public.child_profiles", "c"],
+      ["skill_session_logs_skill_target_id_fkey", "public.skill_session_logs", "public.skill_targets", "c"],
+      ["skill_targets_child_id_fkey", "public.skill_targets", "public.child_profiles", "c"],
     ]);
     expect(after.map((c) => [c.conname, c.table, c.references, c.onDelete])).toEqual([
-      ["skill_assessments_child_id_fkey", "assessment.skill_assessments", "public.child_profiles", "c"],
       ["skill_session_logs_child_id_fkey", "assessment.skill_session_logs", "public.child_profiles", "c"],
       ["skill_session_logs_skill_target_id_fkey", "assessment.skill_session_logs", "assessment.skill_targets", "c"],
       ["skill_targets_child_id_fkey", "assessment.skill_targets", "public.child_profiles", "c"],
     ]);
   });
 
-  it("still cascades a child's deletion into the moved tables", async () => {
+  it("leaves skill_assessments without a foreign key, as it had none before the move", async () => {
+    const onSkillAssessments = (list: ForeignKey[]) => list.filter((c) => c.table.endsWith(".skill_assessments"));
+
+    expect(onSkillAssessments(constraintsBefore)).toEqual([]);
+    expect(onSkillAssessments(await constraints())).toEqual([]);
+  });
+
+  it("cascades a child's deletion into skill_targets and skill_session_logs, but keeps its skill_assessments rows", async () => {
+    // Recorded, not endorsed: with no foreign key, a deleted child's assessments stay behind (ADR 009, DR-15).
     const child = (before.skill_targets[0] as { child_id: number }).child_id;
+    const assessmentsOfChild = (before.skill_assessments as { child_id: number }[]).filter((r) => r.child_id === child);
+    expect(assessmentsOfChild).toHaveLength(1);
 
     await db.query("DELETE FROM public.child_profiles WHERE id = $1", [child]);
 
+    const left = async (t: string) =>
+      (await db.query<{ n: number }>(`SELECT count(*)::int AS n FROM assessment.${t} WHERE child_id = $1`, [child])).rows[0].n;
+    expect(await left("skill_targets")).toBe(0);
+    expect(await left("skill_session_logs")).toBe(0);
+    expect(await left("skill_assessments")).toBe(assessmentsOfChild.length);
+  });
+
+  it("moves each table's id sequence with it, so new rows in every table continue the ids", async () => {
+    // The child and target the cascade test above left in place.
+    const { child_id: child, id: target } = before.skill_targets[2] as { child_id: number; id: number };
+    const inserts: Record<(typeof TABLES)[number], [string, unknown[]]> = {
+      skill_assessments: ["(child_id, domain_scores, support_level) VALUES ($1, '{\"play\": 2}', 2)", [child]],
+      skill_targets: ["(child_id, domain, label) VALUES ($1, 'motor', 'new target')", [child]],
+      skill_session_logs: ["(child_id, skill_target_id, occurred_at, response_correct) VALUES ($1, $2, now(), true)", [child, target]],
+    };
+
     for (const t of TABLES) {
-      const left = await db.query(`SELECT count(*)::int AS n FROM assessment.${t} WHERE child_id = $1`, [child]);
-      expect(left.rows[0].n).toBe(0);
+      const lastId = Math.max(...(before[t] as { id: number }[]).map((r) => r.id));
+      const [values, params] = inserts[t];
+      const inserted = await db.query<{ id: number }>(`INSERT INTO assessment.${t} ${values} RETURNING id`, params);
+      const seq = await db.query<{ seq: string }>("SELECT pg_get_serial_sequence($1, 'id') AS seq", [`assessment.${t}`]);
+
+      expect(inserted.rows[0].id, t).toBe(lastId + 1);
+      expect(seq.rows[0].seq, t).toBe(`assessment.${t}_id_seq`);
     }
   });
 
-  it("moves each table's id sequence with it, so new rows continue the ids", async () => {
-    const lastId = Math.max(...(before.skill_targets as { id: number }[]).map((r) => r.id));
-    const child = (before.skill_targets[2] as { child_id: number }).child_id;
-
-    const inserted = await db.query<{ id: number }>(
-      "INSERT INTO assessment.skill_targets (child_id, domain, label) VALUES ($1, 'motor', 'new target') RETURNING id",
-      [child],
-    );
-
-    expect(inserted.rows[0].id).toBe(lastId + 1);
-    const seq = await db.query<{ seq: string }>("SELECT pg_get_serial_sequence('assessment.skill_targets', 'id') AS seq");
-    expect(seq.rows[0].seq).toMatch(/^assessment\./);
-  });
-
-  it("hands ownership to auxel_assessment, grants the app role DML, and creates the skill_assessments indexes", async () => {
+  it("hands ownership to auxel_assessment, grants the app role DML, and keeps the skill_assessments indexes", async () => {
     const owners = await db.query<{ tablename: string; tableowner: string }>(
       "SELECT tablename, tableowner FROM pg_tables WHERE schemaname = 'assessment' AND tablename = ANY($1)",
       [TABLES],
