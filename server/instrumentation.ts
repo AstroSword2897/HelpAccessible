@@ -30,6 +30,7 @@ import {
   SEMRESATTRS_DEPLOYMENT_ENVIRONMENT,
 } from "@opentelemetry/semantic-conventions";
 import { randomUUID } from "node:crypto";
+import { releaseId } from "./release";
 
 function isOtelEnabled(): boolean {
   if (process.env.OTEL_SDK_DISABLED === "true" || process.env.OTEL_SDK_DISABLED === "1") {
@@ -61,7 +62,9 @@ function getSampleRatio(): number {
 export function otelResourceAttributes(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   return {
     [ATTR_SERVICE_NAME]: env.OTEL_SERVICE_NAME?.trim() || "auxel",
-    [ATTR_SERVICE_VERSION]: env.npm_package_version || env.SERVICE_VERSION || "unknown",
+    // The build's commit SHA (stamped by script/build.ts; "dev" from source), not the never-bumped
+    // package.json version, so series can be told apart across deploys. SERVICE_VERSION overrides.
+    [ATTR_SERVICE_VERSION]: env.SERVICE_VERSION?.trim() || releaseId(),
     // DEPLOYMENT_ENVIRONMENT first: staging runs with NODE_ENV=production, so NODE_ENV cannot name it.
     [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: env.DEPLOYMENT_ENVIRONMENT?.trim() || env.NODE_ENV || "development",
     [ATTR_SERVICE_INSTANCE_ID]: env.OTEL_SERVICE_INSTANCE_ID?.trim() || randomUUID(),
