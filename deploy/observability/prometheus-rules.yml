@@ -92,9 +92,12 @@ groups:
           description: crisis.evaluate spans reporting errors (may be absent until span metrics enabled).
 
       - alert: CrisisEvaluationsSilent
+        # Global, so it holds for any number of app instances. `or on() vector(0)` covers a counter
+        # that was never created; `and on()` is required because sum() carries no labels (plain
+        # `and` matched nothing, so this rule could not fire before).
         expr: |
-          (max_over_time(auxel_crisis_evaluations_total[6h]) - min_over_time(auxel_crisis_evaluations_total[6h])) == 0
-          and sum(rate(auxel_http_server_request_duration_seconds_count[6h])) > 0
+          (sum(increase(auxel_crisis_evaluations_total[6h])) or on() vector(0)) == 0
+          and on() sum(rate(auxel_http_server_request_duration_seconds_count[6h])) > 0
         for: 30m
         labels:
           severity: critical
