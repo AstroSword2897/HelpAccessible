@@ -125,3 +125,16 @@ describe("OpenTelemetry resource attributes", () => {
     expect(first).not.toBe(second);
   });
 });
+
+describe("OpenTelemetry deployment environment", () => {
+  it("names the environment from DEPLOYMENT_ENVIRONMENT even when NODE_ENV is production", () => {
+    const attrs = otelResourceAttributes({ NODE_ENV: "production", DEPLOYMENT_ENVIRONMENT: "staging" });
+
+    expect(attrs["deployment.environment"]).toBe("staging");
+  });
+
+  it("falls back to NODE_ENV, then development", () => {
+    expect(otelResourceAttributes({ NODE_ENV: "production" })["deployment.environment"]).toBe("production");
+    expect(otelResourceAttributes({})["deployment.environment"]).toBe("development");
+  });
+});
