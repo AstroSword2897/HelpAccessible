@@ -39,7 +39,7 @@ describe("voice metrics exported through a real MeterProvider (AUX-60)", () => {
       ['{"provider":"server"}', 0],
       ['{"provider":"unknown"}', 0],
     ]);
-    expect((await points(reader, "voice.enrollment_requests")).map(([, value]) => value)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect((await points(reader, "voice.enrollment_requests")).map(([, value]) => value)).toEqual([0, 0, 0, 0, 0, 0, 0]);
   });
 
   it("counts a browser fallback, an enrollment outcome and a device failure with its source", async () => {
