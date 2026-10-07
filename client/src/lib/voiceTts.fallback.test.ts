@@ -138,3 +138,18 @@ describe("speakCommunicationPhrase server failure", () => {
     ]);
   });
 });
+
+describe("fallbackToBrowserSpeech counts only speech that happened (PR 189 review)", () => {
+  it("records only tts_failed when the 80 ms timer passes but speech errors without ever starting", async () => {
+    vi.useRealTimers();
+    vi.spyOn(Date, "now").mockReturnValue(T0 + 1500);
+    // No onstart: past the 80 ms short-phrase timer, then the engine errors.
+    installSpeech((u) => {
+      setTimeout(() => u.onerror?.(), 150);
+    });
+
+    await fallbackToBrowserSpeech("water please", serverFailure, telemetry);
+
+    expect(recorded().map((e) => e.eventType)).toEqual(["tts_failed"]);
+  });
+});
