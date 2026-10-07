@@ -284,7 +284,7 @@
     {
       "type": "timeseries",
       "title": "Enrollments as the app saw them",
-      "description": "voice.enrollment_requests from the monolith proxy: includes requests that never reached the voice service (not_configured, unreachable) and replies without an enrollment id (bad_response). Every outcome starts at 0.",
+      "description": "voice.enrollment_requests as the app saw each enrollment: success only once the sample is stored and the profile updated; save_failed when the voice service enrolled but saving failed; not_configured and unreachable for requests that never reached the voice service; bad_response for a reply that is not JSON or has no enrollment id. Every outcome starts at 0.",
       "gridPos": { "h": 8, "w": 9, "x": 15, "y": 52 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
