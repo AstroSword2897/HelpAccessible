@@ -88,7 +88,7 @@ export async function recordBehavioralVoiceEvent(
   // Null means this (childId, clientEventId) was already recorded: a re-send counts once.
   if (!row) return { ok: true };
   if (payload.eventType === "tts_failed" && payload.failureCode) {
-    recordVoiceTtsFailure(payload.failureCode);
+    recordVoiceTtsFailure(payload.failureCode, "device");
   }
   if (payload.eventType === "fallback_used") {
     recordVoiceTtsFallback(payload.provider ?? "unknown");
@@ -102,8 +102,9 @@ export async function recordSystemVoiceEvent(
 ): Promise<void> {
   const payload = sanitizeSystemInsert(args);
   await storage.createVoiceSystemEvent(payload);
-  if (payload.failureCode) {
-    recordVoiceTtsFailure(payload.failureCode);
+  // A consent block is a refusal to record, not a TTS failure: it stays a voice_system_events row only.
+  if (payload.failureCode && payload.eventType !== "consent_blocked") {
+    recordVoiceTtsFailure(payload.failureCode, payload.component);
   }
 }
 
