@@ -37,12 +37,12 @@ afterEach(() => {
 });
 
 describe("proxyVoiceEnroll records one enrollment outcome per request (AUX-60)", () => {
-  it("success when the voice service returns an enrollment id", async () => {
+  it("records nothing on an enrollment id: the route records success once the sample and profile are saved", async () => {
     const enrollmentId = randomUUID();
     respondWith(Response.json({ enrollment_id: enrollmentId }));
 
     await expect(proxyVoiceEnroll(enrollArgs())).resolves.toMatchObject({ enrollmentId });
-    expect(recordVoiceEnrollmentRequest.mock.calls).toEqual([["success"]]);
+    expect(recordVoiceEnrollmentRequest).not.toHaveBeenCalled();
   });
 
   it("not_configured when VOICE_TTS_SERVICE_URL is unset", async () => {
@@ -75,6 +75,13 @@ describe("proxyVoiceEnroll records one enrollment outcome per request (AUX-60)",
 
   it("bad_response for a 2xx without an enrollment id", async () => {
     respondWith(Response.json({ unexpected: true }));
+
+    await expect(proxyVoiceEnroll(enrollArgs())).resolves.toMatchObject({ status: 502 });
+    expect(recordVoiceEnrollmentRequest.mock.calls).toEqual([["bad_response"]]);
+  });
+
+  it("bad_response for a 2xx whose body is not JSON, instead of an unrecorded 500 (PR #189 review)", async () => {
+    respondWith(new Response("{\"enrollment_id\": \"trunc", { status: 200, headers: { "Content-Type": "application/json" } }));
 
     await expect(proxyVoiceEnroll(enrollArgs())).resolves.toMatchObject({ status: 502 });
     expect(recordVoiceEnrollmentRequest.mock.calls).toEqual([["bad_response"]]);
