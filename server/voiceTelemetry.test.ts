@@ -179,7 +179,7 @@ describe("voice telemetry re-sends (AUX-60)", () => {
     await recordBehavioralVoiceEvent(storage, event);
 
     expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledTimes(1);
-    expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledWith("browser_tts_failed");
+    expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledWith("browser_tts_failed", "device");
   });
 
   it("treats the same clientEventId for two children as two events", async () => {
@@ -228,5 +228,34 @@ describe("voice telemetry re-sends (AUX-60)", () => {
       }),
     ).rejects.toThrow(/latencyMs is not measured/);
     await expect(storage.listVoiceUsageEvents(8)).resolves.toEqual([]);
+  });
+});
+
+describe("voice failure counter sources (AUX-60)", () => {
+  it("labels a server-side failure with the component that reported it", async () => {
+    const storage = new MemoryStorage();
+
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "stream_failed",
+      provider: "server",
+      failureCode: "stream_fetch_failed",
+    });
+
+    expect(voiceCounters.recordVoiceTtsFailure).toHaveBeenCalledWith("stream_fetch_failed", "node_proxy");
+  });
+
+  it("does not count a consent block as a TTS failure, but still stores it", async () => {
+    const storage = new MemoryStorage();
+
+    await recordSystemVoiceEvent(storage, {
+      component: "routes",
+      eventType: "consent_blocked",
+      provider: "server",
+      failureCode: "voice_consent_required",
+    });
+
+    expect(voiceCounters.recordVoiceTtsFailure).not.toHaveBeenCalled();
+    expect((await storage.getVoiceSystemSummary()).consentBlockedCount).toBe(1);
   });
 });
