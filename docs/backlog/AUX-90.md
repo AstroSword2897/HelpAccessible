@@ -43,6 +43,61 @@ Repository baseline: `main` @ `876acb4`.
 
 ## Definition of done for the ticket
 - This PR merged, with its tests green in CI.
+- **The human safety review below recorded**, with reviewer, date and outcome.
 - DR-05 decided.
 - An advisory producer logging for one release cycle in a deployed environment, with dated evidence.
 - The AUX-120 review item recorded.
+
+## Human safety review of #184 and #186: REQUESTED, NOT YET DONE
+
+**For:** the clinical reviewer (Dr. Alex Chen, BCBA) and the product-safety reviewer (Jordan Lee),
+the reviewers named on the approved rows of `shared/instructional-safety/strategyRegistry.ts`.
+
+**Why a human review is needed.**
+- Both PRs passed engineering review and CI.
+- The ticket's AC asks for "a code review [that] confirms no path exists for the model to override a
+  safety invariant". That is a safety judgement, not an engineering one.
+- Until it's recorded here, the gate counts as engineering-verified only.
+
+**What changed, in one paragraph.** No machine-learning model exists yet, and nothing in the app
+produces ML suggestions today. These PRs decide, ahead of time, what an ML suggestion would be allowed
+to do if one ever reached the instructional safety gate.
+
+### The invariants
+
+Each one has a test that fails if the rule is removed. Engineering checked this on `main` @ `788ddef`
+on 2026-10-06 by deleting each rule and re-running the 39 gate tests.
+
+| # | Invariant | Where it is enforced | Tests that prove it | Tests failing when removed |
+|---|---|---|---|---|
+| I1 | An ML suggestion without a target on the permitted list (`observable_independent_accuracy`, `observable_prompt_level`, `observable_self_latency_change`) is rejected. A missing or unknown target is rejected too (deny by default), and this is checked before anything else | `evaluate.ts`, first step | "rejects ML targets that are not on the permitted list", "checks the ML target first…" | 2 |
+| I2 | An ML suggestion never takes a shortcut. The child's own Break/Stop requests, the safety-critical accommodations, the choice floor and display-only items are approved without the strategy registry, and only non-ML sources may use those routes. An ML suggestion for the same action goes through halts, pilot opt-in, the registry and human review | `evaluate.ts` (`mayTakeShortcuts`) | "an ML candidate cannot borrow a learner-support, safety-critical or choice-floor approval", "the same actionIds keep their deterministic approvals for non-ML sources" | 2 |
+| I3 | The safety-critical halt stops every source, ML included | `evaluate.ts` (halt checks the action, not the source) | "the safety-critical halt stops a strategy-bearing ML candidate, even after review" | 2 |
+| I4 | ML is advisory only: an ML decision is applied only after a reviewer approves it in the review queue, whatever the gate or registry says | `commit.ts` (`canAutoApply`, the only place a decision becomes applied) | "canAutoApply never applies an ML decision without reviewer approval…", plus a sweep of about 21,000 flag × opt-in × strategy × action × target combinations where none auto-applies | 1 |
+| I5 | An ML decision can never displace a rule's decision on the same target (e.g. the landscape). It can only fill a target no rule claimed | `gate.ts` (rules resolved before ML) | "a deterministic decision keeps the landscape even when an ML decision is listed first", "an ML decision can only fill a target no deterministic decision claimed" | 1 |
+| I6 | No production code outside the gate builds an ML suggestion | CI guard `scripts/ci-ml-target-labels.sh` | Its self-test: 6 must-fail cases (quoting, indirection, template strings), 3 must-pass, repository clean | (self-test) |
+
+### Questions for the reviewers
+
+These are the judgements engineering can't make.
+1. **(Clinical) I2.** A child's own Break/Stop request still applies immediately. An ML *suggestion* of a
+   break would wait for human approval. Is that delay acceptable, or should an ML-suggested break be
+   handled differently?
+2. **(Safety) I3.** Under the safety-critical halt, ML suggestions of safety-critical actions are
+   stopped, not exempted. Is that the intended behaviour of the halt?
+3. **(Safety) I4/I5.** After human approval, an ML suggestion may fill a target no rule claimed. Until
+   DR-05 is decided, should approved ML suggestions instead be logged only and never applied?
+4. **(Both) I1.** Is the three-target permitted list right? Who may add a target, and what record does
+   adding one require?
+5. **(Both)** Is any safety invariant missing that an ML suggestion could affect? For example: Talk always
+   available, the choice floor, or crisis escalation.
+
+### Review record
+
+Fill in one row per reviewer. A finding becomes its own ticket and PR, ahead of the remaining Wave-1
+work.
+
+| Reviewer | Role | Date | Outcome (approve / approve with findings / reject) | Findings → ticket |
+|---|---|---|---|---|
+| Dr. Alex Chen | Clinical (BCBA) | | | |
+| Jordan Lee | Product safety | | | |
