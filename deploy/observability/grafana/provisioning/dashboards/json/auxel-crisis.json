@@ -13,7 +13,7 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "rate(auxel_crisis_evaluations_total[5m])",
+          "expr": "sum(rate(auxel_crisis_evaluations_total[5m]))",
           "legendFormat": "evaluations/s",
           "refId": "A"
         }
@@ -26,12 +26,12 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         {
-          "expr": "rate(auxel_crisis_fired_total[5m])",
+          "expr": "sum(rate(auxel_crisis_fired_total[5m]))",
           "legendFormat": "fired/s",
           "refId": "A"
         },
         {
-          "expr": "rate(auxel_crisis_suppressed_total[5m])",
+          "expr": "sum(rate(auxel_crisis_suppressed_total[5m]))",
           "legendFormat": "suppressed/s",
           "refId": "B"
         }
