@@ -53,6 +53,7 @@ vi.mock("@/services/learn-and-play/completeActivityTrial", () => ({
 }));
 
 const scheduleMock = vi.fn();
+const transitionMock = vi.fn();
 vi.mock("@/lib/learn-and-play/playtimeRum", async () => {
   const actual = await vi.importActual<typeof import("@/lib/learn-and-play/playtimeRum")>(
     "@/lib/learn-and-play/playtimeRum",
@@ -60,6 +61,7 @@ vi.mock("@/lib/learn-and-play/playtimeRum", async () => {
   return {
     ...actual,
     schedulePlaytimeRum: (...args: unknown[]) => scheduleMock(...args),
+    reportTrialResultTransition: (...args: unknown[]) => transitionMock(...args),
   };
 });
 
@@ -88,6 +90,7 @@ describe("ActivityPlay pin, next activity, interact, fallback", () => {
       illustratedWorld: false,
     };
     completeMock.mockReset();
+    transitionMock.mockReset();
     scheduleMock.mockReset();
     setLocation.mockReset();
     localStorage.clear();
@@ -219,5 +222,46 @@ describe("ActivityPlay pin, next activity, interact, fallback", () => {
     });
     expect(() => renderPlay()).not.toThrow();
     expect(screen.getByText("Train Station Challenge")).toBeInTheDocument();
+  });
+
+  it("reports one trial-result transition with the mount's sampling decision and RUM session (AUX-146)", async () => {
+    completeMock.mockResolvedValue({
+      starsTotal: 3,
+      starsAwarded: 3,
+      steppedDown: false,
+      finalHelp: "INDEPENDENT",
+      promptStepCount: 0,
+      levelUp: null,
+      capabilityUpdate: null,
+      achievement: null,
+      rewardEvent: { type: "independent_success", stars: 3, message: "Nice", reasonLabel: "Independent Choice" },
+    });
+    renderPlay();
+    const mount = scheduleMock.mock.calls[0][0] as { sampled: boolean; rumSessionId: string };
+
+    fireEvent.click(screen.getByRole("button", { name: "Train" }));
+    await waitFor(() => expect(screen.getByText("Nice")).toBeInTheDocument());
+
+    await waitFor(() => expect(transitionMock).toHaveBeenCalledTimes(1));
+    const report = transitionMock.mock.calls[0][0] as Record<string, unknown>;
+    expect(report).toMatchObject({
+      status: "ok",
+      sampled: mount.sampled,
+      rumSessionId: mount.rumSessionId,
+      themeId: "train_station",
+      visualVariant: "css_fallback",
+    });
+    expect(report.endedAt as number).toBeGreaterThanOrEqual(report.startedAt as number);
+    expect(report).not.toHaveProperty("childId");
+  });
+
+  it("reports the transition as an error when the trial does not save (AUX-146)", async () => {
+    completeMock.mockRejectedValue(new Error("Trial failed"));
+    renderPlay();
+
+    fireEvent.click(screen.getByRole("button", { name: "Train" }));
+
+    await waitFor(() => expect(transitionMock).toHaveBeenCalledTimes(1));
+    expect(transitionMock.mock.calls[0][0]).toMatchObject({ status: "error" });
   });
 });
