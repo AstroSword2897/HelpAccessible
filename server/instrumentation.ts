@@ -62,7 +62,8 @@ export function otelResourceAttributes(env: NodeJS.ProcessEnv = process.env): Re
   return {
     [ATTR_SERVICE_NAME]: env.OTEL_SERVICE_NAME?.trim() || "auxel",
     [ATTR_SERVICE_VERSION]: env.npm_package_version || env.SERVICE_VERSION || "unknown",
-    [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: env.NODE_ENV || env.DEPLOYMENT_ENVIRONMENT || "development",
+    // DEPLOYMENT_ENVIRONMENT first: staging runs with NODE_ENV=production, so NODE_ENV cannot name it.
+    [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: env.DEPLOYMENT_ENVIRONMENT?.trim() || env.NODE_ENV || "development",
     [ATTR_SERVICE_INSTANCE_ID]: env.OTEL_SERVICE_INSTANCE_ID?.trim() || randomUUID(),
   };
 }
