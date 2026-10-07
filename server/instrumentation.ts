@@ -48,11 +48,18 @@ function getSampleRatio(): number {
   return ratio;
 }
 
-let sdk: NodeSDK | null = null;
+/**
+ * One SDK per process. The production build bundles this module twice: dist/instrumentation.cjs (the
+ * --import preload) and a copy inside dist/index.cjs, which the shutdown handler imports. Module-level
+ * state would give each copy its own SDK, so the shutdown import started a second SDK and the preloaded
+ * one was never flushed. The SDK lives on globalThis under a registry symbol that every copy shares.
+ */
+const SDK_KEY = Symbol.for("auxel.otel.sdk");
+const sdkHolder = globalThis as typeof globalThis & { [SDK_KEY]?: NodeSDK };
 
 export function startOpenTelemetry(): void {
   if (!isOtelEnabled()) return;
-  if (sdk) return;
+  if (sdkHolder[SDK_KEY]) return;
 
   const base = normalizeOtlpBase(process.env.OTEL_EXPORTER_OTLP_ENDPOINT!.trim());
   const serviceName = process.env.OTEL_SERVICE_NAME?.trim() || "auxel";
@@ -85,7 +92,7 @@ export function startOpenTelemetry(): void {
     maxQueueSize: 2048, // protects memory if collector is slow
   });
 
-  sdk = new NodeSDK({
+  const sdk = new NodeSDK({
     resource: resourceFromAttributes({
       [ATTR_SERVICE_NAME]: serviceName,
       [ATTR_SERVICE_VERSION]: serviceVersion,
@@ -153,17 +160,19 @@ export function startOpenTelemetry(): void {
 
   try {
     sdk.start();
+    sdkHolder[SDK_KEY] = sdk;
     console.log(
       `[otel] started → ${base} (service=${serviceName}, env=${environment}, sample=${getSampleRatio()})`
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[otel] failed to start (continuing without telemetry)", message);
-    sdk = null;
   }
 }
 
+/** Flushes and stops this process's SDK, whichever bundled copy of this module started it. */
 export async function shutdownOpenTelemetry(): Promise<void> {
+  const sdk = sdkHolder[SDK_KEY];
   if (!sdk) return;
   try {
     await sdk.shutdown();
@@ -171,7 +180,7 @@ export async function shutdownOpenTelemetry(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     console.warn("[otel] shutdown error", message);
   } finally {
-    sdk = null;
+    delete sdkHolder[SDK_KEY];
   }
 }
 
