@@ -29,6 +29,7 @@ import {
   serializeVoiceUsageSummary,
 } from "../voiceTelemetry";
 import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
+import { recordVoiceEnrollmentRequest } from "../observability/metrics";
 import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
 import {
   deletePronunciationOverride,
@@ -233,24 +234,36 @@ export function registerVoiceRoutes(app: Express): void {
         return res.status(result.status).json({ message: result.error });
       }
 
-      // Persist the first clip as a playback reference; voice quality comes from the averaged embeddings
-      const firstClip = input.clips[0]!;
-      const firstBuf = Buffer.from(firstClip.audioBase64, "base64");
-      await storeVoiceSample(childId, firstBuf, firstClip.mimeType);
+      // The enrollment counts as a success only once the sample is stored and the profile updated
+      // (voice.enrollment_requests); failures before this point are recorded by proxyVoiceEnroll.
+      let profile: Awaited<ReturnType<typeof storage.updateChildProfile>>;
+      try {
+        // Persist the first clip as a playback reference; voice quality comes from the averaged embeddings
+        const firstClip = input.clips[0]!;
+        const firstBuf = Buffer.from(firstClip.audioBase64, "base64");
+        await storeVoiceSample(childId, firstBuf, firstClip.mimeType);
 
-      const voice = {
-        ...board.voice,
-        enrollmentStatus: "uploaded" as const,
-        enrollmentId: result.enrollmentId,
-        enrollmentClipCount: result.clipCount,
-        referenceAudioUrl: api.communicationVoice.get.path,
-        ttsMode: "server" as const,
-        ...(input.defaultTone ? { defaultTone: input.defaultTone } : {}),
-      };
-      const profile = await storage.updateChildProfile(childId, {
-        communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
-      });
-      if (!profile) return res.status(404).json({ message: "Profile not found" });
+        const voice = {
+          ...board.voice,
+          enrollmentStatus: "uploaded" as const,
+          enrollmentId: result.enrollmentId,
+          enrollmentClipCount: result.clipCount,
+          referenceAudioUrl: api.communicationVoice.get.path,
+          ttsMode: "server" as const,
+          ...(input.defaultTone ? { defaultTone: input.defaultTone } : {}),
+        };
+        profile = await storage.updateChildProfile(childId, {
+          communicationBoard: normalizeCommunicationBoard({ ...board, voice }),
+        });
+      } catch (err) {
+        recordVoiceEnrollmentRequest("save_failed");
+        throw err;
+      }
+      if (!profile) {
+        recordVoiceEnrollmentRequest("save_failed");
+        return res.status(404).json({ message: "Profile not found" });
+      }
+      recordVoiceEnrollmentRequest("success");
       await recordBehavioralVoiceEvent(storage, {
         childId,
         board: profile.communicationBoard,
