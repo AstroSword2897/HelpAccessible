@@ -5,12 +5,18 @@ import { api, VOICE_TELEMETRY_MAX_DELAY_MS, type VoiceAnalyticsEventInput } from
  * occurredAt, stored, and sent until the server accepts or refuses it. The server records a
  * (childId, clientEventId) once (migration 072), so re-sending after an unknown outcome is safe.
  * The sender and the store are injectable, so delivery can be pointed at another endpoint later.
+ *
+ * Envelopes belong to the signed-in account that queued them. The server attributes an event to the
+ * account of the session that sends it (and an event without childId to that account's default child),
+ * so an event must never be sent by another account: on a shared tablet that would record it against
+ * the wrong child, or be refused. Switching account deletes the other account's envelopes; while no
+ * one is signed in nothing is sent.
  */
 
 const DB_NAME = "voice_telemetry_outbox";
 const STORE = "events";
-/** Stored with every envelope; an envelope with another version is dropped on read. */
-export const VOICE_TELEMETRY_ENVELOPE_VERSION = 1;
+/** Stored with every envelope; an envelope with another version is dropped on read. 2 adds `owner`. */
+export const VOICE_TELEMETRY_ENVELOPE_VERSION = 2;
 /** Beyond this many queued envelopes the oldest are dropped, so an outage can't grow storage without bound. */
 export const VOICE_TELEMETRY_MAX_QUEUED = 500;
 const RETRY_BASE_MS = 2_000;
@@ -21,6 +27,8 @@ export type QueuedVoiceEvent = VoiceAnalyticsEventInput & { clientEventId: strin
 export interface VoiceTelemetryEnvelope {
   version: typeof VOICE_TELEMETRY_ENVELOPE_VERSION;
   clientEventId: string;
+  /** The signed-in account (user id) that queued the event; only that account ever sends it. */
+  owner: string;
   /** Failed send attempts; envelopes that failed more often are sent after fresh ones. */
   attempts: number;
   event: QueuedVoiceEvent;
@@ -42,6 +50,11 @@ export interface VoiceTelemetryQueue {
   flush(): Promise<void>;
   /** Flushes now, when the device comes online and when the page becomes visible. Returns a detach. */
   start(): () => void;
+  /**
+   * The signed-in account, or null when signed out or not yet known. Setting an account deletes the
+   * envelopes other accounts queued and sends this account's; null pauses sending without deleting.
+   */
+  setOwner(owner: string | null): Promise<void>;
 }
 
 export interface VoiceTelemetryQueueOptions {
@@ -50,6 +63,8 @@ export interface VoiceTelemetryQueueOptions {
   now?: () => number;
   /** Runs `run` after `delayMs`; returns a cancel. */
   setTimer?: (run: () => void, delayMs: number) => () => void;
+  /** Account at creation; the app passes it later through setOwner. */
+  owner?: string | null;
 }
 
 /**
@@ -188,6 +203,7 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
   let cancelTimer: (() => void) | null = null;
   let running: Promise<void> | null = null;
   let rerun = false;
+  let owner: string | null = options.owner ?? null;
 
   const scheduleRetry = (): void => {
     cancelTimer?.();
@@ -198,11 +214,14 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
   };
 
   async function drain(): Promise<void> {
-    if (now() < blockedUntil) return;
+    const sendAs = owner;
+    if (sendAs === null || now() < blockedUntil) return;
     const envelopes = await store.all();
     const nowMs = now();
-    await store.remove(envelopes.filter((e) => !isLive(e, nowMs)).map((e) => e.clientEventId));
-    for (const envelope of envelopes.filter((e) => isLive(e, nowMs)).sort(deliveryOrder)) {
+    const sendable = (e: VoiceTelemetryEnvelope) => isLive(e, nowMs) && e.owner === sendAs;
+    await store.remove(envelopes.filter((e) => !sendable(e)).map((e) => e.clientEventId));
+    for (const envelope of envelopes.filter(sendable).sort(deliveryOrder)) {
+      if (owner !== sendAs) return; // the account changed mid-drain; setOwner handles the rest
       if ((await send(envelope.event)) === "retry") {
         await store.put({ ...envelope, attempts: envelope.attempts + 1 });
         consecutiveFailures += 1;
@@ -251,8 +270,20 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
       clientEventId: event.clientEventId ?? newClientEventId(),
       occurredAt: event.occurredAt ?? new Date(now()).toISOString(),
     };
+    if (owner === null) {
+      // Account not known yet: send once now, under the current session, rather than store an event
+      // no account could later be trusted to send.
+      await send(stamped).catch(() => "retry" as const);
+      return stamped;
+    }
     try {
-      await persist({ version: VOICE_TELEMETRY_ENVELOPE_VERSION, clientEventId: stamped.clientEventId, attempts: 0, event: stamped });
+      await persist({
+        version: VOICE_TELEMETRY_ENVELOPE_VERSION,
+        clientEventId: stamped.clientEventId,
+        owner,
+        attempts: 0,
+        event: stamped,
+      });
     } catch {
       // Storage failed: one direct attempt, so the event isn't silently lost.
       await send(stamped).catch(() => "retry" as const);
@@ -281,7 +312,19 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
     };
   }
 
-  return { enqueue, flush, start };
+  async function setOwner(next: string | null): Promise<void> {
+    owner = next;
+    if (next === null) return;
+    try {
+      const others = (await store.all()).filter((e) => e.owner !== next);
+      await store.remove(others.map((e) => e.clientEventId));
+    } catch {
+      // Storage unavailable: drain also skips and removes other accounts' envelopes.
+    }
+    await flush();
+  }
+
+  return { enqueue, flush, start, setOwner };
 }
 
 let appQueue: VoiceTelemetryQueue | null = null;
