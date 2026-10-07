@@ -29,7 +29,14 @@ const fallbackEvent: VoiceAnalyticsEventInput = {
   failureCode: "speak_failed",
 };
 
-function harness(outcomes: VoiceTelemetrySendOutcome[] = [], store: VoiceTelemetryStore = createMemoryVoiceTelemetryStore()) {
+/** The signed-in account the harness queue sends as. */
+const OWNER = randomUUID();
+
+function harness(
+  outcomes: VoiceTelemetrySendOutcome[] = [],
+  store: VoiceTelemetryStore = createMemoryVoiceTelemetryStore(),
+  owner: string | null = OWNER,
+) {
   let nowMs = T0;
   const timers: { run: () => void; dueAt: number }[] = [];
   const sent: QueuedVoiceEvent[] = [];
@@ -40,6 +47,7 @@ function harness(outcomes: VoiceTelemetrySendOutcome[] = [], store: VoiceTelemet
   const queue = createVoiceTelemetryQueue({
     send,
     store,
+    owner,
     now: () => nowMs,
     setTimer: (run, delayMs) => {
       const timer = { run, dueAt: nowMs + delayMs };
@@ -63,6 +71,7 @@ function envelope(clientEventId: string, occurredAt: string, overrides: Partial<
   return {
     version: VOICE_TELEMETRY_ENVELOPE_VERSION,
     clientEventId,
+    owner: OWNER,
     attempts: 0,
     event: { ...fallbackEvent, clientEventId, occurredAt } as QueuedVoiceEvent,
     ...overrides,
@@ -142,7 +151,7 @@ describe("voice telemetry queue", () => {
     const store = createMemoryVoiceTelemetryStore();
     const [tooOld, otherVersion, atLimit] = [randomUUID(), randomUUID(), randomUUID()];
     await store.put(envelope(tooOld, new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS - 1).toISOString()));
-    await store.put(envelope(otherVersion, new Date(T0).toISOString(), { version: 2 as typeof VOICE_TELEMETRY_ENVELOPE_VERSION }));
+    await store.put(envelope(otherVersion, new Date(T0).toISOString(), { version: 1 as typeof VOICE_TELEMETRY_ENVELOPE_VERSION }));
     await store.put(envelope(atLimit, new Date(T0 - VOICE_TELEMETRY_MAX_DELAY_MS).toISOString()));
     const h = harness([], store);
 
@@ -260,5 +269,55 @@ describe("IndexedDB voice telemetry store", () => {
 
     await store.remove([first]);
     expect((await store.all()).map((e) => e.clientEventId)).toEqual([second]);
+  });
+});
+
+describe("voice telemetry queue on a shared tablet (PR #189 review)", () => {
+  it("never sends another account's events: switching account deletes them", async () => {
+    const h = harness(["retry"]);
+    const queuedByFirst = await h.queue.enqueue(fallbackEvent); // stays queued after the failed send
+    h.send.mockClear();
+    h.sent.length = 0;
+
+    await h.queue.setOwner(randomUUID());
+
+    expect(await h.store.all()).toEqual([]);
+    expect(h.sent.map((e) => e.clientEventId)).not.toContain(queuedByFirst.clientEventId);
+  });
+
+  it("pauses while signed out, then sends when the same account signs back in", async () => {
+    const h = harness(["retry", "delivered"]);
+    const queued = await h.queue.enqueue(fallbackEvent);
+    h.advance(10 * 60 * 1000);
+
+    await h.queue.setOwner(null);
+    await h.queue.flush();
+    expect(h.send).toHaveBeenCalledTimes(1); // only the original failed attempt
+    expect((await h.store.all()).map((e) => e.clientEventId)).toEqual([queued.clientEventId]);
+
+    await h.queue.setOwner(OWNER);
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([queued.clientEventId, queued.clientEventId]);
+    expect(await h.store.all()).toEqual([]);
+  });
+
+  it("sends an event once, without storing it, when the account is not known yet", async () => {
+    const h = harness(["retry"], createMemoryVoiceTelemetryStore(), null);
+
+    const stamped = await h.queue.enqueue(fallbackEvent);
+
+    expect(h.sent).toEqual([stamped]);
+    expect(await h.store.all()).toEqual([]);
+  });
+
+  it("drops envelopes queued before account scoping (version 1, no owner)", async () => {
+    const store = createMemoryVoiceTelemetryStore();
+    const legacyId = randomUUID();
+    await store.put({ version: 1, clientEventId: legacyId, attempts: 0, event: { ...fallbackEvent, clientEventId: legacyId, occurredAt: new Date(T0).toISOString() } } as unknown as VoiceTelemetryEnvelope);
+    const h = harness([], store);
+
+    await h.queue.flush();
+
+    expect(h.send).not.toHaveBeenCalled();
+    expect(await store.all()).toEqual([]);
   });
 });
