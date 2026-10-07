@@ -137,6 +137,21 @@ With per-process ids the same repro reports 1.0 + 5.0 = 6.0/s.
 
 `deploy/observability/tests/instance-aggregation-rules.test.yml` checks every rewritten alert with two instances.
 
+**Dashboard queries are checked in CI** (`scripts/ci-dashboard-queries.mjs`, the `dashboards` job of the
+observability-rules workflow). Every panel query must:
+- parse;
+- read only metrics the pipeline exports;
+- use only labels those metrics have, with each `{{legend}}` label surviving the aggregation.
+
+The catalog of exported names is built from `server/observability/metrics.ts`, the synthetics runner and
+`voice-service/metrics.py`, translated the way the collector does it:
+- `behavior.apply.total` → `auxel_behavior_apply_total`, never `_total_total`;
+- `outbox.poll_duration_ms` (ms) → `auxel_outbox_poll_duration_ms_milliseconds`.
+
+When you add an instrument, its panels are checked against its real attribute keys. When you add an
+auto-instrumented or infrastructure metric to a dashboard, add it to the validator's `FIXED` list after
+checking its exported name on a collector.
+
 **Series cost.** Each process start adds a fresh set of series, about 175 for an idle app process in the
 local repro. The collector drops a stopped instance's series 5 minutes after its last export (the
 exporter's default `metric_expiration`, observed in the repro). Prometheus keeps them in its head block
