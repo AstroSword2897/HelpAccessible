@@ -125,8 +125,13 @@ export async function speakBrowserText(
   opts?: {
     prepared?: boolean;
     childId?: number;
-    /** Called when audio actually starts (for TTFA). */
+    /** Called when audio starts (for TTFA). An 80 ms timer stands in for engines that skip onstart. */
     onStart?: () => void;
+    /**
+     * Called once when the engine confirms speech: its onstart event, or onend if it never sent onstart.
+     * Never from the 80 ms timer and never after an error, so it reports only speech that happened.
+     */
+    onSpeechStarted?: () => void;
   },
 ): Promise<void> {
   if (typeof window === "undefined" || !window.speechSynthesis) {
@@ -143,6 +148,7 @@ export async function speakBrowserText(
     u.rate = speakable.length > 48 ? 0.84 : 0.9;
     u.pitch = 1;
     let started = false;
+    let confirmed = false;
     let failed = false;
     // onStart fires at most once, never after an error, and always before a successful end.
     const markStart = () => {
@@ -150,9 +156,18 @@ export async function speakBrowserText(
       started = true;
       opts?.onStart?.();
     };
-    u.onstart = () => markStart();
+    const confirmSpeech = () => {
+      if (confirmed || failed) return;
+      confirmed = true;
+      opts?.onSpeechStarted?.();
+    };
+    u.onstart = () => {
+      markStart();
+      confirmSpeech();
+    };
     u.onend = () => {
       markStart();
+      confirmSpeech();
       resolve();
     };
     u.onerror = () => {
@@ -511,7 +526,8 @@ export async function speakCommunicationPhrase(
 
 /**
  * Speaks with the browser after the server voice failed, and records what happened (AUX-60):
- *   fallback_used (provider "browser") when browser speech starts; failureCode is the server failure's code
+ *   fallback_used (provider "browser") when the engine confirms speech (onstart, or onend without it);
+ *     failureCode is the server failure's code
  *   tts_failed (provider "browser") when browser speech errors or is unsupported
  * latencyMs runs from failure.requestedAt, so it is how long the child waited. Never rejects.
  */
@@ -523,7 +539,9 @@ export async function fallbackToBrowserSpeech(
   try {
     await speakBrowserText(text, {
       childId: telemetry.childId,
-      onStart: () =>
+      // Not onStart: its 80 ms timer can fire before any audio, and a later error would then count a
+      // fallback the child never heard.
+      onSpeechStarted: () =>
         trackVoiceEvent(
           buildVoiceEvent(
             {
