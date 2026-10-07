@@ -2,6 +2,9 @@ import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { setupServer } from "msw/node";
 import { http, HttpResponse } from "msw";
+import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
+import { computeAdaptiveMetrics, type AdaptiveStateVector } from "@shared/adaptive/model";
 
 // Default MSW handlers for common authenticated flows.
 // Individual tests can override by calling server.use(...)
@@ -18,6 +21,10 @@ const authHandlers = [
   ),
 ];
 
+/**
+ * Every child_profiles column, as the server returns the row. The last six hold their column
+ * defaults for a new child. test/mswFixtures.contract.test.ts checks the key set.
+ */
 let profile = {
   id: 1,
   userId: 1,
@@ -28,6 +35,12 @@ let profile = {
   interfaceType: "hybrid",
   sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
   communicationBoard: { icons: {} as Record<string, string> },
+  instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
+  instructionalPilotOptIn: false,
+  screenTimeSettings: DEFAULT_SCREEN_TIME_SETTINGS,
+  playtimeEnabled: true,
+  dateOfBirth: null as string | null,
+  behaviorDataRevision: 0,
 };
 
 const childProfileHandlers = [
@@ -51,33 +64,40 @@ const childProfileHandlers = [
   }),
 ];
 
+const adaptiveFixtureState: AdaptiveStateVector = {
+  schemaVersion: 2,
+  communicationAccess: 0.3,
+  regulationStability: 0.8,
+  sensoryLoad: {
+    sound: 0.2,
+    visual: 0.2,
+    haptic: 0.2,
+  },
+  presentationPacePreset: 0.5,
+  executiveFunctionSupportNeed: 0.7,
+  interactionTolerance: 0.6,
+  transitionReadiness: 0.7,
+  sessionDemand: 0.2,
+  supports: {
+    audioEnabled: true,
+    vibrationEnabled: true,
+    visualFeedbackEnabled: true,
+    choiceLimitCap: 4,
+  },
+};
+
+/**
+ * uiContract is what GET /api/adaptive/state derives from this snapshot with production flags:
+ * at 4 choices ADAPTIVE_DEFAULT keeps communicate, the two modes and playVoice, and the metrics
+ * come from the state. test/mswFixtures.contract.test.ts checks it.
+ */
 function adaptiveReadModel(childId = 1) {
   return {
     snapshot: {
       childId,
       schemaVersion: 2,
       sequenceNumber: 0,
-      state: {
-        schemaVersion: 2,
-        communicationAccess: 0.3,
-        regulationStability: 0.8,
-        sensoryLoad: {
-          sound: 0.2,
-          visual: 0.2,
-          haptic: 0.2,
-        },
-        presentationPacePreset: 0.5,
-        executiveFunctionSupportNeed: 0.7,
-        interactionTolerance: 0.6,
-        transitionReadiness: 0.7,
-        sessionDemand: 0.2,
-        supports: {
-          audioEnabled: true,
-          vibrationEnabled: true,
-          visualFeedbackEnabled: true,
-          choiceLimitCap: 4,
-        },
-      },
+      state: adaptiveFixtureState,
       lastEventId: `baseline-${childId}`,
       lastEventType: "BASELINE_INITIALIZED",
       createdAtMs: 1_717_000_000_000,
@@ -88,7 +108,7 @@ function adaptiveReadModel(childId = 1) {
       landscape: "ADAPTIVE_DEFAULT",
       interactionDensity: "medium",
       sensoryIntensity: "medium",
-      allowedActions: ["communicate", "playVoice", "openAsl", "startPrompts", "startGames"],
+      allowedActions: ["communicate", "startPrompts", "startGames", "playVoice"],
       forbiddenActions: [],
       visibleModes: ["communicate", "prompts", "games"],
       maxSimultaneousChoices: 4,
@@ -98,13 +118,7 @@ function adaptiveReadModel(childId = 1) {
       audioEnabled: true,
       vibrationEnabled: true,
       visualFeedbackEnabled: true,
-      metrics: {
-        sessionLoadScore: 0.4,
-        stabilityIndex: 0.7,
-        adaptationConsistencyScore: 0.6,
-        communicationSuccessRate: 0.3,
-        safetyViolationCount: 0,
-      },
+      metrics: computeAdaptiveMetrics(adaptiveFixtureState),
     },
     audit: null,
   };
