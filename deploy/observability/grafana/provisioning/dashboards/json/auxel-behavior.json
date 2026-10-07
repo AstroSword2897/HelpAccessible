@@ -12,9 +12,9 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "rate(auxel_behavior_pipeline_runs_total[5m])", "legendFormat": "compute/s", "refId": "A" },
-        { "expr": "rate(auxel_behavior_pipeline_cache_hit_total[5m])", "legendFormat": "hit/s", "refId": "B" },
-        { "expr": "rate(auxel_behavior_pipeline_cache_miss_total[5m])", "legendFormat": "miss/s", "refId": "C" }
+        { "expr": "sum(rate(auxel_behavior_pipeline_runs_total[5m]))", "legendFormat": "compute/s", "refId": "A" },
+        { "expr": "sum(rate(auxel_behavior_pipeline_cache_hit_total[5m]))", "legendFormat": "hit/s", "refId": "B" },
+        { "expr": "sum(rate(auxel_behavior_pipeline_cache_miss_total[5m]))", "legendFormat": "miss/s", "refId": "C" }
       ]
     },
     {
@@ -36,10 +36,10 @@
       "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
-        { "expr": "rate(auxel_behavior_pipeline_events_truncated_total[5m])", "legendFormat": "truncated/s", "refId": "A" },
-        { "expr": "rate(auxel_behavior_loader_shadow_pattern_diff_count_total[5m])", "legendFormat": "shadow pattern diff/s", "refId": "B" },
-        { "expr": "rate(auxel_behavior_loader_shadow_recommendation_diff_count_total[5m])", "legendFormat": "shadow rec diff/s", "refId": "C" },
-        { "expr": "rate(auxel_behavior_cache_redis_unavailable_total[5m])", "legendFormat": "redis unavailable/s", "refId": "D" }
+        { "expr": "sum(rate(auxel_behavior_pipeline_events_truncated_total[5m]))", "legendFormat": "truncated/s", "refId": "A" },
+        { "expr": "sum(rate(auxel_behavior_loader_shadow_pattern_diff_count_total[5m]))", "legendFormat": "shadow pattern diff/s", "refId": "B" },
+        { "expr": "sum(rate(auxel_behavior_loader_shadow_recommendation_diff_count_total[5m]))", "legendFormat": "shadow rec diff/s", "refId": "C" },
+        { "expr": "sum(rate(auxel_behavior_cache_redis_unavailable_total[5m]))", "legendFormat": "redis unavailable/s", "refId": "D" }
       ]
     },
     {
@@ -49,9 +49,9 @@
       "datasource": { "type": "prometheus", "uid": "prometheus" },
       "targets": [
         { "expr": "sum by (severity) (rate(auxel_behavior_abc_created_total[5m]))", "legendFormat": "abc {{severity}}", "refId": "A" },
-        { "expr": "rate(auxel_behavior_intervention_completed_total[5m])", "legendFormat": "complete/s", "refId": "B" },
-        { "expr": "rate(auxel_behavior_apply_total_total[5m])", "legendFormat": "apply/s", "refId": "C" },
-        { "expr": "rate(auxel_behavior_apply_duplicate_total[5m])", "legendFormat": "apply duplicate/s", "refId": "D" }
+        { "expr": "sum(rate(auxel_behavior_intervention_completed_total[5m]))", "legendFormat": "complete/s", "refId": "B" },
+        { "expr": "sum(rate(auxel_behavior_apply_total_total[5m]))", "legendFormat": "apply/s", "refId": "C" },
+        { "expr": "sum(rate(auxel_behavior_apply_duplicate_total[5m]))", "legendFormat": "apply duplicate/s", "refId": "D" }
       ]
     }
   ],
