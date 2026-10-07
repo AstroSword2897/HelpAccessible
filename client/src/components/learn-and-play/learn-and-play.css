@@ -973,6 +973,7 @@
 .lap-reward-toast__achievement {
   margin: 0.35rem 0 0;
   font-size: 0.9rem;
+  color: #e2e8f0;
 }
 
 .lap-reward-toast__dismiss {

@@ -319,6 +319,11 @@ export const playtimeWorldStateResponseSchema = z.object({
   playableLocationIds: z.array(lapThemeIdSchema),
   locationStates: z.record(lapThemeIdSchema, z.enum(['playable', 'locked-with-progress', 'unavailable'])),
   lastVisitedLocationId: lapThemeIdSchema.nullable(),
+  sensoryControls: z.object({
+    sensoryIntensity: z.enum(['calm', 'standard', 'high']),
+    reducedMotion: z.boolean(),
+    soundEnabled: z.boolean(),
+  }),
 });
 
 export const api = {

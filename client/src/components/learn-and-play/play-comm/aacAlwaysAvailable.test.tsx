@@ -22,8 +22,8 @@ vi.mock("@/lib/learn-and-play/featureFlag", () => ({
   isLearnAndPlayUiEnabled: () => flags.lapEnabled,
 }));
 
-vi.mock("@/components/learn-and-play/PlayGalaxyView", () => ({
-  PlayGalaxyView: () => <div data-testid="galaxy" />,
+vi.mock("@/pages/child/tablet/environments/LocationEnvironment", () => ({
+  LocationEnvironment: () => <div data-testid="galaxy" />,
 }));
 
 const contract: { data: unknown } = { data: null };

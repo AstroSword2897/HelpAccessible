@@ -7,8 +7,18 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../../../test/setup";
 import { PlayModePanel } from "./PlayModePanel";
 
+vi.mock("@/pages/child/tablet/environments/LocationEnvironment", () => ({
+  LocationEnvironment: (props: { locationId: string }) => (
+    <div data-testid="location-environment" data-location={props.locationId} />
+  ),
+}));
+
 vi.mock("@/components/learn-and-play/PlayGalaxyView", () => ({
-  PlayGalaxyView: () => <div data-testid="galaxy" />,
+  PlayGalaxyView: (props: { onSelectDomain: (domainId: string) => void }) => (
+    <button type="button" data-testid="galaxy" onClick={() => props.onSelectDomain("communication")}>
+      Communication
+    </button>
+  ),
 }));
 
 function renderPanel() {
@@ -31,6 +41,7 @@ function worldStateResponse(overrides: Partial<Record<string, unknown>> = {}) {
     playableLocationIds: ["train_station"],
     locationStates: { train_station: "playable", dino_dig: "locked-with-progress" },
     lastVisitedLocationId: null,
+    sensoryControls: { sensoryIntensity: "standard", reducedMotion: false, soundEnabled: true },
     ...overrides,
   };
 }
@@ -45,10 +56,10 @@ describe("PlayModePanel (My World persistent shell)", () => {
     await waitFor(() => {
       expect(screen.getByTestId("playtime-universe-map")).toBeInTheDocument();
     });
-    expect(screen.queryByTestId("galaxy")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("location-environment")).not.toBeInTheDocument();
   });
 
-  it("restores directly into the galaxy view when lastVisitedLocationId is already set", async () => {
+  it("restores directly into the location environment when lastVisitedLocationId is already set", async () => {
     server.use(
       http.get("/api/learn-and-play/world-state", () =>
         HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 }),
@@ -57,13 +68,13 @@ describe("PlayModePanel (My World persistent shell)", () => {
     renderPanel();
 
     await waitFor(() => {
-      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+      expect(screen.getByTestId("location-environment")).toBeInTheDocument();
     });
     expect(screen.queryByTestId("playtime-universe-map")).not.toBeInTheDocument();
     expect(screen.getByTestId("back-to-my-world")).toBeInTheDocument();
   });
 
-  it("tapping a playable location moves to the galaxy view and persists the visit", async () => {
+  it("tapping a playable location moves to that location's environment and persists the visit", async () => {
     let visitedWith: unknown = null;
     server.use(
       http.get("/api/learn-and-play/world-state", () => HttpResponse.json(worldStateResponse(), { status: 200 })),
@@ -82,7 +93,7 @@ describe("PlayModePanel (My World persistent shell)", () => {
     fireEvent.click(screen.getByTestId("world-location-train_station"));
 
     await waitFor(() => {
-      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+      expect(screen.getByTestId("location-environment")).toBeInTheDocument();
     });
     expect(visitedWith).toMatchObject({ childId: 1, locationId: "train_station" });
   });
@@ -104,7 +115,7 @@ describe("PlayModePanel (My World persistent shell)", () => {
     renderPanel();
 
     await waitFor(() => {
-      expect(screen.getByTestId("galaxy")).toBeInTheDocument();
+      expect(screen.getByTestId("location-environment")).toBeInTheDocument();
     });
     fireEvent.click(screen.getByTestId("back-to-my-world"));
 
@@ -112,5 +123,27 @@ describe("PlayModePanel (My World persistent shell)", () => {
       expect(screen.getByTestId("playtime-universe-map")).toBeInTheDocument();
     });
     expect(currentLastVisited).toBeNull();
+  });
+
+  it("inside a location the domain galaxy stays below the scene, so domain play is still reachable", async () => {
+    server.use(
+      http.get("/api/learn-and-play/world-state", () =>
+        HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 }),
+      ),
+    );
+    const onDomainSelect = vi.fn();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <Router>
+          <PlayModePanel reduceMotion={false} childId={1} canStartGames onDomainSelect={onDomainSelect} />
+        </Router>
+      </QueryClientProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByTestId("location-environment")).toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "All activities" })).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("galaxy"));
+    expect(onDomainSelect).toHaveBeenCalledWith("communication");
   });
 });

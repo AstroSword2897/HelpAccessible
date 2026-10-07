@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120">
+  <defs>
+    <linearGradient id="booth-wall" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fbf0dd"/>
+      <stop offset="100%" stop-color="#e9d6b8"/>
+    </linearGradient>
+    <linearGradient id="booth-roof" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#d4784a"/>
+      <stop offset="100%" stop-color="#ad5a35"/>
+    </linearGradient>
+    <linearGradient id="booth-glass" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#ffdf9f"/>
+      <stop offset="100%" stop-color="#f3ab57"/>
+    </linearGradient>
+  </defs>
+  <ellipse cx="60" cy="112" rx="44" ry="6" fill="#000" opacity="0.14"/>
+  <rect x="20" y="44" width="80" height="66" rx="6" fill="url(#booth-wall)" stroke="#cbb493" stroke-width="2"/>
+  <path d="M10,46 L60,14 L110,46 Z" fill="url(#booth-roof)" stroke="#95462a" stroke-width="2" stroke-linejoin="round"/>
+  <rect x="14" y="42" width="92" height="9" rx="4" fill="#c2683f"/>
+  <rect x="32" y="58" width="56" height="30" rx="4" fill="url(#booth-glass)" stroke="#a9834f" stroke-width="2.5"/>
+  <path d="M60,58 v30" stroke="#a9834f" stroke-width="2"/>
+  <rect x="36" y="92" width="48" height="8" rx="3" fill="#8a6a49"/>
+  <g fill="#fff8ec" stroke="#c6a269" stroke-width="1.4">
+    <rect x="46" y="94" width="18" height="11" rx="2" transform="rotate(-8 55 99)"/>
+  </g>
+  <circle cx="60" cy="24" r="4" fill="#e8b93f"/>
+</svg>

@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 450">
+  <defs>
+    <radialGradient id="ts-lampglow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0%" stop-color="#ffe6ab" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#ffe6ab" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="ts-pot" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#c97a48"/>
+      <stop offset="100%" stop-color="#a55c32"/>
+    </linearGradient>
+    <linearGradient id="ts-leaf" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#7fa263"/>
+      <stop offset="100%" stop-color="#587a45"/>
+    </linearGradient>
+  </defs>
+
+  <!-- left lamp -->
+  <g>
+    <circle cx="66" cy="244" r="40" fill="url(#ts-lampglow)"/>
+    <rect x="61" y="252" width="10" height="138" rx="5" fill="#3b3b42"/>
+    <rect x="48" y="386" width="36" height="10" rx="4" fill="#2f2f35"/>
+    <path d="M50,252 L66,228 L82,252 Z" fill="#3b3b42"/>
+    <circle cx="66" cy="246" r="12" fill="#ffe6ab"/>
+    <circle cx="66" cy="246" r="12" fill="none" stroke="#f3c977" stroke-width="2"/>
+    <rect x="60" y="222" width="12" height="8" rx="3" fill="#3b3b42"/>
+  </g>
+
+  <!-- right lamp -->
+  <g>
+    <circle cx="736" cy="244" r="40" fill="url(#ts-lampglow)"/>
+    <rect x="731" y="252" width="10" height="138" rx="5" fill="#3b3b42"/>
+    <rect x="718" y="386" width="36" height="10" rx="4" fill="#2f2f35"/>
+    <path d="M720,252 L736,228 L752,252 Z" fill="#3b3b42"/>
+    <circle cx="736" cy="246" r="12" fill="#ffe6ab"/>
+    <circle cx="736" cy="246" r="12" fill="none" stroke="#f3c977" stroke-width="2"/>
+    <rect x="730" y="222" width="12" height="8" rx="3" fill="#3b3b42"/>
+  </g>
+
+  <!-- left planter -->
+  <g>
+    <path d="M14,352 C22,332 34,322 46,322 C58,322 70,332 78,352 C64,340 28,340 14,352 Z" fill="url(#ts-leaf)"/>
+    <path d="M28,344 C32,326 40,314 46,310 C52,314 60,326 64,344 C54,336 38,336 28,344 Z" fill="#8fb471"/>
+    <path d="M46,336 L46,310" stroke="#4d6b3c" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M10,350 h72 l-8,40 a6,6 0 0 1 -6,5 H24 a6,6 0 0 1 -6,-5 Z" fill="url(#ts-pot)"/>
+    <rect x="8" y="344" width="76" height="12" rx="5" fill="#d08a56"/>
+  </g>
+
+  <!-- right planter -->
+  <g>
+    <path d="M722,352 C730,332 742,322 754,322 C766,322 778,332 786,352 C772,340 736,340 722,352 Z" fill="url(#ts-leaf)"/>
+    <path d="M736,344 C740,326 748,314 754,310 C760,314 768,326 772,344 C762,336 746,336 736,344 Z" fill="#8fb471"/>
+    <path d="M754,336 L754,310" stroke="#4d6b3c" stroke-width="2.5" stroke-linecap="round"/>
+    <path d="M718,350 h72 l-8,40 a6,6 0 0 1 -6,5 H732 a6,6 0 0 1 -6,-5 Z" fill="url(#ts-pot)"/>
+    <rect x="716" y="344" width="76" height="12" rx="5" fill="#d08a56"/>
+  </g>
+
+  <!-- foreground grass tufts along the platform edge -->
+  <g stroke="#5d7f49" stroke-width="2.5" stroke-linecap="round" opacity="0.75">
+    <path d="M196,404 q3,-12 7,-16 M203,404 q0,-14 2,-19 M210,404 q4,-11 9,-14"/>
+    <path d="M568,404 q3,-12 7,-16 M575,404 q0,-14 2,-19 M582,404 q4,-11 9,-14"/>
+  </g>
+</svg>

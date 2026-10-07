@@ -35,7 +35,7 @@ export function LevelUpModal({
           <span aria-hidden="true">→</span>
           <RankBadge level={toLevel} />
         </div>
-        <h2 className="mt-4 text-2xl font-semibold">
+        <h2 className="mt-4 text-2xl font-semibold text-slate-50">
           L{fromLevel} → L{toLevel}
         </h2>
         <p className="mt-1 text-sm text-slate-400">

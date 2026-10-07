@@ -23,10 +23,15 @@ SEARCH_PATHS=(
   "$ROOT/client/src/lib/learn-and-play/play-comm"
   "$ROOT/client/src/hooks/learn-and-play"
   "$ROOT/shared/learn-and-play/worldState.ts"
+  "$ROOT/shared/learn-and-play/environmentActivity.ts"
   "$ROOT/server/playtime"
   "$ROOT/server/routes/registerPlaytimeWorldStateRoutes.ts"
   "$ROOT/server/storage/db/playtimeWorldActivityLedger.ts"
   "$ROOT/server/storage/memory/playtimeWorldActivityLedger.ts"
+  "$ROOT/client/src/components/learn-and-play/environmentAssetRegistry.ts"
+  "$ROOT/client/src/components/learn-and-play/PlaytimeEnvironmentScene.tsx"
+  "$ROOT/client/src/components/learn-and-play/EmbeddedActivityCard.tsx"
+  "$ROOT/client/src/pages/child/tablet/environments"
 )
 
 existing=()

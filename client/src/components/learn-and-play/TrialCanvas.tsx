@@ -68,7 +68,7 @@ export function TrialCanvas({
             key={choice.id}
             type="button"
             disabled={inactive}
-            className="lap-trial-choice rounded-xl border border-slate-500 bg-slate-800/90 p-4 text-lg hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:opacity-50"
+            className="lap-trial-choice rounded-xl border border-slate-500 bg-slate-800/90 p-4 text-lg text-slate-50 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400 disabled:opacity-50"
             style={{ minWidth: 64, minHeight: 64 }}
             aria-label={choice.audio ?? choice.label}
             {...(index === 0 ? { "data-playtime-first-interactive": "" } : {})}
