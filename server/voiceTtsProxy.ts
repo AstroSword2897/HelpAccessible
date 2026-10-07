@@ -94,12 +94,14 @@ export async function proxyVoiceEnroll(
     };
   }
 
-  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(await upstream.json());
+  // A body that is not JSON (or is truncated) is a bad response too, not an unhandled 500.
+  const body: unknown = await upstream.json().catch(() => undefined);
+  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(body);
   if (!parsed.success) {
     recordVoiceEnrollmentRequest("bad_response");
     return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
   }
-  recordVoiceEnrollmentRequest("success");
+  // success is recorded by the route once the sample is stored and the profile updated.
   return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length };
 }
 
