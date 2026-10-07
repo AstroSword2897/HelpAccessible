@@ -6,10 +6,19 @@ on:
     paths:
       - "deploy/observability/**"
       - ".github/workflows/observability-rules.yml"
+      # Sources of the exported-metric catalog the dashboard check reads.
+      - "server/observability/metrics.ts"
+      - "test/synthetics/runner/telemetry.ts"
+      - "voice-service/metrics.py"
+      - "scripts/ci-dashboard-queries.*"
   push:
     branches: [main, master]
     paths:
       - "deploy/observability/**"
+      - "server/observability/metrics.ts"
+      - "test/synthetics/runner/telemetry.ts"
+      - "voice-service/metrics.py"
+      - "scripts/ci-dashboard-queries.*"
 
 permissions:
   contents: read
@@ -35,3 +44,29 @@ jobs:
         run: ./promtool check rules deploy/observability/prometheus-rules.yml
       - name: Unit-test alert rules
         run: ./promtool test rules deploy/observability/tests/*.test.yml
+
+  # Dashboard queries aren't alert rules, so the steps above never saw them: a mistyped metric or a
+  # wrong grouping left a panel empty with nothing failing. This checks syntax, metric names and labels.
+  dashboards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install promtool (checksum-verified)
+        run: |
+          set -euo pipefail
+          base="https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}"
+          tarball="prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
+          curl -sSfLO "$base/$tarball"
+          curl -sSfL "$base/sha256sums.txt" | grep " $tarball\$" | sha256sum -c -
+          tar xzf "$tarball" --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+      - name: Validate dashboard queries
+        run: PROMTOOL=./promtool node scripts/ci-dashboard-queries.mjs
+      - name: Validator self-test
+        run: PROMTOOL=$PWD/promtool bash scripts/ci-dashboard-queries.test.sh
