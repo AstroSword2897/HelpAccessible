@@ -190,6 +190,111 @@
       "targets": [{ "expr": "max(voice_tts_model_parameters)", "legendFormat": "parameters", "refId": "A" }],
       "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] },
       "options": { "graphMode": "none", "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false } }
+    },
+    {
+      "type": "timeseries",
+      "title": "Browser speech fallbacks / min (tablets)",
+      "description": "fallback_used with provider=browser: the tablet spoke with browser speech because the server voice failed. Counted from tablet telemetry, so only children with caregiver voice-telemetry consent are included; a re-sent event counts once; a queued event counts when it is delivered. Starts at 0 for every provider, so the first event is counted.",
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_voice_tts_fallback_used_total{provider=\"browser\"}[$__rate_interval])) * 60",
+          "legendFormat": "browser fallback",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Server stream → buffered retries / min",
+      "description": "fallback_used with provider=server: streaming failed and the tablet retried buffered synthesis; the child may still have heard the cloned voice. Counted from tablet telemetry, so only children with caregiver voice-telemetry consent are included; a re-sent event counts once; a queued event counts when it is delivered.",
+      "gridPos": { "h": 8, "w": 6, "x": 6, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_voice_tts_fallback_used_total{provider=\"server\"}[$__rate_interval])) * 60",
+          "legendFormat": "stream → buffered",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "TTS failures / min by source and code",
+      "description": "voice.tts_failed. source=device: reported by the tablet (consented children only); otherwise the server component that saw the failure (node_proxy, routes, voice_service). One outage can show under several sources for the same phrase. Consent blocks are not counted here.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 44 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (source, failure_code) (rate(auxel_voice_tts_failed_total[$__rate_interval])) * 60",
+          "legendFormat": "{{source}} · {{failure_code}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "type": "stat",
+      "title": "Enrollment service-failure rate",
+      "description": "Share of enrollments that reached the voice service and failed through its fault (outcome=server_error: 5xx, an unexpected exception, or a model that cannot enroll) over the dashboard range. Rejected uploads (client_error) count as attempts, not failures. 0% when none failed; No data when no enrollment reached the service. Enrollments that never reached it are in 'Enrollments as the app saw them'.",
+      "gridPos": { "h": 8, "w": 6, "x": 0, "y": 52 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "100 * (sum(increase(voice_tts_enrollment_duration_seconds_count{outcome=\"server_error\"}[$__range])) or vector(0)) / (sum(increase(voice_tts_enrollment_duration_seconds_count[$__range])) > 0)",
+          "legendFormat": "service failures",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [{ "color": "green", "value": null }, { "color": "orange", "value": 5 }, { "color": "red", "value": 20 }]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Enrollments at the voice service by outcome",
+      "description": "voice_tts_enrollment_duration_seconds_count per rate interval: success, client_error (request or audio rejected), server_error (the service's fault). Every outcome starts at 0.",
+      "gridPos": { "h": 8, "w": 9, "x": 6, "y": 52 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(voice_tts_enrollment_duration_seconds_count[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Enrollments as the app saw them",
+      "description": "voice.enrollment_requests from the monolith proxy: includes requests that never reached the voice service (not_configured, unreachable) and replies without an enrollment id (bad_response). Every outcome starts at 0.",
+      "gridPos": { "h": 8, "w": 9, "x": 15, "y": 52 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (increase(auxel_voice_enrollment_requests_total[$__rate_interval]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 0 }, "overrides": [] }
     }
   ],
   "refresh": "15s",
@@ -200,5 +305,5 @@
   "timezone": "browser",
   "title": "AuXel Voice Service",
   "uid": "auxel-voice",
-  "version": 2
+  "version": 3
 }
