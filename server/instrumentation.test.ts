@@ -138,3 +138,22 @@ describe("OpenTelemetry deployment environment", () => {
     expect(otelResourceAttributes({})["deployment.environment"]).toBe("development");
   });
 });
+
+describe("OpenTelemetry service version", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("reports the build's commit SHA, so series differ across deploys", () => {
+    const sha = randomUUID().replace(/-/g, "").padEnd(40, "0");
+    vi.stubEnv("AUXEL_BUILD_SHA", sha);
+
+    expect(otelResourceAttributes({ npm_package_version: "1.0.0" })["service.version"]).toBe(sha);
+  });
+
+  it("reports dev from source, and lets SERVICE_VERSION override", () => {
+    vi.stubEnv("AUXEL_BUILD_SHA", "");
+
+    expect(otelResourceAttributes({ npm_package_version: "1.0.0" })["service.version"]).toBe("dev");
+    const override = `canary-${randomUUID()}`;
+    expect(otelResourceAttributes({ SERVICE_VERSION: ` ${override} ` })["service.version"]).toBe(override);
+  });
+});
