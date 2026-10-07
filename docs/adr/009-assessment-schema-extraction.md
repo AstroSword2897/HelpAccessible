@@ -17,6 +17,25 @@ Migration `035` reserved empty `assessment` schema and `auxel_assessment` NOLOGI
 5. Grants: `auxel_assessment` owns tables; monolith app role receives USAGE on `assessment` + DML on moved tables (migration cites this ADR — privilege-guard exception).
 6. No microservice extraction in the original schema move; schema boundary only.
 
+### Known drift: foreign keys exist only on migrated databases (recorded 2026-10-06, AUX-79)
+
+Databases that went through `023` / `024` / `060` keep four foreign keys after the move, all
+`ON DELETE CASCADE` (proven by `test/system/assessment-060-move.system.test.ts`):
+- `skill_assessments`, `skill_targets` and `skill_session_logs` → `public.child_profiles`;
+- `skill_session_logs` → `assessment.skill_targets`.
+
+Databases created by `drizzle-kit push` (fresh installs and CI) have **none of them**:
+`shared/assessmentSchema.ts` declares no references, and on those databases `060` is a no-op.
+
+- **Today:** the only code that deletes child profiles is the synthetics cleanup
+  (`server/storage/db/synthetics.ts`). On a pushed database it leaves orphaned assessment rows; on a
+  migrated one they cascade away.
+- **Any future child or account deletion** would behave differently between the two kinds of database.
+- **Decision needed (owner TO CONFIRM; assessment / data):** declare the references in
+  `shared/assessmentSchema.ts` and add an idempotent migration that creates them where missing. That
+  migration must first decide what happens to orphaned rows already present, which is a data-deletion
+  choice.
+
 ## Follow-up: assessment-service cutover (Ticket Reality P3a / S3)
 
 **Engineering status:** scaffold `CODE_READY` / `READY_FOR_SOAK`. Flags default **OFF**.
