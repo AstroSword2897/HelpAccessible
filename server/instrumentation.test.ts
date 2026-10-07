@@ -1,6 +1,7 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import http from "http";
+import { NodeSDK } from "@opentelemetry/sdk-node";
 import { server as mswServer } from "../test/setup";
 import { startOpenTelemetry, shutdownOpenTelemetry } from "./instrumentation";
 
@@ -70,5 +71,35 @@ describe("OpenTelemetry boot", () => {
     await new Promise<void>((resolve, reject) => {
       server.close((err) => (err ? reject(err) : resolve()));
     });
+  }, 20_000);
+});
+
+// The production build bundles this module twice: dist/instrumentation.cjs (the --import preload) and a
+// copy inside dist/index.cjs that the SIGTERM handler imports. Two fresh module instances model that.
+describe("one OpenTelemetry SDK per process", () => {
+  const original = { ...process.env };
+
+  afterEach(async () => {
+    await shutdownOpenTelemetry();
+    vi.restoreAllMocks();
+    process.env = { ...original };
+  });
+
+  it("a second copy of the module starts no SDK, and its shutdown stops the SDK the first copy started", async () => {
+    await shutdownOpenTelemetry(); // in case the shell exported an endpoint when this file was imported
+    process.env.OTEL_EXPORTER_OTLP_ENDPOINT = "http://127.0.0.1:1";
+    delete process.env.OTEL_SDK_DISABLED;
+    const start = vi.spyOn(NodeSDK.prototype, "start");
+    const shutdown = vi.spyOn(NodeSDK.prototype, "shutdown");
+
+    vi.resetModules();
+    await import("./instrumentation"); // the preload; its module body starts the SDK
+    vi.resetModules();
+    const bundledCopy = await import("./instrumentation"); // what the shutdown handler loads
+    await bundledCopy.shutdownOpenTelemetry();
+
+    expect(start).toHaveBeenCalledTimes(1);
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(shutdown.mock.contexts[0]).toBe(start.mock.contexts[0]);
   }, 20_000);
 });
