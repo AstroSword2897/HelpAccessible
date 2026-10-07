@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import express from "express";
 import http from "http";
+import { randomUUID } from "node:crypto";
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { server as mswServer } from "../test/setup";
-import { startOpenTelemetry, shutdownOpenTelemetry } from "./instrumentation";
+import { otelResourceAttributes, startOpenTelemetry, shutdownOpenTelemetry } from "./instrumentation";
 
 function getJson(url: string): Promise<{ status: number; body: unknown }> {
   return new Promise((resolve, reject) => {
@@ -102,4 +103,25 @@ describe("one OpenTelemetry SDK per process", () => {
     expect(shutdown).toHaveBeenCalledTimes(1);
     expect(shutdown.mock.contexts[0]).toBe(start.mock.contexts[0]);
   }, 20_000);
+});
+
+describe("OpenTelemetry resource attributes", () => {
+  const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+  it("identifies the instance with OTEL_SERVICE_INSTANCE_ID when the deployment sets one", () => {
+    const deploymentId = `pod-${randomUUID()}`;
+
+    const attrs = otelResourceAttributes({ OTEL_SERVICE_INSTANCE_ID: `  ${deploymentId}  ` });
+
+    expect(attrs["service.instance.id"]).toBe(deploymentId);
+  });
+
+  it("gives every process start its own instance id when none is set", () => {
+    const first = otelResourceAttributes({})["service.instance.id"];
+    const second = otelResourceAttributes({})["service.instance.id"];
+
+    expect(first).toMatch(UUID_V4);
+    expect(second).toMatch(UUID_V4);
+    expect(first).not.toBe(second);
+  });
 });
