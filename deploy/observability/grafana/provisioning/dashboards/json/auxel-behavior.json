@@ -50,7 +50,7 @@
       "targets": [
         { "expr": "sum by (severity) (rate(auxel_behavior_abc_created_total[5m]))", "legendFormat": "abc {{severity}}", "refId": "A" },
         { "expr": "sum(rate(auxel_behavior_intervention_completed_total[5m]))", "legendFormat": "complete/s", "refId": "B" },
-        { "expr": "sum(rate(auxel_behavior_apply_total_total[5m]))", "legendFormat": "apply/s", "refId": "C" },
+        { "expr": "sum(rate(auxel_behavior_apply_total[5m]))", "legendFormat": "apply/s", "refId": "C" },
         { "expr": "sum(rate(auxel_behavior_apply_duplicate_total[5m]))", "legendFormat": "apply duplicate/s", "refId": "D" }
       ]
     }
