@@ -20,6 +20,7 @@ import * as playtimeSessionsDb from "./db/playtimeSessions";
 import * as childModeLocksDb from "./db/childModeLocks";
 import * as playtimeSettingsDb from "./db/playtimeSettings";
 import * as playtimeWorldActivityLedgerDb from "./db/playtimeWorldActivityLedger";
+import * as playtimeWorldProgressDb from "./db/playtimeWorldProgress";
 
 export class DatabaseStorage implements IStorage {
   getChildProfile = children.getChildProfile;
@@ -196,4 +197,10 @@ export class DatabaseStorage implements IStorage {
   getWorldActivityCountsByLocation = playtimeWorldActivityLedgerDb.getWorldActivityCountsByLocation;
   getPlaytimeWorldVisit = playtimeWorldActivityLedgerDb.getPlaytimeWorldVisit;
   setPlaytimeWorldVisit = playtimeWorldActivityLedgerDb.setPlaytimeWorldVisit;
+  recordWorldProgressIfNew = playtimeWorldProgressDb.recordWorldProgressIfNew;
+  getEarnedWorldItemIds = playtimeWorldProgressDb.getEarnedWorldItemIds;
+  getPlaytimeWorldCustomization = playtimeWorldProgressDb.getPlaytimeWorldCustomization;
+  setPlaytimeWorldCustomizationChoice = playtimeWorldProgressDb.setPlaytimeWorldCustomizationChoice;
+  resetPlaytimeWorld = playtimeWorldProgressDb.resetPlaytimeWorld;
+  countPlaytimeWorldResetAudit = playtimeWorldProgressDb.countPlaytimeWorldResetAudit;
 }
