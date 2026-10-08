@@ -176,6 +176,57 @@ function resourceEntries(): ResourceEntry[] | null {
   return performance.getEntriesByType("resource") as PerformanceResourceTiming[];
 }
 
+/** How long to wait for images still loading at first interaction before calling the mount cold. */
+export const LOAD_SETTLE_TIMEOUT_MS = 8000;
+
+type LoadableImage = Pick<HTMLImageElement, "complete" | "addEventListener" | "removeEventListener">;
+
+/** Resolves true once every image has loaded or failed, false if the timeout comes first. */
+export function waitForImagesToSettle(
+  images: readonly LoadableImage[],
+  timeoutMs = LOAD_SETTLE_TIMEOUT_MS,
+): Promise<boolean> {
+  const pending = images.filter((img) => !img.complete);
+  if (pending.length === 0) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let left = pending.length;
+    const cleanup = () => {
+      window.clearTimeout(timer);
+      for (const img of pending) {
+        img.removeEventListener("load", onSettled);
+        img.removeEventListener("error", onSettled);
+      }
+    };
+    const onSettled = () => {
+      left -= 1;
+      if (left > 0) return;
+      cleanup();
+      resolve(true);
+    };
+    const timer = window.setTimeout(() => {
+      cleanup();
+      resolve(false);
+    }, timeoutMs);
+    for (const img of pending) {
+      img.addEventListener("load", onSettled, { once: true });
+      img.addEventListener("error", onSettled, { once: true });
+    }
+  });
+}
+
+/**
+ * Where the resources requested between mount and first interaction came from. Resource Timing
+ * lists a request only once its response has finished, and a choice can become interactive while
+ * scene images are still downloading, so this first waits for the images under `root` that are
+ * still loading at that moment. One still loading at the limit is counted as cold: a response from
+ * the HTTP cache doesn't take that long.
+ */
+async function loadCacheAtInteractive(root: ParentNode, from: number, to: number): Promise<LoadCache> {
+  const loading = Array.from(root.querySelectorAll("img")).filter((img) => !img.complete);
+  const settled = await waitForImagesToSettle(loading);
+  return settled ? classifyLoadCache(resourceEntries(), from, to) : "cold";
+}
+
 export type FpsMeasurement =
   | { status: "ok"; fps: number }
   | { status: "abandoned" }
@@ -257,9 +308,16 @@ export function schedulePlaytimeRum(opts: {
     const dpr = captureDpr();
     const trafficType = opts.trafficType ?? "household";
 
-    const interactiveP = measureInteractiveMs(opts.root, opts.startedAt);
+    // The images still loading are captured the moment the first control becomes interactive.
+    const interactiveP = measureInteractiveMs(opts.root, opts.startedAt).then(async (interactive) => ({
+      interactive,
+      loadCache:
+        interactive.status === "ok"
+          ? await loadCacheAtInteractive(opts.root, opts.startedAt, opts.startedAt + interactive.ms)
+          : undefined,
+    }));
     const fpsP = sampleSteadyFps();
-    const [interactive, fps] = await Promise.all([interactiveP, fpsP]);
+    const [{ interactive, loadCache }, fps] = await Promise.all([interactiveP, fpsP]);
 
     const payload: PlaytimeRumPayload = {
       rumSessionId,
@@ -274,7 +332,7 @@ export function schedulePlaytimeRum(opts: {
     };
     if (interactive.status === "ok") {
       payload.interactiveMs = interactive.ms;
-      payload.loadCache = classifyLoadCache(resourceEntries(), opts.startedAt, opts.startedAt + interactive.ms);
+      payload.loadCache = loadCache;
     }
     if (fps.status === "ok") payload.fps = fps.fps;
 
