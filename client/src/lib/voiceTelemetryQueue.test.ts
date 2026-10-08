@@ -35,7 +35,8 @@ const OWNER = randomUUID();
 function harness(
   outcomes: VoiceTelemetrySendOutcome[] = [],
   store: VoiceTelemetryStore = createMemoryVoiceTelemetryStore(),
-  owner: string | null = OWNER,
+  /** "unresolved": created before the app knows the account, as getVoiceTelemetryQueue does. */
+  owner: string | null | "unresolved" = OWNER,
 ) {
   let nowMs = T0;
   const timers: { run: () => void; dueAt: number }[] = [];
@@ -47,7 +48,7 @@ function harness(
   const queue = createVoiceTelemetryQueue({
     send,
     store,
-    owner,
+    ...(owner === "unresolved" ? {} : { owner }),
     now: () => nowMs,
     setTimer: (run, delayMs) => {
       const timer = { run, dueAt: nowMs + delayMs };
@@ -300,13 +301,89 @@ describe("voice telemetry queue on a shared tablet (PR #189 review)", () => {
     expect(await h.store.all()).toEqual([]);
   });
 
-  it("sends an event once, without storing it, when the account is not known yet", async () => {
-    const h = harness(["retry"], createMemoryVoiceTelemetryStore(), null);
+  it("holds an event from before the account is known and sends it as the account that resolves", async () => {
+    const h = harness(["retry", "delivered"], createMemoryVoiceTelemetryStore(), "unresolved");
 
-    const stamped = await h.queue.enqueue(fallbackEvent);
+    const held = await h.queue.enqueue(fallbackEvent);
+    expect(h.sent).toEqual([]);
+    expect(await h.store.all()).toEqual([]); // nothing stored without an owner
 
-    expect(h.sent).toEqual([stamped]);
+    await h.queue.setOwner(OWNER);
+    // The first attempt fails; the event is now stored for that account and retried, not lost.
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([held.clientEventId]);
+    expect((await h.store.all()).map((e) => [e.clientEventId, e.owner])).toEqual([[held.clientEventId, OWNER]]);
+
+    h.advance(60 * 1000);
+    h.timers.shift()?.run();
+    await h.queue.flush();
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([held.clientEventId, held.clientEventId]);
     expect(await h.store.all()).toEqual([]);
+  });
+
+  it("drops held events when the account resolves to signed out: no account could send them", async () => {
+    const h = harness([], createMemoryVoiceTelemetryStore(), "unresolved");
+    await h.queue.enqueue(fallbackEvent);
+
+    await h.queue.setOwner(null);
+    await h.queue.setOwner(randomUUID());
+
+    expect(h.send).not.toHaveBeenCalled();
+    expect(await h.store.all()).toEqual([]);
+  });
+
+  it("keeps an event that finishes after sign-out for the account that signed out", async () => {
+    const h = harness(["delivered"]);
+    await h.queue.setOwner(null);
+
+    const late = await h.queue.enqueue(fallbackEvent);
+    expect(h.send).not.toHaveBeenCalled(); // no session to send it under
+    expect((await h.store.all()).map((e) => [e.clientEventId, e.owner])).toEqual([[late.clientEventId, OWNER]]);
+
+    await h.queue.setOwner(OWNER);
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([late.clientEventId]);
+    expect(await h.store.all()).toEqual([]);
+  });
+
+  it("deletes an event that finished after sign-out when a different account signs in", async () => {
+    const h = harness();
+    await h.queue.setOwner(null);
+    await h.queue.enqueue(fallbackEvent);
+
+    await h.queue.setOwner(randomUUID());
+
+    expect(h.send).not.toHaveBeenCalled();
+    expect(await h.store.all()).toEqual([]);
+  });
+
+  it("does not delete the new account's event when the account changes while a drain is reading", async () => {
+    const memory = createMemoryVoiceTelemetryStore();
+    let releaseRead: () => void = () => {};
+    let pauseNext = false;
+    const store: VoiceTelemetryStore = {
+      ...memory,
+      all: async () => {
+        if (pauseNext) {
+          pauseNext = false;
+          await new Promise<void>((resolve) => {
+            releaseRead = resolve;
+          });
+        }
+        return memory.all();
+      },
+    };
+    const h = harness([], store);
+    const nextAccount = randomUUID();
+
+    pauseNext = true;
+    const drainForFirst = h.queue.flush(); // reads the store, paused
+    const switching = h.queue.setOwner(nextAccount);
+    const queuedByNext = h.queue.enqueue(fallbackEvent);
+    await vi.waitFor(async () => expect(await memory.all()).toHaveLength(1)); // stored before the read returns
+    releaseRead();
+    const [, , event] = await Promise.all([drainForFirst, switching, queuedByNext]);
+
+    expect(h.sent.map((e) => e.clientEventId)).toEqual([event.clientEventId]);
+    expect(await memory.all()).toEqual([]);
   });
 
   it("drops envelopes queued before account scoping (version 1, no owner)", async () => {
