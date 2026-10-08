@@ -1,4 +1,9 @@
 import type {
+  PronunciationOverride,
+  PronunciationOverrideWrite,
+  PronunciationSeed,
+} from "@shared/pronunciation/types";
+import type {
   InsertChildProfile,
   InsertSessionLog,
   InsertAdaptiveAuditEventRow,
@@ -200,6 +205,15 @@ export interface IStorage {
   getVoiceUsageSummary(childId: number, sampleEnrolled: boolean): Promise<VoiceUsageSummary>;
   createVoiceSystemEvent(event: InsertVoiceSystemEvent): Promise<VoiceSystemEvent>;
   getVoiceSystemSummary(): Promise<VoiceSystemSummary>;
+
+  /** Adds the global seed exceptions if none exist yet. */
+  ensurePronunciationSeeds(seeds: readonly PronunciationSeed[]): Promise<void>;
+  /** Global overrides (child_id null), then the child's own when childId is given. */
+  listPronunciationOverrides(childId: number | null): Promise<PronunciationOverride[]>;
+  /** Updates the override for (childId, term) or inserts one. Terms are stored and matched lowercase; pass `term` lowercased (store.ts does). */
+  upsertPronunciationOverride(write: PronunciationOverrideWrite): Promise<PronunciationOverride>;
+  /** Deletes a child's own override; false when it doesn't exist or belongs to another child. */
+  deletePronunciationOverride(id: number, childId: number): Promise<boolean>;
 
   createAdaptiveStateSnapshot(row: InsertAdaptiveStateSnapshotRow): Promise<AdaptiveStateSnapshotRow>;
   getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined>;
