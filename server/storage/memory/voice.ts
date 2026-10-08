@@ -74,7 +74,17 @@ import { outboxClaimLeaseMs, summarizeVoiceUsageEvents, summarizeVoiceSystemEven
 import type { MemoryStorage } from "../MemoryStorage";
 
 // Domain: voice (MemoryStorage)
-export async function createVoiceUsageEvent(store: MemoryStorage, event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+/** Same contract as the DB version: null when (childId, clientEventId) was already recorded. */
+export async function createVoiceUsageEvent(
+  store: MemoryStorage,
+  event: InsertVoiceUsageEvent,
+): Promise<VoiceUsageEvent | null> {
+  if (
+    event.clientEventId &&
+    store.voiceUsageEvents.some((e) => e.childId === event.childId && e.clientEventId === event.clientEventId)
+  ) {
+    return null;
+  }
   const row: VoiceUsageEvent = {
     id: store.nextVoiceUsageEventId++,
     childId: event.childId,
@@ -84,6 +94,8 @@ export async function createVoiceUsageEvent(store: MemoryStorage, event: InsertV
     uiActionId: event.uiActionId ?? null,
     latencyMs: event.latencyMs ?? null,
     failureCode: event.failureCode ?? null,
+    clientEventId: event.clientEventId ?? null,
+    occurredAt: event.occurredAt ?? null,
     createdAt: new Date(),
   };
   store.voiceUsageEvents.unshift(row);

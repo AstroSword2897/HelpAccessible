@@ -21,6 +21,7 @@ from prometheus_client import (
 REQUEST_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300, 600, 900)
 INFERENCE_BUCKETS = (0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 15, 30, 60, 120, 300)
 QUEUE_BUCKETS = (0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5, 10)
+ENROLLMENT_OUTCOMES = ("success", "client_error", "server_error")
 REAL_TIME_FACTOR_BUCKETS = (0.25, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10, 20)
 
 
@@ -70,11 +71,16 @@ class VoiceMetrics:  # pylint: disable=too-many-instance-attributes
         )
         self.enrollment_duration_seconds = Histogram(
             "voice_tts_enrollment_duration_seconds",
-            "End-to-end enrollment latency in seconds.",
+            "End-to-end enrollment latency in seconds. outcome: success, client_error (4xx: the "
+            "request or its audio was rejected), server_error (5xx or an unexpected exception).",
             ("outcome",),
             buckets=REQUEST_BUCKETS,
             registry=registry,
         )
+        # Create every outcome at 0 now. A labelled series that first appears at 1 hides that
+        # first enrollment from rate()/increase(), and enrollments are rare.
+        for outcome in ENROLLMENT_OUTCOMES:
+            self.enrollment_duration_seconds.labels(outcome=outcome)
         self.embedding_cache_total = Counter(
             "voice_tts_embedding_cache_total",
             "Speaker embedding cache lookups.",

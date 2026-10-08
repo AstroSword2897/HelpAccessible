@@ -489,7 +489,7 @@ export class MemoryStorage implements IStorage {
     return sessionLogs.countSessionLogsByDay(this, childId, options);
   }
 
-  async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent> {
+  async createVoiceUsageEvent(event: InsertVoiceUsageEvent): Promise<VoiceUsageEvent | null> {
     return voice.createVoiceUsageEvent(this, event);
   }
 

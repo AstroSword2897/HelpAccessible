@@ -139,14 +139,93 @@ export const voiceAnalyticsChildContextSchema = z.object({
 export const childContextQuerySchema = z.object({
   childId: z.coerce.number().int().positive().optional(),
 });
-export const voiceAnalyticsEventIngestSchema = z.object({
+/** Upper bound for any measured voice interval (latencyMs). */
+export const VOICE_TELEMETRY_MAX_LATENCY_MS = 120_000;
+/**
+ * Oldest occurredAt the server accepts. The device queue drops events at the same age (AUX-60;
+ * value pending owner confirmation in docs/backlog/AUX-60.md).
+ */
+export const VOICE_TELEMETRY_MAX_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
+/** Furthest ahead of the server clock an occurredAt may be; covers device clock drift. */
+export const VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
+
+/**
+ * Whether an event carries latencyMs, and what it measures. Matches every producer in this repo:
+ *   required   tts_succeeded (request → first audio), tts_failed (request → failure),
+ *              fallback_used from "browser" (request → browser speech starts)
+ *   forbidden  tts_requested, voice_sample_enrolled, voice_sample_removed (nothing is timed)
+ *   optional   fallback_used from "server" or "unknown" (the stream → buffered retry is not timed)
+ */
+export function voiceEventLatencyRule(
+  eventType: z.infer<typeof voiceUsageEventTypeSchema>,
+  provider: z.infer<typeof voiceTelemetryProviderSchema>,
+): 'required' | 'forbidden' | 'optional' {
+  switch (eventType) {
+    case 'tts_succeeded':
+    case 'tts_failed':
+      return 'required';
+    case 'tts_requested':
+    case 'voice_sample_enrolled':
+    case 'voice_sample_removed':
+      return 'forbidden';
+    case 'fallback_used':
+      return provider === 'browser' ? 'required' : 'optional';
+  }
+}
+
+/** Field shapes only. Parse with voiceAnalyticsEventIngestSchema, which adds the cross-field rules. */
+export const voiceAnalyticsEventFieldsSchema = z.object({
   childId: z.number().int().positive().optional(),
   eventType: voiceUsageEventTypeSchema,
   provider: voiceTelemetryProviderSchema.default('unknown'),
   uiActionId: z.string().min(1).max(64).regex(/^[A-Za-z][A-Za-z0-9_-]*$/).optional(),
-  latencyMs: z.number().int().min(0).max(120_000).optional(),
+  latencyMs: z.number().int().min(0).max(VOICE_TELEMETRY_MAX_LATENCY_MS).optional(),
   failureCode: z.string().min(1).max(64).regex(/^[a-z0-9._-]+$/).optional(),
+  /** Device-generated id; a re-send with the same (childId, clientEventId) is recorded once (migration 072). */
+  clientEventId: z.string().min(1).max(64).regex(/^[A-Za-z0-9-]+$/).optional(),
+  /** When the event happened on the device (ISO 8601 with offset); earlier than receipt when queued. */
+  occurredAt: z.string().datetime({ offset: true }).optional(),
 });
+
+/** Cross-field rules: latencyMs presence per voiceEventLatencyRule, and occurredAt inside the delivery window. */
+export function checkVoiceAnalyticsEvent(
+  event: z.output<typeof voiceAnalyticsEventFieldsSchema>,
+  ctx: z.RefinementCtx,
+): void {
+  const rule = voiceEventLatencyRule(event.eventType, event.provider);
+  if (rule === 'required' && event.latencyMs === undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['latencyMs'],
+      message: `latencyMs is required for ${event.eventType} from provider ${event.provider}`,
+    });
+  }
+  if (rule === 'forbidden' && event.latencyMs !== undefined) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['latencyMs'],
+      message: `latencyMs is not measured for ${event.eventType}`,
+    });
+  }
+  if (event.occurredAt === undefined) return;
+  const ageMs = Date.now() - Date.parse(event.occurredAt);
+  if (ageMs > VOICE_TELEMETRY_MAX_DELAY_MS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['occurredAt'],
+      message: `occurredAt is older than ${VOICE_TELEMETRY_MAX_DELAY_MS} ms`,
+    });
+  }
+  if (ageMs < -VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['occurredAt'],
+      message: `occurredAt is more than ${VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS} ms ahead of the server clock`,
+    });
+  }
+}
+
+export const voiceAnalyticsEventIngestSchema = voiceAnalyticsEventFieldsSchema.superRefine(checkVoiceAnalyticsEvent);
 export const voiceAnalyticsChildSummarySchema = z.object({
   childId: z.number().int().positive(),
   sampleEnrolled: z.boolean(),

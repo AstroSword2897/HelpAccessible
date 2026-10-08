@@ -8,6 +8,7 @@ import { getVoiceSample } from "./voiceSamples";
 import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
+import { recordVoiceEnrollmentRequest } from "./observability/metrics";
 
 const MAX_TEXT = 500;
 
@@ -58,6 +59,7 @@ export async function proxyVoiceEnroll(
 ): Promise<{ enrollmentId: string; clipCount: number } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
+    recordVoiceEnrollmentRequest("not_configured");
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
@@ -79,10 +81,12 @@ export async function proxyVoiceEnroll(
       provider: "server",
       failureCode: "enroll_fetch_failed",
     });
+    recordVoiceEnrollmentRequest("unreachable");
     return { error: e instanceof Error ? e.message : "Enrollment fetch failed", status: 502 };
   }
 
   if (!upstream.ok) {
+    recordVoiceEnrollmentRequest(upstream.status >= 500 ? "upstream_server_error" : "upstream_client_error");
     const errText = await upstream.text();
     return {
       error: errText.slice(0, 500) || `Voice service returned ${upstream.status}`,
@@ -90,10 +94,14 @@ export async function proxyVoiceEnroll(
     };
   }
 
-  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(await upstream.json());
+  // A body that is not JSON (or is truncated) is a bad response too, not an unhandled 500.
+  const body: unknown = await upstream.json().catch(() => undefined);
+  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(body);
   if (!parsed.success) {
+    recordVoiceEnrollmentRequest("bad_response");
     return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
   }
+  // success is recorded by the route once the sample is stored and the profile updated.
   return { enrollmentId: parsed.data.enrollment_id, clipCount: args.clips.length };
 }
 

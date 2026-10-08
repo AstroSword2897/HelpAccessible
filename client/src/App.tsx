@@ -25,6 +25,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
 import Onboarding from "./pages/Onboarding";
 import { useActiveChild } from "@/hooks/use-active-child";
+import { VoiceTelemetryOwnerSync } from "@/hooks/use-voice-telemetry-owner";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
@@ -216,6 +217,7 @@ function App() {
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
         <ThemeSync />
+        <VoiceTelemetryOwnerSync />
         <Toaster />
         <PolkaBackground scrollEffect variant="dots">
           <Router />

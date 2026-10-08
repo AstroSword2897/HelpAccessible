@@ -36,6 +36,26 @@ let sessionLogCreates: Counter | null = null;
 let sessionLogPayloadFilled: Counter | null = null;
 let voiceTtsFailures: Counter | null = null;
 let voiceTtsFallbacks: Counter | null = null;
+let voiceEnrollmentRequests: Counter | null = null;
+
+const VOICE_FALLBACK_PROVIDERS = ["browser", "server", "unknown"] as const;
+export type VoiceFallbackProvider = (typeof VOICE_FALLBACK_PROVIDERS)[number];
+/**
+ * success: enrolled, sample stored and profile updated · not_configured: VOICE_TTS_SERVICE_URL unset ·
+ * unreachable: fetch failed · upstream_client_error: 4xx (e.g. clip too short) · upstream_server_error:
+ * 5xx · bad_response: 2xx whose body is not JSON or has no enrollment id · save_failed: the voice service
+ * enrolled but storing the sample or updating the profile failed.
+ */
+const VOICE_ENROLLMENT_OUTCOMES = [
+  "success",
+  "not_configured",
+  "unreachable",
+  "upstream_client_error",
+  "upstream_server_error",
+  "bad_response",
+  "save_failed",
+] as const;
+export type VoiceEnrollmentOutcome = (typeof VOICE_ENROLLMENT_OUTCOMES)[number];
 let redisPublishDuration: Histogram | null = null;
 let authDualWriteAttempts: Counter | null = null;
 let aacDualWriteAttempts: Counter | null = null;
@@ -151,11 +171,18 @@ function ensureInstruments(): void {
     description: "Session log creates that included a structured payload",
   });
   voiceTtsFailures = m.createCounter("voice.tts_failed", {
-    description: "TTS failure telemetry events (failure_code labeled)",
+    description: "TTS failures (failure_code; source: device = tablet-reported, else the server component)",
   });
   voiceTtsFallbacks = m.createCounter("voice.tts_fallback_used", {
     description: "TTS fallback_used telemetry events",
   });
+  voiceEnrollmentRequests = m.createCounter("voice.enrollment_requests", {
+    description: "Voice enrollments proxied to the voice service, by outcome as the monolith saw it",
+  });
+  // Series for a fixed label set exist from the first export at 0, so the first event shows in
+  // rate()/increase() (a series created by its first increment starts at 1 and that event is lost).
+  for (const provider of VOICE_FALLBACK_PROVIDERS) voiceTtsFallbacks.add(0, { provider });
+  for (const outcome of VOICE_ENROLLMENT_OUTCOMES) voiceEnrollmentRequests.add(0, { outcome });
   redisPublishDuration = m.createHistogram("redis.publish_duration_ms", {
     description: "Redis Streams XADD latency for domain event publish",
     unit: "ms",
@@ -385,14 +412,24 @@ export function recordSessionLogCreate(hasPayload: boolean): void {
   if (hasPayload) sessionLogPayloadFilled!.add(1);
 }
 
-export function recordVoiceTtsFailure(failureCode: string): void {
+/** Who reported a TTS failure: the tablet ("device") or a server component of voice_system_events. */
+export type VoiceFailureSource = "device" | "client" | "routes" | "node_proxy" | "voice_service" | "unknown";
+
+export function recordVoiceTtsFailure(failureCode: string, source: VoiceFailureSource = "unknown"): void {
   ensureInstruments();
-  voiceTtsFailures!.add(1, { failure_code: failureCode.slice(0, 64) });
+  voiceTtsFailures!.add(1, { failure_code: failureCode.slice(0, 64), source });
 }
 
-export function recordVoiceTtsFallback(): void {
+/** `provider` tells the browser speech fallback (AUX-60) from the server stream → buffered one. */
+export function recordVoiceTtsFallback(provider: VoiceFallbackProvider = "unknown"): void {
   ensureInstruments();
-  voiceTtsFallbacks!.add(1);
+  voiceTtsFallbacks!.add(1, { provider });
+}
+
+/** One proxied enrollment, classified by what the monolith saw (the voice service has its own histogram). */
+export function recordVoiceEnrollmentRequest(outcome: VoiceEnrollmentOutcome): void {
+  ensureInstruments();
+  voiceEnrollmentRequests!.add(1, { outcome });
 }
 
 export function recordAuthDualWriteAttempt(args: {

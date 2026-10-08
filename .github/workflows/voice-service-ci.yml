@@ -1,0 +1,38 @@
+name: voice-service CI
+
+# The voice worker's tests (metrics, /health and /metrics without a model, enrollment outcomes, audio
+# post-processing) never ran in CI. They need torch/torchaudio but not Coqui TTS, which main.py imports
+# lazily, so this installs the CPU build of torch and the few packages the tests import — not the full
+# requirements.txt (TTS + the XTTS model are gigabytes). No image build here for the same reason.
+on:
+  pull_request:
+    paths:
+      - "voice-service/**"
+      - ".github/workflows/voice-service-ci.yml"
+  push:
+    branches: [main, master]
+    paths:
+      - "voice-service/**"
+      - ".github/workflows/voice-service-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  unittest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11" # matches voice-service/Dockerfile
+      - name: Install CPU torch and the test dependencies
+        run: |
+          set -euo pipefail
+          python -m pip install --upgrade pip
+          pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
+          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0"
+      - name: Test
+        working-directory: voice-service
+        run: python -m unittest discover -s tests -v

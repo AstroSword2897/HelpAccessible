@@ -589,6 +589,13 @@ async def _read_speaker_file(speaker_wav: UploadFile) -> tuple[bytes, str, str]:
     return data, spk_path, h
 
 
+class EnrollmentModelUnsupported(HTTPException):
+    """The loaded model cannot enroll (not XTTS): a deployment fault, still answered as 422 for API compatibility."""
+
+    def __init__(self) -> None:
+        super().__init__(status_code=422, detail="Enrollment requires XTTS model")
+
+
 @app.post("/enroll")
 async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
     started_at = _start_request("enroll")
@@ -600,7 +607,7 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
 
         tts = get_tts()
         if not is_xtts(tts):
-            raise HTTPException(status_code=422, detail="Enrollment requires XTTS model")
+            raise EnrollmentModelUnsupported()
 
         model = tts.synthesizer.tts_model
         device = next(model.parameters()).device
@@ -648,13 +655,17 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
         _finish_request("enroll", "success", 200, started_at)
         return JSONResponse({"enrollment_id": enrollment_id})
     except HTTPException as exc:
-        metrics.enrollment_duration_seconds.labels(outcome="error").observe(
+        # client_error: the request or its audio was rejected (too short, too many clips). A model
+        # that cannot enroll is a deployment fault even though the API answers 422.
+        client_rejected = exc.status_code < 500 and not isinstance(exc, EnrollmentModelUnsupported)
+        outcome = "client_error" if client_rejected else "server_error"
+        metrics.enrollment_duration_seconds.labels(outcome=outcome).observe(
             time.perf_counter() - started_at
         )
         _finish_request("enroll", "error", exc.status_code, started_at)
         raise
     except Exception:
-        metrics.enrollment_duration_seconds.labels(outcome="error").observe(
+        metrics.enrollment_duration_seconds.labels(outcome="server_error").observe(
             time.perf_counter() - started_at
         )
         _finish_request("enroll", "error", 500, started_at)

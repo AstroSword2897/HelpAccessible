@@ -1,3 +1,4 @@
+import os
 import unittest
 from unittest.mock import patch
 
@@ -63,3 +64,54 @@ class VoiceObservabilityEndpointTest(unittest.TestCase):
         stream.close()
 
         finish_request.assert_called_once_with("synthesize_stream", "cancelled", 499, 2.0)
+
+
+def _enrollment_count(client: TestClient, outcome: str) -> float:
+    prefix = f'voice_tts_enrollment_duration_seconds_count{{outcome="{outcome}"}} '
+    lines = [line for line in client.get("/metrics").text.splitlines() if line.startswith(prefix)]
+    assert len(lines) == 1, f"expected one {outcome} series, got {lines}"
+    return float(lines[0][len(prefix):])
+
+
+class EnrollmentOutcomeTest(unittest.TestCase):
+    """Rejected requests are client_error; anything that is the service's fault is server_error (AUX-60)."""
+
+    def setUp(self) -> None:
+        self.client = TestClient(main.app, raise_server_exceptions=False)
+
+    def _counts(self) -> dict[str, float]:
+        return {outcome: _enrollment_count(self.client, outcome) for outcome in ("client_error", "server_error")}
+
+    def _clips(self, count: int) -> list[tuple[str, tuple[str, bytes, str]]]:
+        return [("speaker_wav", (f"clip{i}.wav", os.urandom(2048), "audio/wav")) for i in range(count)]
+
+    def test_too_many_clips_is_a_client_error(self) -> None:
+        before = self._counts()
+
+        response = self.client.post("/enroll", files=self._clips(13))
+
+        self.assertEqual(response.status_code, 400)
+        after = self._counts()
+        self.assertEqual(after["client_error"] - before["client_error"], 1)
+        self.assertEqual(after["server_error"], before["server_error"])
+
+    @patch("main.is_xtts", return_value=False)
+    @patch("main.get_tts", return_value=object())
+    def test_a_model_that_cannot_enroll_is_a_server_error_though_the_api_says_422(self, _tts, _xtts) -> None:
+        before = self._counts()
+
+        response = self.client.post("/enroll", files=self._clips(1))
+
+        self.assertEqual(response.status_code, 422)
+        after = self._counts()
+        self.assertEqual(after["server_error"] - before["server_error"], 1)
+        self.assertEqual(after["client_error"], before["client_error"])
+
+    @patch("main.get_tts", side_effect=RuntimeError("model failed to load"))
+    def test_an_unexpected_exception_is_a_server_error(self, _tts) -> None:
+        before = self._counts()
+
+        response = self.client.post("/enroll", files=self._clips(1))
+
+        self.assertEqual(response.status_code, 500)
+        self.assertEqual(self._counts()["server_error"] - before["server_error"], 1)
