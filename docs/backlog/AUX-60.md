@@ -79,6 +79,14 @@ Repository baseline: `main` @ `788ddef`.
   - **Correctness part fixed after the PR #189 review:** queued events belong to the account that queued
     them, so another caregiver's session never sends them. That had recorded events without a child id
     against the new caregiver's default child. Switching account deletes them.
+  - **Second review round:**
+    - **Account changes mid-drain:** a drain that was reading the store when the account changed now
+      stops. It used to delete the new account's just-queued event as another account's.
+    - **Before the account is known** (app start): events are held in memory and stored for the
+      account that resolves. They used to be sent once and lost on a failure. If the session resolves
+      to signed out, they're dropped.
+    - **Speech that finishes after sign-out:** the event is stored for the account that signed out,
+      not sent once and lost. It follows the same rules as that account's other queued events.
   - **Still open (privacy):** while signed out, the events stay on the device, paused, until the same
     account signs back in or they expire. Clearing them at sign-out would trade delivery for
     on-device minimisation.
