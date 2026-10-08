@@ -129,6 +129,18 @@ describe("voice enrollment route records the final enrollment outcome (PR #189 r
     expect(mocks.recordVoiceEnrollmentRequest.mock.calls).toEqual([["save_failed"]]);
   });
 
+  it("answers 200 and counts one success when only the usage-event write fails after the enrollment is saved", async () => {
+    const { user, childId } = await caregiverWithConsentedChild();
+    vi.spyOn(storage, "createVoiceUsageEvent").mockRejectedValue(new Error("database unavailable"));
+
+    const status = await postEnroll(user, enrollBody(childId));
+
+    // The sample and profile are saved, so the enrollment happened: response and counter both say so.
+    expect(status).toBe(200);
+    expect(mocks.recordVoiceEnrollmentRequest.mock.calls).toEqual([["success"]]);
+    expect((await storage.getChildProfile(childId))?.communicationBoard?.voice?.enrollmentStatus).toBe("uploaded");
+  });
+
   it("adds no outcome of its own when the proxy already failed (the proxy records it)", async () => {
     const { user, childId } = await caregiverWithConsentedChild();
     mocks.proxyVoiceEnroll.mockResolvedValue({ error: "Voice service returned 503", status: 503 });
