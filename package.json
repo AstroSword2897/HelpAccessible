@@ -44,6 +44,7 @@
     "check:no-adaptation-events-name": "bash scripts/ci-no-adaptation-events-name.sh",
     "check:instructional-strategies": "bash scripts/ci-instructional-strategies.sh",
     "check:no-interaction-tolerance-policies": "bash scripts/ci-no-interaction-tolerance-policies.sh",
+    "check:banned-copy": "node scripts/ci-banned-copy.mjs",
     "check:play-comm-banned-fields": "bash scripts/ci-no-play-comm-banned-fields.sh",
     "check:migration-numbers": "bash scripts/ci-migration-numbers.sh",
     "check:dependency-audit": "node scripts/ci-dependency-audit-new.mjs origin/main",
