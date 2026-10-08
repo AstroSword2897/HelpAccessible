@@ -20,3 +20,20 @@ export type PronunciationOverride = {
   verified: boolean;
   source: PronunciationSource;
 };
+
+/** What storage writes for one override; the caller has already normalised term and spoken. */
+export type PronunciationOverrideWrite = {
+  childId: number | null;
+  term: string;
+  spoken: string;
+  category: PronunciationCategory;
+  verified: boolean;
+  source: PronunciationSource;
+};
+
+/** One global seed exception. */
+export type PronunciationSeed = {
+  term: string;
+  spoken: string;
+  category: PronunciationCategory;
+};

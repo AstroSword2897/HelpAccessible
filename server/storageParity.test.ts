@@ -329,4 +329,104 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
       await mem.countLapThemePrefAudit(memChild.id),
     );
   });
+
+  it("keeps pronunciation overrides aligned: seeds, child scoping, case-insensitive upsert, scoped delete (AUX-57)", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-pron");
+    const [{ child: dbChild }, { child: memChild }, { child: dbOther }, { child: memOther }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+      seedUserChild(db, `${label}-db-other`),
+      seedUserChild(mem, `${label}-mem-other`),
+    ]);
+    const seeds = [{ term: `Seed-${label}`, spoken: "seed spoken", category: "medical" as const }];
+    const term = `term-${label}`.toLowerCase();
+    const shape = (rows: { term: string; spoken: string; category: string; verified: boolean; source: string }[]) =>
+      rows.map(({ term: t, spoken, category, verified, source }) => ({ term: t, spoken, category, verified, source }));
+    type Pair = [IStorage, number, number];
+
+    const run = async ([storage, childId, otherId]: Pair) => {
+      await storage.ensurePronunciationSeeds(seeds);
+      const inserted = await storage.upsertPronunciationOverride({
+        childId, term, spoken: "first", category: "name", verified: true, source: "caregiver",
+      });
+      // Same child, same term: updates the row rather than adding one.
+      const updated = await storage.upsertPronunciationOverride({
+        childId, term, spoken: "second", category: "name", verified: false, source: "g2p_cache",
+      });
+      const ownRows = (await storage.listPronunciationOverrides(childId)).filter((r) => r.childId === childId);
+      const globalHasNoChildRows = (await storage.listPronunciationOverrides(null)).every((r) => r.childId == null);
+      const otherSees = (await storage.listPronunciationOverrides(otherId)).some((r) => r.term === term);
+      const deletedByOther = await storage.deletePronunciationOverride(inserted.id!, otherId);
+      const deletedByOwner = await storage.deletePronunciationOverride(inserted.id!, childId);
+      const deletedAgain = await storage.deletePronunciationOverride(inserted.id!, childId);
+      return {
+        sameId: updated.id === inserted.id,
+        updated: shape([updated]),
+        own: shape(ownRows),
+        globalHasNoChildRows,
+        otherSees,
+        deleted: [deletedByOther, deletedByOwner, deletedAgain],
+        afterDelete: (await storage.listPronunciationOverrides(childId)).filter((r) => r.childId === childId).length,
+      };
+    };
+
+    const [dbResult, memResult] = await Promise.all([
+      run([db, dbChild.id, dbOther.id]),
+      run([mem, memChild.id, memOther.id]),
+    ]);
+
+    expect(dbResult).toEqual(memResult);
+    expect(memResult).toEqual({
+      sameId: true,
+      updated: [{ term, spoken: "second", category: "name", verified: false, source: "g2p_cache" }],
+      own: [{ term, spoken: "second", category: "name", verified: false, source: "g2p_cache" }],
+      globalHasNoChildRows: true,
+      otherSees: false,
+      deleted: [false, true, false],
+      afterDelete: 0,
+    });
+    // Memory seeds a fresh store; Postgres keeps whatever seed rows exist and adds none twice.
+    expect((await mem.listPronunciationOverrides(null)).map((r) => r.term)).toEqual([seeds[0].term.toLowerCase()]);
+  });
+
+  it("keeps voice usage and system events aligned: defaults, newest-first order, summary (AUX-57)", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-voice");
+    const [{ child: dbChild }, { child: memChild }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+    ]);
+    const fields = (row: object) => {
+      const { id: _id, createdAt: _createdAt, childId: _childId, ...rest } = row as Record<string, unknown>;
+      return rest;
+    };
+
+    const run = async (storage: IStorage, childId: number) => {
+      // Sequential, so newest-first order is defined by insert order.
+      await storage.createVoiceUsageEvent({ childId, eventType: "voice_sample_enrolled", provider: "server" });
+      await storage.createVoiceUsageEvent({
+        childId, eventType: "fallback_used", provider: "browser", uiActionId: "aacSpeakButton", latencyMs: 900, failureCode: "speak_failed",
+      });
+      const system = await storage.createVoiceSystemEvent({ component: "monolith", eventType: "tts_failed", statusCode: 503 });
+      // lastEventAt is the wall-clock time of the last insert, so it differs between the stores.
+      const { lastEventAt, ...summary } = await storage.getVoiceUsageSummary(childId, true);
+      return {
+        listed: (await storage.listVoiceUsageEvents(childId)).map(fields),
+        summary,
+        lastEventAtSet: lastEventAt instanceof Date,
+        system: fields(system),
+      };
+    };
+
+    const [dbResult, memResult] = await Promise.all([run(db, dbChild.id), run(mem, memChild.id)]);
+
+    expect(dbResult).toEqual(memResult);
+    expect(memResult.lastEventAtSet).toBe(true);
+    expect(memResult.listed.map((r) => r.eventType)).toEqual(["fallback_used", "voice_sample_enrolled"]);
+    expect(memResult.listed[1]).toMatchObject({ privacyClass: "behavioral", uiActionId: null, latencyMs: null, failureCode: null });
+    expect(memResult.system).toMatchObject({ privacyClass: "system", provider: "unknown", latencyMs: null, failureCode: null });
+  });
 });

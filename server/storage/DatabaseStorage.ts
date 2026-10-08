@@ -4,6 +4,7 @@ import * as auth from "./db/auth";
 import * as mail from "./db/mail";
 import * as sessionLogs from "./db/sessionLogs";
 import * as voice from "./db/voice";
+import * as pronunciation from "./db/pronunciation";
 import * as adaptive from "./db/adaptive";
 import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
@@ -83,6 +84,10 @@ export class DatabaseStorage implements IStorage {
   getVoiceUsageSummary = voice.getVoiceUsageSummary;
   createVoiceSystemEvent = voice.createVoiceSystemEvent;
   getVoiceSystemSummary = voice.getVoiceSystemSummary;
+  ensurePronunciationSeeds = pronunciation.ensurePronunciationSeeds;
+  listPronunciationOverrides = pronunciation.listPronunciationOverrides;
+  upsertPronunciationOverride = pronunciation.upsertPronunciationOverride;
+  deletePronunciationOverride = pronunciation.deletePronunciationOverride;
   createAdaptiveStateSnapshot = adaptive.createAdaptiveStateSnapshot;
   getLatestAdaptiveStateSnapshot = adaptive.getLatestAdaptiveStateSnapshot;
   listAdaptiveStateSnapshots = adaptive.listAdaptiveStateSnapshots;
