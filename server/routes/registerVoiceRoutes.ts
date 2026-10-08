@@ -30,6 +30,7 @@ import {
 } from "../voiceTelemetry";
 import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
 import { recordVoiceEnrollmentRequest } from "../observability/metrics";
+import { logger } from "../log";
 import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
 import {
   deletePronunciationOverride,
@@ -264,13 +265,23 @@ export function registerVoiceRoutes(app: Express): void {
         return res.status(404).json({ message: "Profile not found" });
       }
       recordVoiceEnrollmentRequest("success");
-      await recordBehavioralVoiceEvent(storage, {
-        childId,
-        board: profile.communicationBoard,
-        eventType: "voice_sample_enrolled",
-        provider: "server",
-        uiActionId: "voiceEnrollmentWizard",
-      });
+      // The enrollment is saved at this point, so a failed usage-event write must not turn it into a
+      // 500: the caregiver would see a failure for an enrollment that took effect (and might retry),
+      // and the response would disagree with the success just counted.
+      try {
+        await recordBehavioralVoiceEvent(storage, {
+          childId,
+          board: profile.communicationBoard,
+          eventType: "voice_sample_enrolled",
+          provider: "server",
+          uiActionId: "voiceEnrollmentWizard",
+        });
+      } catch (err) {
+        logger.warn(
+          { event_type: "voice_enrollment_usage_event_failed", err: err instanceof Error ? err.message : String(err) },
+          "voice enrollment saved but its usage event was not recorded",
+        );
+      }
       res.json({ enrollmentId: result.enrollmentId, clipCount: result.clipCount });
     } catch (err) {
       if (err instanceof z.ZodError) {
