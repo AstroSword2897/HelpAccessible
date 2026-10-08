@@ -92,8 +92,20 @@ let crisisEvalTruncatedInput: Counter | null = null;
 let lapThemeResolutionTotal: Counter | null = null;
 let lapThemeResolutionFallbackTotal: Counter | null = null;
 let lapActivityInteractiveMs: Histogram | null = null;
+/**
+ * Bucket edges for Playtime time-to-interactive (AUX-146). The default OTel buckets jump from 2500 to
+ * 5000, so a p95 around the 4000 ms rollback threshold could not be resolved. Edges sit on both
+ * targets (2500 cached, 4000 rollback) and stop at the client's 8000 ms timeout, which is reported as a
+ * status, not a latency.
+ */
+export const LAP_INTERACTIVE_BUCKETS_MS = [100, 250, 500, 750, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000, 6000, 8000];
 let lapFpsBelow30Total: Counter | null = null;
 let lapFpsSampleTotal: Counter | null = null;
+let lapActivityTransitionMs: Histogram | null = null;
+/** Trial finished → result on screen (includes the save round-trip). Errors are labelled, not dropped. */
+export const LAP_TRANSITION_BUCKETS_MS = [50, 100, 250, 500, 750, 1000, 1500, 2000, 3000, 5000, 8000, 15000];
+/** Where the activity's resources came from between mount and first interactive (see playtimeRum.ts). */
+export type LapLoadCache = "cached" | "cold" | "none" | "unavailable";
 let assessmentShadowRuns: Counter | null = null;
 let assessmentShadowErrors: Counter | null = null;
 let assessmentShadowSupportDiff: Counter | null = null;
@@ -299,6 +311,12 @@ function ensureInstruments(): void {
   lapActivityInteractiveMs = m.createHistogram("lap.activity_interactive_ms", {
     description: "Time from ActivityPlay mount to first interactive control",
     unit: "ms",
+    advice: { explicitBucketBoundaries: LAP_INTERACTIVE_BUCKETS_MS },
+  });
+  lapActivityTransitionMs = m.createHistogram("lap.activity_transition_ms", {
+    description: "Playtime activity transition latency as the child experiences it (transition, status labelled)",
+    unit: "ms",
+    advice: { explicitBucketBoundaries: LAP_TRANSITION_BUCKETS_MS },
   });
   lapFpsBelow30Total = m.createCounter("lap.fps_below_30_total", {
     description: "LAP RUM samples with steady fps below 30",
@@ -666,10 +684,25 @@ export function recordLapThemeResolutionFallback(reason: string): void {
 export function recordLapActivityInteractiveMs(
   ms: number,
   trafficType?: string,
+  loadCache?: LapLoadCache,
 ): void {
   ensureInstruments();
-  const attrs = trafficType ? { traffic_type: trafficType.slice(0, 32) } : {};
-  lapActivityInteractiveMs!.record(ms, attrs);
+  lapActivityInteractiveMs!.record(ms, {
+    ...(trafficType ? { traffic_type: trafficType.slice(0, 32) } : {}),
+    ...(loadCache ? { load_cache: loadCache } : {}),
+  });
+}
+
+export function recordLapActivityTransitionMs(
+  ms: number,
+  labels: { transition: "trial_result"; status: "ok" | "error"; trafficType: string },
+): void {
+  ensureInstruments();
+  lapActivityTransitionMs!.record(ms, {
+    transition: labels.transition,
+    status: labels.status,
+    traffic_type: labels.trafficType.slice(0, 32),
+  });
 }
 
 export function recordLapFpsSample(below30: boolean, trafficType?: string): void {

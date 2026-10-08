@@ -45,6 +45,7 @@ import {
 } from "../lapThemeFlags";
 import {
   recordLapActivityInteractiveMs,
+  recordLapActivityTransitionMs,
   recordLapFpsSample,
   recordLapThemeResolution,
   recordLapThemeResolutionFallback,
@@ -552,27 +553,49 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     if (req.body && typeof req.body === "object" && "childId" in req.body) {
       return res.status(400).json({ message: "childId is not allowed in RUM payloads" });
     }
-    const rumSchema = z.object({
+    const rumCommon = {
       rumSessionId: z.string().min(8).max(128),
       themeId: z.enum(["train_station", "dino_dig"]),
       visualVariant: z.enum(["illustrated", "css_fallback"]),
       uaClass: z.enum(["ios_tablet", "android_tablet", "desktop", "other"]),
+      trafficType: z.enum(["household", "synthetic"]),
+    };
+    // One per sampled mount. Payloads without `kind` (all clients before AUX-146) are mount payloads.
+    const mountSchema = z.object({
+      kind: z.literal("mount").optional(),
+      ...rumCommon,
       viewport: z.string().min(3).max(32),
       dpr: z.number().positive().max(8),
-      trafficType: z.enum(["household", "synthetic"]),
       interactiveStatus: z.enum(["ok", "timeout"]),
       fpsStatus: z.enum(["ok", "abandoned", "unavailable"]),
       interactiveMs: z.number().nonnegative().optional(),
       fps: z.number().nonnegative().optional(),
+      loadCache: z.enum(["cached", "cold", "none", "unavailable"]).optional(),
     });
-    const parsed = rumSchema.safeParse(req.body);
+    // Trial finished → result on screen, from the same sampled mount (AUX-146).
+    const transitionSchema = z.object({
+      kind: z.literal("transition"),
+      ...rumCommon,
+      transition: z.literal("trial_result"),
+      status: z.enum(["ok", "error"]),
+      transitionMs: z.number().nonnegative().max(120_000),
+    });
+    const parsed = z.union([transitionSchema, mountSchema]).safeParse(req.body);
     if (!parsed.success) {
       return res.status(400).json({ message: "Invalid rum payload" });
     }
     try {
+      if (parsed.data.kind === "transition") {
+        recordLapActivityTransitionMs(parsed.data.transitionMs, {
+          transition: parsed.data.transition,
+          status: parsed.data.status,
+          trafficType: parsed.data.trafficType,
+        });
+        return res.json({ ok: true });
+      }
       const trafficType = parsed.data.trafficType;
       if (parsed.data.interactiveStatus === "ok" && parsed.data.interactiveMs != null) {
-        recordLapActivityInteractiveMs(parsed.data.interactiveMs, trafficType);
+        recordLapActivityInteractiveMs(parsed.data.interactiveMs, trafficType, parsed.data.loadCache);
       }
       if (parsed.data.fpsStatus === "ok" && parsed.data.fps != null) {
         recordLapFpsSample(parsed.data.fps < 30, trafficType);

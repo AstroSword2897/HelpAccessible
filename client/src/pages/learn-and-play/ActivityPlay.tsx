@@ -24,7 +24,12 @@ import {
   useResolvedLapTheme,
   type ThemeResolutionPayload,
 } from "@/hooks/learn-and-play/useResolvedLapTheme";
-import { schedulePlaytimeRum } from "@/lib/learn-and-play/playtimeRum";
+import {
+  newRumSessionId,
+  reportTrialResultTransition,
+  schedulePlaytimeRum,
+  shouldSampleRum,
+} from "@/lib/learn-and-play/playtimeRum";
 import "@/components/learn-and-play/learn-and-play.css";
 
 function readStars(childId: number): number {
@@ -57,6 +62,10 @@ export default function ActivityPlay() {
   );
   const [slowLoading, setSlowLoading] = useState(false);
   const rumStarted = useRef(false);
+  // One sampling decision and session id per mount, shared by the mount sample and the transitions.
+  const [rumSampled] = useState(() => shouldSampleRum());
+  const [rumSessionId] = useState(() => newRumSessionId());
+  const trialFinishedAt = useRef<number | null>(null);
 
   const themeQuery = useResolvedLapTheme(activeChildId);
 
@@ -124,11 +133,30 @@ export default function ActivityPlay() {
         trafficType: "household",
         root: node,
         startedAt: rumClockStart.current,
+        sampled: rumSampled,
+        rumSessionId,
       });
     } catch {
       // RUM must never take down the activity.
     }
   };
+
+  // Trial finished → result rendered (AUX-146). Effects run after the DOM commit, so this ends once the
+  // reward or the error is on the page; the save round-trip is included.
+  useEffect(() => {
+    const finishedAt = trialFinishedAt.current;
+    if (finishedAt == null || !theme || (!lastGrowth && !error)) return;
+    trialFinishedAt.current = null;
+    reportTrialResultTransition({
+      sampled: rumSampled,
+      rumSessionId,
+      themeId: theme,
+      visualVariant: illustratedWorld ? "illustrated" : "css_fallback",
+      startedAt: finishedAt,
+      endedAt: performance.now(),
+      status: lastGrowth ? "ok" : "error",
+    });
+  }, [lastGrowth, error, theme, illustratedWorld, rumSampled, rumSessionId]);
 
   const quest = useMemo(() => {
     if (!routeOk || !planned || !domainId || !subdomainId || !theme) return null;
@@ -247,6 +275,7 @@ export default function ActivityPlay() {
           }}
           onTrialComplete={async (result) => {
             if (busy || lastGrowth) return;
+            trialFinishedAt.current = performance.now();
             setBusy(true);
             setError(null);
             try {

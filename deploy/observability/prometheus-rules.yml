@@ -485,13 +485,15 @@ groups:
 
   # Playtime illustrated world. Rollback = LAP_ILLUSTRATED_WORLD_PERCENT=0.
   # Runbook: docs/runbooks/playtime-visual-rollback.md
+  # Names are as the collector exports them: `auxel_` namespace, and the ms histogram gains a
+  # `_milliseconds` unit suffix (checked on otelcol-contrib 0.114.0). Bare `lap_*` names matched nothing.
   - name: auxel.playtime
     rules:
       - alert: PlaytimeInteractiveLatencyHigh
         expr: |
           histogram_quantile(
             0.95,
-            sum(rate(lap_activity_interactive_ms_bucket{traffic_type="household"}[1h])) by (le)
+            sum(rate(auxel_lap_activity_interactive_ms_milliseconds_bucket{traffic_type="household"}[1h])) by (le)
           ) > 4000
         for: 10m
         labels:
@@ -503,9 +505,9 @@ groups:
       - alert: PlaytimeLowFpsRatio
         expr: |
           (
-            sum(rate(lap_fps_below_30_total{traffic_type="household"}[1h]))
+            sum(rate(auxel_lap_fps_below_30_total{traffic_type="household"}[1h]))
             /
-            clamp_min(sum(rate(lap_fps_sample_total{traffic_type="household"}[1h])), 1)
+            clamp_min(sum(rate(auxel_lap_fps_sample_total{traffic_type="household"}[1h])), 1e-9)
           ) > 0.15
         for: 10m
         labels:
@@ -515,7 +517,7 @@ groups:
           description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 
       - alert: PlaytimeThemeResolutionFallbacks
-        expr: sum(rate(lap_theme_resolution_fallback_total[15m])) > 0.1
+        expr: sum(rate(auxel_lap_theme_resolution_fallback_total[15m])) > 0.1
         for: 15m
         labels:
           severity: warning
@@ -525,8 +527,8 @@ groups:
 
       - alert: PlaytimeRumSilent
         expr: |
-          sum(increase(lap_fps_sample_total{traffic_type="household"}[6h])) > 0
-          and sum(increase(lap_fps_sample_total{traffic_type="household"}[1h])) == 0
+          sum(increase(auxel_lap_fps_sample_total{traffic_type="household"}[6h])) > 0
+          and on() sum(increase(auxel_lap_fps_sample_total{traffic_type="household"}[1h])) == 0
         for: 30m
         labels:
           severity: critical

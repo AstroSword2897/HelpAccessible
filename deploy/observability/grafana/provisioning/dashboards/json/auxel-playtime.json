@@ -1,0 +1,187 @@
+{
+  "annotations": { "list": [] },
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "stat",
+      "title": "Time-to-interactive p95 (household, 1h)",
+      "description": "Rollback trigger 1 (PlaytimeInteractiveLatencyHigh): ActivityPlay mount → first interactive control, household traffic, 1 h window. Red above 4000 ms.",
+      "gridPos": { "h": 5, "w": 6, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le) (rate(auxel_lap_activity_interactive_ms_milliseconds_bucket{traffic_type=\"household\"}[1h])))",
+          "legendFormat": "p95",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 4000 }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "FPS below 30 (household, 1h)",
+      "description": "Rollback trigger 2 (PlaytimeLowFpsRatio): share of household RUM samples with steady fps under 30, 1 h window. The unit is a sampled ActivityPlay mount (decision DR-13: mount vs Playtime session). Red above 15%.",
+      "gridPos": { "h": 5, "w": 6, "x": 6, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "100 * sum(rate(auxel_lap_fps_below_30_total{traffic_type=\"household\"}[1h])) / clamp_min(sum(rate(auxel_lap_fps_sample_total{traffic_type=\"household\"}[1h])), 1e-9)",
+          "legendFormat": "below 30 fps",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent",
+          "decimals": 1,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 15 }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "RUM samples (household, 1h)",
+      "description": "Rollback trigger 3 (PlaytimeRumSilent): household fps samples received in the last hour. 0 after earlier traffic means RUM is down, and the runbook treats that as a rollback.",
+      "gridPos": { "h": 5, "w": 6, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(auxel_lap_fps_sample_total{traffic_type=\"household\"}[1h]))",
+          "legendFormat": "samples",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 0,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "type": "stat",
+      "title": "Theme fallbacks / min",
+      "description": "PlaytimeThemeResolutionFallbacks fires above 0.1/s (6/min) for 15 min: children may see the wrong world. Check the theme-resolution API and storage before the art.",
+      "gridPos": { "h": 5, "w": 6, "x": 18, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_lap_theme_resolution_fallback_total[15m])) * 60",
+          "legendFormat": "fallbacks/min",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "decimals": 2,
+          "thresholds": { "mode": "absolute", "steps": [{ "color": "green", "value": null }, { "color": "red", "value": 6 }] }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false }
+      }
+    },
+    {
+      "type": "timeseries",
+      "title": "Time-to-interactive p95 by load cache",
+      "description": "Household p95, split by where the activity's resources came from between mount and first interactive: cached (all from the HTTP cache), cold (any over the network), none (nothing fetched), unavailable (sizes hidden or no Resource Timing). Ticket targets: cached ≤ 2500 ms, cold ≤ 4000 ms.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, load_cache) (rate(auxel_lap_activity_interactive_ms_milliseconds_bucket{traffic_type=\"household\"}[$__rate_interval])))",
+          "legendFormat": "{{load_cache}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Trial finished → result rendered p95",
+      "description": "Household p95 from a trial being completed to the reward (ok) or the error being on the page, including the save round-trip. Same sampled mounts as the RUM sample.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, status) (rate(auxel_lap_activity_transition_ms_milliseconds_bucket{traffic_type=\"household\"}[$__rate_interval])))",
+          "legendFormat": "{{status}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "ms", "decimals": 0 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Interactive samples / min by load cache",
+      "description": "How many sampled household mounts each load-cache class has, to judge how much each p95 line can be trusted.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (load_cache) (rate(auxel_lap_activity_interactive_ms_milliseconds_count{traffic_type=\"household\"}[$__rate_interval])) * 60",
+          "legendFormat": "{{load_cache}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    },
+    {
+      "type": "timeseries",
+      "title": "Theme resolutions / min by source",
+      "description": "lap.theme_resolution_total by source (default, override, ia_affinity, kid_preference).",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (source) (rate(auxel_lap_theme_resolution_total[$__rate_interval])) * 60",
+          "legendFormat": "{{source}}",
+          "refId": "A"
+        }
+      ],
+      "fieldConfig": { "defaults": { "unit": "short", "decimals": 2 }, "overrides": [] }
+    }
+  ],
+  "refresh": "1m",
+  "schemaVersion": 39,
+  "tags": ["auxel", "playtime", "rum"],
+  "templating": { "list": [] },
+  "time": { "from": "now-6h", "to": "now" },
+  "timezone": "browser",
+  "title": "AuXel Playtime RUM",
+  "uid": "auxel-playtime",
+  "version": 1
+}

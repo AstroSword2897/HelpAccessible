@@ -1,0 +1,217 @@
+# promtool test rules deploy/observability/tests/playtime-rules.test.yml
+# The Playtime rollback alerts (docs/runbooks/playtime-visual-rollback.md) against series named as the
+# collector exports them (auxel_ namespace, _milliseconds suffix on the ms histogram). Thresholds are
+# tested just above and below; synthetic traffic is ignored; samples from two app instances combine.
+# Expected annotations are the rules' own (promtool compares them).
+rule_files:
+- ../prometheus-rules.yml
+evaluation_interval: 1m
+tests:
+- name: 'PlaytimeInteractiveLatencyHigh: household p95 ~4250 ms is above 4000'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3500"}
+    values: 0+80x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4000"}
+    values: 0+90x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4500"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="5000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="+Inf"}
+    values: 0+100x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeInteractiveLatencyHigh
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Playtime time-to-interactive P95 above 4s
+        description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
+- name: 'PlaytimeInteractiveLatencyHigh: household p95 ~3750 ms is below 4000'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3500"}
+    values: 0+90x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4500"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="5000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="+Inf"}
+    values: 0+100x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeInteractiveLatencyHigh
+    exp_alerts: []
+- name: 'PlaytimeInteractiveLatencyHigh: two app instances each with half the samples: p95 is computed over both'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3000"}
+    values: 0+25x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3500"}
+    values: 0+40x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4000"}
+    values: 0+45x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4500"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="5000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="+Inf"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="3000"}
+    values: 0+25x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="3500"}
+    values: 0+40x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="4000"}
+    values: 0+45x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="4500"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="5000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b",traffic_type="household",le="+Inf"}
+    values: 0+50x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeInteractiveLatencyHigh
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Playtime time-to-interactive P95 above 4s
+        description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
+- name: 'PlaytimeInteractiveLatencyHigh: slow synthetic traffic does not count'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="3500"}
+    values: 0+90x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="4500"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="5000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household",le="+Inf"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="3000"}
+    values: 0+50x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="3500"}
+    values: 0+80x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="4000"}
+    values: 0+90x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="4500"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="5000"}
+    values: 0+100x150
+  - series: auxel_lap_activity_interactive_ms_milliseconds_bucket{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic",le="+Inf"}
+    values: 0+100x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeInteractiveLatencyHigh
+    exp_alerts: []
+- name: 'PlaytimeLowFpsRatio: 16% of household samples below 30 fps'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_below_30_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+16x150
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+100x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeLowFpsRatio
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Playtime fps-below-30 ratio above 15%
+        description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
+- name: 'PlaytimeLowFpsRatio: 14% of household samples below 30 fps'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_below_30_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+14x150
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+100x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeLowFpsRatio
+    exp_alerts: []
+- name: 'PlaytimeLowFpsRatio: low volume (10 samples/hour, 8 below 30) still fires: the ratio is not clamped to 1/s'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_below_30_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+0.1333x150
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+0.1667x150
+  alert_rule_test:
+  - eval_time: 120m
+    alertname: PlaytimeLowFpsRatio
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Playtime fps-below-30 ratio above 15%
+        description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
+- name: 'PlaytimeThemeResolutionFallbacks: 0.15 fallbacks/s'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_theme_resolution_fallback_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",reason="storage_error"}
+    values: 0+9x150
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PlaytimeThemeResolutionFallbacks
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Playtime theme resolution falling back
+        description: Children may see the wrong world. Check theme-resolution API and storage before blaming art.
+- name: 'PlaytimeThemeResolutionFallbacks: 0.05 fallbacks/s'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_theme_resolution_fallback_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",reason="storage_error"}
+    values: 0+3x150
+  alert_rule_test:
+  - eval_time: 60m
+    alertname: PlaytimeThemeResolutionFallbacks
+    exp_alerts: []
+- name: 'PlaytimeRumSilent: household samples for 4h, then none for 2h'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+5x240 1200x150
+  alert_rule_test:
+  - eval_time: 390m
+    alertname: PlaytimeRumSilent
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Playtime RUM samples stopped
+        description: RUM down is a rollback trigger - no numbers means no rollout. Set LAP_ILLUSTRATED_WORLD_PERCENT=0.
+- name: 'PlaytimeRumSilent: household samples keep arriving'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="household"}
+    values: 0+5x390
+  alert_rule_test:
+  - eval_time: 390m
+    alertname: PlaytimeRumSilent
+    exp_alerts: []
+- name: 'PlaytimeRumSilent: no household samples ever (RUM never started) is not this alert'
+  interval: 1m
+  input_series:
+  - series: auxel_lap_fps_sample_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a",traffic_type="synthetic"}
+    values: 0+5x390
+  alert_rule_test:
+  - eval_time: 390m
+    alertname: PlaytimeRumSilent
+    exp_alerts: []

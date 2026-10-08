@@ -1,12 +1,16 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   DEFAULT_RUM_SAMPLE_RATE,
+  LOAD_SETTLE_TIMEOUT_MS,
+  classifyLoadCache,
   classifyUa,
   measureInteractiveMs,
   postPlaytimeRum,
+  reportTrialResultTransition,
   sampleSteadyFps,
   schedulePlaytimeRum,
   shouldSampleRum,
+  waitForImagesToSettle,
 } from "./playtimeRum";
 
 function validPayload(over: Record<string, unknown> = {}) {
@@ -213,5 +217,191 @@ describe("playtimeRum", () => {
     expect(body.rumSessionId).toBe("synthetic-session-1");
     expect(body.themeId).toBe("dino_dig");
     expect(body.interactiveStatus).toBe("ok");
+  });
+
+  describe("classifyLoadCache (AUX-146)", () => {
+    const entry = (startTime: number, transferSize: number, decodedBodySize: number) => ({
+      startTime,
+      transferSize,
+      decodedBodySize,
+    });
+
+    it("is cold when anything in the window came over the network, cached when none did", () => {
+      expect(classifyLoadCache([entry(110, 0, 900), entry(150, 4200, 4000)], 100, 400)).toBe("cold");
+      expect(classifyLoadCache([entry(110, 0, 900), entry(150, 0, 4000)], 100, 400)).toBe("cached");
+    });
+
+    it("only looks at resources fetched between mount and first interactive", () => {
+      expect(classifyLoadCache([entry(50, 4200, 4000), entry(500, 4200, 4000), entry(200, 0, 900)], 100, 400)).toBe("cached");
+      expect(classifyLoadCache([entry(100, 4200, 4000)], 100, 400)).toBe("cold");
+      expect(classifyLoadCache([entry(400, 4200, 4000)], 100, 400)).toBe("cold");
+    });
+
+    it("is none when nothing was fetched, unavailable when sizes are hidden or the API is missing", () => {
+      expect(classifyLoadCache([], 100, 400)).toBe("none");
+      expect(classifyLoadCache([entry(50, 4200, 4000)], 100, 400)).toBe("none");
+      expect(classifyLoadCache([entry(150, 0, 0)], 100, 400)).toBe("unavailable");
+      expect(classifyLoadCache(null, 100, 400)).toBe("unavailable");
+    });
+  });
+
+  it("schedulePlaytimeRum labels the interactive sample with where its resources came from", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("requestAnimationFrame", undefined);
+    const startedAt = performance.now();
+    vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      // The marker is already present, so interactive is ~0 ms after mount: the window is [startedAt, ~startedAt].
+      { startTime: startedAt, transferSize: 5120, decodedBodySize: 5000 },
+    ] as unknown as PerformanceEntryList);
+    const root = document.createElement("div");
+    const btn = document.createElement("button");
+    btn.setAttribute("data-playtime-first-interactive", "");
+    root.appendChild(btn);
+
+    schedulePlaytimeRum({ themeId: "train_station", visualVariant: "illustrated", root, startedAt, sampled: true });
+
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as Record<string, unknown>;
+    expect(body.interactiveStatus).toBe("ok");
+    expect(body.loadCache).toBe("cold");
+  });
+
+  describe("scene images still loading at first interaction (AUX-146 review P1)", () => {
+    /** An <img> the test controls: jsdom never loads images on its own. */
+    function loadingImage(root: HTMLElement) {
+      const img = document.createElement("img");
+      Object.defineProperty(img, "complete", { value: false, configurable: true });
+      root.appendChild(img);
+      return {
+        img,
+        finish(event: "load" | "error") {
+          Object.defineProperty(img, "complete", { value: true, configurable: true });
+          img.dispatchEvent(new Event(event));
+        },
+      };
+    }
+
+    function interactiveRoot() {
+      const root = document.createElement("div");
+      const btn = document.createElement("button");
+      btn.setAttribute("data-playtime-first-interactive", "");
+      root.appendChild(btn);
+      return root;
+    }
+
+    function setup() {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      vi.stubGlobal("fetch", fetchMock);
+      vi.stubGlobal("requestAnimationFrame", undefined);
+      // Resource Timing lists a request only once its response has finished.
+      const entries: Array<{ startTime: number; transferSize: number; decodedBodySize: number }> = [];
+      vi.spyOn(performance, "getEntriesByType").mockImplementation(() => entries as unknown as PerformanceEntryList);
+      const sentLoadCache = () => (JSON.parse(fetchMock.mock.calls[0][1].body as string) as { loadCache?: string }).loadCache;
+      return { fetchMock, entries, sentLoadCache };
+    }
+
+    it("waits for them, so an image that finishes over the network makes the mount cold", async () => {
+      const { fetchMock, entries, sentLoadCache } = setup();
+      const startedAt = performance.now();
+      const root = interactiveRoot();
+      const scene = loadingImage(root);
+
+      schedulePlaytimeRum({ themeId: "dino_dig", visualVariant: "illustrated", root, startedAt, sampled: true });
+      // Interactive and FPS are both already settled; only the image is outstanding.
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      entries.push({ startTime: startedAt, transferSize: 90_000, decodedBodySize: 88_000 });
+      scene.finish("load");
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentLoadCache()).toBe("cold");
+    });
+
+    it("counts an image that loaded from the HTTP cache as cached", async () => {
+      const { fetchMock, entries, sentLoadCache } = setup();
+      const startedAt = performance.now();
+      const root = interactiveRoot();
+      const scene = loadingImage(root);
+
+      schedulePlaytimeRum({ themeId: "dino_dig", visualVariant: "illustrated", root, startedAt, sampled: true });
+      entries.push({ startTime: startedAt, transferSize: 0, decodedBodySize: 88_000 });
+      scene.finish("load");
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentLoadCache()).toBe("cached");
+    });
+
+    it("reports cold when an image is still loading at the settle limit", async () => {
+      vi.useFakeTimers();
+      const { fetchMock, sentLoadCache } = setup();
+      const root = interactiveRoot();
+      loadingImage(root);
+
+      schedulePlaytimeRum({ themeId: "dino_dig", visualVariant: "illustrated", root, startedAt: performance.now(), sampled: true });
+      await vi.advanceTimersByTimeAsync(LOAD_SETTLE_TIMEOUT_MS - 1);
+      expect(fetchMock).not.toHaveBeenCalled();
+      await vi.advanceTimersByTimeAsync(1);
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      expect(sentLoadCache()).toBe("cold");
+    });
+
+    it("waitForImagesToSettle resolves on load or error and stops listening", async () => {
+      const root = document.createElement("div");
+      const a = loadingImage(root);
+      const b = loadingImage(root);
+      const removed = vi.spyOn(a.img, "removeEventListener");
+
+      const settled = waitForImagesToSettle([a.img, b.img], 1_000);
+      a.finish("load");
+      b.finish("error");
+
+      await expect(settled).resolves.toBe(true);
+      expect(removed).toHaveBeenCalled();
+      await expect(waitForImagesToSettle([], 1_000)).resolves.toBe(true);
+    });
+  });
+
+  describe("reportTrialResultTransition (AUX-146)", () => {
+    const base = () => ({
+      rumSessionId: crypto.randomUUID(),
+      themeId: "dino_dig" as const,
+      visualVariant: "css_fallback" as const,
+      startedAt: 1_000,
+      endedAt: 1_640,
+      status: "ok" as const,
+    });
+
+    it("posts the transition for a sampled mount, with its rumSessionId and no child id", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      vi.stubGlobal("fetch", fetchMock);
+      const opts = base();
+
+      reportTrialResultTransition({ ...opts, sampled: true });
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as Record<string, unknown>;
+      expect(body).toMatchObject({
+        kind: "transition",
+        transition: "trial_result",
+        status: "ok",
+        transitionMs: 640,
+        rumSessionId: opts.rumSessionId,
+        trafficType: "household",
+      });
+      expect(body).not.toHaveProperty("childId");
+    });
+
+    it("sends nothing for an unsampled mount, and caps the duration at 120 s", async () => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true });
+      vi.stubGlobal("fetch", fetchMock);
+
+      reportTrialResultTransition({ ...base(), sampled: false });
+      reportTrialResultTransition({ ...base(), sampled: true, endedAt: 500_000, status: "error" });
+
+      await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+      const body = JSON.parse(fetchMock.mock.calls[0][1].body as string) as Record<string, unknown>;
+      expect(body).toMatchObject({ status: "error", transitionMs: 120_000 });
+    });
   });
 });
