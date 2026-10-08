@@ -78,6 +78,12 @@ import * as auth from "./memory/auth";
 import * as mail from "./memory/mail";
 import * as sessionLogs from "./memory/sessionLogs";
 import * as voice from "./memory/voice";
+import * as pronunciation from "./memory/pronunciation";
+import type {
+  PronunciationOverride,
+  PronunciationOverrideWrite,
+  PronunciationSeed,
+} from "@shared/pronunciation/types";
 import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
@@ -102,6 +108,7 @@ export class MemoryStorage implements IStorage {
   adaptiveStateCurrent: Map<number, AdaptiveStateCurrentRow> = new Map();
   voiceUsageEvents: VoiceUsageEvent[] = [];
   voiceSystemEvents: VoiceSystemEvent[] = [];
+  pronunciationOverrides: PronunciationOverride[] = [];
   emailDeliveries = new Map<number, EmailDelivery>();
   emailDeliveryEvents: EmailDeliveryEvent[] = [];
   mailProviderConnections = new Map<number, MailProviderConnection>();
@@ -121,6 +128,7 @@ export class MemoryStorage implements IStorage {
   nextAdaptiveAuditEventId = 1;
   nextAdaptiveEventId = 1;
   nextVoiceUsageEventId = 1;
+  nextPronunciationOverrideId = 1;
   nextVoiceSystemEventId = 1;
   nextEmailDeliveryId = 1;
   nextEmailDeliveryEventId = 1;
@@ -510,6 +518,22 @@ export class MemoryStorage implements IStorage {
 
   async getVoiceSystemSummary(): Promise<VoiceSystemSummary> {
     return voice.getVoiceSystemSummary(this);
+  }
+
+  async ensurePronunciationSeeds(seeds: readonly PronunciationSeed[]): Promise<void> {
+    return pronunciation.ensurePronunciationSeeds(this, seeds);
+  }
+
+  async listPronunciationOverrides(childId: number | null): Promise<PronunciationOverride[]> {
+    return pronunciation.listPronunciationOverrides(this, childId);
+  }
+
+  async upsertPronunciationOverride(write: PronunciationOverrideWrite): Promise<PronunciationOverride> {
+    return pronunciation.upsertPronunciationOverride(this, write);
+  }
+
+  async deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
+    return pronunciation.deletePronunciationOverride(this, id, childId);
   }
 
   async createAdaptiveStateSnapshot(
