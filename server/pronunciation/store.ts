@@ -1,89 +1,18 @@
 /**
  * Pronunciation exception store (global seed + per-child caregiver corrections).
- * Uses Postgres when available; in-memory map for tests / no-DB mode.
+ * Validation and defaults live here; reads and writes go through IStorage (Postgres in
+ * DatabaseStorage, an in-memory list in MemoryStorage), like every other table.
  */
-import { and, eq, isNull, sql } from "drizzle-orm";
-import { pronunciationOverrides, type PronunciationOverrideRow } from "@shared/schema";
 import type { PronunciationCategory, PronunciationOverride, PronunciationSource } from "@shared/pronunciation/types";
 import { SEED_PRONUNCIATION_EXCEPTIONS } from "@shared/pronunciation/seedExceptions";
-import { db } from "../db";
+import { resetStorageForTests, storage } from "../storage";
 
-type MemRow = PronunciationOverride & { id: number };
-
-const MEMORY: MemRow[] = [];
-let memSeq = 1;
-let seedsLoaded = false;
-
-function rowToOverride(row: PronunciationOverrideRow): PronunciationOverride {
-  return {
-    id: row.id,
-    childId: row.childId,
-    term: row.term,
-    spoken: row.spoken,
-    category: row.category as PronunciationCategory,
-    verified: row.verified,
-    source: row.source as PronunciationSource,
-  };
-}
-
-async function ensureSeeds(): Promise<void> {
-  if (seedsLoaded) return;
-  seedsLoaded = true;
-
-  if (db) {
-    const existing = await db
-      .select({ id: pronunciationOverrides.id })
-      .from(pronunciationOverrides)
-      .where(and(isNull(pronunciationOverrides.childId), eq(pronunciationOverrides.source, "seed")))
-      .limit(1);
-    if (existing.length > 0) return;
-
-    for (const item of SEED_PRONUNCIATION_EXCEPTIONS) {
-      await db.insert(pronunciationOverrides).values({
-        childId: null,
-        term: item.term.toLowerCase(),
-        spoken: item.spoken,
-        category: item.category,
-        verified: true,
-        source: "seed",
-        updatedAt: new Date(),
-      });
-    }
-    return;
-  }
-
-  if (MEMORY.some((r) => r.source === "seed" && r.childId == null)) return;
-  for (const item of SEED_PRONUNCIATION_EXCEPTIONS) {
-    MEMORY.push({
-      id: memSeq++,
-      childId: null,
-      term: item.term.toLowerCase(),
-      spoken: item.spoken,
-      category: item.category,
-      verified: true,
-      source: "seed",
-    });
-  }
-}
+const MAX_TERM_LENGTH = 80;
+const MAX_SPOKEN_LENGTH = 200;
 
 export async function listPronunciationOverrides(childId?: number | null): Promise<PronunciationOverride[]> {
-  await ensureSeeds();
-  if (db) {
-    const global = await db
-      .select()
-      .from(pronunciationOverrides)
-      .where(isNull(pronunciationOverrides.childId));
-    if (childId == null) return global.map(rowToOverride);
-    const child = await db
-      .select()
-      .from(pronunciationOverrides)
-      .where(eq(pronunciationOverrides.childId, childId));
-    return [...global, ...child].map(rowToOverride);
-  }
-
-  const global = MEMORY.filter((r) => r.childId == null);
-  if (childId == null) return [...global];
-  return [...global, ...MEMORY.filter((r) => r.childId === childId)];
+  await storage.ensurePronunciationSeeds(SEED_PRONUNCIATION_EXCEPTIONS);
+  return storage.listPronunciationOverrides(childId ?? null);
 }
 
 export async function upsertPronunciationOverride(input: {
@@ -94,121 +23,26 @@ export async function upsertPronunciationOverride(input: {
   verified?: boolean;
   source?: PronunciationSource;
 }): Promise<PronunciationOverride> {
-  await ensureSeeds();
-  const term = input.term.trim().toLowerCase().slice(0, 80);
-  const spoken = input.spoken.trim().slice(0, 200);
+  await storage.ensurePronunciationSeeds(SEED_PRONUNCIATION_EXCEPTIONS);
+  const term = input.term.trim().toLowerCase().slice(0, MAX_TERM_LENGTH);
+  const spoken = input.spoken.trim().slice(0, MAX_SPOKEN_LENGTH);
   if (!term || !spoken) throw Object.assign(new Error("term and spoken are required"), { status: 400 });
 
-  const category = input.category ?? "general";
-  const verified = input.verified ?? input.source === "caregiver";
-  const source = input.source ?? "caregiver";
-
-  if (db) {
-    // Manual upsert: unique indexes are partial so onConflictDoUpdate is awkward.
-    const existing =
-      input.childId == null
-        ? await db
-            .select()
-            .from(pronunciationOverrides)
-            .where(
-              and(
-                isNull(pronunciationOverrides.childId),
-                sql`lower(${pronunciationOverrides.term}) = ${term}`,
-              ),
-            )
-            .limit(1)
-        : await db
-            .select()
-            .from(pronunciationOverrides)
-            .where(
-              and(
-                eq(pronunciationOverrides.childId, input.childId),
-                sql`lower(${pronunciationOverrides.term}) = ${term}`,
-              ),
-            )
-            .limit(1);
-
-    if (existing[0]) {
-      const [updated] = await db
-        .update(pronunciationOverrides)
-        .set({
-          spoken,
-          category,
-          verified,
-          source,
-          updatedAt: new Date(),
-        })
-        .where(eq(pronunciationOverrides.id, existing[0].id))
-        .returning();
-      return rowToOverride(updated!);
-    }
-
-    const [inserted] = await db
-      .insert(pronunciationOverrides)
-      .values({
-        childId: input.childId,
-        term,
-        spoken,
-        category,
-        verified,
-        source,
-        updatedAt: new Date(),
-      })
-      .returning();
-    return rowToOverride(inserted!);
-  }
-
-  const idx = MEMORY.findIndex(
-    (r) =>
-      (input.childId == null ? r.childId == null : r.childId === input.childId) &&
-      r.term.toLowerCase() === term,
-  );
-  if (idx >= 0) {
-    MEMORY[idx] = {
-      ...MEMORY[idx]!,
-      spoken,
-      category,
-      verified,
-      source,
-    };
-    return MEMORY[idx]!;
-  }
-  const row: MemRow = {
-    id: memSeq++,
+  return storage.upsertPronunciationOverride({
     childId: input.childId,
     term,
     spoken,
-    category,
-    verified,
-    source,
-  };
-  MEMORY.push(row);
-  return row;
+    category: input.category ?? "general",
+    verified: input.verified ?? input.source === "caregiver",
+    source: input.source ?? "caregiver",
+  });
 }
 
-export async function deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
-  if (db) {
-    const deleted = await db
-      .delete(pronunciationOverrides)
-      .where(
-        and(
-          eq(pronunciationOverrides.id, id),
-          eq(pronunciationOverrides.childId, childId),
-        ),
-      )
-      .returning({ id: pronunciationOverrides.id });
-    return deleted.length > 0;
-  }
-  const before = MEMORY.length;
-  for (let i = MEMORY.length - 1; i >= 0; i--) {
-    if (MEMORY[i]?.id === id && MEMORY[i]?.childId === childId) MEMORY.splice(i, 1);
-  }
-  return MEMORY.length < before;
+export function deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
+  return storage.deletePronunciationOverride(id, childId);
 }
 
-/** Reset memory store between tests */
+/** Reset between tests: the overrides live in the test MemoryStorage, so this resets it. */
 export function __resetPronunciationStoreForTests(): void {
-  MEMORY.length = 0;
-  memSeq = 1;
-  seedsLoaded = false;
+  resetStorageForTests();
 }
