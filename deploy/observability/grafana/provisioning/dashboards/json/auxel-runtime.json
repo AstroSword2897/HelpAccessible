@@ -18,7 +18,7 @@
       },
       "targets": [
         {
-          "expr": "sum(auxel_v8js_memory_heap_used_bytes) or process_resident_memory_bytes or nodejs_process_resident_memory_bytes",
+          "expr": "sum(auxel_v8js_memory_heap_used_bytes)",
           "legendFormat": "heap_used",
           "refId": "A"
         }
@@ -35,8 +35,8 @@
       },
       "targets": [
         {
-          "expr": "auxel_nodejs_eventloop_delay_p99_seconds * 1000 or nodejs_eventloop_delay_p99_seconds * 1000",
-          "legendFormat": "p99",
+          "expr": "max by (exported_instance) (auxel_nodejs_eventloop_delay_p99_seconds) * 1000",
+          "legendFormat": "p99 {{exported_instance}}",
           "refId": "A"
         }
       ]
@@ -52,8 +52,8 @@
       },
       "targets": [
         {
-          "expr": "auxel_nodejs_eventloop_utilization_ratio",
-          "legendFormat": "utilization",
+          "expr": "max by (exported_instance) (auxel_nodejs_eventloop_utilization_ratio)",
+          "legendFormat": "utilization {{exported_instance}}",
           "refId": "A"
         }
       ]

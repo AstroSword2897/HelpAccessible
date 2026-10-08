@@ -31,7 +31,7 @@ groups:
   - name: auxel.outbox
     rules:
       - alert: OutboxQueueGrowth
-        expr: auxel_outbox_queue_depth > 100
+        expr: max(auxel_outbox_queue_depth) > 100
         for: 10m
         labels:
           severity: warning
@@ -40,7 +40,7 @@ groups:
           description: Eligible unpublished outbox rows exceed 100 for 10m.
 
       - alert: OutboxPublishFailures
-        expr: rate(auxel_outbox_failures_total[5m]) > 0.1
+        expr: sum(rate(auxel_outbox_failures_total[5m])) > 0.1
         for: 5m
         labels:
           severity: warning
@@ -49,7 +49,7 @@ groups:
           description: Sustained outbox publish failure rate.
 
       - alert: OutboxStuck
-        expr: auxel_outbox_stuck_count > 0
+        expr: max(auxel_outbox_stuck_count) > 0
         for: 15m
         labels:
           severity: warning
@@ -59,8 +59,8 @@ groups:
 
       - alert: OutboxRelaySilent
         expr: |
-          (max_over_time(auxel_outbox_batches_total[10m]) - min_over_time(auxel_outbox_batches_total[10m])) == 0
-          and auxel_redis_publisher_up == 1
+          sum by (exported_instance) (increase(auxel_outbox_batches_total[10m])) == 0
+          and on (exported_instance) min by (exported_instance) (auxel_redis_publisher_up) == 1
         for: 10m
         labels:
           severity: critical
@@ -69,7 +69,7 @@ groups:
           description: No outbox.batches increase for 10m while redis.publisher_up is 1.
 
       - alert: RedisPublisherUnreachable
-        expr: auxel_redis_publisher_up == 0
+        expr: min by (exported_instance) (auxel_redis_publisher_up) == 0
         for: 5m
         labels:
           severity: warning
@@ -92,9 +92,12 @@ groups:
           description: crisis.evaluate spans reporting errors (may be absent until span metrics enabled).
 
       - alert: CrisisEvaluationsSilent
+        # Global, so it holds for any number of app instances. `or on() vector(0)` covers a counter
+        # that was never created; `and on()` is required because sum() carries no labels (plain
+        # `and` matched nothing, so this rule could not fire before).
         expr: |
-          (max_over_time(auxel_crisis_evaluations_total[6h]) - min_over_time(auxel_crisis_evaluations_total[6h])) == 0
-          and sum(rate(auxel_http_server_request_duration_seconds_count[6h])) > 0
+          (sum(increase(auxel_crisis_evaluations_total[6h])) or on() vector(0)) == 0
+          and on() sum(rate(auxel_http_server_request_duration_seconds_count[6h])) > 0
         for: 30m
         labels:
           severity: critical
@@ -109,7 +112,7 @@ groups:
   - name: auxel.adaptive
     rules:
       - alert: AdaptiveSnapshotConflicts
-        expr: rate(auxel_adaptive_snapshot_conflict_count_total[10m]) > 0.1
+        expr: sum(rate(auxel_adaptive_snapshot_conflict_count_total[10m])) > 0.1
         for: 10m
         labels:
           severity: warning
@@ -121,8 +124,8 @@ groups:
 
       - alert: AdaptiveReducerStalled
         expr: |
-          (max_over_time(auxel_adaptive_events_inserted_total[30m]) - min_over_time(auxel_adaptive_events_inserted_total[30m])) > 0
-          and (max_over_time(auxel_adaptive_snapshots_written_total[30m]) - min_over_time(auxel_adaptive_snapshots_written_total[30m])) == 0
+          sum(increase(auxel_adaptive_events_inserted_total[30m])) > 0
+          and on() (sum(increase(auxel_adaptive_snapshots_written_total[30m])) or on() vector(0)) == 0
         for: 15m
         labels:
           severity: critical
@@ -136,7 +139,7 @@ groups:
   - name: auxel.instructional
     rules:
       - alert: InstructionalSafetyCriticalApplied
-        expr: increase(auxel_instructional_safety_critical_applied_total[15m]) > 0
+        expr: sum(increase(auxel_instructional_safety_critical_applied_total[15m])) > 0
         labels:
           severity: critical
         annotations:
@@ -146,7 +149,7 @@ groups:
             confirm dual review before leaving it in place.
 
       - alert: InstructionalSafetyCriticalHaltActive
-        expr: increase(auxel_instructional_safety_critical_halt_active_total[15m]) > 0
+        expr: sum(increase(auxel_instructional_safety_critical_halt_active_total[15m])) > 0
         labels:
           severity: critical
         annotations:
@@ -154,7 +157,7 @@ groups:
           description: Critical halt engaged; instructional commits are being refused. See the halt runbook.
 
       - alert: InstructionalAdverseLandscapeFlip
-        expr: increase(auxel_instructional_adverse_landscape_flip_total[30m]) > 0
+        expr: sum(increase(auxel_instructional_adverse_landscape_flip_total[30m])) > 0
         labels:
           severity: critical
         annotations:
@@ -164,7 +167,7 @@ groups:
             event: identify the child, the decision, and whether the reversal reached the tablet.
 
       - alert: InstructionalTalkInvariantReject
-        expr: rate(auxel_instructional_talk_invariant_reject_total[10m]) > 0
+        expr: sum(rate(auxel_instructional_talk_invariant_reject_total[10m])) > 0
         for: 10m
         labels:
           severity: warning
@@ -175,7 +178,7 @@ groups:
             holding, but the caller should not be generating these candidates.
 
       - alert: InstructionalChoiceFloorReject
-        expr: rate(auxel_instructional_choice_floor_reject_total[10m]) > 0
+        expr: sum(rate(auxel_instructional_choice_floor_reject_total[10m])) > 0
         for: 10m
         labels:
           severity: warning
@@ -184,7 +187,7 @@ groups:
           description: Repeated candidates below the choice floor; check policy inputs and profile complexity.
 
       - alert: InstructionalPilotHaltActive
-        expr: increase(auxel_instructional_pilot_halt_active_total[30m]) > 0
+        expr: sum(increase(auxel_instructional_pilot_halt_active_total[30m])) > 0
         labels:
           severity: warning
         annotations:
@@ -282,7 +285,7 @@ groups:
             Check behavior_data_revision churn, PIPELINE_CACHE_TTL_SEC, and Redis SCAN invalidation.
 
       - alert: BehaviorEventsTruncatedElevated
-        expr: rate(auxel_behavior_pipeline_events_truncated_total[15m]) > 0.01
+        expr: sum(rate(auxel_behavior_pipeline_events_truncated_total[15m])) > 0.01
         for: 15m
         labels:
           severity: warning
@@ -295,8 +298,8 @@ groups:
 
       - alert: BehaviorShadowLoaderDiff
         expr: |
-          rate(auxel_behavior_loader_shadow_pattern_diff_count_total[30m]) > 0
-          or rate(auxel_behavior_loader_shadow_recommendation_diff_count_total[30m]) > 0
+          sum(rate(auxel_behavior_loader_shadow_pattern_diff_count_total[30m])) > 0
+          or sum(rate(auxel_behavior_loader_shadow_recommendation_diff_count_total[30m])) > 0
         for: 30m
         labels:
           severity: warning
@@ -307,7 +310,7 @@ groups:
             intervention IDs. Auto-rollback is setting the flag back to legacy.
 
       - alert: BehaviorCacheRedisUnavailable
-        expr: rate(auxel_behavior_cache_redis_unavailable_total[10m]) > 0.05
+        expr: sum(rate(auxel_behavior_cache_redis_unavailable_total[10m])) > 0.05
         for: 10m
         labels:
           severity: warning
@@ -322,7 +325,7 @@ groups:
           (
             sum(rate(auxel_behavior_apply_duplicate_total[15m]))
             /
-            clamp_min(sum(rate(auxel_behavior_apply_total_total[15m])), 1e-9)
+            clamp_min(sum(rate(auxel_behavior_apply_total[15m])), 1e-9)
           ) > 0.3
         for: 15m
         labels:
@@ -334,7 +337,7 @@ groups:
             If keys are colliding, check useApplyCarePlanRecommendations UUID generation.
 
       - alert: CrisisEvalTruncatedInput
-        expr: rate(auxel_crisis_eval_truncated_input_total[15m]) > 0
+        expr: sum(rate(auxel_crisis_eval_truncated_input_total[15m])) > 0
         for: 15m
         labels:
           severity: warning

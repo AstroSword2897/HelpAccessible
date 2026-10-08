@@ -6,16 +6,31 @@ on:
     paths:
       - "deploy/observability/**"
       - ".github/workflows/observability-rules.yml"
+      # Sources of the exported-metric catalog the dashboard check reads.
+      - "server/observability/metrics.ts"
+      - "test/synthetics/runner/telemetry.ts"
+      - "voice-service/metrics.py"
+      - "scripts/ci-dashboard-queries.*"
+      - "scripts/ci-install-promtool.sh"
   push:
     branches: [main, master]
     paths:
       - "deploy/observability/**"
+      - ".github/workflows/observability-rules.yml"
+      - "server/observability/metrics.ts"
+      - "test/synthetics/runner/telemetry.ts"
+      - "voice-service/metrics.py"
+      - "scripts/ci-dashboard-queries.*"
+      - "scripts/ci-install-promtool.sh"
 
 permissions:
   contents: read
 
 env:
   PROMETHEUS_VERSION: "3.15.0"
+  # SHA-256 of prometheus-3.15.0.linux-amd64.tar.gz, from the release's sha256sums.txt (2026-10-07).
+  # Pinned here rather than read at install time; change both values together.
+  PROMETHEUS_SHA256: "2a542df32eac02ee17b9d844fb2aa1de00dafa5476579ba8a3ba862e9d572ea0"
 
 jobs:
   rules:
@@ -23,15 +38,29 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - name: Install promtool (checksum-verified)
-        run: |
-          set -euo pipefail
-          base="https://github.com/prometheus/prometheus/releases/download/v${PROMETHEUS_VERSION}"
-          tarball="prometheus-${PROMETHEUS_VERSION}.linux-amd64.tar.gz"
-          curl -sSfLO "$base/$tarball"
-          curl -sSfL "$base/sha256sums.txt" | grep " $tarball\$" | sha256sum -c -
-          tar xzf "$tarball" --strip-components=1 "prometheus-${PROMETHEUS_VERSION}.linux-amd64/promtool"
+      - name: Install promtool (pinned checksum)
+        run: bash scripts/ci-install-promtool.sh
       - name: Lint alert rules
         run: ./promtool check rules deploy/observability/prometheus-rules.yml
       - name: Unit-test alert rules
         run: ./promtool test rules deploy/observability/tests/*.test.yml
+
+  # Dashboard queries aren't alert rules, so the steps above never saw them: a mistyped metric or a
+  # wrong grouping left a panel empty with nothing failing. This checks syntax, metric names and labels.
+  dashboards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install promtool (pinned checksum)
+        run: bash scripts/ci-install-promtool.sh
+      - name: Validate dashboard queries
+        run: PROMTOOL=./promtool node scripts/ci-dashboard-queries.mjs
+      - name: Validator self-test
+        run: PROMTOOL=$PWD/promtool bash scripts/ci-dashboard-queries.test.sh

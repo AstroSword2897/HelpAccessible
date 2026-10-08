@@ -44,7 +44,7 @@ Grafana dashboards under `deploy/observability/grafana/provisioning/dashboards/j
 | `behavior.pipeline.events_truncated` | `*_events_truncated_total` | Cap hit |
 | `behavior.abc.created` | `auxel_behavior_abc_created_total` | ABC ingest (label `severity`) |
 | `behavior.intervention.completed` | `*_intervention_completed_total` | Completions |
-| `behavior.apply.total` / `duplicate` | `auxel_behavior_apply_total_total` / `*_duplicate_total` | Apply + 409 |
+| `behavior.apply.total` / `duplicate` | `auxel_behavior_apply_total` / `*_duplicate_total` | Apply + 409 |
 | `behavior.loader.shadow.*` | `*_shadow_*_diff_count_total` | Shadow vs legacy |
 | `behavior.cache.redis_unavailable` | `*_redis_unavailable_total` | Cache Redis errors |
 | `crisis.eval.truncated_input` | `auxel_crisis_eval_truncated_input_total` | Crisis on truncated recs |

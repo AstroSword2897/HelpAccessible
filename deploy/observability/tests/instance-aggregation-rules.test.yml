@@ -1,0 +1,522 @@
+# promtool test rules deploy/observability/tests/instance-aggregation-rules.test.yml
+# Every app instance exports its own series (service.instance.id -> exported_instance). These cases run each
+# rewritten auxel_* rule against two instances: thresholds apply to the combined value, table-wide gauges
+# (outbox depth, stuck rows) alert once, and per-process health (relay, Redis publisher) alerts per instance.
+# The quiet cases sit below the threshold. Expected annotations are the rules' own (promtool compares them).
+rule_files:
+- ../prometheus-rules.yml
+evaluation_interval: 1m
+tests:
+- name: 'OutboxQueueGrowth: two instances report the same table-wide depth of 150: one alert'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_queue_depth{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 150x90
+  - series: auxel_outbox_queue_depth{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 150x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxQueueGrowth
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Outbox queue depth elevated
+        description: Eligible unpublished outbox rows exceed 100 for 10m.
+- name: 'OutboxQueueGrowth: depth 50 on every instance'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_queue_depth{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 50x90
+  - series: auxel_outbox_queue_depth{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 50x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxQueueGrowth
+    exp_alerts: []
+- name: 'OutboxPublishFailures: 0.06/s on each of two instances (0.12/s in total, above 0.1/s)'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_failures_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+3.6x90
+  - series: auxel_outbox_failures_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+3.6x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxPublishFailures
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Outbox publish failures
+        description: Sustained outbox publish failure rate.
+- name: 'OutboxPublishFailures: 0.03/s on each (0.06/s in total)'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_failures_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+1.8x90
+  - series: auxel_outbox_failures_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1.8x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxPublishFailures
+    exp_alerts: []
+- name: 'OutboxStuck: both instances see the 2 stuck rows: one alert'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_stuck_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 2x90
+  - series: auxel_outbox_stuck_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 2x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxStuck
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Stuck outbox rows present
+        description: Unpublished rows with attempt_count >= maxAttempts.
+- name: 'OutboxStuck: no stuck rows'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_stuck_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_outbox_stuck_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxStuck
+    exp_alerts: []
+- name: 'OutboxRelaySilent: instance a''s relay stopped while its Redis is up; b keeps polling'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_batches_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 100x90
+  - series: auxel_outbox_batches_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+4x90
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 1x90
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxRelaySilent
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        exported_instance: a
+      exp_annotations:
+        summary: Outbox relay appears silent
+        description: No outbox.batches increase for 10m while redis.publisher_up is 1.
+- name: 'OutboxRelaySilent: every relay polls'
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_batches_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+4x90
+  - series: auxel_outbox_batches_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+4x90
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 1x90
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: OutboxRelaySilent
+    exp_alerts: []
+- name: 'RedisPublisherUnreachable: instance a lost Redis, b is connected'
+  interval: 1m
+  input_series:
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: RedisPublisherUnreachable
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        exported_instance: a
+      exp_annotations:
+        summary: Outbox Redis publisher client unreachable
+        description: 'redis.publisher_up is 0 for 5m. This measures the outbox relay''s Redis client PING only — not cluster-wide Redis availability. Investigate REDIS_URL / relay process before paging
+          infra for a full Redis outage.
+
+          '
+- name: 'RedisPublisherUnreachable: both connected'
+  interval: 1m
+  input_series:
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 1x90
+  - series: auxel_redis_publisher_up{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: RedisPublisherUnreachable
+    exp_alerts: []
+- name: 'AdaptiveSnapshotConflicts: 0.06/s on each of two instances (0.12/s in total, above 0.1/s)'
+  interval: 1m
+  input_series:
+  - series: auxel_adaptive_snapshot_conflict_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+3.6x90
+  - series: auxel_adaptive_snapshot_conflict_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+3.6x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: AdaptiveSnapshotConflicts
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Adaptive snapshot write conflicts elevated
+        description: 'Sustained adaptive_state_current conflicts. pg_advisory_xact_lock(childId) should make these rare; a steady rate suggests concurrent tablet flushes bypassing the lock path.
+
+          '
+- name: 'AdaptiveSnapshotConflicts: 0.03/s on each (0.06/s in total)'
+  interval: 1m
+  input_series:
+  - series: auxel_adaptive_snapshot_conflict_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+1.8x90
+  - series: auxel_adaptive_snapshot_conflict_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1.8x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: AdaptiveSnapshotConflicts
+    exp_alerts: []
+- name: 'AdaptiveReducerStalled: events inserted, no snapshot written on any instance'
+  interval: 1m
+  input_series:
+  - series: auxel_adaptive_events_inserted_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+5x90
+  - series: auxel_adaptive_snapshots_written_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 10x90
+  - series: auxel_adaptive_snapshots_written_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 10x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: AdaptiveReducerStalled
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Adaptive events ingested but no snapshot written
+        description: 'adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m. The tablet UI contract is frozen at a stale snapshot, so pace and choice-count changes are not
+          reaching the child. Check the reducer and instructional commit path.
+
+          '
+- name: 'AdaptiveReducerStalled: events inserted on a while b writes the snapshots (the reducer is not stalled)'
+  interval: 1m
+  input_series:
+  - series: auxel_adaptive_events_inserted_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+5x90
+  - series: auxel_adaptive_snapshots_written_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 10x90
+  - series: auxel_adaptive_snapshots_written_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+5x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: AdaptiveReducerStalled
+    exp_alerts: []
+- name: 'AdaptiveReducerStalled: events inserted and the snapshot counter was never created'
+  interval: 1m
+  input_series:
+  - series: auxel_adaptive_events_inserted_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+5x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: AdaptiveReducerStalled
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Adaptive events ingested but no snapshot written
+        description: 'adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m. The tablet UI contract is frozen at a stale snapshot, so pace and choice-count changes are not
+          reaching the child. Check the reducer and instructional commit path.
+
+          '
+- name: 'InstructionalSafetyCriticalApplied: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_safety_critical_applied_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_safety_critical_applied_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0x40 1x49
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalSafetyCriticalApplied
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Safety-critical instructional decision applied
+        description: 'A safety-critical landscape was committed. Follow the instructional halt runbook and confirm dual review before leaving it in place.
+
+          '
+- name: 'InstructionalSafetyCriticalApplied: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_safety_critical_applied_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_safety_critical_applied_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalSafetyCriticalApplied
+    exp_alerts: []
+- name: 'InstructionalSafetyCriticalHaltActive: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_safety_critical_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_safety_critical_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0x40 1x49
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalSafetyCriticalHaltActive
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Instructional safety-critical halt active
+        description: Critical halt engaged; instructional commits are being refused. See the halt runbook.
+- name: 'InstructionalSafetyCriticalHaltActive: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_safety_critical_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_safety_critical_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalSafetyCriticalHaltActive
+    exp_alerts: []
+- name: 'InstructionalAdverseLandscapeFlip: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_adverse_landscape_flip_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_adverse_landscape_flip_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0x40 1x49
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalAdverseLandscapeFlip
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        summary: Adverse landscape flip recorded
+        description: 'An applied landscape was reversed after an adverse outcome check. Treat as a child-impact event: identify the child, the decision, and whether the reversal reached the tablet.
+
+          '
+- name: 'InstructionalAdverseLandscapeFlip: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_adverse_landscape_flip_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_adverse_landscape_flip_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalAdverseLandscapeFlip
+    exp_alerts: []
+- name: 'InstructionalTalkInvariantReject: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_talk_invariant_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_talk_invariant_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: InstructionalTalkInvariantReject
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Talk-availability invariant rejecting decisions
+        description: 'Something is repeatedly proposing a landscape that would remove Talk. The invariant is holding, but the caller should not be generating these candidates.
+
+          '
+- name: 'InstructionalTalkInvariantReject: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_talk_invariant_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_talk_invariant_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: InstructionalTalkInvariantReject
+    exp_alerts: []
+- name: 'InstructionalChoiceFloorReject: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_choice_floor_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_choice_floor_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: InstructionalChoiceFloorReject
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Choice-floor invariant rejecting decisions
+        description: Repeated candidates below the choice floor; check policy inputs and profile complexity.
+- name: 'InstructionalChoiceFloorReject: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_choice_floor_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_choice_floor_reject_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: InstructionalChoiceFloorReject
+    exp_alerts: []
+- name: 'InstructionalPilotHaltActive: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_pilot_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_pilot_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0x40 1x49
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalPilotHaltActive
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Instructional pilot halt active
+        description: Pilot halt engaged for at least one cohort; see the pilot halt runbook.
+- name: 'InstructionalPilotHaltActive: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_instructional_pilot_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_instructional_pilot_halt_active_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: InstructionalPilotHaltActive
+    exp_alerts: []
+- name: 'BehaviorEventsTruncatedElevated: 0.006/s on each of two instances (0.012/s in total, above 0.01/s)'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_pipeline_events_truncated_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+0.36x90
+  - series: auxel_behavior_pipeline_events_truncated_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+0.36x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorEventsTruncatedElevated
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Pipeline event loads are truncating
+        description: 'Truncation is informational (ranking unchanged). Profile 7/28/90d counts (scripts/profile-behavior-event-counts.sql) and raise BEHAVIOR_PIPELINE_MAX_EVENTS within 500–15000. Crisis
+          still evaluates on truncated input.
+
+          '
+- name: 'BehaviorEventsTruncatedElevated: 0.003/s on each (0.006/s in total)'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_pipeline_events_truncated_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+0.18x90
+  - series: auxel_behavior_pipeline_events_truncated_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+0.18x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorEventsTruncatedElevated
+    exp_alerts: []
+- name: 'BehaviorShadowLoaderDiff: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_loader_shadow_pattern_diff_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_behavior_loader_shadow_pattern_diff_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorShadowLoaderDiff
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Window loader shadow disagrees with legacy
+        description: 'Do not flip BEHAVIOR_WINDOW_LOADER=active. Compare pattern sets and top-3 intervention IDs. Auto-rollback is setting the flag back to legacy.
+
+          '
+- name: 'BehaviorShadowLoaderDiff: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_loader_shadow_pattern_diff_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_behavior_loader_shadow_pattern_diff_count_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorShadowLoaderDiff
+    exp_alerts: []
+- name: 'BehaviorCacheRedisUnavailable: 0.03/s on each of two instances (0.06/s in total, above 0.05/s)'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_cache_redis_unavailable_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+1.8x90
+  - series: auxel_behavior_cache_redis_unavailable_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1.8x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorCacheRedisUnavailable
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Behavior pipeline Redis cache errors
+        description: 'Cache get/set/invalidate is failing; requests recompute (soft cache). Distinct from redis.publisher_up (outbox). Check REDIS_URL and SCAN load.
+
+          '
+- name: 'BehaviorCacheRedisUnavailable: 0.02/s on each (0.04/s in total)'
+  interval: 1m
+  input_series:
+  - series: auxel_behavior_cache_redis_unavailable_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: 0+1.2x90
+  - series: auxel_behavior_cache_redis_unavailable_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1.2x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: BehaviorCacheRedisUnavailable
+    exp_alerts: []
+- name: 'CrisisEvalTruncatedInput: one of two instances records an event: a single alert'
+  interval: 1m
+  input_series:
+  - series: auxel_crisis_eval_truncated_input_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_crisis_eval_truncated_input_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: 0+1x90
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: CrisisEvalTruncatedInput
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        summary: Crisis evaluations ran on truncated pipeline input
+        description: 'Crisis remains coupled to recommendations (tech debt). Truncation does not suppress crisis. See docs/BEHAVIOR_CRISIS_COUPLING_DEBT.md.
+
+          '
+- name: 'CrisisEvalTruncatedInput: no instance records one'
+  interval: 1m
+  input_series:
+  - series: auxel_crisis_eval_truncated_input_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}
+    values: '0x90'
+  - series: auxel_crisis_eval_truncated_input_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}
+    values: '0x90'
+  alert_rule_test:
+  - eval_time: 80m
+    alertname: CrisisEvalTruncatedInput
+    exp_alerts: []

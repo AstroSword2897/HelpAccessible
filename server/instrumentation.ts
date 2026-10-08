@@ -24,10 +24,13 @@ import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
 import {
+  ATTR_SERVICE_INSTANCE_ID,
   ATTR_SERVICE_NAME,
   ATTR_SERVICE_VERSION,
   SEMRESATTRS_DEPLOYMENT_ENVIRONMENT,
 } from "@opentelemetry/semantic-conventions";
+import { randomUUID } from "node:crypto";
+import { releaseId } from "./release";
 
 function isOtelEnabled(): boolean {
   if (process.env.OTEL_SDK_DISABLED === "true" || process.env.OTEL_SDK_DISABLED === "1") {
@@ -48,16 +51,43 @@ function getSampleRatio(): number {
   return ratio;
 }
 
-let sdk: NodeSDK | null = null;
+/**
+ * Resource attributes for this process's telemetry.
+ * `service.instance.id` tells instances of one service apart. Without it, every instance exports
+ * identical series and the collector keeps whichever arrived last. A local repro showed one of two
+ * processes vanishing from Prometheus: 1.0/s reported for a true 6.0/s, with no counter resets.
+ * A deployment sets OTEL_SERVICE_INSTANCE_ID to a stable id; otherwise each process start gets a
+ * new UUID.
+ */
+export function otelResourceAttributes(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
+  return {
+    [ATTR_SERVICE_NAME]: env.OTEL_SERVICE_NAME?.trim() || "auxel",
+    // The build's commit SHA (stamped by script/build.ts; "dev" from source), not the never-bumped
+    // package.json version, so series can be told apart across deploys. SERVICE_VERSION overrides.
+    [ATTR_SERVICE_VERSION]: env.SERVICE_VERSION?.trim() || releaseId(),
+    // DEPLOYMENT_ENVIRONMENT first: staging runs with NODE_ENV=production, so NODE_ENV cannot name it.
+    [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: env.DEPLOYMENT_ENVIRONMENT?.trim() || env.NODE_ENV || "development",
+    [ATTR_SERVICE_INSTANCE_ID]: env.OTEL_SERVICE_INSTANCE_ID?.trim() || randomUUID(),
+  };
+}
+
+/**
+ * One SDK per process. The production build bundles this module twice: dist/instrumentation.cjs (the
+ * --import preload) and a copy inside dist/index.cjs, which the shutdown handler imports. Module-level
+ * state would give each copy its own SDK, so the shutdown import started a second SDK and the preloaded
+ * one was never flushed. The SDK lives on globalThis under a registry symbol that every copy shares.
+ */
+const SDK_KEY = Symbol.for("auxel.otel.sdk");
+const sdkHolder = globalThis as typeof globalThis & { [SDK_KEY]?: NodeSDK };
 
 export function startOpenTelemetry(): void {
   if (!isOtelEnabled()) return;
-  if (sdk) return;
+  if (sdkHolder[SDK_KEY]) return;
 
   const base = normalizeOtlpBase(process.env.OTEL_EXPORTER_OTLP_ENDPOINT!.trim());
-  const serviceName = process.env.OTEL_SERVICE_NAME?.trim() || "auxel";
-  const serviceVersion = process.env.npm_package_version || process.env.SERVICE_VERSION || "unknown";
-  const environment = process.env.NODE_ENV || process.env.DEPLOYMENT_ENVIRONMENT || "development";
+  const resourceAttributes = otelResourceAttributes();
+  const serviceName = resourceAttributes[ATTR_SERVICE_NAME];
+  const environment = resourceAttributes[SEMRESATTRS_DEPLOYMENT_ENVIRONMENT];
 
   // Short timeout so an unreachable collector cannot hang startup or export ticks
   const exporterTimeoutMillis = 5_000;
@@ -85,12 +115,8 @@ export function startOpenTelemetry(): void {
     maxQueueSize: 2048, // protects memory if collector is slow
   });
 
-  sdk = new NodeSDK({
-    resource: resourceFromAttributes({
-      [ATTR_SERVICE_NAME]: serviceName,
-      [ATTR_SERVICE_VERSION]: serviceVersion,
-      [SEMRESATTRS_DEPLOYMENT_ENVIRONMENT]: environment,
-    }),
+  const sdk = new NodeSDK({
+    resource: resourceFromAttributes(resourceAttributes),
 
     // Explicit sampling — critical for cost & volume control
     sampler: new ParentBasedSampler({
@@ -153,17 +179,19 @@ export function startOpenTelemetry(): void {
 
   try {
     sdk.start();
+    sdkHolder[SDK_KEY] = sdk;
     console.log(
       `[otel] started → ${base} (service=${serviceName}, env=${environment}, sample=${getSampleRatio()})`
     );
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     console.error("[otel] failed to start (continuing without telemetry)", message);
-    sdk = null;
   }
 }
 
+/** Flushes and stops this process's SDK, whichever bundled copy of this module started it. */
 export async function shutdownOpenTelemetry(): Promise<void> {
+  const sdk = sdkHolder[SDK_KEY];
   if (!sdk) return;
   try {
     await sdk.shutdown();
@@ -171,7 +199,7 @@ export async function shutdownOpenTelemetry(): Promise<void> {
     const message = err instanceof Error ? err.message : String(err);
     console.warn("[otel] shutdown error", message);
   } finally {
-    sdk = null;
+    delete sdkHolder[SDK_KEY];
   }
 }
 

@@ -1,0 +1,91 @@
+# promtool test rules deploy/observability/tests/crisis-silent-rules.test.yml
+# CrisisEvaluationsSilent must fire when crisis evaluations stop while the API serves traffic, and only then.
+# Series carry the labels Prometheus attaches to collector-exported metrics (job, instance, exported_job):
+# the shipped rule joined such a series to an unlabelled sum() with plain `and`, so it could never fire.
+rule_files:
+  - ../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: fires when evaluations are flat for 6h while the API serves requests
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '50x96'
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+100x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Crisis engine has not evaluated in 6h despite API traffic
+              description: "crisis.evaluations flat for 6h while the API served requests. ABC creates and the 6-hourly sweep should both increment it. A silent crisis engine looks identical to \"no crises\" — check server/crisisEngine.ts wiring and the cron before assuming calm. Tune the window to real traffic volume after first live scrape.\n"
+
+  - name: fires when the evaluation counter was never created (no evaluation since the process started)
+    interval: 5m
+    input_series:
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+100x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Crisis engine has not evaluated in 6h despite API traffic
+              description: "crisis.evaluations flat for 6h while the API served requests. ABC creates and the 6-hourly sweep should both increment it. A silent crisis engine looks identical to \"no crises\" — check server/crisisEngine.ts wiring and the cron before assuming calm. Tune the window to real traffic volume after first live scrape.\n"
+
+  - name: quiet while evaluations keep happening
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+2x96'
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+100x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts: []
+
+  - name: quiet when the API served no requests either
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '50x96'
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '500x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts: []
+
+  - name: quiet when one of two instances still evaluates (the rule is global)
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}'
+        values: '50x96'
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="b"}'
+        values: '0+2x96'
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel",exported_instance="a"}'
+        values: '0+100x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts: []
+
+  - name: quiet across a restart while evaluations continue (counter reset)
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_evaluations_total{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+2x48 0+2x47'
+      - series: 'auxel_http_server_request_duration_seconds_count{job="otel-collector",instance="otel-collector:8889",exported_job="auxel"}'
+        values: '0+100x96'
+    alert_rule_test:
+      - eval_time: 7h
+        alertname: CrisisEvaluationsSilent
+        exp_alerts: []
