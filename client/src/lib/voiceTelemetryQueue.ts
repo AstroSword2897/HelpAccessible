@@ -63,7 +63,10 @@ export interface VoiceTelemetryQueueOptions {
   now?: () => number;
   /** Runs `run` after `delayMs`; returns a cancel. */
   setTimer?: (run: () => void, delayMs: number) => () => void;
-  /** Account at creation; the app passes it later through setOwner. */
+  /**
+   * Account at creation (null: signed out). Omit it when the account isn't known yet; events are then
+   * held in memory until the first setOwner call. The app omits it and calls setOwner later.
+   */
   owner?: string | null;
 }
 
@@ -204,6 +207,12 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
   let running: Promise<void> | null = null;
   let rerun = false;
   let owner: string | null = options.owner ?? null;
+  /** False until the account is known: options.owner, or the app's first setOwner call. */
+  let resolved = options.owner !== undefined;
+  /** The last signed-in account. An event that finishes after it signs out is kept for it. */
+  let lastOwner: string | null = owner;
+  /** Events from before the account was known, kept in memory for the account that resolves. */
+  let unresolvedEvents: QueuedVoiceEvent[] = [];
 
   const scheduleRetry = (): void => {
     cancelTimer?.();
@@ -217,6 +226,9 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
     const sendAs = owner;
     if (sendAs === null || now() < blockedUntil) return;
     const envelopes = await store.all();
+    // The account changed while the store was being read: the read may already hold the new account's
+    // events, which this drain would delete as another account's. setOwner purges and flushes instead.
+    if (owner !== sendAs) return;
     const nowMs = now();
     const sendable = (e: VoiceTelemetryEnvelope) => isLive(e, nowMs) && e.owner === sendAs;
     await store.remove(envelopes.filter((e) => !sendable(e)).map((e) => e.clientEventId));
@@ -264,32 +276,42 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
     await store.put(envelope);
   }
 
+  /** Stores the event for `account`; if storage fails, makes one direct attempt so it isn't silently lost. */
+  async function persistFor(stamped: QueuedVoiceEvent, account: string): Promise<void> {
+    try {
+      await persist({
+        version: VOICE_TELEMETRY_ENVELOPE_VERSION,
+        clientEventId: stamped.clientEventId,
+        owner: account,
+        attempts: 0,
+        event: stamped,
+      });
+    } catch {
+      await send(stamped).catch(() => "retry" as const);
+    }
+  }
+
   async function enqueue(event: VoiceAnalyticsEventInput): Promise<QueuedVoiceEvent> {
     const stamped: QueuedVoiceEvent = {
       ...event,
       clientEventId: event.clientEventId ?? newClientEventId(),
       occurredAt: event.occurredAt ?? new Date(now()).toISOString(),
     };
-    if (owner === null) {
-      // Account not known yet: send once now, under the current session, rather than store an event
-      // no account could later be trusted to send.
+    if (!resolved) {
+      // The session's account is about to be known: hold the event in memory until then.
+      unresolvedEvents = [...unresolvedEvents, stamped].slice(-VOICE_TELEMETRY_MAX_QUEUED);
+      return stamped;
+    }
+    // Signed out: keep the event for the account that just signed out. It is sent if that account
+    // signs back in and deleted if another account signs in (setOwner); never sent as anyone else.
+    const account = owner ?? lastOwner;
+    if (account === null) {
+      // No account has used this queue: there is nobody to attribute the event to. One attempt.
       await send(stamped).catch(() => "retry" as const);
       return stamped;
     }
-    try {
-      await persist({
-        version: VOICE_TELEMETRY_ENVELOPE_VERSION,
-        clientEventId: stamped.clientEventId,
-        owner,
-        attempts: 0,
-        event: stamped,
-      });
-    } catch {
-      // Storage failed: one direct attempt, so the event isn't silently lost.
-      await send(stamped).catch(() => "retry" as const);
-      return stamped;
-    }
-    await flush();
+    await persistFor(stamped, account);
+    if (owner !== null) await flush();
     return stamped;
   }
 
@@ -314,13 +336,20 @@ export function createVoiceTelemetryQueue(options: VoiceTelemetryQueueOptions = 
 
   async function setOwner(next: string | null): Promise<void> {
     owner = next;
+    resolved = true;
+    const held = unresolvedEvents;
+    unresolvedEvents = [];
+    // Resolved to signed out: the held events had no account and no session could send them.
     if (next === null) return;
+    lastOwner = next;
     try {
       const others = (await store.all()).filter((e) => e.owner !== next);
       await store.remove(others.map((e) => e.clientEventId));
     } catch {
       // Storage unavailable: drain also skips and removes other accounts' envelopes.
     }
+    // Events from before the account was known belong to this session's account.
+    for (const event of held) await persistFor(event, next);
     await flush();
   }
 
