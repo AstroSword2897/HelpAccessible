@@ -129,3 +129,16 @@ are in the test runner; no product code changes.
 | `test/synthetics/runner/watch.ts` | Records raw console entries (text and source URL) and child-profile 404 responses; reports through `unexpectedConsoleErrors` |
 | `test/synthetics/runner/watch.test.ts` | Event-level tests with a fake page: response-then-console, console-then-response, an unrelated 404, a second 404 after the allowance, 5xx recorded |
 | `test/synthetics/e2e/catalog.spec.ts` | Uses `classifyStepError`; always evaluates 5xx and console; applies the console 429 only when nothing failed |
+
+### Evidence for the review round
+
+- **Red first:**
+  - before the change, two of the new event tests failed, each showing D5: an expected 404 whose
+    console event came first failed the run, and an unrelated 404 was excused;
+  - `outcome.test.ts` failed because the module didn't exist yet.
+- **Green:**
+  - 30 runner and env tests pass;
+  - the full catalog passes 26 / 26 on a throwaway instance on port 3110.
+- **Local runs need a free port:** since Docker came back, the AuXel observability stack holds
+  port 3100 (Loki), so the run moved to 3110. Readiness now requires our own `/ready` JSON
+  (`"status":"ok"`), not just a 200.
