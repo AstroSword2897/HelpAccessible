@@ -48,7 +48,7 @@ same mutation:
 | Window doubled | `rateLimitRedis.test.ts` (120 000 vs 60 000) |
 | Memory `getUserByEmail` returns the first user | `hackingAttempts.test.ts` |
 
-All four files pass on the real code: 129 monolith tests, and 7 in auth-service.
+All four files pass on the real code: 37 tests in the three monolith files, and 7 in auth-service.
 
 **Found while doing this, not changed (TO CONFIRM, test owner):**
 - `shared/scenarios.test.ts:495` defines its **own local `hashToken`**, and its "token hashing"
