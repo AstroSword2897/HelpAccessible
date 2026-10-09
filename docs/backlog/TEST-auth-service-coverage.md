@@ -43,4 +43,11 @@ Repository baseline: `origin/main` @ `92dfcad`.
 
 ## 4. Evidence
 
-Filled in after the tests land.
+- **Real code:** auth-service runs 20 tests passing and 1 skipped (the database integration test,
+  which has no database here). 10 of them are new.
+- **Mutations:** each fails one new test:
+  - `createSessionLookup` returning `null` instead of throwing when no store is configured;
+  - `/ready` reporting ready while Redis is down;
+  - `requestIdMiddleware` accepting any incoming id.
+- **A correction while writing the tests:** request ids are UUIDv7 (time-ordered, version 7). The
+  test's format check says so; a first draft wrongly assumed v4.
