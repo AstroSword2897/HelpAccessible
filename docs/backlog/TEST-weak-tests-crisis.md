@@ -30,4 +30,17 @@ Test files only.
 
 ## 4. Evidence
 
-Filled in after the changes.
+All 18 tests in the two files pass on the real code. Each mutation below fails a new assertion, and
+the old assertion passed it:
+
+| Mutation | Fails |
+|---|---|
+| SOS route delivers the alert twice | "creates a new SOS event with 201" (called once) |
+| SOS suppression reported one hour late | "does not fire SOS when caregiver_sos is suppressed" |
+| Resolve cooldown doubled (`registerPhase4Routes.ts:943`) | "resolves escalated → resolved and creates suppression rule" |
+| Crisis input drops `LOW_RECOVERY_RATE` (`crisisBehaviorInput.ts`) | "uses windowed load and returns patterns…" |
+
+**Found while doing this:**
+- The parity half of the crisis-input test had compared 5 events with 0 since its fixture dates fell
+  out of the 28-day window.
+- With the clock pinned, both loaders agree exactly.
