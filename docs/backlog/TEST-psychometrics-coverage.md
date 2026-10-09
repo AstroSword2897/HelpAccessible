@@ -47,4 +47,10 @@ Repository baseline: `origin/main` @ `92dfcad`.
 
 ## 4. Evidence
 
-Filled in after the tests land.
+- **Real code:** all 25 tests in `shared/assessment/psychometrics/cat` pass, 11 of them new.
+- **Mutations:**
+  - `updatePosterior` ignoring the likelihood fails the known-answer test;
+  - `applyResponse` sharing the previous session's domain counts (no copy) fails the immutability
+    test.
+- **Both TO CONFIRM behaviours are pinned:** the silent uniform reset, and a missing answer read as
+  `bank_exhausted_below_min`. Changing either now needs a deliberate test update.
