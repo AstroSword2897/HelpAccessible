@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { CUTPOINT_VERSION } from "@shared/assessment/psychometrics/shadowClassification";
 import { runShadowScoringAfterCommit } from "./shadowScoring";
 
 describe("runShadowScoringAfterCommit", () => {
@@ -26,10 +27,12 @@ describe("runShadowScoringAfterCommit", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.payload.skillAssessmentId).toBe(42);
-    expect(result.payload.cutpointVersion).toBeTruthy();
+    expect(result.payload.cutpointVersion).toBe(CUTPOINT_VERSION);
     expect(result.payload.model).toBe("rasch_pcm");
-    // Invariant A: this payload is for shadow_scores only — route must not JSON it to client.
-    expect(result.payload).toHaveProperty("theta");
+    // This payload goes to shadow_scores only; the route never returns it (Invariant A, route level).
+    // One lowest-category response puts the estimate below the bank's centre.
+    expect(Number.isFinite(result.payload.theta)).toBe(true);
+    expect(result.payload.theta as number).toBeLessThan(0);
   });
 
   it("returns ok:false on empty responses rather than throwing", async () => {
@@ -38,8 +41,16 @@ describe("runShadowScoringAfterCommit", () => {
       deterministicSupportLevel: 2,
       responses: [],
     });
-    // Estimator may return insufficient_items; wrapper should still be ok:true with status,
-    // or ok:false if it throws — either is non-fatal for the route.
-    expect(result.ok === true || result.ok === false).toBe(true);
+    expect(result).toMatchObject({
+      ok: true,
+      payload: {
+        estimatorStatus: "no_items",
+        itemsUsed: 0,
+        shadowSupportLevel: null,
+        standardError: null,
+        // TO CONFIRM (docs/backlog/TEST-weak-tests-assessment.md): theta is reported as 0 with no answers.
+        theta: 0,
+      },
+    });
   });
 });
