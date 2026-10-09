@@ -74,3 +74,58 @@ No product defect was found. The patches were local and reverted after each run.
     modes, while the server's Learn & Play routes are off.
   - That mismatch is the AUX-137 D5 gap (client surfaces not gated by the flag). It's reported
     correctly and not hidden; any fix belongs to AUX-137.
+
+## 5. Review round (2026-10-09): verdicts must say what happened
+
+A Greptile review asked for event-level coverage of the child-profile 404 allowance. Reading the
+whole verdict path found five places where a run reports something other than what happened. All
+are in the test runner; no product code changes.
+
+### Defects
+
+| # | Where | Today | Effect |
+|---|---|---|---|
+| D1 | `e2e/catalog.spec.ts` catch | Any step error whose text contains "timeout" sets `timedOut`, and then no failure is recorded | A real UI failure, such as an element never appearing within an `expect` wait, is reported as TIMEOUT with empty failures. The Playtime runs on 2026-10-08 showed `{"verdict":"TIMEOUT","failures":[]}` for a stale heading |
+| D2 | same | The blocked pattern matches a bare `429` or "rate limit" anywhere in the message | A failure whose message merely contains those characters is reported BLOCKED, which hides it |
+| D3 | after the catch | A 429 in the console sets BLOCKED even when there are failures, and BLOCKED outranks FAIL | Real failures are masked |
+| D4 | try block | The 5xx and console checks run only when every step succeeded | When a server 500 breaks a step, the run reports a UI failure and the 500 is never listed as a failure |
+| D5 | `runner/watch.ts` | The child-profile 404 allowance is a counter consumed by **any** 404 console error, and it depends on the order of the response and console events | An unrelated missing resource can be excused; an expected 404 whose console event arrives first fails the run |
+
+### Intended behaviour
+
+1. **Step errors are classified by one pure function**, `classifyStepError(message)` in the new
+   `runner/outcome.ts`:
+   - **blocked:** `UNTESTABLE:` messages, lease exhaustion, reCAPTCHA, an HTTP 429 *status*
+     (`status of 429`, `429 Too Many Requests`, `HTTP 429`) and "Too many authentication";
+   - **timeout:** only Playwright's own test deadline (`Test timeout of N ms exceeded`);
+   - **failure:** everything else. `expect` and locator waits that time out are failures, and their
+     message is kept.
+2. **The 5xx and console checks always run**, after the steps, whether or not a step failed, unless
+   the instance wasn't ready (an infra error). A 500 that breaks a step is listed alongside the UI
+   failure.
+3. **A console 429 makes the run BLOCKED only when nothing else failed.** Otherwise the failures
+   stand, and the 429 is listed with them.
+4. **The 404 allowance** (`unexpectedConsoleErrors` in `runner/outcome.ts`):
+   - a 404 console error whose source URL is `/api/child-profile` is expected;
+   - if the browser gives no source URL, one 404 is excused per child-profile 404 response seen,
+     and each further 404 is reported;
+   - it's evaluated when the run reads the errors, so the order of the response and console events
+     doesn't matter.
+
+### Not changed (recorded)
+
+- `runner/evaluator.ts` and `runner/report.ts` (exploratory campaign) also rank UNTESTABLE above
+  FAIL. They aren't on the catalog's verdict path (only their own tests call them), so they're left
+  as they are; worth aligning when the exploratory runner is next touched.
+- A BLOCKED scenario still fails its Playwright test, because the spec expects PASS. That's by
+  design: blocked isn't passed.
+
+### Responsibilities
+
+| File | Owns |
+|---|---|
+| `test/synthetics/runner/outcome.ts` (new) | `classifyStepError`, `unexpectedConsoleErrors` (pure) |
+| `test/synthetics/runner/outcome.test.ts` (new) | Each classification rule and the 404 allowance |
+| `test/synthetics/runner/watch.ts` | Records raw console entries (text and source URL) and child-profile 404 responses; reports through `unexpectedConsoleErrors` |
+| `test/synthetics/runner/watch.test.ts` | Event-level tests with a fake page: response-then-console, console-then-response, an unrelated 404, a second 404 after the allowance, 5xx recorded |
+| `test/synthetics/e2e/catalog.spec.ts` | Uses `classifyStepError`; always evaluates 5xx and console; applies the console 429 only when nothing failed |
