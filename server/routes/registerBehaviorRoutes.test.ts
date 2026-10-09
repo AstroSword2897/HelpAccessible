@@ -442,7 +442,11 @@ describe("POST /api/care-plan/apply-recommendations", () => {
         carePlanItemCount: number;
       };
       expect(body.childId).toBe(child.id);
-      expect(body.carePlanItemCount).toBeGreaterThanOrEqual(0);
+      // The response reports what was really stored.
+      const stored = await storage.listCarePlanItems(child.id);
+      expect(body.inserted.length).toBeGreaterThan(0);
+      expect(body.carePlanItemCount).toBe(body.inserted.length);
+      expect(stored).toHaveLength(body.inserted.length);
     });
   });
 
