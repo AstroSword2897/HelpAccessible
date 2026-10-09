@@ -5,13 +5,29 @@ export type JourneyWatch = {
   consoleErrors: string[];
 };
 
+// The reason phrase in parentheses depends on the protocol: empty over HTTP/2 (staging behind Caddy),
+// "Unauthorized" etc. over HTTP/1.1 (local). Match either, so the allowlist means the same everywhere.
+const resourceStatus = (status: number) =>
+  new RegExp(`Failed to load resource: the server responded with a status of ${status} \\([^)]*\\)`);
+
 const ALLOWLIST_CONSOLE = [
   /Download the React DevTools/i,
   // React Query bootstrap on public routes before a session cookie exists.
-  /Failed to load resource: the server responded with a status of 401 \(\)/,
+  resourceStatus(401),
   // Child-mode and AuthZ denials are expected on caregiver GETs while /child is active.
-  /Failed to load resource: the server responded with a status of 403 \(\)/,
+  resourceStatus(403),
 ];
+const NOT_FOUND = resourceStatus(404);
+
+/** Expected console errors that never fail a journey. */
+export function isAllowlistedConsoleError(text: string): boolean {
+  return ALLOWLIST_CONSOLE.some((re) => re.test(text));
+}
+
+/** A 404 resource error; tolerated only when a /api/child-profile 404 response was seen first. */
+export function isNotFoundConsoleError(text: string): boolean {
+  return NOT_FOUND.test(text);
+}
 
 export function attachJourneyWatch(page: Page): JourneyWatch {
   const watch: JourneyWatch = { http5xx: [], consoleErrors: [] };
@@ -23,8 +39,8 @@ export function attachJourneyWatch(page: Page): JourneyWatch {
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
     const text = msg.text();
-    if (ALLOWLIST_CONSOLE.some((re) => re.test(text))) return;
-    if (/404 \(\)/.test(text) && pendingChildProfile404 > 0) {
+    if (isAllowlistedConsoleError(text)) return;
+    if (isNotFoundConsoleError(text) && pendingChildProfile404 > 0) {
       pendingChildProfile404 -= 1;
       return;
     }
