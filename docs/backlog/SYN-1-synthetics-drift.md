@@ -12,7 +12,7 @@ secrets. Port 3000 and the preview database were not touched.
 |---|---|---|
 | 1 | As configured, with a random `SYNTHETICS_CAREGIVER_PIN` | **26 / 26 failed.** 23 failed only on "0 console errors" with expected 401, 403 or 404s. `tablet_talk` failed to exit child mode ("A caregiver PIN is required"). The two Playtime scenarios timed out |
 | 2 | PIN set to the runner's hard-coded `2468`; console allowlist patched locally | **23 / 26 passed.** Onboarding failed on the expected `GET /api/child-profile` 404; the two Playtime scenarios timed out |
-| 3 | Run 2, plus the 404 pattern patched and Learn & Play turned on | Onboarding passed. Playtime still timed out: the tablet shows the redesigned **"My World"** panel (Train Station, Dino Dig, Break and Stop, Fast Support tray), and the action waits for a heading named "Playtime" or "Play is resting" |
+| 3 | Run 2, plus the 404 pattern patched (Learn & Play is on by default in development) | Onboarding passed. Playtime still timed out: the tablet shows the redesigned **"My World"** panel (Train Station, Dino Dig, Break and Stop, Fast Support tray), and the action waits for a heading named "Playtime" or "Play is resting". That stale heading was the only cause of the Playtime timeouts in runs 1 and 2 |
 
 No product defect was found. The patches were local and reverted after each run.
 
@@ -30,10 +30,13 @@ No product defect was found. The patches were local and reverted after each run.
    - the runner refuses to start without it (4–6 digits), like its other required variables;
    - CI passes it as a repository secret.
 3. **Playtime tab** (`open_playtime_tab`):
-   - with Learn & Play off, the action reports **UNTESTABLE** ("Learn & Play is off on this build")
-     within seconds, instead of timing out after 20 s;
-   - with it on, it waits for the My World panel (heading "My World"), or the legacy "Playtime" or
-     "Play is resting" headings.
+   - it waits for the My World panel (heading "My World"), or the legacy "Playtime" or
+     "Play is resting" headings;
+   - when the tablet shows no Playtime tab, the action reports **UNTESTABLE** within 5 s instead of
+     failing after 20 s;
+   - the tab follows the adaptive contract's visible modes (`ChildTablet.tsx:249`, `:898`), not the
+     Learn & Play flag, so a layout that hides Learn and Play has no tab. This is AUX-137's known
+     gap D5.
 
 ## 2. Governance
 
@@ -58,5 +61,16 @@ No product defect was found. The patches were local and reverted after each run.
 
 ## 4. Evidence after the fix
 
-Filled in after the code lands: unit tests red, then green, and a full catalog run on a throwaway
-instance.
+- **Unit tests:**
+  - `runner/watch.test.ts` (3) and the PIN cases in `shared/synthetics/env.test.ts`. All 6 failed
+    before the fix and pass after.
+- **Run 4, the full catalog on the fixed code:**
+  - 26 / 26 passed on a throwaway instance;
+  - a random PIN was given to both the server and the runner;
+  - Learn & Play was on, the development default.
+- **Run 6, the two Playtime scenarios with `ENABLE_LEARN_AND_PLAY=0` and `VITE_ENABLE_LEARN_AND_PLAY=0`:**
+  - `play_comm` is **BLOCKED** ("Fast Support chrome is not enabled"), through the existing check;
+  - `tablet_playtime` **fails** on a 404. The tab still renders, because it follows the adaptive
+    modes, while the server's Learn & Play routes are off.
+  - That mismatch is the AUX-137 D5 gap (client surfaces not gated by the flag). It's reported
+    correctly and not hidden; any fix belongs to AUX-137.
