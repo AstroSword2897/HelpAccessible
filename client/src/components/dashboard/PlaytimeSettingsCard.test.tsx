@@ -79,6 +79,8 @@ describe("PlaytimeSettingsCard", () => {
           soundEnabled: true,
           allowedCommunicationModalities: ["aac_symbol"],
           requiredSubdomainIds: ["comm_request"],
+          customizationEnabled: false,
+          allowedCustomizationIds: null,
         }),
       ),
       http.patch("/api/playtime/settings", async ({ request }) => {
