@@ -1,59 +1,36 @@
 import type { Page, Response } from "@playwright/test";
+import { unexpectedConsoleErrors, type ConsoleEntry } from "./outcome";
+
+export { isAllowlistedConsoleError, isNotFoundConsoleError } from "./outcome";
 
 export type JourneyWatch = {
   http5xx: Array<{ url: string; status: number }>;
-  consoleErrors: string[];
+  /** Console errors that should fail the journey, worked out when read (see outcome.ts). */
+  readonly consoleErrors: string[];
 };
 
-// The reason phrase in parentheses depends on the protocol: empty over HTTP/2 (staging behind Caddy),
-// "Unauthorized" etc. over HTTP/1.1 (local). Match either, so the allowlist means the same everywhere.
-const resourceStatus = (status: number) =>
-  new RegExp(`Failed to load resource: the server responded with a status of ${status} \\([^)]*\\)`);
-
-const ALLOWLIST_CONSOLE = [
-  /Download the React DevTools/i,
-  // React Query bootstrap on public routes before a session cookie exists.
-  resourceStatus(401),
-  // Child-mode and AuthZ denials are expected on caregiver GETs while /child is active.
-  resourceStatus(403),
-];
-const NOT_FOUND = resourceStatus(404);
-
-/** Expected console errors that never fail a journey. */
-export function isAllowlistedConsoleError(text: string): boolean {
-  return ALLOWLIST_CONSOLE.some((re) => re.test(text));
-}
-
-/** A 404 resource error; tolerated only when a /api/child-profile 404 response was seen first. */
-export function isNotFoundConsoleError(text: string): boolean {
-  return NOT_FOUND.test(text);
-}
-
+/** Records what the browser reports during a journey; the rules for what counts live in outcome.ts. */
 export function attachJourneyWatch(page: Page): JourneyWatch {
-  const watch: JourneyWatch = { http5xx: [], consoleErrors: [] };
-  let pendingChildProfile404 = 0;
+  const http5xx: Array<{ url: string; status: number }> = [];
+  const entries: ConsoleEntry[] = [];
+  let childProfile404Responses = 0;
 
   page.on("pageerror", (err) => {
-    watch.consoleErrors.push(err.message);
+    entries.push({ source: "pageerror", text: err.message });
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
-    const text = msg.text();
-    if (isAllowlistedConsoleError(text)) return;
-    if (isNotFoundConsoleError(text) && pendingChildProfile404 > 0) {
-      pendingChildProfile404 -= 1;
-      return;
-    }
-    watch.consoleErrors.push(text);
+    entries.push({ source: "console", text: msg.text(), url: msg.location()?.url || undefined });
   });
   page.on("response", (res: Response) => {
-    if (res.status() >= 500) {
-      watch.http5xx.push({ url: res.url(), status: res.status() });
-    }
-    if (res.status() === 404 && res.url().includes("/api/child-profile")) {
-      pendingChildProfile404 += 1;
-    }
+    if (res.status() >= 500) http5xx.push({ url: res.url(), status: res.status() });
+    if (res.status() === 404 && res.url().includes("/api/child-profile")) childProfile404Responses += 1;
   });
 
-  return watch;
+  return {
+    http5xx,
+    get consoleErrors() {
+      return unexpectedConsoleErrors(entries, childProfile404Responses);
+    },
+  };
 }
