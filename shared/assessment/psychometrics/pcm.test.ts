@@ -65,3 +65,24 @@ describe("pcm expectedScore / information / likelihood", () => {
     }
   });
 });
+
+describe("pcm known answers (computed by hand from the PCM definition)", () => {
+  // At theta = 0, b = 0, steps [-0.5, 0.5] the category weights are 1 : e^0.5 : 1.
+  const e = Math.exp(0.5);
+  const expected = [1 / (2 + e), e / (2 + e), 1 / (2 + e)];
+
+  it("category probabilities", () => {
+    const p = categoryProbabilities(0, 0, [-0.5, 0.5]);
+    p.forEach((value, i) => expect(value).toBeCloseTo(expected[i], 12));
+  });
+
+  it("expected score is exactly 2 at the symmetric point", () => {
+    expect(expectedScore(0, 0, [-0.5, 0.5])).toBeCloseTo(2, 12);
+  });
+
+  it("information equals the score variance", () => {
+    const variance = 1 * expected[0] + 4 * expected[1] + 9 * expected[2] - 4;
+    expect(itemInformation(0, 0, [-0.5, 0.5])).toBeCloseTo(variance, 12);
+    expect(variance).toBeCloseTo(0.548137, 5);
+  });
+});
