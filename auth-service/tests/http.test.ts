@@ -1,0 +1,45 @@
+import { randomBytes } from "node:crypto";
+import { describe, expect, it, vi } from "vitest";
+import { COOKIE_NAME, extractSessionToken, parseCookie, requestIdMiddleware } from "../src/http";
+
+/** createRequestId builds a UUIDv7: time-ordered, version 7, RFC 4122 variant. */
+const GENERATED_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function runRequestId(incoming: string | undefined) {
+  const req = { header: (name: string) => (name === "x-request-id" ? incoming : undefined) };
+  const setHeader = vi.fn();
+  const next = vi.fn();
+  requestIdMiddleware(req as never, { setHeader } as never, next);
+  expect(next).toHaveBeenCalledTimes(1);
+  return setHeader.mock.calls[0]?.[1] as string;
+}
+
+describe("auth-service request parsing (TEST-7)", () => {
+  it("keeps a safe incoming request id", () => {
+    const id = `req_${randomBytes(8).toString("hex")}`;
+    expect(runRequestId(id)).toBe(id);
+  });
+
+  it("replaces an unsafe request id with a generated one", () => {
+    for (const unsafe of ["abc\r\nSet-Cookie: x=1", "short", "a".repeat(129), "has space in it"]) {
+      const used = runRequestId(unsafe);
+      expect(used, unsafe).not.toBe(unsafe);
+      expect(used, unsafe).toMatch(GENERATED_ID);
+    }
+  });
+
+  it("prefers the session cookie, accepts Bearer, and treats an empty Bearer as no token", () => {
+    const cookieToken = randomBytes(16).toString("hex");
+    const bearerToken = randomBytes(16).toString("hex");
+    const req = (headers: Record<string, string>) => ({ headers }) as never;
+
+    expect(extractSessionToken(req({ cookie: `${COOKIE_NAME}=${cookieToken}`, authorization: `Bearer ${bearerToken}` }))).toBe(cookieToken);
+    expect(extractSessionToken(req({ authorization: `Bearer ${bearerToken}` }))).toBe(bearerToken);
+    expect(extractSessionToken(req({ authorization: "Bearer    " }))).toBeNull();
+  });
+
+  it("throws on a malformed percent-escape in a cookie (current behaviour, TO CONFIRM)", () => {
+    // docs/backlog/TEST-auth-service-coverage.md: a hostile cookie turns into a 500, not a 401.
+    expect(() => parseCookie("other=%E0%A4%A")).toThrow(URIError);
+  });
+});
