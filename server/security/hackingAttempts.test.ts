@@ -211,8 +211,8 @@ describe("Hacking attempts: MemoryStorage email lookup (injection string as data
       passwordHash: "h",
       name: "Safe",
     });
-    expect(await store.getUserByEmail("safe@example.com")).toBeDefined();
-    expect(await store.getUserByEmail("SAFE@EXAMPLE.COM")).toBeDefined();
+    expect((await store.getUserByEmail("safe@example.com"))?.email).toBe("safe@example.com");
+    expect((await store.getUserByEmail("SAFE@EXAMPLE.COM"))?.email).toBe("safe@example.com");
     expect(await store.getUserByEmail("safe@example.com ")).toBeUndefined();
   });
 });
