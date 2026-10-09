@@ -1,10 +1,12 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "./storage";
 import { loadCrisisPatternInput } from "./crisisBehaviorInput";
 import { loadBehaviorRecommendations } from "./behaviorPhase3";
 import { addDays } from "@shared/behavior/primitives";
 
 describe("loadCrisisPatternInput", () => {
+  afterEach(() => vi.useRealTimers());
+
   it("uses windowed load and returns patterns without recommendation cache", async () => {
     const storage = new MemoryStorage();
     const user = await storage.createUser({
@@ -23,6 +25,9 @@ describe("loadCrisisPatternInput", () => {
       sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
     });
     const now = new Date("2026-08-30T00:00:00.000Z");
+    // loadBehaviorRecommendations reads the clock; pin it so both loaders use the fixture's window.
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(now);
     for (let i = 0; i < 5; i++) {
       await storage.createBehaviorEvent({
         childId: child.id,
@@ -36,13 +41,21 @@ describe("loadCrisisPatternInput", () => {
 
     const crisisInput = await loadCrisisPatternInput(storage, child.id, 28, now);
     expect(crisisInput.metricsDigest.abcEventCount).toBe(5);
-    expect(Array.isArray(crisisInput.patterns)).toBe(true);
+    expect(crisisInput.patterns.map((p) => p.patternId)).toEqual([
+      "A_B_HIGH_CORRELATION_ESCALATING",
+      "LOW_RECOVERY_RATE",
+      "INTERACTION_DATA_GAP",
+    ]);
 
     process.env.BEHAVIOR_WINDOW_LOADER = "legacy";
-    const recs = await loadBehaviorRecommendations(storage, child.id, 28);
-    delete process.env.BEHAVIOR_WINDOW_LOADER;
-    expect(crisisInput.metricsDigest.abcEventCount).toBeGreaterThanOrEqual(
-      recs.metricsDigest.abcEventCount > 0 ? 1 : 0,
-    );
+    let recs: Awaited<ReturnType<typeof loadBehaviorRecommendations>>;
+    try {
+      recs = await loadBehaviorRecommendations(storage, child.id, 28);
+    } finally {
+      delete process.env.BEHAVIOR_WINDOW_LOADER;
+    }
+    // Crisis evaluation must see exactly what the caregiver recommendations see.
+    expect(crisisInput.patterns.map((p) => p.patternId)).toEqual(recs.patterns.map((p) => p.patternId));
+    expect(crisisInput.metricsDigest.abcEventCount).toBe(recs.metricsDigest.abcEventCount);
   });
 });
