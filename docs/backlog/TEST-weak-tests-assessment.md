@@ -28,4 +28,12 @@ Test files only: `server/assessment/shadowScoring.test.ts`,
 
 ## 4. Evidence
 
-Filled in after the changes.
+- **Real code:** 12 / 12 tests pass in the two files.
+- **Mutation:** flipping the sign of the second step in `categoryProbabilities` (`pcm.ts`) fails
+  the 3 new known-answer tests. The 7 existing directional tests in `pcm.test.ts` all pass it.
+- **`shadowScoring.test.ts`:** the changes replace a tautology and a truthiness check with exact
+  values, so any change to those outputs fails by construction. They weren't separately
+  mutation-tested.
+- **A correction while writing the tests:** a rounded hand value for the information (0.548116) was
+  off in the fifth decimal. The test compares the code with the formula computed from P, which
+  passed, plus the exact decimal 0.548137.
