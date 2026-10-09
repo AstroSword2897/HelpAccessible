@@ -27,4 +27,6 @@ Test file only: `server/routes/registerBehaviorRoutes.test.ts`.
 
 ## 4. Evidence
 
-Filled in after the change.
+- **Real code:** all 25 tests in `registerBehaviorRoutes.test.ts` pass.
+- **Mutation:** if the apply service reports `inserted: []` while still storing the items
+  (`behaviorAuditService.ts:54`), the strengthened test fails. The old `>= 0` check passed it.
