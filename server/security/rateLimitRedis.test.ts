@@ -54,7 +54,9 @@ describe("redisConsumeRateLimit", () => {
     await expect(
       redisConsumeRateLimit({ key: "auth:1.2.3.4", windowMs: 60_000, max: 2 }),
     ).resolves.toEqual({ allowed: false, retryAfterSec: 60 });
-    expect(redis.pexpire).toHaveBeenCalled();
+    // The window starts on the first hit only, with the configured length, on this key.
+    expect(redis.pexpire).toHaveBeenCalledTimes(1);
+    expect(redis.pexpire).toHaveBeenCalledWith(expect.stringMatching(/:rl:auth:1\.2\.3\.4$/), 60_000);
   });
 
   it("falls back to in-process when Redis throws and requireRedis is false", async () => {
