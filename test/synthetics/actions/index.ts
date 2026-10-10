@@ -332,8 +332,19 @@ export async function enable_zero_minute_screen_time(ctx: ActionContext): Promis
 
 export async function assert_screen_time_locked_and_grant(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/child");
-  await expect(ctx.page.getByRole("heading", { name: "All done for today!" })).toBeVisible({ timeout: 20_000 });
-  await ctx.page.getByRole("button", { name: /Caregiver unlock/i }).click();
+  // V1-1: the lock is a banner above Talk, not a replacement for it.
+  const banner = ctx.page.getByRole("region", { name: "Screen time" });
+  await expect(banner.getByText("Playtime is done for today")).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
+  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+  const logged = ctx.page.waitForResponse(
+    (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
+    { timeout: 20_000 },
+  );
+  await tile.click();
+  await logged;
+  await banner.getByRole("button", { name: /Caregiver unlock/i }).click();
   await enterPinDigits(ctx);
   await ctx.page.getByRole("button", { name: /\+15 more minutes/i }).click();
   await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
