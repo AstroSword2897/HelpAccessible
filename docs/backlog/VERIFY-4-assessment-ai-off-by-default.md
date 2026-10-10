@@ -66,6 +66,11 @@ with the V1 decision A-8.
 
 **Mutation:** gate on the key alone (the old condition) → test 1 fails.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10, local)
 
-_Filled in after implementation._
+| Check | Result |
+|---|---|
+| New tests on `a6e4ce5` | **2 failed.** "A key alone sends nothing out" failed on the real defect (the request went to api.openai.com); the flag unit test failed because the function didn't exist. The opt-in and no-key cases passed |
+| After the fix | `aiFlag`, `flags` and the existing assessment route tests: **13 passed** |
+| Mutation: gate on the key alone (the old condition) | **1 test fails** ("a key alone sends nothing out") |
+| Typecheck | exit 0 |
