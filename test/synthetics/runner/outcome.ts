@@ -69,7 +69,12 @@ export function classifyStepError(message: string): StepErrorKind {
  * response seen. Evaluated when read, so event order doesn't matter.
  */
 export function unexpectedConsoleErrors(entries: readonly ConsoleEntry[], childProfile404Responses: number): string[] {
-  let allowance = childProfile404Responses;
+  const isChildProfile404 = (entry: ConsoleEntry) =>
+    entry.source === "console" && isNotFoundConsoleError(entry.text) && !!entry.url?.includes(CHILD_PROFILE_PATH);
+  // Each child-profile 404 response produces one console error. Errors already tagged with that
+  // URL use up their response first; only the responses left over can excuse source-less 404s,
+  // so one expected response never hides two errors.
+  let allowance = Math.max(0, childProfile404Responses - entries.filter(isChildProfile404).length);
   const unexpected: string[] = [];
   for (const entry of entries) {
     if (entry.source === "pageerror") {
@@ -88,4 +93,38 @@ export function unexpectedConsoleErrors(entries: readonly ConsoleEntry[], childP
     unexpected.push(entry.text);
   }
   return unexpected;
+}
+
+export type ConsoleJudgement = {
+  blockedReason: string | null;
+  failure: { layer: "console"; expected: string; actual: string } | null;
+};
+
+/**
+ * Decides what the run's console errors mean once the steps have finished.
+ * Errors other than rate limiting are checked first: they fail the run whenever they exceed the
+ * allowance, even if a 429 was also seen. A 429 makes the run BLOCKED only when it is the sole
+ * problem (no other failure, no blocked reason yet); otherwise it is reported like any other
+ * console error.
+ */
+export function judgeConsoleErrors(input: {
+  consoleErrors: readonly string[];
+  allowed: number;
+  otherFailures: number;
+  blockedReason: string | null;
+}): ConsoleJudgement {
+  const { consoleErrors, allowed, otherFailures, blockedReason } = input;
+  const expected = `${allowed} console errors`;
+  const others = consoleErrors.filter((text) => !isRateLimitedConsoleError(text));
+  if (others.length > allowed) {
+    return { blockedReason, failure: { layer: "console", expected, actual: others.slice(0, 5).join(" | ") } };
+  }
+  const rateLimited = others.length < consoleErrors.length;
+  if (rateLimited && !blockedReason && otherFailures === 0) {
+    return { blockedReason: "authentication blocked (429 / rate limit)", failure: null };
+  }
+  if (consoleErrors.length > allowed) {
+    return { blockedReason, failure: { layer: "console", expected, actual: consoleErrors.slice(0, 5).join(" | ") } };
+  }
+  return { blockedReason, failure: null };
 }
