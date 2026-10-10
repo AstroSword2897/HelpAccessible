@@ -3,6 +3,7 @@ import {
   assertNotChildMode,
   matchesAllowedRoute,
   childModeGate,
+  requestedChildIds,
   type ChildModeAllowedRoute,
 } from "./childModeGate";
 import { recordChildModeBlocked } from "../observability/metrics";
@@ -152,5 +153,60 @@ describe("childModeGate", () => {
   it("allows GET /api/parental-controls while child mode is active (lock UI needs pinLockEnabled)", () => {
     expect(matchesAllowedRoute("GET", "/api/parental-controls")).toBe(true);
     expect(matchesAllowedRoute("PATCH", "/api/parental-controls")).toBe(false);
+  });
+});
+
+describe("pinned child at the gate (VERIFY-1)", () => {
+  const OTHER_CHILD = { error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." } };
+
+  function call(req: { query?: unknown; body?: unknown; method: string; path: string }) {
+    const json = vi.fn();
+    const status = vi.fn(() => ({ json }));
+    const next = vi.fn();
+    childModeGate(
+      { childMode: { active: true, childId: 7 }, query: {}, ...req } as unknown as Parameters<typeof childModeGate>[0],
+      { status } as unknown as Parameters<typeof childModeGate>[1],
+      next,
+    );
+    return { next, status, json };
+  }
+
+  it("refuses a sibling id in the query, the body or a :childId path segment", () => {
+    for (const req of [
+      { method: "GET", path: "/api/child-profile", query: { childId: "8" } },
+      { method: "PUT", path: "/api/child-profile", body: { childId: 8 } },
+      { method: "GET", path: "/api/play-comm/support-plans/8" },
+    ]) {
+      const { next, status, json } = call(req);
+      expect(next, JSON.stringify(req)).not.toHaveBeenCalled();
+      expect(status).toHaveBeenCalledWith(403);
+      expect(json).toHaveBeenCalledWith(OTHER_CHILD);
+    }
+  });
+
+  it("lets the pinned child's own id, or no id at all, through", () => {
+    for (const req of [
+      { method: "GET", path: "/api/child-profile", query: { childId: "7" } },
+      { method: "PUT", path: "/api/child-profile", body: { childId: 7 } },
+      { method: "GET", path: "/api/play-comm/support-plans/7" },
+      { method: "GET", path: "/api/child-profile" },
+    ]) {
+      expect(call(req).next, JSON.stringify(req)).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it("refuses a repeated query id or one that isn't an integer", () => {
+    expect(call({ method: "GET", path: "/api/child-profile", query: { childId: ["7", "8"] } }).status).toHaveBeenCalledWith(403);
+    expect(call({ method: "GET", path: "/api/child-profile", query: { childId: "7abc" } }).status).toHaveBeenCalledWith(403);
+    expect(call({ method: "PUT", path: "/api/child-profile", body: { childId: "seven" } }).status).toHaveBeenCalledWith(403);
+  });
+
+  it("requestedChildIds reads query, body and the matched :childId segment", () => {
+    expect(
+      requestedChildIds({ query: { childId: "3" }, body: { childId: 4 } } as never, "/api/play-comm/support-plans/5", {
+        method: "GET",
+        path: "/api/play-comm/support-plans/:childId",
+      }),
+    ).toEqual(["3", 4, "5"]);
   });
 });
