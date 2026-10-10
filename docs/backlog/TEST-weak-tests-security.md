@@ -45,8 +45,19 @@ same mutation:
 | Monolith `hashToken` uses SHA3-256 (`server/security/token.ts`) | `securityProtocols.test.ts` "is SHA-256 hex…" |
 | auth-service `hashToken` uses SHA3-256 | `verifySession.unit.test.ts` "matches SHA-256 hex…" |
 | `pexpire` on every hit (`count >= 1`) | `rateLimitRedis.test.ts` (called 3 times, expected once) |
+| `pexpire` on the second hit (`count === 2`) | `rateLimitRedis.test.ts` (no call after the first hit). Added in the review round; the old assertion passed it |
 | Window doubled | `rateLimitRedis.test.ts` (120 000 vs 60 000) |
-| Memory `getUserByEmail` returns the first user | `hackingAttempts.test.ts` |
+| Memory `getUserByEmail` matches by substring (`includes`) | `hackingAttempts.test.ts` returns the look-alike `unsafe@example.com` stored first. Added in the review round; the old `toBeDefined` checks passed it |
+
+**Correction (review round, PR #202):**
+- **The original "returns the first user" row was wrong.** With only `safe@example.com` stored,
+  the first user *is* the right user, so the new email checks passed that mutation. The
+  unchanged trailing-space check already rejected it, so it never separated old from new.
+- **What changed:**
+  - the fixture now stores a look-alike user first;
+  - the example is the substring mutation above, verified against both versions of the test;
+  - the rate-limit test now checks `pexpire` right after the first request and that later
+    requests don't add calls.
 
 All four files pass on the real code: 37 tests in the three monolith files, and 7 in auth-service.
 
