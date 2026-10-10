@@ -29,4 +29,15 @@ describe("stopWorkflow", () => {
     expect(resolveNeutralStopOption("open_support").openSupportOverlay).toBe(true);
     expect(resolveNeutralStopOption("open_support").navigateTo).toBeNull();
   });
+
+  it("no neutral option leaves the child tablet; Close returns to Talk, never caregiver onboarding (V1-3)", () => {
+    for (const option of applyStopRequested().options) {
+      const { navigateTo } = resolveNeutralStopOption(option);
+      expect(navigateTo === null || navigateTo.startsWith("/child")).toBe(true);
+    }
+    expect(resolveNeutralStopOption("close_app")).toMatchObject({
+      navigateTo: "/child?mode=talk",
+      interactionState: "resting",
+    });
+  });
 });
