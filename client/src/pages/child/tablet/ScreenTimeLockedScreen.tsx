@@ -5,12 +5,14 @@ import { useGrantExtraScreenTime } from "@/hooks/use-screen-time";
 import { PinEntryPad } from "./PinEntryPad";
 import type { ScreenTimeLockReason } from "@shared/parentalControls";
 
+/** A lock restricts Playtime only, so the copy says what is still available (V1-1). */
 const COPY: Record<ScreenTimeLockReason, { title: string; body: string }> = {
-  daily_limit: { title: "All done for today!", body: "You've used up today's playtime. See you tomorrow!" },
-  outside_window: { title: "Quiet time right now", body: "It's not tablet time right now." },
+  daily_limit: { title: "Playtime is done for today", body: "Talk is still here." },
+  outside_window: { title: "Playtime is resting right now", body: "Talk is still here." },
 };
 
 /**
+ * Lock banner shown above the Talk board — never a replacement for it (review rule 1, V1-1).
  * One PIN entry unlocks a choice of two actions (exit or +15 minutes), same for both lock
  * reasons — grant-extra-time re-verifies the PIN server-side, but reusing the already-entered
  * value here means the caregiver never has to type it twice for one logical unlock.
@@ -57,10 +59,13 @@ export function ScreenTimeLockedScreen({
   }
 
   return (
-    <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-6 bg-background text-foreground px-6 text-center">
-      <div>
-        <h1 className="text-2xl font-bold">{copy.title}</h1>
-        <p className="text-muted-foreground mt-2">{copy.body}</p>
+    <section
+      aria-label="Screen time"
+      className="mx-6 mt-4 flex flex-col items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-6 py-4 text-center"
+    >
+      <div aria-live="polite">
+        <p className="text-lg font-bold">{copy.title}</p>
+        <p className="text-muted-foreground">{copy.body}</p>
       </div>
 
       {stage === "locked" && (
@@ -116,6 +121,6 @@ export function ScreenTimeLockedScreen({
           </button>
         </div>
       )}
-    </div>
+    </section>
   );
 }
