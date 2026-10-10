@@ -1,6 +1,15 @@
 /**
  * V1-2: finishing a routine is not evidence of skill — no trials, no stars.
  * See docs/backlog/V1-2-routine-completion-no-skill-data.md §5.
+ *
+ * Intended function: drive the routine screen the way a child would (Next, then Finish) and
+ * check what gets recorded:
+ *  - no request to /api/learn-and-play/trials;
+ *  - nothing in the child's device star ledger (`earns`, `stars`);
+ *  - only the non-clinical `routine_completed` event, never `stars_awarded`.
+ * Overall: before the fix, Finish wrote one "correct, INDEPENDENT, 0 ms" skill trial per step,
+ * which fed levels, world unlocks and star totals. On a6e4ce5 the Finish test fails and shows
+ * those fabricated trials; it passes after the fix.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
