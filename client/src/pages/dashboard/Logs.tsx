@@ -6,6 +6,7 @@ import { format } from "date-fns";
 import { MessageSquare, Star, Gamepad2, AlertCircle } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
+import { BehaviorRecommendationsCard } from "@/components/dashboard/BehaviorRecommendationsCard";
 import {
   type ActivityFamily,
   describeSessionLog,
@@ -68,9 +69,9 @@ export default function Logs() {
     <DashboardLayout>
       <div className="mb-8 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-4">
         <div>
-          <h1 className="text-3xl font-display font-bold text-foreground">Activity Logs</h1>
+          <h1 className="text-3xl font-display font-bold text-foreground">Analytics</h1>
           <p className="text-muted-foreground mt-1">
-            What {childName} said on Talk, practiced in Learn, and did in Play.
+            What to do next for {childName}, then everything they did on the tablet.
           </p>
         </div>
         <div className="flex flex-col sm:flex-row sm:items-end gap-3">
@@ -114,6 +115,14 @@ export default function Logs() {
           </div>
         </div>
       </div>
+
+      {/* Recommendations come first on Analytics, before the activity logs. */}
+      <BehaviorRecommendationsCard activeChildId={activeChildId} />
+
+      <h2 className="text-2xl font-display font-bold text-foreground mb-1">Activity Logs</h2>
+      <p className="text-muted-foreground mb-4">
+        What {childName} said on Talk, practiced in Learn, and did in Play.
+      </p>
 
       <div className="mb-6 flex flex-wrap gap-2" role="group" aria-label="Filter by activity type">
         {FILTERS.map((f) => (
