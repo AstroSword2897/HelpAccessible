@@ -77,7 +77,14 @@ class EnrollmentOutcomeTest(unittest.TestCase):
     """Rejected requests are client_error; anything that is the service's fault is server_error (AUX-60)."""
 
     def setUp(self) -> None:
-        self.client = TestClient(main.app, raise_server_exceptions=False)
+        # /enroll requires the service token (VERIFY-2); these tests are about outcomes, not auth.
+        token = "voice-test-token-0123456789"
+        env = patch.dict("os.environ", {"VOICE_SERVICE_TOKEN": token})
+        env.start()
+        self.addCleanup(env.stop)
+        self.client = TestClient(
+            main.app, raise_server_exceptions=False, headers={"x-auxel-service-token": token}
+        )
 
     def _counts(self) -> dict[str, float]:
         return {outcome: _enrollment_count(self.client, outcome) for outcome in ("client_error", "server_error")}
