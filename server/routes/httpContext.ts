@@ -243,6 +243,9 @@ export function requireAuth(req: Request, res: Response): req is Request & { ses
 }
 
 export async function resolveChildId(req: Request): Promise<number> {
+  // A child-mode tablet is locked to one child: that child is its default, never the caregiver's
+  // first child (VERIFY-1).
+  if (req.sessionUser && req.childMode?.active && req.childMode.childId != null) return req.childMode.childId;
   if (req.sessionUser && req.defaultChildId != null) return req.defaultChildId;
   throw Object.assign(new Error("No child profile found"), { status: 404 });
 }
