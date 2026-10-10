@@ -35,7 +35,7 @@ describe("runShadowScoringAfterCommit", () => {
     expect(result.payload.theta as number).toBeLessThan(0);
   });
 
-  it("returns ok:false on empty responses rather than throwing", async () => {
+  it("returns ok:true with a no_items estimate on empty responses rather than throwing", async () => {
     const result = await runShadowScoringAfterCommit({
       skillAssessmentId: 1,
       deterministicSupportLevel: 2,
