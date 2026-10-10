@@ -72,7 +72,10 @@ describe("GET /api/playtime/settings/child-view (AU-PLAY-02 1a)", () => {
     });
   });
 
-  it("in child mode ignores a client-supplied childId and serves the pinned child", async () => {
+  it("in child mode refuses a sibling's childId and serves the pinned child when none is given", async () => {
+    // VERIFY-1 (docs/backlog/VERIFY-1-child-mode-sibling-isolation.md): the child-mode gate now
+    // refuses any request naming another child, instead of this route silently swapping it for
+    // the pinned one. The tablet always uses the child it entered child mode with.
     const user = await makeCaregiver("pin");
     const pinned = await makeChild(user.id);
     const sibling = await makeChild(user.id);
@@ -81,10 +84,14 @@ describe("GET /api/playtime/settings/child-view (AU-PLAY-02 1a)", () => {
       await request("PATCH", "/api/playtime/settings", { childId: sibling.id, soundEnabled: false }, cookie);
       await request("POST", "/api/child-mode/enter", { childId: pinned.id }, cookie);
 
-      const res = await request("GET", `/api/playtime/settings/child-view?childId=${sibling.id}`, undefined, cookie);
-      expect(res.status).toBe(200);
-      expect(res.json.childId).toBe(pinned.id);
-      expect(res.json.soundEnabled).toBe(true);
+      const sib = await request("GET", `/api/playtime/settings/child-view?childId=${sibling.id}`, undefined, cookie);
+      expect(sib.status).toBe(403);
+      expect(sib.json).toEqual({ error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." } });
+
+      const own = await request("GET", "/api/playtime/settings/child-view", undefined, cookie);
+      expect(own.status).toBe(200);
+      expect(own.json.childId).toBe(pinned.id);
+      expect(own.json.soundEnabled).toBe(true);
     });
   });
 
