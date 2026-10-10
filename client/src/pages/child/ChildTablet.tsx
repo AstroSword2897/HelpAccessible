@@ -172,6 +172,8 @@ export default function ChildTablet() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [requirePinToLeave]);
   const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
+  /** A lock restricts Playtime only; Talk stays on screen (review rule 1, V1-1). */
+  const screenTimeLockReason = screenTimeStatus?.locked ? screenTimeStatus.reason : null;
   const { mutate: tickScreenTime } = useScreenTimeTick();
 
   // One tick per minute while the tablet is actually visible — avoids counting time in a
@@ -256,9 +258,11 @@ export default function ChildTablet() {
     if (adaptiveModes.includes("communicate")) modes.push("communicate");
     // Learn + Play are one tab: visible when either underlying mode is allowed.
     const lessonsVisible = adaptiveModes.includes("prompts") && profile?.interfaceType !== "simple";
-    if (lessonsVisible || adaptiveModes.includes("games")) modes.push("world");
+    if (screenTimeLockReason == null && (lessonsVisible || adaptiveModes.includes("games"))) {
+      modes.push("world");
+    }
     return modes;
-  }, [uiContract?.visibleModes, profile?.interfaceType]);
+  }, [uiContract?.visibleModes, profile?.interfaceType, screenTimeLockReason]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -831,22 +835,6 @@ export default function ChildTablet() {
     );
   }
 
-  if (screenTimeStatus?.locked && screenTimeStatus.reason && childId != null) {
-    return (
-      <ScreenTimeLockedScreen
-        childId={childId}
-        reason={screenTimeStatus.reason}
-        onExit={(pin) => {
-          void exitChildMode(pin)
-            .then(() => setLocation("/"))
-            .catch(() => {
-              setShowExitPin(true);
-            });
-        }}
-      />
-    );
-  }
-
   return (
     <div
       className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
@@ -977,6 +965,20 @@ export default function ChildTablet() {
           />
         </div>
       </header>
+
+      {screenTimeLockReason != null && childId != null && (
+        <ScreenTimeLockedScreen
+          childId={childId}
+          reason={screenTimeLockReason}
+          onExit={(pin) => {
+            void exitChildMode(pin)
+              .then(() => setLocation("/"))
+              .catch(() => {
+                setShowExitPin(true);
+              });
+          }}
+        />
+      )}
 
       <main className="flex-1 relative p-6">
         <AnimatePresence mode="wait">
