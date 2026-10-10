@@ -44,3 +44,17 @@ the old assertion passed it:
 - The parity half of the crisis-input test had compared 5 events with 0 since its fixture dates fell
   out of the 28-day window.
 - With the clock pinned, both loaders agree exactly.
+
+## Review round (2026-10-10, PR #201)
+
+**Finding (valid):** in `server/crisisBehaviorInput.test.ts` the `finally` block deleted
+`BEHAVIOR_WINDOW_LOADER`. If it was already set to `active` or `shadow`, later code in the same
+environment would choose a different loader.
+
+**Fix:** save the original value before forcing `legacy`; in `finally`, restore it, or delete
+it only if it was originally unset.
+
+**Evidence:**
+- The test passes with the variable unset and with `BEHAVIOR_WINDOW_LOADER=shadow` preset.
+- The restore logic was exercised for unset, `active` and `shadow`, and each start value comes
+  back unchanged.
