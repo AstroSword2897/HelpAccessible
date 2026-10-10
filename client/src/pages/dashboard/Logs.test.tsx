@@ -140,3 +140,54 @@ describe("Logs Activity page", () => {
     expect(screen.queryByText("Said something on Talk")).not.toBeInTheDocument();
   });
 });
+
+describe("Analytics page shows recommendations before the activity logs", () => {
+  beforeEach(() => {
+    useActiveChildMock.mockReturnValue({
+      children: [{ id: 1, name: "Alex" }],
+      activeChildId: 1,
+      activeChild: { id: 1, name: "Alex" },
+      setActiveChildId: vi.fn(),
+    });
+    useTabletEventsListMock.mockReturnValue({ data: [], isLoading: false });
+    server.use(
+      http.get("/api/session-logs", () => HttpResponse.json([])),
+      http.get("/api/behavior/outcomes", () => HttpResponse.json({ message: "Not found" }, { status: 404 })),
+      http.get("/api/behavior/recommendations", () =>
+        HttpResponse.json({
+          childId: 1,
+          computedAt: "2026-10-10T12:00:00.000Z",
+          windowDays: 28,
+          patterns: [],
+          recommendations: [
+            {
+              interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+              rank: 1,
+              effectivePriority: 1,
+              title: "Show a visual schedule before transitions",
+              caregiverAction: "Show the next two steps before switching activities.",
+              href: "/dashboard/config",
+              triggeredByPatterns: ["transition_difficulty"],
+              trace: [],
+            },
+          ],
+          suppressed: [],
+          trace: [],
+          metricsDigest: { abcEventCount: 3, tabletEventCount: 10, patternCount: 1 },
+          clinicianReviewRequired: false,
+        }),
+      ),
+    );
+  });
+
+  it("titles the page Analytics and puts What to do next above the Activity Logs section", async () => {
+    render(<Logs />, { wrapper: createWrapper() });
+
+    const recs = await screen.findByRole("heading", { name: "What to do next" });
+    const logs = screen.getByRole("heading", { name: "Activity Logs" });
+
+    expect(screen.getByRole("heading", { level: 1, name: "Analytics" })).toBeInTheDocument();
+    expect(screen.getByText("Show a visual schedule before transitions")).toBeInTheDocument();
+    expect(recs.compareDocumentPosition(logs) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+});
