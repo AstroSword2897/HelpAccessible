@@ -36,6 +36,7 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import { ProfileLoadNotice } from "./tablet/ProfileLoadNotice";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
@@ -120,7 +121,13 @@ export default function ChildTablet() {
   const [messageBuffer, setMessageBuffer] = useState("");
   const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
-  const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
+  const {
+    data: profile,
+    isLoading: profileLoading,
+    isError: profileLoadFailed,
+    isFetching: profileRefetching,
+    refetch: refetchProfile,
+  } = useChildProfile(activeChildId);
   const { mutateAsync: updateChildProfile, isPending: isUpdatingProfile } = useUpdateChildProfile();
   const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
@@ -202,7 +209,8 @@ export default function ChildTablet() {
   // no flag check anywhere in the path. Layers both the existing UI kill switch and the new
   // server-authoritative per-child flag (read off the already-fetched profile, which the
   // tablet cannot itself write — see shared/routes.ts's childProfile.update.input).
-  const playtimeUiEnabled = isLearnAndPlayUiEnabled() && profile?.playtimeEnabled !== false;
+  // V1-4: Playtime fails closed. Without the profile the caregiver's Playtime setting is unknown.
+  const playtimeUiEnabled = isLearnAndPlayUiEnabled() && profile != null && profile.playtimeEnabled !== false;
 
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
@@ -269,11 +277,12 @@ export default function ChildTablet() {
     // everywhere: the Playtime tab isn't rendered, requestModeSwitch refuses modes that aren't
     // visible, a ?mode=world link is ignored, and the "active mode must be visible" effect
     // moves a child who is already in Playtime back to Talk when the lock starts.
-    if (screenTimeLockReason == null && (lessonsVisible || adaptiveModes.includes("games"))) {
+    // V1-4: the same path keeps Playtime out while the child's settings haven't loaded.
+    if (screenTimeLockReason == null && profile != null && (lessonsVisible || adaptiveModes.includes("games"))) {
       modes.push("world");
     }
     return modes;
-  }, [uiContract?.visibleModes, profile?.interfaceType, screenTimeLockReason]);
+  }, [uiContract?.visibleModes, profile, screenTimeLockReason]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -866,7 +875,8 @@ export default function ChildTablet() {
     );
   }
 
-  if (!profile) {
+  // V1-4: a failed load is not a missing profile. Talk opens on the standard board (below).
+  if (!profile && !profileLoadFailed) {
     return (
       <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
         <p className="text-lg font-semibold">Child profile not found</p>
@@ -889,6 +899,9 @@ export default function ChildTablet() {
       data-interaction-state={interactionState}
     >
       <TabletLiveRegion message={liveMessage} />
+      {profileLoadFailed && !profile && (
+        <ProfileLoadNotice retrying={profileRefetching} onRetry={() => void refetchProfile()} />
+      )}
       <PinExitModal
         open={showExitPin}
         onClose={() => setShowExitPin(false)}
