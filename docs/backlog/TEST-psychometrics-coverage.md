@@ -54,3 +54,21 @@ Repository baseline: `origin/main` @ `92dfcad`.
     test.
 - **Both TO CONFIRM behaviours are pinned:** the silent uniform reset, and a missing answer read as
   `bank_exhausted_below_min`. Changing either now needs a deliberate test update.
+
+## Review round (2026-10-10, PR #203)
+
+All three findings are valid and fixed.
+
+| # | Finding | New assertion | Mutation that now fails (old tests passed it) |
+|---|---|---|---|
+| 1 | `posterior.test.ts` started every update from equal weights, so an update that ignored `state.weights` passed | A second update from the unequal posterior equals prior weight × PCM likelihood of the second answer, renormalised (known answer). A guard confirms this differs from the "latest answer only" value by more than 0.1 | `updatePosterior` uses log-weight 0 instead of `log(w)` |
+| 2 | `replayCatOnFixedForm.test.ts` used all-2 answers and never checked `finalEstimate` | Distinct answers totalling 21; `finalEstimate` equals `estimateRaschTheta` of each administered item with its own recorded answer; the administered order equals a reference run of the session API fed the intended answers | Every answer replaced with 2 (both tests fail); each item given the next item's answer (both tests fail) |
+| 3 | `catSession.test.ts` never checked `start.responses` | `start.responses` is still `[]` after `applyResponse` | `applyResponse` pushes onto `session.responses` in place |
+
+**Note on finding 2.** Under Rasch/PCM the total score is a sufficient statistic for theta.
+Swapping answers between items therefore **can't** change `finalEstimate`, and a first fixture
+whose answers totalled 18 (the same as nine 2s) couldn't tell constant replacement apart either.
+- The fixture now totals 21.
+- Swaps are caught through the administration order, which depends on the interim posterior.
+
+Psychometrics `cat/` suite after the fix: 28 tests pass.
