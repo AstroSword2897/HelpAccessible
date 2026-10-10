@@ -1,7 +1,7 @@
 id: caregiver.screen_time
 name: Screen-time lock and grant
 persona: returning
-goal: A zero-minute daily cap locks the tablet; PIN grant restores Talk.
+goal: A zero-minute daily cap locks Playtime only; Talk stays usable while locked; PIN grant lifts the lock.
 severity: major
 timeout_ms: 150000
 schedule: nightly
