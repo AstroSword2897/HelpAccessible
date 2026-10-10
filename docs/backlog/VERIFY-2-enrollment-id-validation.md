@@ -147,6 +147,72 @@ invalid or unknown id is discarded and the request falls back._
 - id returned in the enroll response;
 - no discard on 404.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed. Every protection below has a test that fails without it.
+
+**Tests added or changed:**
+
+| File | What it proves |
+|---|---|
+| `voice-service/tests/test_enrollment_id.py` | Path validation and containment; no directory created for a bad id; `_load_enrollment` refuses invalid ids |
+| `voice-service/tests/test_service_auth_and_handles.py` | Token required on `/warmup`, `/enroll`, `/enrollments/handle`, `/synthesize`, `/synthesize/stream` (401 without, works with); `/health` open; boot policy cases; handle issued only for a known enrollment, single use, expires; synthesis rejects `enrollment_id` and unknown handles |
+| `voice-service/tests/test_main_observability.py` | Enroll tests now send the token |
+| `server/voiceTtsProxy.handle.test.ts` (new) | Speak sends `enrollment_handle` + token, never the id; a new handle per request (buffered and stream); handle 404 clears the id, sets `enrollmentStatus: "none"`, records `enrollment_discarded` and falls back to the sample; other handle failures keep the id and fall back; no handle call without an enrollment; storage refuses non-64-hex ids |
+| `server/voiceTtsProxy.enroll.test.ts` | Enroll proxy stores only a 64-hex id; a UUID or path is `bad_response` |
+| `server/routes/registerVoiceRoutes.enroll.test.ts` | Enroll response is `{ clipCount, enrollmentStatus }` with no id; the id is in server storage and not in the board |
+| `server/routes/registerChildProfileRoutes.childMode.test.ts` | `PUT /api/child-profile` with a planted `voice.enrollmentId` stores nothing |
+| `shared/communicationBoard.test.ts` | Normalization drops a client `enrollmentId`, keeps the other voice fields |
+| `server/storageParity.test.ts` | DB and memory agree: upsert, child scoping, format rejection, clear |
+| `test/system/voice-enrollments-073.system.test.ts` (new) | Migration 073 in a scratch schema: only the valid id is copied; `enrollmentId` removed from every board (valid, path, UUID, uppercase); other fields kept; re-run changes nothing; CHECK refuses raw non-hex inserts; cascade on child delete. Also DatabaseStorage round trip across instances |
+
+**Mutation checks** (isolated worktree, clean tree before and after at `1321cac` / `21c9033`; each
+file restored with `git checkout --`). All 18 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| M1 | Proxy sends the stored id instead of exchanging it for a handle | handle test (4 failed) |
+| M2 | No `clearVoiceEnrollmentId` on handle 404 | handle test |
+| M3 | No `enrollmentStatus: "none"` on discard | handle test |
+| M4 | Service token header dropped | handle test |
+| M5 | Board normalization keeps a client `enrollmentId` | board test |
+| M6 | Enroll response includes the id | enroll route test |
+| M7 | Enroll doesn't store the id | enroll route test |
+| M8 | Format regex case-insensitive | handle test |
+| M9 | Memory storage skips validation | handle test |
+| M10 | Enroll proxy accepts any string id | enroll proxy test |
+| M11 | Migration doesn't strip the board key | system test |
+| M12 | Migration CHECK replaced with `true` | system test (2 failed) |
+| M13 | Board keeps a client id (route level) | child-profile route test |
+| P1 | `require_service_token` returns early | voice-service tests (15 failed) |
+| P2 | Handle not consumed (`get` instead of `pop`) | voice-service tests (2 failed) |
+| P3 | Handle never expires | voice-service tests |
+| P4 | Raw `enrollment_id` accepted on synthesis | voice-service tests |
+| P5 | `_enrollment_cache_path` skips validation | voice-service tests (5 failed) |
+
+**Runs:**
+- `npm run check`: clean.
+- Full unit suite with `DATABASE_URL` (CI mirror): 326 files, 4536 tests passed.
+- `npm run test:system` on a throwaway database (`drizzle-kit push`, then every migration applied
+  twice): 45 passed, 1 skipped (the existing Redis-only PIN test).
+- Voice service: `python -m unittest discover -s tests`: 22 passed.
+- Local CI mirror (`ci.yml`, 23 steps): 23/23 at `1321cac`.
+- Extra jobs (migration-validate, edge-boundary, test-inbox probe, auth dual-write, backup/restore
+  and deploy-rollback drills, assessment image, gitleaks, Semgrep diff scan): 10/10 at `21c9033`.
+  Semgrep: 174 rules on 31 changed files, 0 findings.
+
+**Deploy notes:**
+- Set the same `VOICE_SERVICE_TOKEN` (`openssl rand -hex 32`) on the app and the voice service
+  before deploying. Without it the voice service refuses to start (by design). The app then gets
+  no server voice, and Talk falls back to browser speech.
+- Ship the app and the voice service together: an old voice service doesn't know
+  `/enrollments/handle`, so every speak request would fall back to the reference sample.
+- Run migration 073 with the app deploy. It discards invalid board ids (owner decision); valid
+  ones keep working with no re-enrollment.
+
+**Follow-up (needs your decision):** `shared/voiceServiceClient.ts` (plus its test) is a typed
+client for the old protocol: it sends `enrollment_id` to `/synthesize`, which the voice service now
+rejects. Nothing imports it (`grep` 2026-10-10: only its own test and a mention in
+`ARCHITECTURE_NOTES.md`). Since it's shared code that handles enrollment ids, the options are:
+delete it (needs your per-file approval), or update it to the handle protocol if a service caller
+is planned. It's left untouched here.
