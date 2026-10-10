@@ -93,8 +93,6 @@ export type CommunicationBoardVoiceSettings = {
   ttsMode?: VoiceCloneTtsMode;
   /** Spoken line when child uses “Speak” (defaults to card message) */
   speakPhraseByIntent?: Partial<Record<CommunicationIntentKey, string>>;
-  /** Averaged multi-clip enrollment ID from the Python voice service cache */
-  enrollmentId?: string | null;
   /** Number of phrases recorded during guided enrollment */
   enrollmentClipCount?: number;
   /** Active tone preset for server TTS */
@@ -465,6 +463,25 @@ export const pronunciationOverrides = pgTable(
   (t) => ({
     pronunciationOverridesChildIdIdx: index("pronunciation_overrides_child_id_idx").on(t.childId),
     pronunciationOverridesCategoryIdx: index("pronunciation_overrides_category_idx").on(t.category),
+  }),
+);
+
+/**
+ * Server-only key to a child's voice model in the voice service (VERIFY-2). Never returned by or
+ * accepted from any API route; read only to request a single-use handle per speak request.
+ */
+export const voiceEnrollments = pgTable(
+  "voice_enrollments",
+  {
+    childId: integer("child_id")
+      .primaryKey()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    enrollmentId: text("enrollment_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    voiceEnrollmentsIdFormatChk: check("voice_enrollments_enrollment_id_format", sql`${t.enrollmentId} ~ '^[0-9a-f]{64}$'`),
   }),
 );
 
