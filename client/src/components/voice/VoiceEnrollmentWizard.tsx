@@ -74,9 +74,10 @@ type Props = {
   childId: number;
   caregiverConsentAt: string | undefined;
   currentEnrollmentClipCount?: number;
-  currentEnrollmentId?: string | null;
+  /** True when the child already has a voice enrollment (the id itself stays on the server). */
+  alreadyEnrolled?: boolean;
   initialTone?: VoiceTone;
-  onEnrolled: (enrollmentId: string, clipCount: number, defaultTone?: VoiceTone) => void;
+  onEnrolled: (clipCount: number, defaultTone?: VoiceTone) => void;
   onClose: (chosenTone: VoiceTone) => void;
 };
 
@@ -84,7 +85,7 @@ export function VoiceEnrollmentWizard({
   childId,
   caregiverConsentAt,
   currentEnrollmentClipCount,
-  currentEnrollmentId,
+  alreadyEnrolled,
   initialTone = "neutral",
   onEnrolled,
   onClose,
@@ -338,8 +339,8 @@ export function VoiceEnrollmentWizard({
         throw new Error(err.message ?? `Enrollment failed (${res.status})`);
       }
 
-      const data = (await res.json()) as { enrollmentId: string; clipCount: number };
-      onEnrolled(data.enrollmentId, data.clipCount, selectedTone);
+      const data = (await res.json()) as { clipCount: number };
+      onEnrolled(data.clipCount, selectedTone);
       setStep("tone");
       setStatusMessage("Voice enrolled. Choose a speaking tone.");
     } catch (err) {
@@ -451,7 +452,7 @@ export function VoiceEnrollmentWizard({
                   <span className="font-medium">
                     {doneCount} of {PHRASES.length} recorded
                   </span>
-                  {currentEnrollmentId && (
+                  {alreadyEnrolled && (
                     <span className="text-xs text-muted-foreground">
                       Re-enrolling (was {currentEnrollmentClipCount ?? "?"} clips)
                     </span>
