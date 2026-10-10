@@ -69,6 +69,32 @@ both proxies:
 - the helper's `text/plain` type removed;
 - each proxy reverted to its inline `res.send(text)`.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Red before the fix** (`server/routes/proxyHtmlRelay.test.ts`, upstream answering 502
+`text/html` `<script>alert(document.cookie)</script>`):
+- `/api/aac/boards` and `/api/skill-assessment` both returned `text/html; charset=utf-8`
+  ("expected 'text/html; charset=utf-8' to be 'text/plain; charset=utf-8'");
+- `relayUpstreamBody.test.ts` failed (no helper).
+
+**Green after:** both routes return `text/plain; charset=utf-8` with the status (502) and the bytes
+unchanged. JSON is still relayed as JSON. The helper's unit tests pass. The existing proxy tests
+(`aacProxy.boundary`, `registerAssessmentProxyRoutes`, `.token`) are unchanged and pass: 24 tests
+across 5 files.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `10f758c`; each file
+restored with `git checkout --`). All killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| V1 | Helper sends with Express's default type (`res.send(text)`) | 3 tests |
+| V2 | aac proxy back to its inline relay | aac route test |
+| V3 | Assessment proxy back to its inline relay | assessment route test |
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`, 23 steps): 23/23 at `10f758c`, including the full unit suite with
+  Postgres (327 files, 4534 tests).
+- Extra jobs: 10/10, including gitleaks and Semgrep (78 rules on 6 changed files, 0 findings).
