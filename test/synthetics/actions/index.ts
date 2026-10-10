@@ -330,6 +330,13 @@ export async function enable_zero_minute_screen_time(ctx: ActionContext): Promis
   expect(res.ok(), `enable screen time ${res.status()} ${await res.text()}`).toBeTruthy();
 }
 
+/**
+ * V1-1 end-to-end check of the locked tablet against a real server and browser.
+ * Intended function: with a zero-minute daily cap, prove that (1) the lock banner shows,
+ * (2) Playtime is hidden, (3) Talk still works — a tile tap is saved as a session log (201) —
+ * and (4) the caregiver PIN unlock and +15 minutes still lift the lock. Overall: this is the
+ * locked-state journey for the problem "a screen-time lock must never take Talk away".
+ */
 export async function assert_screen_time_locked_and_grant(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/child");
   // V1-1: the lock is a banner above Talk, not a replacement for it.
