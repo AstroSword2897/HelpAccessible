@@ -52,8 +52,12 @@ describe("auth-service request parsing (TEST-7)", () => {
     expect(extractSessionToken(req({ authorization: "Bearer    " }))).toBeNull();
   });
 
-  it("throws on a malformed percent-escape in a cookie (current behaviour, TO CONFIRM)", () => {
-    // docs/backlog/TEST-auth-service-coverage.md: a hostile cookie turns into a 500, not a 401.
-    expect(() => parseCookie("other=%E0%A4%A")).toThrow(URIError);
+  it("skips a cookie with a malformed percent-escape and keeps the others (VERIFY-3)", () => {
+    const token = randomBytes(16).toString("hex");
+    expect(parseCookie("other=%E0%A4%A")).toEqual({});
+    expect(parseCookie(`other=%E0%A4%A; ${COOKIE_NAME}=${token}; theme=dark%20mode`)).toEqual({
+      [COOKIE_NAME]: token,
+      theme: "dark mode",
+    });
   });
 });
