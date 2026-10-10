@@ -1,6 +1,15 @@
 /**
  * V1-1: a screen-time lock restricts Playtime only — Talk stays on screen and working
  * (.claude/review-rules.md rule 1). See docs/backlog/V1-1-talk-under-screen-time-lock.md §5.
+ *
+ * Intended function: render the real ChildTablet against MSW, with the usage-status endpoint
+ * reporting a lock, and check what a child can actually do:
+ *  - locked: the Talk tile is visible, speaks and is logged; the banner explains the lock;
+ *    there is no Playtime tab, even with ?mode=world; opening the caregiver PIN pad doesn't
+ *    remove the board;
+ *  - not locked, or the status request fails: no banner, normal tablet. These guard against
+ *    over-correcting, i.e. hiding Playtime permanently or failing closed on Talk.
+ * On a6e4ce5 (before the fix) the three locked cases fail; they pass after it.
  */
 import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
