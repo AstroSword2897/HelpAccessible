@@ -66,10 +66,12 @@ export function resolveNeutralStopOption(option: NeutralStopOption): NeutralStop
         preserveDraft: true,
       };
     case "close_app":
+      // V1-3: "Close" ends the activity and rests on Talk. It used to go to /welcome, the caregiver
+      // onboarding page, which took a child off the tablet.
       return {
         interactionState: "resting",
         supportMode: false,
-        navigateTo: "/welcome",
+        navigateTo: "/child?mode=talk",
         openSupportOverlay: false,
         preserveDraft: true,
       };
