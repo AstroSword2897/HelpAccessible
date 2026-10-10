@@ -671,3 +671,22 @@ Use that evidence to determine the smallest safe implementation that achieves bo
 2. Retain deferred functionality in the repository so it can be developed, verified, and selectively released in future versions.
 
 **Definition of done:** AuXel V1 ships with a clearly defined product scope, a deterministic evidence-informed support workflow, an independent instructional safety gate, and a reproducible release process that identifies exactly what was built, tested, configured, and submitted.
+
+---
+
+## 18. Owner amendments and decisions (2026-10-10)
+
+These amend the sections above. Where they conflict, this section wins.
+
+| # | Decision | Amends |
+|---|---|---|
+| A-1 | **Crisis Engine stays in V1, unchanged.** Any future removal needs a recorded dependency and safety review first | §10 exclusion of the Crisis Engine; §13 manifest row (V1.0: Enabled) |
+| A-2 | **Learn stays merged inside Playtime, and both are hidden in V1** (flag off). Learn features keep working inside Playtime on the development line | §1, §4 "Supported Learn functions"; §13 manifest rows (Supported Learn functions: V1.0 Disabled) |
+| A-3 | **Routines are not in V1.** A later release builds one persisted routine model; the existing Playtime routine (`/play/routine`) is frozen | Adds to §10 |
+| A-4 | **Talk must work offline in V1, including cold start**: board, speech and Talk logging, with queued sync. A speech failure must never block a communication action | §4 functional requirements |
+| A-5 | **Native delivery:** the iOS architecture ADR evaluates a Capacitor wrapper first, including an explicit assessment of whether it delivers speech, accessibility, durable storage and offline cold start | §12 Phase 6 |
+| A-6 | **Branching:** all work merges to `main` behind feature flags with production defaults off; at release candidate, cut `release/v1.0` and tag it | §12 Phase 2 |
+| A-7 | **V1.0 may ship with the RAG layer off** if its §7.7 criteria are not yet met; the heuristic model falls back deterministically | §13 manifest |
+| A-8 | **Assessment AI analysis (OpenAI) is off in production** until data governance approves an explicit, protected data flow (§7.6) | Adds to §10 |
+
+Execution order and evidence requirements: `docs/V1_REMAINING_WORK.md`.
