@@ -46,6 +46,13 @@ describe("auth-service /ready (TEST-7)", () => {
     expect(await call()).toEqual({ statusCode: 503, body: { status: "not_ready", database: false } });
   });
 
+  it("is not ready when Redis is configured but down, even if the database is healthy", async () => {
+    // Session lookup still chooses Redis when REDIS_URL is set, so a healthy database can't make it ready.
+    vi.stubEnv("REDIS_URL", "redis://example.invalid:6379");
+    Object.assign(state, { dbConfigured: true, dbOk: true, redisOk: false });
+    expect(await call()).toEqual({ statusCode: 503, body: { status: "not_ready", redis: false } });
+  });
+
   it("is not ready with no session store at all", async () => {
     vi.stubEnv("REDIS_URL", "");
     expect(await call()).toEqual({ statusCode: 503, body: { status: "not_ready", reason: "no_session_store" } });
