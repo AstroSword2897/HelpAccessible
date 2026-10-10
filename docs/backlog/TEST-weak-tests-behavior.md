@@ -30,3 +30,18 @@ Test file only: `server/routes/registerBehaviorRoutes.test.ts`.
 - **Real code:** all 25 tests in `registerBehaviorRoutes.test.ts` pass.
 - **Mutation:** if the apply service reports `inserted: []` while still storing the items
   (`behaviorAuditService.ts:54`), the strengthened test fails. The old `>= 0` check passed it.
+
+## Review round (2026-10-10, PR #198)
+
+**Finding (valid):** the strengthened apply-recommendations test compared counts only. A route
+that repeated one item, or returned the wrong ids with the right length, still passed.
+
+**Intended behaviour of the test:** the response's `inserted` list is exactly the care-plan items
+that were stored. It checks the same ids with the same intervention ids, order-independent, plus
+the existing count checks.
+
+**Evidence:**
+- Real code: the test passes.
+- Mutation: the route returns its first inserted item repeated
+  (`inserted.map((_r, _i, all) => all[0]!)`), so the count is unchanged but ids are repeated.
+  The new assertion fails; the old length-only assertions passed it.
