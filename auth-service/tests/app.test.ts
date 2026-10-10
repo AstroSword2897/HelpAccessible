@@ -50,6 +50,11 @@ describe("auth-service: malformed cookies and escaped errors (VERIFY-3)", () => 
     expect(reply.body).not.toMatch(/URIError|<html|at decodeURIComponent/i);
   });
 
+  it("createApp mounts jsonErrorHandler as its last layer", () => {
+    const app = createApp({ lookup: async () => null }) as unknown as { router: { stack: Array<{ handle: unknown }> } };
+    expect(app.router.stack.at(-1)?.handle).toBe(jsonErrorHandler);
+  });
+
   it("jsonErrorHandler answers 500 JSON with the request id and no stack", () => {
     const json = vi.fn();
     const status = vi.fn(() => ({ json }));
