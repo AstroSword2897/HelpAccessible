@@ -86,6 +86,48 @@ Also:
 - **Synthetics:** a Talk journey taps a support word and waits for the session log, with Learn &
   Play off.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Red before the fix** (`ChildTablet.talkSupportWords.test.tsx`, `talkSupportWords.test.ts`,
+`stopWorkflow.test.ts`):
+- with Learn & Play off there was no "Say it fast" row (all five tablet cases failed);
+- `close_app` resolved to `/welcome`.
+
+**Green after:**
+- all six words show on Talk in order, each speaks its label, and they're logged on the intended
+  paths: `help_requested`, `break_requested` and `more_time_requested` with source `talk`; No and
+  All done as `communication_tap` on `core`;
+- no `/api/play-comm` request;
+- Stop opens the neutral options, and Close stays on `/child`;
+- the row is also shown when only the child's Playtime setting is off.
+
+**Tap pacing:** taps made while the previous tap is still being logged are ignored, because the row
+is disabled while the tablet is busy (the same `isBusy` rule as board tiles). The test taps one
+word at a time, as a child does.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `61ee382`; each file
+restored with `git checkout --`). All 6 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| N1 | Row not rendered | 5 tests |
+| N2 | Neutral Stop options gated on `playtimeUiEnabled` again | Stop test |
+| N3 | Close back to `/welcome` | 2 tests |
+| N4 | Support words not spoken | speech test |
+| N5 | Core tap logged on the active board instead of `core` | logging test |
+| N6 | No / All done sent as a help request | 2 tests |
+
+**Synthetics against a real server and browser, Learn & Play off** (`ENABLE_LEARN_AND_PLAY` unset;
+throwaway server on :3110, database dropped after):
+- `caregiver.tablet_talk_support_words`, `caregiver.tablet_talk` and `caregiver.screen_time`: 3/3
+  passed, run on a local merge with SYN-1 (#197).
+- Without #197, all three fail on the console-error rule because of 401s before sign-in and 403s on
+  `/api/voice-analytics/event`. That is pre-existing: the V1-1 run showed the same. #197 is the
+  harness fix, and VERIFY-6 removes the consent 403s.
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`): 23/23 at `61ee382` (4540 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep 0 findings.
