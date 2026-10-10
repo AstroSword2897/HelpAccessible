@@ -38,11 +38,20 @@ afterEach(() => {
 
 describe("proxyVoiceEnroll records one enrollment outcome per request (AUX-60)", () => {
   it("records nothing on an enrollment id: the route records success once the sample and profile are saved", async () => {
-    const enrollmentId = randomUUID();
+    const enrollmentId = randomBytes(32).toString("hex"); // the service returns a sha256 hex digest
     respondWith(Response.json({ enrollment_id: enrollmentId }));
 
     await expect(proxyVoiceEnroll(enrollArgs())).resolves.toMatchObject({ enrollmentId });
     expect(recordVoiceEnrollmentRequest).not.toHaveBeenCalled();
+  });
+
+  it("bad_response when the service returns an enrollment id that isn't a 64-hex digest (VERIFY-2)", async () => {
+    for (const enrollmentId of [randomUUID(), "../../../../tmp/evil"]) {
+      recordVoiceEnrollmentRequest.mockClear();
+      respondWith(Response.json({ enrollment_id: enrollmentId }));
+      await expect(proxyVoiceEnroll(enrollArgs())).resolves.toMatchObject({ status: 502 });
+      expect(recordVoiceEnrollmentRequest.mock.calls).toEqual([["bad_response"]]);
+    }
   });
 
   it("not_configured when VOICE_TTS_SERVICE_URL is unset", async () => {
