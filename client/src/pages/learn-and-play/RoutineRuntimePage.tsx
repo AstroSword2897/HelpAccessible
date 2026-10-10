@@ -20,6 +20,15 @@ interface RoutinePayload {
   steps: Array<{ id: string; text: string; imageUrl: string }>;
 }
 
+/**
+ * Playtime routine player (kept on the dev line; V1's routine panel is separate work).
+ * Intended function: show one routine step at a time from the URL payload; Next advances only
+ * on a tap, and Finish ends the routine and returns to /play.
+ * Overall (V1-2): the screen observes nothing about how the child did a step — no correctness,
+ * help level or timing — so it must record nothing that claims to. Finishing writes no skill
+ * trials, no stars and no star-ledger entries; only the non-clinical `routine_completed`
+ * analytics event (a development-only console shim today).
+ */
 export default function RoutineRuntimePage() {
   const { activeChildId } = useActiveChild();
   const search = useSearch();
@@ -67,7 +76,9 @@ export default function RoutineRuntimePage() {
                   return;
                 }
                 // Finishing a routine is not evidence of skill, independence or correctness:
-                // no skill trials, no stars (V1-2).
+                // no skill trials, no stars (V1-2). This replaces a per-step trial write
+                // (correct: true, INDEPENDENT, 0 ms latency) and a star award that fed the
+                // domain levels, world unlocks and Playtime star totals with unobserved data.
                 trackLapEvent("routine_completed", { routineSessionId: crypto.randomUUID() });
                 setLocation("/play");
               }}
