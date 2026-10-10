@@ -229,7 +229,6 @@ export default function Configuration() {
           voice: {
             ...prev.communicationBoard.voice,
             enrollmentStatus: "none",
-            enrollmentId: null,
             enrollmentClipCount: undefined,
             referenceAudioUrl: null,
             ttsMode: "browser",
@@ -353,11 +352,10 @@ export default function Configuration() {
     }));
   }
 
-  function handleWizardEnrolled(enrollmentId: string, clipCount: number, defaultTone?: VoiceTone) {
+  function handleWizardEnrolled(clipCount: number, defaultTone?: VoiceTone) {
     const nextVoice = {
       ...formData.communicationBoard.voice,
       enrollmentStatus: "uploaded" as const,
-      enrollmentId,
       enrollmentClipCount: clipCount,
       ttsMode: "server" as VoiceCloneTtsMode,
       ...(defaultTone ? { defaultTone } : {}),
@@ -1348,7 +1346,7 @@ export default function Configuration() {
         <VoiceEnrollmentWizard
           childId={profile.id}
           caregiverConsentAt={formData.communicationBoard.voice?.caregiverConsentAt}
-          currentEnrollmentId={formData.communicationBoard.voice?.enrollmentId}
+          alreadyEnrolled={formData.communicationBoard.voice?.enrollmentStatus === "uploaded"}
           currentEnrollmentClipCount={formData.communicationBoard.voice?.enrollmentClipCount}
           initialTone={(formData.communicationBoard.voice?.defaultTone as VoiceTone | undefined) ?? "neutral"}
           onEnrolled={handleWizardEnrolled}
