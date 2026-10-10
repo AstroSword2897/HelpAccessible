@@ -104,17 +104,55 @@ function matchesSegments(methodSegments: string[], allowedSegments: string[]): b
   return methodSegments.length === allowedSegments.length;
 }
 
+/** The allowlist entry a request matches, if any. */
+export function findAllowedRoute(
+  method: string,
+  path: string,
+  allowed: ChildModeAllowedRoute[] = CHILD_MODE_ALLOWED_ROUTES,
+): ChildModeAllowedRoute | undefined {
+  const pathSegments = path.split("/").filter(Boolean);
+  return allowed.find((route) => {
+    if (route.method !== "*" && route.method !== method) return false;
+    const allowedSegments = route.path.split("/").filter(Boolean);
+    return matchesSegments(pathSegments, allowedSegments);
+  });
+}
+
 export function matchesAllowedRoute(
   method: string,
   path: string,
   allowed: ChildModeAllowedRoute[] = CHILD_MODE_ALLOWED_ROUTES,
 ): boolean {
+  return findAllowedRoute(method, path, allowed) !== undefined;
+}
+
+/**
+ * Every child id a request names: query `childId` (each value, if repeated), JSON body `childId`,
+ * and the path segment matched by a `:childId` placeholder in its allowlist entry. Values are
+ * returned as given; the caller decides whether each one is the pinned child.
+ */
+export function requestedChildIds(
+  req: Pick<Request, "query" | "body">,
+  path: string,
+  route: ChildModeAllowedRoute,
+): unknown[] {
+  const ids: unknown[] = [];
+  const fromQuery = (req.query as Record<string, unknown> | undefined)?.childId;
+  if (fromQuery !== undefined) ids.push(...(Array.isArray(fromQuery) ? fromQuery : [fromQuery]));
+  const body = req.body as Record<string, unknown> | undefined;
+  if (body && typeof body === "object" && !Array.isArray(body) && body.childId !== undefined) ids.push(body.childId);
+  const routeSegments = route.path.split("/").filter(Boolean);
   const pathSegments = path.split("/").filter(Boolean);
-  return allowed.some((route) => {
-    if (route.method !== "*" && route.method !== method) return false;
-    const allowedSegments = route.path.split("/").filter(Boolean);
-    return matchesSegments(pathSegments, allowedSegments);
+  routeSegments.forEach((segment, i) => {
+    if (segment === ":childId" && pathSegments[i] !== undefined) ids.push(pathSegments[i]);
   });
+  return ids;
+}
+
+/** True only for the pinned child's id, written as a number or as a plain integer string. */
+function isPinnedChildId(value: unknown, pinned: number): boolean {
+  if (typeof value === "number") return value === pinned;
+  return typeof value === "string" && /^\d+$/.test(value) && Number(value) === pinned;
 }
 
 /**
@@ -135,21 +173,38 @@ const CHILD_MODE_LOCKED_BODY = {
   },
 } as const;
 
+const CHILD_MODE_OTHER_CHILD_BODY = {
+  error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." },
+} as const;
+
 /**
- * Mounted globally in server/routes.ts, right after session resolution. A session not in child
- * mode passes through untouched; one that is may only reach CHILD_MODE_ALLOWED_ROUTES.
+ * Mounted globally in server/routes.ts, right after session resolution (and after body parsing).
+ * A session not in child mode passes through untouched; one that is may only reach
+ * CHILD_MODE_ALLOWED_ROUTES, and only for the child it is pinned to: any child id the request
+ * names (query, body, :childId segment) must be that child (VERIFY-1). This is the single
+ * enforcement point, so a new allowlisted route can't forget it; handlers may still call
+ * assertChildModeChild as a second check.
  */
 export function childModeGate(req: Request, res: Response, next: NextFunction): void {
   if (!req.childMode?.active) {
     next();
     return;
   }
-  if (matchesAllowedRoute(req.method, childModeRequestPath(req))) {
-    next();
+  const path = childModeRequestPath(req);
+  const route = findAllowedRoute(req.method, path);
+  if (!route) {
+    recordChildModeBlocked("gate", req.method);
+    res.status(403).json(CHILD_MODE_LOCKED_BODY);
     return;
   }
-  recordChildModeBlocked("gate", req.method);
-  res.status(403).json(CHILD_MODE_LOCKED_BODY);
+  const pinned = req.childMode.childId;
+  const named = requestedChildIds(req, path, route);
+  if (named.length > 0 && (pinned == null || !named.every((id) => isPinnedChildId(id, pinned)))) {
+    recordChildModeBlocked("gate", req.method);
+    res.status(403).json(CHILD_MODE_OTHER_CHILD_BODY);
+    return;
+  }
+  next();
 }
 
 /**
@@ -163,10 +218,6 @@ export function assertNotChildMode(req: Request, res: Response): boolean {
   res.status(403).json(CHILD_MODE_LOCKED_BODY);
   return false;
 }
-
-const CHILD_MODE_OTHER_CHILD_BODY = {
-  error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." },
-} as const;
 
 /**
  * For allowlisted child-mode routes that take a childId: the tablet may only act on the child
