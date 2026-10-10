@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { classifyStepError, isRateLimitedConsoleError, unexpectedConsoleErrors } from "./outcome";
+import { classifyStepError, isRateLimitedConsoleError, judgeConsoleErrors, unexpectedConsoleErrors } from "./outcome";
 
 const resourceError = (status: number, phrase: string) =>
   `Failed to load resource: the server responded with a status of ${status} (${phrase})`;
@@ -69,6 +69,16 @@ describe("unexpectedConsoleErrors (SYN-1 D5)", () => {
     ).toEqual([notFound]);
   });
 
+  it("spends a child-profile response on its own URL-tagged 404 before excusing a source-less one", () => {
+    // One child-profile 404 response produced one console error, tagged with its URL. That
+    // response is used up, so an unrelated source-less 404 must not be excused by it too.
+    const tagged = { source: "console" as const, text: notFound, url: "http://h/api/child-profile" };
+    const sourceless = { source: "console" as const, text: notFound };
+    expect(unexpectedConsoleErrors([tagged, sourceless], 1)).toEqual([notFound]);
+    expect(unexpectedConsoleErrors([sourceless, tagged], 1)).toEqual([notFound]);
+    expect(unexpectedConsoleErrors([tagged, sourceless], 2)).toEqual([]);
+  });
+
   it("drops allowlisted noise and always reports page errors", () => {
     expect(
       unexpectedConsoleErrors(
@@ -79,5 +89,40 @@ describe("unexpectedConsoleErrors (SYN-1 D5)", () => {
         0,
       ),
     ).toEqual(["TypeError: x is undefined"]);
+  });
+});
+
+describe("judgeConsoleErrors (SYN-1 review round 2)", () => {
+  const rateLimited = resourceError(429, "Too Many Requests");
+  const broken = "TypeError: cannot read properties of undefined";
+
+  it("fails on an unrelated error even when a 429 was also seen", () => {
+    expect(
+      judgeConsoleErrors({ consoleErrors: [rateLimited, broken], allowed: 0, otherFailures: 0, blockedReason: null }),
+    ).toEqual({
+      blockedReason: null,
+      failure: { layer: "console", expected: "0 console errors", actual: broken },
+    });
+  });
+
+  it("calls the run blocked only when a 429 is the sole problem", () => {
+    expect(
+      judgeConsoleErrors({ consoleErrors: [rateLimited], allowed: 0, otherFailures: 0, blockedReason: null }),
+    ).toEqual({ blockedReason: "authentication blocked (429 / rate limit)", failure: null });
+  });
+
+  it("keeps a 429 as a console failure when other assertions already failed", () => {
+    expect(
+      judgeConsoleErrors({ consoleErrors: [rateLimited], allowed: 0, otherFailures: 1, blockedReason: null }),
+    ).toEqual({
+      blockedReason: null,
+      failure: { layer: "console", expected: "0 console errors", actual: rateLimited },
+    });
+  });
+
+  it("leaves an existing blocked reason and adds nothing within the allowance", () => {
+    expect(
+      judgeConsoleErrors({ consoleErrors: [broken], allowed: 1, otherFailures: 0, blockedReason: "lease" }),
+    ).toEqual({ blockedReason: "lease", failure: null });
   });
 });
