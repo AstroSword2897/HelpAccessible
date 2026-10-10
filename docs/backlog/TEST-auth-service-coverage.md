@@ -16,7 +16,7 @@ Repository baseline: `origin/main` @ `92dfcad`.
   - neither configured: 503 `{ reason: "no_session_store" }`.
 - **`http.ts`:**
   - `requestIdMiddleware` keeps a safe incoming `x-request-id` and replaces an unsafe one (CR/LF or
-    other characters, length outside 8–128) with a generated v4 id;
+    other characters, length outside 8–128) with a generated UUIDv7 id;
   - `extractSessionToken` prefers the cookie, accepts `Bearer`, and treats an empty Bearer as no
     token.
   - **Pinned as current behaviour, TO CONFIRM:** `parseCookie` throws `URIError` on a malformed
@@ -51,3 +51,17 @@ Repository baseline: `origin/main` @ `92dfcad`.
   - `requestIdMiddleware` accepting any incoming id.
 - **A correction while writing the tests:** request ids are UUIDv7 (time-ordered, version 7). The
   test's format check says so; a first draft wrongly assumed v4.
+
+## Review round (2026-10-10, PR #204)
+
+All five findings are valid and fixed.
+
+| # | Finding | Fix | Evidence |
+|---|---|---|---|
+| 1 | `lookup.test.ts` depended on `DATABASE_URL` being unset; `db.ts` reads it at import time, so clearing it inside the test is too late | `vi.mock("../src/db", () => ({ isDatabaseConfigured: false, pool: null }))` before importing the lookup | Red: against a migrated throwaway database the "neither store" test failed ("promise resolved null instead of rejecting"). Green: 3/3 with and without that database |
+| 2 | The Redis readiness case always left the database unconfigured | New case: both stores configured, Redis down, database healthy → 503 `{ redis: false }` | Mutation: `/ready` falls back to the database when Redis is down → the new case fails |
+| 3 | `runRequestId` read only the first header value | Asserts exactly one `setHeader("X-Request-ID", id)` and `requestIdOf(req) === id` | Mutation: drop the `auxelRequestId` assignment → 3 tests fail |
+| 4 | No missing-header case and no exact length boundaries | Accepted at 8 and 128 characters; rejected at 7 (plus 129); `undefined` header gets a generated UUIDv7 | Mutation: allowed range 9–127 → the boundary test fails |
+| 5 | §1 said generated ids are v4 | Now says UUIDv7, matching the test and §4 | — |
+
+auth-service suite after the fix: 22 passed, 1 skipped (the integration test needs a database).
