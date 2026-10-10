@@ -23,10 +23,10 @@ APIs: `POST /api/voice/prepare-speakable`, `GET/POST/DELETE /api/voice/pronuncia
 1. Start the voice service: `./scripts/start-voice-service.sh` (Python 3.11 + Coqui XTTS).
 2. Set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080` in `.env` and restart the Node app.
 3. Configuration → enable **caregiver consent**.
-4. Run the **voice enrollment wizard** (multi-clip). Enrollment auto-sets **ttsMode = server** and persists `enrollmentId`.
+4. Run the **voice enrollment wizard** (multi-clip). Enrollment auto-sets **ttsMode = server**; the server stores the enrollment id in `voice_enrollments` (server-only: never in the board or any response; VERIFY-2).
 5. Open the child tablet → tap a board tile or **Speak**. Audio uses the cloned voice when the service is up.
 6. Stop the voice service → tablet toasts once and falls back to **browser** Web Speech.
-7. **Remove enrollment** → clears `enrollmentId`, sets mode to browser; cloning stops for the app.
+7. **Remove enrollment** → deletes the stored enrollment id, sets mode to browser; cloning stops for the app.
 
 ## System diagram
 
@@ -37,7 +37,7 @@ Caregiver
 Voice Enrollment
     │
     ▼
-Store sample + enrollmentId (embeddings on GPU host)
+Store sample + server-only enrollment id (embeddings on GPU host)
     │
 ──────────────────────────────────────
 Child selects phrase
@@ -52,7 +52,7 @@ Express API
     ├── Verify caregiver consent
     ├── Assert owns child
     ├── Validate text / prosody
-    ├── Load enrollmentId or speaker_wav
+    ├── Exchange stored enrollment id for a single-use handle, or use speaker_wav
     ├── Log telemetry
     ▼
 Python XTTS service
@@ -97,7 +97,11 @@ Enrollment sets `server` automatically. Hard words are rewritten by `prepareSpea
 
 ## Embedding cache
 
-Multi-clip **`POST /enroll`** averages speaker latents once and stores them under `enrollment_id`. Later synthesis sends `enrollment_id` instead of re-encoding WAV every request. Clearing enrollment in the app removes the id from the profile; GPU-host cache files may remain until manually cleared.
+Multi-clip **`POST /enroll`** averages speaker latents once and stores them under `enrollment_id` (a sha256 hex digest). The Node server keeps that id in `voice_enrollments`; clients never see or send it (VERIFY-2).
+
+For each speak request the proxy calls **`POST /enrollments/handle`** with the id and gets a single-use handle (60 s TTL), then sends `enrollment_handle` to `/synthesize` instead of re-encoding WAV. The handle is consumed on first use; synthesis no longer accepts `enrollment_id`. If the voice service doesn't know the id (404), the server discards it, sets `enrollmentStatus: "none"` so the caregiver re-enrolls, and that request falls back to the reference sample.
+
+Every voice-service route except `/health` and `/metrics` requires `X-Auxel-Service-Token` (`VOICE_SERVICE_TOKEN`). Clearing enrollment in the app deletes the stored id; GPU-host cache files may remain until manually cleared.
 
 ## Failure matrix
 
@@ -105,8 +109,8 @@ Multi-clip **`POST /enroll`** averages speaker latents once and stores them unde
 |-----------|--------|
 | `VOICE_TTS_SERVICE_URL` unset | 503 from proxy; tablet falls back to browser |
 | Python down / timeout | 502; tablet toast + browser fallback |
-| No sample and no enrollmentId | 400 |
-| Enrollment id missing on GPU host | 404 — re-enroll |
+| No sample and no stored enrollment | 400 |
+| Enrollment id unknown on GPU host | Handle 404 → id discarded, `enrollmentStatus: none`, request falls back to the sample — re-enroll |
 | Stream decode failure | Client falls back to buffered `/speak`, then browser |
 
 ## Data lifecycle
@@ -114,7 +118,7 @@ Multi-clip **`POST /enroll`** averages speaker latents once and stores them unde
 | Topic | Behavior |
 |-------|----------|
 | Storage | Object store key `voice-samples/{childId}.{ext}` (local `uploads/object-store/` if no bucket) |
-| Delete | Configuration “Remove enrollment” deletes sample + clears `enrollmentId` |
+| Delete | Configuration “Remove enrollment” deletes sample + the stored enrollment id |
 | Consent | Required before upload/enroll/speak; revoking consent blocks new synthesis |
 | Encryption at rest | Depends on object-store / disk configuration (not app-layer encrypted today) |
 
@@ -132,7 +136,8 @@ Exact times depend on text length and cold-start model load.
 | Area | Location |
 |------|----------|
 | Schema | `shared/schema.ts` |
-| Normalization (keeps enrollmentId) | `shared/communicationBoard.ts` |
+| Normalization (drops any client `enrollmentId`) | `shared/communicationBoard.ts` |
+| Enrollment id storage (server-only) | `server/storage/{db,memory}/voiceEnrollments.ts`, `migrations/073_voice_enrollments.sql` |
 | Samples | `server/voiceSamples.ts` |
 | Proxy + health probe | `server/voiceTtsProxy.ts` |
 | Routes | `server/routes.ts` |
