@@ -73,6 +73,24 @@ tablet locked to a younger sibling is then served the first child's data.
 - remove the gate check → the sibling probes fail;
 - remove the `resolveChildId` change → the default-child test fails.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10, local)
 
-_Filled in after implementation._
+| Check | Result |
+|---|---|
+| New tests on `a6e4ce5` | **5 failed, 20 passed:** the sibling audit (the leaks in §1), the default-child test (got B, the first child), and 3 gate unit cases. "Own id not over-blocked" passed, as expected before the fix |
+| After the fix | **25 passed.** Every sibling probe gets 403 other-child; no own-id probe is refused; a missing id resolves to A |
+| Mutation: gate check disabled | 3 tests fail |
+| Mutation: `resolveChildId` change removed | 1 test fails (the default-child test) |
+| Full unit suite | 1 failure on the first run: `playtimeChildView.test.ts` pinned the old "swap a sibling id for the pinned child" behaviour. Updated deliberately (see below). After that: child-mode, security and child-view suites 135/135 |
+| Typecheck | `npm run check` exit 0 |
+
+**Deliberate contract change.** `GET /api/playtime/settings/child-view` used to answer a sibling
+id with the pinned child's settings (200). It now gets the same 403 as every other route.
+- The tablet enters child mode with the child it then uses (`ChildTablet.tsx:157`), so it never
+  sends another child's id.
+- The only client path that could was the Playtime child switcher, which is off in V1 and was
+  the source of the leaks above.
+
+**Probes now refused at the gate** (previously stopped earlier by validation, so not determined):
+tablet events, behavior events, adaptive event, usage grant, voice speak, and AAC tablet events.
+The gate runs before validation, so these are covered too.
