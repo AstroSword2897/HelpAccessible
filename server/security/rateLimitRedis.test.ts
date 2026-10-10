@@ -48,15 +48,17 @@ describe("redisConsumeRateLimit", () => {
     await expect(
       redisConsumeRateLimit({ key: "auth:1.2.3.4", windowMs: 60_000, max: 2 }),
     ).resolves.toEqual({ allowed: true, retryAfterSec: 0 });
+    // The window starts on the first hit, with the configured length, on this key...
+    expect(redis.pexpire).toHaveBeenCalledTimes(1);
+    expect(redis.pexpire).toHaveBeenCalledWith(expect.stringMatching(/:rl:auth:1\.2\.3\.4$/), 60_000);
     await expect(
       redisConsumeRateLimit({ key: "auth:1.2.3.4", windowMs: 60_000, max: 2 }),
     ).resolves.toEqual({ allowed: true, retryAfterSec: 0 });
     await expect(
       redisConsumeRateLimit({ key: "auth:1.2.3.4", windowMs: 60_000, max: 2 }),
     ).resolves.toEqual({ allowed: false, retryAfterSec: 60 });
-    // The window starts on the first hit only, with the configured length, on this key.
+    // ...and later hits never restart or extend it.
     expect(redis.pexpire).toHaveBeenCalledTimes(1);
-    expect(redis.pexpire).toHaveBeenCalledWith(expect.stringMatching(/:rl:auth:1\.2\.3\.4$/), 60_000);
   });
 
   it("falls back to in-process when Redis throws and requireRedis is false", async () => {
