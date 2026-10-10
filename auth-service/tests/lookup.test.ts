@@ -1,5 +1,11 @@
 import { randomBytes } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
+
+// db.ts reads DATABASE_URL when it is imported, so clearing the env inside a test is too late.
+// Mock it as unconfigured: these tests must not depend on whether the shell (or the integration
+// test setup) points DATABASE_URL at a working database.
+vi.mock("../src/db", () => ({ isDatabaseConfigured: false, pool: null }));
+
 import { createSessionLookup } from "../src/session/lookup";
 import { SessionStoreUnavailableError } from "../src/session/types";
 import { redisSessionKey } from "../src/session/verifyRedis";
@@ -22,7 +28,7 @@ describe("createSessionLookup (TEST-7)", () => {
   });
 
   it("fails closed when neither Redis nor a database is configured", async () => {
-    // The test environment sets no DATABASE_URL, so the database path is unavailable.
+    // The database module is mocked as unconfigured above, so the database path is unavailable.
     const lookup = createSessionLookup({ useRedis: false });
     await expect(lookup(token())).rejects.toBeInstanceOf(SessionStoreUnavailableError);
   });
