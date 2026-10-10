@@ -58,6 +58,31 @@ Step 2 ("Talk survives a failed profile load")._
 - **Try again after the server recovers:** the notice goes.
 - **`/api/child-profile` returns 404:** still "Child profile not found" (unchanged).
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Red before the fix:** with `GET /api/child-profile` → 500, the tablet showed "Child profile not
+found" and no Talk. Three of the four tests failed; the 404 case passed, as intended.
+
+**Green after (4/4):**
+- **500:** Talk renders with the support row and the "Couldn't load settings" notice; a tap is
+  logged (session log 201); there's no Playtime tab, even with `?mode=world` and Learn & Play on.
+- **Try again** after the server recovers: the notice goes and the child's profile loads.
+- **404:** still "Child profile not found".
+
+Client suite: 98 files, 422 tests.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `163de83`). All 4 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| P1 | A failed load blocks the tablet again | 3 tests |
+| P2 | Playtime fails open | `?mode=world` test |
+| P3 | No notice | 3 tests |
+| P4 | A 404 renders Talk instead of "not found" | 404 test |
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`): 23/23 at `163de83` (4551 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep (78 rules, 21 changed files) 0 findings.
