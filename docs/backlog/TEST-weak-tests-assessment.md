@@ -37,3 +37,12 @@ Test files only: `server/assessment/shadowScoring.test.ts`,
 - **A correction while writing the tests:** a rounded hand value for the information (0.548116) was
   off in the fifth decimal. The test compares the code with the formula computed from P, which
   passed, plus the exact decimal 0.548137.
+
+## Review round (2026-10-10, PR #199)
+
+**Finding (valid):** the empty-responses test in `server/assessment/shadowScoring.test.ts`
+asserts `ok: true` but was still titled "returns ok:false", so reports described the opposite
+contract.
+
+**Fix:** renamed to "returns ok:true with a no_items estimate on empty responses rather than
+throwing". The assertions are unchanged, and the file's tests pass.
