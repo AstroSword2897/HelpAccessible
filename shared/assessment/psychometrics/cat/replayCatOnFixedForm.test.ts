@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { replayCatOnFixedForm } from "./replayCatOnFixedForm";
 import type { CatBankItem } from "./selectItem";
+import { estimateRaschTheta } from "../estimateRaschTheta";
+import { applyResponse, createCatSession, nextItem } from "./catSession";
 
 const bank = (n: number): CatBankItem[] =>
   Array.from({ length: n }, (_, i) => ({
@@ -19,6 +21,36 @@ describe("CAT replay on a fixed form (TEST-6)", () => {
     expect(result.itemsAdministered).toBe(9);
     expect(new Set(result.administeredCodes)).toEqual(new Set(items.map((i) => i.itemCode)));
     expect(result.status).toBe("stopped_min_met_bank_exhausted");
+  });
+
+  it("estimates from each item's own recorded answer", () => {
+    // Under Rasch/PCM the total score is sufficient for theta, so the answers are chosen to total
+    // 21, not 18 (= nine 2s): replacing answers with a constant then changes the estimate.
+    const items = bank(9);
+    const recorded = Object.fromEntries(items.map((it, i) => [it.itemCode, i % 4 === 0 ? 1 : 3]));
+    const result = replayCatOnFixedForm(items, recorded);
+
+    const byCode = new Map(items.map((it) => [it.itemCode, it]));
+    const intended = result.administeredCodes.map((code) => {
+      const it = byCode.get(code)!;
+      return { difficultyB: it.difficultyB, stepThresholds: it.stepThresholds, response: recorded[code]!, provisional: undefined };
+    });
+    expect(result.finalEstimate).toEqual(estimateRaschTheta(intended));
+    // Guard that the fixture can tell the difference: all-2 answers give a different estimate.
+    expect(result.finalEstimate.theta).not.toBeCloseTo(replayCatOnFixedForm(items, allRecorded(items)).finalEstimate.theta, 3);
+  });
+
+  it("selects items in the order the intended answers lead to", () => {
+    // Swapping answers between items keeps the total score (and so theta) the same, but changes
+    // the interim posterior and therefore which item comes next. Compare with a reference run of
+    // the same session API that feeds each item its own recorded answer.
+    const items = bank(9);
+    const recorded: Record<string, number> = Object.fromEntries(items.map((it, i) => [it.itemCode, i % 4 === 0 ? 1 : 3]));
+    let reference = createCatSession(items, { topK: 1, rng: () => 0 });
+    for (let item = nextItem(reference); item; item = nextItem(reference)) {
+      reference = applyResponse(reference, item, recorded[item.itemCode] as 1 | 2 | 3);
+    }
+    expect(replayCatOnFixedForm(items, recorded).administeredCodes).toEqual(reference.administered.map((i) => i.itemCode));
   });
 
   it("ends below the minimum on a 3-item form", () => {
