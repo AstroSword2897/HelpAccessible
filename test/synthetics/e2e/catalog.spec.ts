@@ -7,7 +7,7 @@ import { leaseAccount, releaseAccount } from "../runner/lease";
 import { logSyntheticEvent, recordSyntheticRun, startSyntheticsTelemetry, shutdownSyntheticsTelemetry } from "../runner/telemetry";
 import { foldVerdict, type AssertionFailure } from "../runner/verdict";
 import { attachJourneyWatch } from "../runner/watch";
-import { classifyStepError, isRateLimitedConsoleError } from "../runner/outcome";
+import { classifyStepError, judgeConsoleErrors } from "../runner/outcome";
 import { attachSyntheticRequestHeaders } from "../runner/headers";
 
 const env = loadSyntheticsRunnerEnv();
@@ -83,17 +83,15 @@ for (const scenario of catalog) {
           actual: JSON.stringify(watch.http5xx.slice(0, 5)),
         });
       }
-      const consoleErrors = watch.consoleErrors;
-      if (!blockedReason && failures.length === 0 && consoleErrors.some(isRateLimitedConsoleError)) {
-        // Rate limiting explains the run only when nothing else failed; otherwise the failures stand.
-        blockedReason = "authentication blocked (429 / rate limit)";
-      } else if (consoleErrors.length > (scenario.assertions.console_errors ?? 0)) {
-        failures.push({
-          layer: "console",
-          expected: `${scenario.assertions.console_errors ?? 0} console errors`,
-          actual: consoleErrors.slice(0, 5).join(" | "),
-        });
-      }
+      // Non-rate-limit errors are judged first; a 429 means BLOCKED only when nothing else failed.
+      const judged = judgeConsoleErrors({
+        consoleErrors: watch.consoleErrors,
+        allowed: scenario.assertions.console_errors ?? 0,
+        otherFailures: failures.length,
+        blockedReason: blockedReason ?? null,
+      });
+      blockedReason = judged.blockedReason ?? undefined;
+      if (judged.failure) failures.push(judged.failure);
     }
 
     const durationMs = Date.now() - started;
