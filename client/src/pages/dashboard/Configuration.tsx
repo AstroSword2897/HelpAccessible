@@ -540,6 +540,9 @@ export default function Configuration() {
                   />
                   <span className="text-sm font-medium">Limit screen time for {formData.name || "this child"}</span>
                 </label>
+                <p className="pl-8 text-xs text-muted-foreground">
+                  Talk always stays available, even when a limit is reached.
+                </p>
 
                 {formData.screenTimeSettings.enabled && (
                   <div className="pl-8 space-y-4">
