@@ -63,6 +63,13 @@ Express 5's default handler.
 - `parseCookie` throws again → the HTTP tests fail;
 - the error handler is not mounted or sends the stack → its test fails.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10, local)
 
-_Filled in after implementation._
+| Check | Result |
+|---|---|
+| New tests on `ffae394` | **4 failed:** 500 instead of 401; the session cookie hidden by a malformed one; `URIError` thrown; the error handler missing |
+| After the fix | auth-service suite **25 passed, 1 skipped** (the integration test needs a database); a mounting test was added afterwards |
+| Mutation: `parseCookie` throws again | 3 tests fail |
+| Mutation: the above plus the handler unmounted | the 2 HTTP tests fail |
+| Mutation: handler unmounted only | the mounting test fails |
+| auth-service typecheck and lint | clean |
