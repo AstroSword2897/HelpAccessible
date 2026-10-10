@@ -22,6 +22,15 @@ export function isAssessmentCatShadowEnabled(env: NodeJS.ProcessEnv = process.en
   return envOn(env, "ASSESSMENT_CAT_SHADOW");
 }
 
+/**
+ * External AI analysis of a caregiver's assessment answers (free text included). Off unless
+ * explicitly enabled: an API key on its own is not authorization to send child data to an
+ * external model (VERIFY-4; docs/v1_intel §7.6, amendment A-8).
+ */
+export function isAssessmentAiAnalysisEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  return envOn(env, "ASSESSMENT_AI_ANALYSIS");
+}
+
 export function readAssessmentGateVerdict(
   root = process.cwd(),
 ): { status: "VERIFIED" | "NOT_VERIFIED" | "MISSING" } {
