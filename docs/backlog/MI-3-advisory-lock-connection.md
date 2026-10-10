@@ -64,6 +64,34 @@ level.
 - the session lock put back (`pg_try_advisory_lock` with no unlock);
 - the lock check ignored.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Test design note:** a first version that only kept the pool busy passed on the old code.
+pg-pool hands out the most recently released connection first, so sequential statements usually
+reuse one connection. The final test reproduces the real race deterministically: right after the
+lock statement returns its connection, a concurrent request checks that connection out, so the
+delete and the unlock run elsewhere. The test then releases any locks on that connection, so a
+leaked lock never reaches the shared pool.
+
+**Red before the fix:** `expected 1 to be +0`. One advisory lock on `(0xbe11, 1)` was still held
+after the cleanup returned, and the "every later run" case failed too.
+
+**Green after:** no lock held, expired rows deleted every round, fresh rows kept, and the run is
+still exclusive while another session holds the lock (3/3).
+
+**Mutation checks** (isolated worktree, clean tree before and after at `2e143d9`; restored with
+`git checkout --`; 0 advisory locks left in the database afterwards):
+
+| # | Mutation | Killed by |
+|---|---|---|
+| L1 | Session lock (`pg_try_advisory_lock`) back inside the transaction, with no unlock | 2 tests |
+| L2 | Lock result ignored | exclusivity test |
+
+**Runs:**
+- `tsc`: clean.
+- `npm run test:system` on a throwaway database: 41 passed, 1 skipped (Redis-only).
+- Local CI mirror (`ci.yml`): 23/23 at `2e143d9` (4527 unit tests with Postgres).
+- Extra jobs: 10/10, including migration-validate, the backup/restore and deploy-rollback drills,
+  gitleaks, and Semgrep (78 rules on 2 changed files, 0 findings).
