@@ -79,6 +79,7 @@ import * as mail from "./memory/mail";
 import * as sessionLogs from "./memory/sessionLogs";
 import * as voice from "./memory/voice";
 import * as pronunciation from "./memory/pronunciation";
+import * as voiceEnrollments from "./memory/voiceEnrollments";
 import type {
   PronunciationOverride,
   PronunciationOverrideWrite,
@@ -109,6 +110,8 @@ export class MemoryStorage implements IStorage {
   voiceUsageEvents: VoiceUsageEvent[] = [];
   voiceSystemEvents: VoiceSystemEvent[] = [];
   pronunciationOverrides: PronunciationOverride[] = [];
+  /** Server-only voice enrollment ids by child (VERIFY-2). */
+  voiceEnrollmentIds: Map<number, string> = new Map();
   emailDeliveries = new Map<number, EmailDelivery>();
   emailDeliveryEvents: EmailDeliveryEvent[] = [];
   mailProviderConnections = new Map<number, MailProviderConnection>();
@@ -534,6 +537,18 @@ export class MemoryStorage implements IStorage {
 
   async deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
     return pronunciation.deletePronunciationOverride(this, id, childId);
+  }
+
+  async getVoiceEnrollmentId(childId: number): Promise<string | null> {
+    return voiceEnrollments.getVoiceEnrollmentId(this, childId);
+  }
+
+  async setVoiceEnrollmentId(childId: number, enrollmentId: string): Promise<void> {
+    return voiceEnrollments.setVoiceEnrollmentId(this, childId, enrollmentId);
+  }
+
+  async clearVoiceEnrollmentId(childId: number): Promise<void> {
+    return voiceEnrollments.clearVoiceEnrollmentId(this, childId);
   }
 
   async createAdaptiveStateSnapshot(
