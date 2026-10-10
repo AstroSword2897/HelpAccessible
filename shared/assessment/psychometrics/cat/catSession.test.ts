@@ -29,6 +29,7 @@ describe("CAT session (TEST-6)", () => {
     expect(after.domainCounts.get(chosen.domain)).toBe(1);
     expect(after.posterior.theta).toBeGreaterThan(start.posterior.theta);
     expect(start.administered).toEqual([]);
+    expect(start.responses).toEqual([]);
     expect(start.domainCounts.size).toBe(0);
   });
 
