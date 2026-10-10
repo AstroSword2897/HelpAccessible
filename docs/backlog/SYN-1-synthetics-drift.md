@@ -142,3 +142,15 @@ are in the test runner; no product code changes.
 - **Local runs need a free port:** since Docker came back, the AuXel observability stack holds
   port 3100 (Loki), so the run moved to 3110. Readiness now requires our own `/ready` JSON
   (`"status":"ok"`), not just a 200.
+
+## 6. Review round 2 (2026-10-10, PR #197)
+
+Both findings are valid and fixed.
+
+| # | Finding | Intended behaviour | Responsibility | Evidence |
+|---|---|---|---|---|
+| R2-1 | With a 429 **and** an unrelated console error, `catalog.spec.ts` set `blockedReason` first and its `else if` skipped the other error, so the verdict was BLOCKED instead of FAIL | Errors other than rate limiting are judged first and fail the run whenever they exceed the allowance. A 429 makes the run BLOCKED only when it is the sole problem; otherwise it's reported like any other console error | New pure `judgeConsoleErrors` in `runner/outcome.ts`; `catalog.spec.ts` only calls it | 4 new tests (red: function missing). Mutation: checking the 429 before other errors fails 1 test |
+| R2-2 | A child-profile 404 tagged with its URL was excused without using its response allowance, so the same response could also excuse an unrelated source-less 404 | Each child-profile 404 response excuses exactly one console error. Errors tagged with the child-profile URL use up their responses first; only leftover responses excuse source-less 404s. Order-independent | `unexpectedConsoleErrors` subtracts URL-tagged child-profile 404s from the allowance before the loop | 1 new test (red on `ae8b9cd`). Mutation: restoring the old allowance fails it |
+
+Runner suite after the fix: 3 files, 26 tests pass. Typecheck and ESLint are clean on the
+changed files.
