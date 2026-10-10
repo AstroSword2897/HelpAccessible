@@ -40,18 +40,19 @@ describe("normalizeCommunicationBoard", () => {
     expect(n.labels).toBeUndefined();
   });
 
-  it("preserves voice enrollment fields and clears enrollmentId with null", () => {
+  it("preserves voice enrollment fields and never keeps a client-sent enrollmentId (VERIFY-2)", () => {
     const n = normalizeCommunicationBoard({
       voice: {
         caregiverConsentAt: "2026-01-01T00:00:00.000Z",
         enrollmentStatus: "uploaded",
-        enrollmentId: "abc123",
+        enrollmentId: "0123456789abcdef".repeat(4),
         enrollmentClipCount: 8,
         ttsMode: "server",
         defaultTone: "calm",
       },
     });
-    expect(n.voice?.enrollmentId).toBe("abc123");
+    // The enrollment id is server-only: whatever a client sends is dropped.
+    expect(n.voice).not.toHaveProperty("enrollmentId");
     expect(n.voice?.enrollmentClipCount).toBe(8);
     expect(n.voice?.ttsMode).toBe("server");
     expect(n.voice?.defaultTone).toBe("calm");
@@ -64,7 +65,7 @@ describe("normalizeCommunicationBoard", () => {
         ttsMode: "browser",
       },
     });
-    expect(cleared.voice?.enrollmentId).toBeNull();
+    expect(cleared.voice).not.toHaveProperty("enrollmentId");
     expect(cleared.voice?.ttsMode).toBe("browser");
   });
 });
