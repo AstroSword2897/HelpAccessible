@@ -1,0 +1,40 @@
+import { talkSupportWords, type TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
+
+const WORDS = talkSupportWords();
+
+const TONE: Record<TalkSupportWord["id"], string> = {
+  help: "bg-amber-100 text-amber-950 border-amber-200 hover:bg-amber-200",
+  break: "bg-sky-100 text-sky-950 border-sky-200 hover:bg-sky-200",
+  stop: "bg-rose-100 text-rose-950 border-rose-200 hover:bg-rose-200",
+  no: "bg-slate-100 text-slate-900 border-slate-200 hover:bg-slate-200",
+  more_time: "bg-violet-100 text-violet-950 border-violet-200 hover:bg-violet-200",
+  all_done: "bg-emerald-100 text-emerald-950 border-emerald-200 hover:bg-emerald-200",
+};
+
+type Props = {
+  disabled: boolean;
+  onSelect: (word: TalkSupportWord) => void;
+};
+
+/**
+ * The six core support words, always on Talk (V1-3). Reports the chosen word only; speaking and
+ * logging belong to the tablet, so these taps follow the same rules as board tiles.
+ */
+export function TalkSupportRow({ disabled, onSelect }: Props) {
+  return (
+    <div role="group" aria-label="Say it fast" className="flex flex-wrap gap-2" data-testid="talk-support-row">
+      {WORDS.map((word) => (
+        <button
+          key={word.id}
+          type="button"
+          data-testid={`talk-support-${word.id}`}
+          disabled={disabled}
+          onClick={() => onSelect(word)}
+          className={`min-h-[44px] px-4 py-2 rounded-2xl text-base font-semibold border disabled:opacity-50 ${TONE[word.id]}`}
+        >
+          {word.label}
+        </button>
+      ))}
+    </div>
+  );
+}
