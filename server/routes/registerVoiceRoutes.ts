@@ -171,13 +171,13 @@ export function registerVoiceRoutes(app: Express): void {
       const hasSample = Boolean(await getVoiceSample(childId));
       if (!hasSample) return res.status(404).json({ message: "No voice sample" });
       await deleteVoiceSample(childId);
+      await storage.clearVoiceEnrollmentId(childId);
       const profile = await storage.updateChildProfile(childId, {
         communicationBoard: normalizeCommunicationBoard({
           ...board,
           voice: {
             ...board.voice,
             enrollmentStatus: "none",
-            enrollmentId: null,
             enrollmentClipCount: undefined,
             referenceAudioUrl: null,
             ttsMode: "browser",
@@ -243,11 +243,11 @@ export function registerVoiceRoutes(app: Express): void {
         const firstClip = input.clips[0]!;
         const firstBuf = Buffer.from(firstClip.audioBase64, "base64");
         await storeVoiceSample(childId, firstBuf, firstClip.mimeType);
+        await storage.setVoiceEnrollmentId(childId, result.enrollmentId);
 
         const voice = {
           ...board.voice,
           enrollmentStatus: "uploaded" as const,
-          enrollmentId: result.enrollmentId,
           enrollmentClipCount: result.clipCount,
           referenceAudioUrl: api.communicationVoice.get.path,
           ttsMode: "server" as const,
@@ -282,7 +282,8 @@ export function registerVoiceRoutes(app: Express): void {
           "voice enrollment saved but its usage event was not recorded",
         );
       }
-      res.json({ enrollmentId: result.enrollmentId, clipCount: result.clipCount });
+      // The enrollment id stays on the server (VERIFY-2).
+      res.json({ clipCount: result.clipCount, enrollmentStatus: "uploaded" });
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input", field: err.errors[0]?.path.join(".") });
