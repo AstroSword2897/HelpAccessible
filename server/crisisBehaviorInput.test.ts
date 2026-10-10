@@ -47,12 +47,15 @@ describe("loadCrisisPatternInput", () => {
       "INTERACTION_DATA_GAP",
     ]);
 
+    // Restore the caller's setting afterwards; delete it only if it was originally unset.
+    const originalLoader = process.env.BEHAVIOR_WINDOW_LOADER;
     process.env.BEHAVIOR_WINDOW_LOADER = "legacy";
     let recs: Awaited<ReturnType<typeof loadBehaviorRecommendations>>;
     try {
       recs = await loadBehaviorRecommendations(storage, child.id, 28);
     } finally {
-      delete process.env.BEHAVIOR_WINDOW_LOADER;
+      if (originalLoader === undefined) delete process.env.BEHAVIOR_WINDOW_LOADER;
+      else process.env.BEHAVIOR_WINDOW_LOADER = originalLoader;
     }
     // Crisis evaluation must see exactly what the caregiver recommendations see.
     expect(crisisInput.patterns.map((p) => p.patternId)).toEqual(recs.patterns.map((p) => p.patternId));
