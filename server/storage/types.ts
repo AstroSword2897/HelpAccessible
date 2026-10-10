@@ -216,6 +216,13 @@ export interface IStorage {
   /** Deletes a child's own override; false when it doesn't exist or belongs to another child. */
   deletePronunciationOverride(id: number, childId: number): Promise<boolean>;
 
+  /** Server-only voice enrollment id (VERIFY-2); null when the child has none. Never expose it to a client. */
+  getVoiceEnrollmentId(childId: number): Promise<string | null>;
+  /** Stores the child's enrollment id; throws InvalidVoiceEnrollmentIdError unless it is 64 lowercase hex. */
+  setVoiceEnrollmentId(childId: number, enrollmentId: string): Promise<void>;
+  /** Discards the child's enrollment id (no-op when there is none). */
+  clearVoiceEnrollmentId(childId: number): Promise<void>;
+
   createAdaptiveStateSnapshot(row: InsertAdaptiveStateSnapshotRow): Promise<AdaptiveStateSnapshotRow>;
   getLatestAdaptiveStateSnapshot(childId: number): Promise<AdaptiveStateSnapshot | undefined>;
   listAdaptiveStateSnapshots(childId: number, options?: { limit?: number; offset?: number }): Promise<AdaptiveStateSnapshot[]>;
