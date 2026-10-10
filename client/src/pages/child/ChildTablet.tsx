@@ -395,6 +395,10 @@ export default function ChildTablet() {
     toast({ title, description, duration: 2000 });
   }
 
+  // VERIFY-6: the same consent the server checks (canCollectChildVoiceTelemetry). False until the
+  // profile has loaded, so a failed or slow profile load records nothing.
+  const voiceTelemetryConsented = Boolean(profile?.communicationBoard?.voice?.caregiverConsentAt);
+
   async function speakPhrase(text: string, uiActionId: string) {
     if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
     announce(`Speaking: ${text}`);
@@ -402,6 +406,7 @@ export default function ChildTablet() {
       await speakCommunicationPhrase(text, voiceTtsMode, {
         childId: childId ?? undefined,
         uiActionId,
+        telemetryConsented: voiceTelemetryConsented,
         emotion: voiceDefaultTone,
         onPrepared: (info) => {
           if (
@@ -425,7 +430,11 @@ export default function ChildTablet() {
             });
           }
           // Speaks and records fallback_used / tts_failed together (AUX-60); never rejects.
-          void fallbackToBrowserSpeech(text, failure, { childId: childId ?? undefined, uiActionId });
+          void fallbackToBrowserSpeech(text, failure, {
+            childId: childId ?? undefined,
+            uiActionId,
+            telemetryConsented: voiceTelemetryConsented,
+          });
         },
       });
     } catch {
