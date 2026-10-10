@@ -1,3 +1,5 @@
+# V1-1: locked-state journey. A screen-time limit must restrict Playtime only; Talk must stay
+# usable while locked (review rule 1). The assertion work is in assert_screen_time_locked_and_grant.
 id: caregiver.screen_time
 name: Screen-time lock and grant
 persona: returning
