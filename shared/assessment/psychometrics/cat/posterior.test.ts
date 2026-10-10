@@ -8,6 +8,12 @@ function topCategoryProbability(theta: number, b: number, d1: number, d2: number
   return Math.exp(z3) / (1 + Math.exp(z2) + Math.exp(z3));
 }
 
+/** P(X = response) for responses 1..3 from the PCM definition, written out here rather than imported. */
+function categoryProbability(theta: number, b: number, d1: number, d2: number, response: 1 | 2 | 3): number {
+  const z = [0, theta - b - d1, 2 * (theta - b) - d1 - d2];
+  return Math.exp(z[response - 1]!) / z.reduce((sum, v) => sum + Math.exp(v), 0);
+}
+
 describe("grid posterior (TEST-6)", () => {
   it("starts from a normalised N(0,1) prior", () => {
     const prior = createPriorPosterior();
@@ -28,6 +34,26 @@ describe("grid posterior (TEST-6)", () => {
     expect(post.weights[1]).toBeCloseTo(high / (high + low), 12);
     expect(post.weights[1]).toBeCloseTo(0.8808, 4);
     expect(post.theta).toBeCloseTo(post.weights[1] - post.weights[0], 12);
+  });
+
+  it("combines a new answer with the existing (unequal) weights, not just the latest answer", () => {
+    const first = updatePosterior(createPriorPosterior([-1, 1]), {
+      difficultyB: 0,
+      stepThresholds: [-0.5, 0.5],
+      response: 3,
+    });
+    expect(first.weights[1]).not.toBeCloseTo(0.5, 2); // unequal starting weights for the second update
+
+    const second = updatePosterior(first, { difficultyB: 0.5, stepThresholds: [-0.5, 0.5], response: 1 });
+
+    // Both answers count: prior weight × likelihood of the second answer, renormalised.
+    const lowGivenHigh = categoryProbability(1, 0.5, -0.5, 0.5, 1);
+    const lowGivenLow = categoryProbability(-1, 0.5, -0.5, 0.5, 1);
+    const expectedHigh = (first.weights[1] * lowGivenHigh) / (first.weights[0] * lowGivenLow + first.weights[1] * lowGivenHigh);
+    expect(second.weights[1]).toBeCloseTo(expectedHigh, 12);
+    // An update that ignored the prior and used only the latest answer would give this instead.
+    const latestOnly = lowGivenHigh / (lowGivenLow + lowGivenHigh);
+    expect(Math.abs(expectedHigh - latestOnly)).toBeGreaterThan(0.1);
   });
 
   it("computes moments exactly", () => {
