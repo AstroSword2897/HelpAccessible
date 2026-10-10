@@ -1,0 +1,673 @@
+# AuXel V1 — Product Architecture, RAG Integration, and App Store Release Control
+
+## 1. Project Objective
+
+AuXel V1 will deliver a reliable, accessible autism-support application centered on caregiver support, communication, supported learning, deterministic behavioral processing, and evidence-informed recommendations.
+
+The initial App Store release will prioritize proving the complete caregiver-support workflow without introducing unfinished or unnecessary complexity.
+
+V1 will retain the following core capabilities:
+
+* Caregiver and therapist access to ABC logs, care plans, outcomes, the child's journey, and recommendations.
+* Child-facing Talk AAC and supported Learn functions.
+* A deterministic Behavioral Learning Module (BLM).
+* A deterministic heuristic support model.
+* A Retrieval-Augmented Generation (RAG) system using approved Autism Speaks resources as its intended initial knowledge source.
+* An instructional safety gate that controls permitted outputs.
+* The persistence, authentication, authorization, and infrastructure necessary to operate the application reliably.
+
+The initial release will exclude Playtime, Sequential Reinforcement Learning (RL), the separate Crisis Engine, and the advanced event-to-feature-to-learning data pipeline.
+
+A separate release-management system will ensure that existing and future features can remain in the repository while their inclusion and availability are controlled independently for each App Store release.
+
+**Primary objective:** Ship a smaller, testable V1 without unnecessarily deleting existing code, rewriting functioning systems, or allowing experimental components to enter production accidentally.
+
+---
+
+# Part I — V1 Product Architecture
+
+## 2. Target Architecture
+
+The V1 system consists of seven principal components.
+
+1. Caregiver and therapist interface
+2. Child tablet interface
+3. Behavioral Learning Module
+4. Heuristic support model
+5. Autism Speaks RAG knowledge and retrieval system
+6. Instructional safety gate
+7. Data persistence and basic processing infrastructure
+
+The primary recommendation workflow is:
+
+**Caregiver observation → BLM processing → Heuristic evaluation → RAG evidence retrieval → Heuristic recommendation selection → Safety validation → Caregiver interface**
+
+The child tablet operates alongside this workflow and must not depend on the availability of the recommendation system.
+
+## 3. Caregiver and Therapist Interface
+
+**Purpose:** Provide authorized caregivers and therapists with the tools needed to record observations, manage care plans, monitor outcomes, review the child's journey, and access support recommendations.
+
+### Included components
+
+* ABC logs
+* Care plans
+* Outcomes and progress tracking
+* Child journey and historical observations
+* Crisis banner and supported safety-related UI
+* Deterministic caregiver recommendations
+* Heuristic-driven support selection
+* RAG-informed advisory suggestions
+
+### Functional requirements
+
+Caregivers must be able to create, retrieve, and review supported records. Recommendations should explain the relevant observed pattern and, when applicable, identify the evidence informing the suggested support strategy.
+
+Therapist access must follow explicit authorization rules and appropriate record-level restrictions. Hiding a feature in the client interface must never substitute for backend authorization.
+
+### Crisis banner
+
+The existing crisis banner may remain in V1, but its behavior must be explicitly defined without relying on the deferred Crisis Engine.
+
+Any retained functionality must have a supported V1 data source or clearly defined, manually triggered workflow. The banner must not imply that the application provides automated crisis prediction or monitoring unless that capability has been separately implemented and validated.
+
+## 4. Child Tablet Interface
+
+**Purpose:** Provide the child with a predictable, accessible interface for communication and supported learning.
+
+### Included components
+
+* Talk AAC board
+* Core communication functions
+* Supported Learn functions
+* Adaptive engine
+* Adaptive reducer and policies
+* Structural safety gate
+* UI contract
+
+### Excluded components
+
+* Playtime functions
+* Playtime-specific behavioral adaptation
+* Dependencies on Sequential RL
+
+### Functional requirements
+
+Talk AAC must remain available independently of the BLM, heuristic model, RAG service, and caregiver recommendation workflow.
+
+Supported Learn functions must operate without Playtime or Sequential RL. The adaptive engine may retain explicitly defined, deterministic adaptations that are already supported and validated.
+
+The child-facing interface must prioritize communication access, predictable interactions, and safe behavior under overload.
+
+The removal of Playtime must not cause shared components, navigation, or communication functionality to break.
+
+## 5. Behavioral Learning Module (BLM)
+
+**Purpose:** Process caregiver-recorded observations and identify explainable, deterministic behavioral patterns that can inform caregiver support.
+
+### Included capabilities
+
+* Observation windowing
+* Pattern matching
+* Deterministic scoring
+* Pattern inference
+* Recommendation selection
+* Existing, validated adverse-event and risk-related handling
+* Integration with the heuristic model
+* Integration with the RAG retrieval service
+
+### Processing responsibilities
+
+The BLM receives supported observations, processes them according to its configured observation window, and produces structured outputs for downstream decision-making.
+
+Its outputs may include:
+
+* Relevant observation identifiers
+* Observation-window metadata
+* Matched pattern identifiers
+* Deterministic scores
+* Inference results
+* Applicable support categories
+* Relevant limitations or missing information
+
+The exact output schema should reuse existing AuXel types and contracts wherever possible.
+
+### Boundaries
+
+The BLM identifies patterns; it does not establish clinical causation or diagnose the child.
+
+Its scoring and inference rules must remain distinguishable from retrieved educational information and AI-generated summaries.
+
+The RAG service must not silently modify BLM scores or rewrite the underlying observation state.
+
+## 6. Heuristic Support Model
+
+**Purpose:** Replace Sequential RL in V1 with a deterministic, evidence-informed decision layer that evaluates BLM outputs and selects appropriate caregiver-support recommendations.
+
+The heuristic model uses two primary inputs:
+
+1. **Observed state:** BLM outputs, relevant ABC observations, observation-window results, and permitted caregiver context.
+2. **Retrieved evidence:** Structured knowledge records supplied by the Autism Speaks RAG system.
+
+The heuristic model applies predefined rules to these inputs. RAG provides relevant knowledge; the heuristic model determines whether that knowledge is applicable to an approved support strategy.
+
+### Inputs
+
+* BLM pattern and scoring outputs
+* Relevant ABC observation summaries
+* Observation-window metadata
+* Available caregiver-reported context
+* Retrieved RAG evidence records
+* Approved heuristic rules
+* Recommendation eligibility policies
+* Safety constraints
+
+### Processing workflow
+
+1. Receive the structured state from the BLM.
+2. Identify the relevant support category.
+3. Request relevant evidence from the RAG retrieval service.
+4. Receive structured evidence records and source metadata.
+5. Evaluate evidence relevance and applicability against predefined rules.
+6. Select an eligible support strategy from an approved recommendation set.
+7. Validate the proposed recommendation against applicable safety policies.
+8. Return a structured result to the caregiver interface.
+
+### Outputs
+
+The model should return:
+
+* Applicable support category
+* Relevant observed pattern
+* Selected recommendation or support strategy
+* Rule identifiers explaining the selection
+* Supporting evidence identifiers
+* Evidence-sufficiency status
+* Any applicable limitations
+* A deterministic fallback or no-recommendation result when appropriate
+
+### Determinism requirements
+
+Given the same BLM state, evidence records, rule configuration, and other relevant inputs, the heuristic model must produce the same decision.
+
+If the model uses an LLM-generated summary as an input, that summary must be treated as a separate, potentially variable artifact rather than as a deterministic heuristic output.
+
+The heuristic model must not:
+
+* Invent evidence or source references.
+* Treat retrieval similarity as proof of clinical effectiveness.
+* Infer a proven behavioral cause from a correlation.
+* Promote an arbitrary retrieved suggestion into an actionable recommendation.
+* Claim to be a trained RL policy or clinically validated predictive model.
+
+**Architectural rule:** The heuristic model owns recommendation selection. The RAG system supplies supporting knowledge but does not independently determine the child's state or override decision rules.
+
+## 7. Autism Speaks RAG System — Knowledge Ingestion and Evidence Retrieval
+
+**Purpose:** Build a searchable, traceable knowledge base from approved Autism Speaks resources and provide relevant evidence to the heuristic model when it evaluates caregiver observations.
+
+The RAG system is not merely a chatbot that generates additional advice after the heuristic model has finished its decision. It is an evidence-retrieval component that supplies structured knowledge to the heuristic decision process.
+
+Autism Speaks is the intended initial knowledge source. The implementation must not assume an official API, formal partnership, bulk-data feed, or permission to ingest copyrighted content unless the relevant access and usage rights have been confirmed.
+
+### 7.1 Knowledge ingestion
+
+The system ingests approved resources relevant to supported V1 categories, potentially including:
+
+* Communication and speech-language support
+* AAC and alternative communication approaches
+* Daily routines and transitions
+* Caregiver support strategies
+* Understanding and documenting behavior
+* Environmental adjustments and other relevant support approaches
+
+These are candidate categories. The actual knowledge base must reflect resources that are available, authorized, and suitable for the intended use.
+
+For each resource, the ingestion process must:
+
+1. Acquire the content through an authorized access method.
+2. Record its title, canonical URL, publisher, publication or update date when available, and ingestion timestamp.
+3. Extract usable text while preserving source boundaries and meaningful headings.
+4. Split content into retrieval chunks that retain sufficient context for interpretation.
+5. Attach metadata to each chunk.
+6. Generate embeddings for semantic retrieval.
+7. Store the chunks, metadata, and embeddings in the configured retrieval index.
+8. Validate extraction quality, source attribution, duplicate handling, and indexing completeness.
+
+The knowledge base must support controlled updates, source removal, re-indexing, and traceability to original material.
+
+Each resource should retain provenance, licensing or access restrictions where applicable, and any known content limitations.
+
+A resource's presence in the knowledge base does not establish that its recommendations are clinically validated or appropriate for an individual child.
+
+### 7.2 Retrieval pipeline
+
+When the BLM and heuristic model identify a relevant support category, the RAG system retrieves evidence associated with that state.
+
+The retrieval workflow is:
+
+1. Accept a structured request containing the support category and relevant, permitted context.
+2. Construct a retrieval query without unnecessarily exposing identifying child information.
+3. Search the approved knowledge base using semantic similarity and, where appropriate, keyword matching.
+4. Apply metadata filters to exclude irrelevant, unauthorized, or otherwise ineligible content.
+5. Return relevant passages with source references and sufficient context.
+6. Apply retrieval-relevance and evidence-quality checks.
+7. Return an explicit insufficient-evidence result when suitable material cannot be found.
+
+Retrieval scores measure relevance to the query. They must not be interpreted as clinical confidence, behavioral-risk scores, or proof that a support strategy will be effective.
+
+### 7.3 Structured evidence contract
+
+The RAG service must return structured evidence rather than unrestricted prose alone.
+
+Each evidence record should support the following fields:
+
+| Field              | Purpose                                                    |
+| ------------------ | ---------------------------------------------------------- |
+| `evidence_id`      | Stable identifier for the evidence record                  |
+| `source_id`        | Identifier for the original resource                       |
+| `source_title`     | Title of the resource                                      |
+| `source_url`       | Canonical source URL, where available                      |
+| `source_section`   | Relevant heading or section                                |
+| `passage`          | Retrieved source text or an appropriately licensed excerpt |
+| `topic`            | Assigned support category                                  |
+| `retrieval_score`  | Retrieval relevance score, where supported                 |
+| `publication_date` | Source publication or update date, when available          |
+| `retrieved_at`     | Retrieval timestamp                                        |
+| `limitations`      | Known limitations or restrictions on applicability         |
+
+These fields define the intended interface contract and should be adapted to existing AuXel schemas rather than implemented as a parallel, incompatible data model.
+
+The system must distinguish:
+
+* Original source text
+* Generated summaries
+* Retrieval metadata
+* Heuristic decisions
+* Final caregiver-facing recommendations
+
+### 7.4 Evidence-to-heuristic integration
+
+The RAG output must be consumable through a defined interface.
+
+The sequence is:
+
+1. The BLM emits a structured observation state.
+2. The heuristic model identifies a support category.
+3. The RAG service retrieves and validates relevant knowledge records.
+4. The heuristic model evaluates the evidence against predefined eligibility and selection rules.
+5. The heuristic model selects an approved recommendation, declines to recommend, or uses an approved deterministic fallback.
+6. The instructional safety gate validates the result.
+7. The caregiver interface displays the recommendation and available supporting references.
+
+The RAG service must not directly write to BLM pattern scores or silently modify the underlying observation state.
+
+If retrieved content cannot be mapped to an approved recommendation category or rule, the heuristic model must not automatically promote it to an actionable recommendation.
+
+### 7.5 V1 runtime behavior
+
+V1 requires a controlled knowledge-ingestion process and request-time retrieval. It does not require continuous real-time ingestion from Autism Speaks.
+
+The knowledge base can be built and indexed ahead of time. When a caregiver-support recommendation is requested, the system retrieves relevant material and supplies it to the heuristic model.
+
+Approved results may be cached where freshness, licensing, and privacy requirements permit.
+
+If retrieval is unavailable:
+
+* Talk AAC continues to function.
+* Core caregiver record access remains available.
+* The heuristic model uses an approved deterministic fallback or returns no additional recommendation.
+* The application must not fabricate evidence to fill the gap.
+
+### 7.6 Safety, privacy, and governance
+
+* Do not send directly identifying child information to an external model unless the data flow is explicitly authorized and appropriately protected.
+* Retrieve only the context needed to find relevant resources.
+* Do not use retrieval scores as clinical or behavioral-risk scores.
+* Do not treat general educational content as individualized clinical instruction.
+* Preserve source provenance for every evidence item used.
+* Apply source freshness and eligibility policies.
+* Prevent retrieved text from modifying system policies or safety-gate behavior.
+* Do not imply that Autism Speaks endorses AuXel without explicit authorization.
+* Establish content-access, retention, and update policies before ingestion.
+
+### 7.7 RAG acceptance criteria
+
+* Approved Autism Speaks resources can be ingested and traced to their sources.
+* Relevant passages can be retrieved for defined support categories.
+* Evidence is returned through a documented, validated interface.
+* The heuristic model evaluates evidence without depending on free-form model instructions.
+* Identical heuristic inputs, evidence records, and configurations produce identical decisions.
+* Unsupported or irrelevant evidence does not generate an actionable recommendation.
+* Missing retrieval results trigger a safe fallback.
+* Source references remain attached to recommendations.
+* RAG cannot override BLM boundaries, heuristic rules, or safety policies.
+* Retrieval failure does not impair Talk AAC or core caregiver functionality.
+
+## 8. Instructional Safety Gate
+
+**Purpose:** Enforce the rules governing which recommendations and instructional outputs can be delivered.
+
+The instructional safety gate remains mandatory in V1.
+
+It must:
+
+* Validate recommendation eligibility.
+* Reject prohibited or unsupported outputs.
+* Enforce restrictions on child-facing content.
+* Prevent the RAG layer from bypassing established policies.
+* Preserve Talk AAC availability when other components are unavailable.
+* Fail safely when model output is invalid, malformed, unavailable, or inconsistent with policy.
+
+The safety gate must operate independently of the RAG model. Retrieved material and generated summaries cannot weaken, rewrite, or override application safety policies.
+
+## 9. Data Persistence and Basic Processing
+
+**Purpose:** Support the released application's records, BLM processing, RAG knowledge base, and operational requirements without introducing the deferred advanced data pipeline.
+
+### Required V1 capabilities
+
+* Account and authorization data
+* Child and caregiver associations
+* ABC observation persistence
+* Care plan and outcome persistence
+* Child journey and history retrieval
+* BLM observation-window processing
+* Approved knowledge-base content and source metadata
+* RAG retrieval index
+* Required operational logs and error monitoring
+
+Existing infrastructure such as PostgreSQL, Redis, Docker, and Caddy must be evaluated against the actual repository and V1 dependencies before removal.
+
+The exclusion concerns the advanced event-to-feature-to-learning pipeline, not all persistence or ordinary application processing.
+
+### Two distinct data flows
+
+**Behavioral data flow:**
+
+Caregiver observations → BLM → Heuristic model
+
+**Knowledge data flow:**
+
+Approved Autism Speaks resources → Ingestion and chunking → Embeddings and retrieval index → RAG retrieval → Heuristic model
+
+The two flows converge at the heuristic decision layer. They do not require a continuous real-time streaming architecture.
+
+## 10. Explicit V1 Scope Exclusions
+
+| Component              | V1 decision | Rationale                                                                    |
+| ---------------------- | ----------- | ---------------------------------------------------------------------------- |
+| Playtime               | Excluded    | Removes gameplay-related complexity                                          |
+| Sequential RL          | Excluded    | Defers unfinished or insufficiently validated learning policies              |
+| Advanced data pipeline | Excluded    | Defers advanced streaming, feature extraction, and learning workflows        |
+| Crisis Engine          | Excluded    | Defers separate crisis-signal orchestration and pattern-threshold processing |
+
+These exclusions apply to functionality, not automatically to shared infrastructure.
+
+The Crisis Engine exclusion does not automatically remove an existing caregiver-facing crisis banner. Any retained banner must use a supported V1 workflow.
+
+Similarly, excluding the advanced data pipeline does not eliminate the need for persistence, basic event handling, or operational monitoring.
+
+---
+
+# Part II — App Store Release Control
+
+## 11. Release-Control Objective
+
+Implement a release-management workflow that allows AuXel to retain all existing and future features in the repository while selectively deciding which features ship in each App Store release.
+
+The system must preserve existing functionality, avoid unnecessary rewrites, and make releases reproducible and verifiable.
+
+The target architecture is:
+
+**Complete application repository → Release selection → Production configuration → Release verification → App Store submission**
+
+### 11.1 Complete application repository
+
+All existing features, new features, tests, and supporting code remain intact unless a separate, deliberate retirement decision is made.
+
+Unfinished features may continue development without entering the current release.
+
+### 11.2 Release selection
+
+Select an approved Git commit and exclude unfinished changes from the release.
+
+Use a disciplined branch, merge, and release-tag workflow. Uncommitted or unmerged changes must not accidentally enter production.
+
+### 11.3 Production configuration
+
+Define which features are enabled, disabled, or excluded from the shipped binary.
+
+Production defaults must explicitly disable unreleased functionality. Missing or invalid configuration must never implicitly enable experimental features.
+
+### 11.4 Release verification
+
+Verify the selected source, feature configuration, access controls, tests, production build, and resulting artifact before submission.
+
+### 11.5 App Store submission
+
+Submit the exact production artifact that passed release verification. Preserve its source commit, build number, feature manifest, and verification results.
+
+## 12. Six-Phase Implementation Plan
+
+Complete each phase before proceeding to the next unless a documented dependency requires otherwise.
+
+### Phase 1 — Repository Audit and Baseline
+
+**Objective:** Establish the current system state before changing implementation.
+
+Tasks:
+
+* Identify the framework, build system, entry points, routes, modules, and existing release process.
+* Inventory existing features and classify each as approved, unreleased, experimental, or retired.
+* Record the current Git state and establish a clean recovery point.
+* Run existing tests and record the baseline results.
+* Identify existing feature flags, environment configuration, and CI/CD pipelines.
+* Map shared dependencies to avoid removing infrastructure required by V1.
+* Map current BLM, adaptive-engine, persistence, and safety-gate contracts.
+
+Exit criterion: A verified feature inventory, dependency map, and documented test baseline exist. No existing functionality has been unnecessarily modified or removed.
+
+### Phase 2 — Git Release Isolation
+
+**Objective:** Allow development to continue without affecting the current release.
+
+Tasks:
+
+* Establish a stable production baseline.
+* Define branching and merging policies.
+* Create release branches or immutable release tags where appropriate.
+* Keep unfinished changes out of approved release commits.
+* Document how fixes are applied to development and supported release versions.
+* Identify the approved commit for the initial V1 release.
+
+Exit criterion: A release candidate can be created from an approved commit without deleting or losing ongoing development.
+
+### Phase 3 — Feature-Flag System
+
+**Objective:** Control feature availability without deleting implementation code.
+
+Tasks:
+
+* Introduce a centralized feature registry where appropriate.
+* Define explicit production defaults for each release-controlled feature.
+* Gate feature entry points, navigation, routes, and associated workflows.
+* Preserve existing components and implementations.
+* Keep backend authorization independent of client-side visibility.
+* Use build-time configuration for modules that must not be included in the shipped binary.
+* Map feature flags to the V1 exclusions and approved functionality.
+
+Exit criterion: Each controlled feature can be enabled or disabled according to release policy without breaking unrelated functionality.
+
+### Phase 4 — Production Build Configuration
+
+**Objective:** Make release builds predictable and independent of development settings.
+
+Tasks:
+
+* Define separate development and production configuration.
+* Set production feature defaults explicitly.
+* Validate missing, conflicting, or invalid configuration.
+* Exclude optional modules at build time only where required and supported.
+* Ensure release builds cannot accidentally inherit development settings.
+* Verify how the framework handles configuration embedded in client-side bundles.
+* Ensure server-side configuration and authorization remain protected.
+
+Exit criterion: A production build uses the intended release configuration deterministically.
+
+### Phase 5 — Automated Release Verification
+
+**Objective:** Verify that the release contains and exposes only its approved functionality.
+
+Tasks:
+
+* Test enabled and disabled feature states.
+* Verify direct navigation, deep links, and unauthorized backend access.
+* Run regression tests.
+* Build and inspect the production artifact.
+* Verify feature defaults and configuration.
+* Record the commit, build number, feature manifest, and test results.
+* Compare test results against the baseline and investigate regressions.
+* Verify that excluded V1 features are not required by released functionality.
+* Verify that RAG failure does not interrupt Talk AAC or core caregiver records.
+
+Exit criterion: Automated checks demonstrate that approved functionality works and unreleased functionality is not improperly exposed.
+
+### Phase 6 — App Store Release Workflow
+
+**Objective:** Submit a verified and traceable production build.
+
+Tasks:
+
+* Generate a release candidate from an approved source commit.
+* Install and test the actual production build on a device.
+* Distribute a beta through TestFlight where appropriate.
+* Upload the verified artifact to App Store Connect.
+* Track submission status and preserve the release record.
+* Document rollback and corrective-release procedures.
+* Confirm that the submitted build corresponds to the approved feature manifest.
+
+Exit criterion: The submitted artifact can be traced to its exact source commit, build configuration, feature manifest, and verification results.
+
+## 13. Release Manifest
+
+Each release must have an explicit record of intended feature availability.
+
+The following table is illustrative and must be adapted to the actual repository.
+
+| Feature                           | Development         | V1.0                                              | V1.1             |
+| --------------------------------- | ------------------- | ------------------------------------------------- | ---------------- |
+| Talk AAC                          | Enabled             | Enabled                                           | Enabled          |
+| Supported Learn functions         | Enabled             | Enabled                                           | Enabled          |
+| Caregiver and therapist interface | Enabled             | Enabled                                           | Enabled          |
+| BLM                               | Enabled             | Enabled                                           | Enabled          |
+| Heuristic support model           | Enabled             | Enabled                                           | Enabled          |
+| Autism Speaks RAG advisory layer  | Development/testing | Enabled after validation                          | Enabled          |
+| Playtime                          | Development/testing | Disabled                                          | Policy-dependent |
+| Sequential RL                     | Experimental        | Disabled                                          | Policy-dependent |
+| Advanced data pipeline            | Development/testing | Disabled unless required infrastructure is shared | Policy-dependent |
+| Crisis Engine                     | Development/testing | Disabled                                          | Policy-dependent |
+
+A feature may be enabled only when its implementation and acceptance criteria are satisfied. The manifest does not authorize unfinished functionality.
+
+### 13.1 Three independent release decisions
+
+**Source selection:** Which commits and code changes are part of the release?
+
+**Runtime availability:** Which shipped features can users access?
+
+**Build inclusion:** Which modules are physically packaged in the application?
+
+These decisions must be independently testable. A disabled runtime flag does not prove that a module is absent from the binary.
+
+Use supported build-time exclusion for features designated as absent from the shipped artifact.
+
+## 14. Non-Negotiable Safeguards
+
+1. **No destructive cleanup.** Do not delete feature code merely because it is not ready for release.
+2. **No unnecessary rewrites.** Reuse existing architecture, routing, build configuration, and tests.
+3. **No accidental exposure.** Experimental features remain disabled when configuration is missing or invalid.
+4. **No client-only security.** Protected operations remain subject to backend authorization.
+5. **No unverified release.** Submit only a build that passed the defined checks.
+6. **No untracked configuration.** Preserve the feature settings associated with each release.
+7. **No false test confidence.** Distinguish baseline failures from new failures and investigate regressions rather than weakening tests.
+8. **No safety bypass.** Feature flags and RAG-generated recommendations cannot override safety policies.
+9. **No hidden dependency removal.** Deferred functionality must be isolated without breaking shared V1 dependencies.
+10. **No unsupported source assumptions.** Do not assume Autism Speaks provides an API, partnership, or unrestricted content access without verification.
+11. **No false clinical claims.** RAG retrieval and heuristic recommendations must not be represented as individualized clinical validation.
+
+## 15. Integrated Acceptance Criteria
+
+### 15.1 V1 Product Readiness
+
+* [ ] Talk AAC works independently of recommendation services.
+* [ ] Supported Learn functions work without Playtime or Sequential RL.
+* [ ] ABC logs, care plans, outcomes, and journey information work correctly.
+* [ ] Therapist access is appropriately authorized.
+* [ ] BLM windowing, matching, scoring, inference, and recommendation selection are deterministic and tested.
+* [ ] The heuristic model produces reproducible outputs.
+* [ ] Approved Autism Speaks resources can be ingested and traced to their sources.
+* [ ] The RAG system retrieves relevant passages for defined support categories.
+* [ ] Retrieved evidence is returned through a documented, validated interface.
+* [ ] The heuristic model uses retrieved evidence through predefined rules.
+* [ ] Source references remain attached to recommendations.
+* [ ] Unsupported or irrelevant evidence does not generate an actionable recommendation.
+* [ ] Missing retrieval results trigger a safe fallback.
+* [ ] The caregiver interface distinguishes deterministic recommendations from AI-generated advisory content.
+* [ ] The instructional safety gate rejects prohibited or unsupported outputs.
+* [ ] Crisis-banner behavior is defined without requiring the deferred Crisis Engine.
+* [ ] Persistence, privacy, authorization, and error handling are verified.
+* [ ] Retrieval failure does not impair Talk AAC or core caregiver functionality.
+* [ ] Deferred functionality does not break shared dependencies.
+
+### 15.2 App Store Release-Control Readiness
+
+* [ ] Existing features and their implementation code remain intact.
+* [ ] New features can be developed without entering the current release.
+* [ ] Previously excluded features can be enabled in later releases without reconstructing them.
+* [ ] Production defaults prevent accidental exposure of unreleased features.
+* [ ] Build-time exclusion works for modules designated as absent from the binary.
+* [ ] Existing regression tests pass, with baseline failures explicitly accounted for.
+* [ ] The release artifact is traceable to its source commit and feature manifest.
+* [ ] The intended feature availability is reproducible for a given release configuration.
+* [ ] The actual production build has been tested before submission.
+* [ ] The submitted artifact matches the verified release candidate.
+
+## 16. Recommended Execution Strategy
+
+Implement the smallest safe version of release control first.
+
+1. Audit the repository and establish the release baseline.
+2. Establish Git release isolation and a minimal feature-flag mechanism.
+3. Add production configuration and automated validation.
+4. Test one intentionally unreleased feature and one newly approved feature end to end.
+5. Implement the V1 scope exclusions without deleting underlying feature code.
+6. Validate the BLM-to-heuristic interface.
+7. Implement the Autism Speaks knowledge-ingestion and RAG retrieval workflow.
+8. Integrate structured evidence into the heuristic model.
+9. Validate safety boundaries, deterministic fallbacks, and failure handling.
+10. Apply release controls to the remaining features.
+11. Run the complete release-verification suite.
+12. Document and rehearse the App Store release procedure.
+
+Do not begin by introducing a complex remote feature-flag service or rewriting the application architecture. Reuse the current architecture, data contracts, and tests wherever possible.
+
+## 17. Immediate Next Step
+
+Audit the current AuXel repository and establish:
+
+* Framework and build/release process
+* Git state and production baseline
+* Existing feature flags and configuration
+* Route and component structure
+* BLM and adaptive-engine contracts
+* Persistence and infrastructure dependencies
+* Existing test results
+* Available and authorized Autism Speaks content-access methods
+
+Use that evidence to determine the smallest safe implementation that achieves both goals:
+
+1. Ship V1 with Talk AAC, supported Learn functions, caregiver and therapist workflows, deterministic BLM processing, heuristic recommendation selection, and a source-grounded Autism Speaks RAG evidence layer.
+2. Retain deferred functionality in the repository so it can be developed, verified, and selectively released in future versions.
+
+**Definition of done:** AuXel V1 ships with a clearly defined product scope, a deterministic evidence-informed support workflow, an independent instructional safety gate, and a reproducible release process that identifies exactly what was built, tested, configured, and submitted.
