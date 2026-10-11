@@ -47,6 +47,24 @@ recommendations show up under analytics before the activity logs"._
 - **Existing Logs tests** are unchanged and pass.
 - **Synthetics:** `assert_logs_row` still finds the "Activity Logs" heading.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Tests:**
+- **Red before:** the new `Logs.test.tsx` case failed against `main`'s `Logs.tsx` (no "Analytics"
+  heading, no card).
+- **Mutation:** moving the card below the activity logs fails the order assertion.
+- **Green after:** dashboard tests 6 files, 16 tests.
+
+**Local CI mirror (`ci.yml`):** 22/23 steps passed at `0ebb785`.
+- The unit step's tests all passed (321 files, 4474 tests), but 4 test files never started because
+  of worker timeouts under heavy machine load.
+- Those 4 (`pipeline`, `voiceTelemetryQueue`, `use-behavior-recommendations`, `adaptiveEngine`) were
+  run on their own: 54/54 passed.
+- An earlier run under the same load also timed out 3 unrelated tablet and settings tests at
+  5000 ms. They passed in the rerun.
+
+**Extra jobs:** 10/10, with Semgrep 0 findings.
+
+**Synthetics** (integration tree with this branch, Learn & Play off):
+`caregiver.behavior_recommendations`, `caregiver.dashboard` and `caregiver.tablet_talk` (which uses
+`assert_logs_row`, the "Activity Logs" heading) passed.
