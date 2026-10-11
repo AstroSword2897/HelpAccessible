@@ -93,6 +93,9 @@ export type BehaviorEventListOptions = {
 
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
 
+/** What account deletion must remove outside the database before the rows go (S3-3). */
+export type AccountDeletionPlan = { childIds: number[]; blobKeys: string[] };
+
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
@@ -123,6 +126,10 @@ export interface IStorage {
   getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined>;
   deleteSession(token: string): Promise<void>;
   deleteSessionsForUser(userId: number): Promise<void>;
+  /** S3-3: the children and mail blobs to remove outside the database before deleteAccountData. */
+  getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan>;
+  /** S3-3: deletes the account, its children and everything keyed to them, atomically. */
+  deleteAccountData(userId: number): Promise<void>;
   deleteExpiredSessions(now?: Date): Promise<number>;
   getFirstUser(): Promise<User | undefined>;
 
