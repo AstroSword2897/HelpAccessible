@@ -41,6 +41,7 @@ import LearnPlayTherapistPanel from "./pages/dashboard/LearnPlayTherapistPanel";
 import RoutineEditorPage from "./pages/dashboard/RoutineEditorPage";
 import { LearnAndPlayUnavailable } from "./pages/learn-and-play/LearnAndPlayUnavailable";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
+import { LearnAndPlayOutboxReplay } from "@/lib/learn-and-play/useTrialOutboxReplay";
 
 function LearnAndPlayGate({
   children,
@@ -218,6 +219,7 @@ function App() {
       <TooltipProvider>
         <ThemeSync />
         <VoiceTelemetryOwnerSync />
+        <LearnAndPlayOutboxReplay />
         <Toaster />
         <PolkaBackground scrollEffect variant="dots">
           <Router />
