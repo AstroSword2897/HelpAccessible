@@ -1,20 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { ZodError } from "zod";
 import { api } from "@shared/routes";
 import { apiFetch, ApiError } from "@/lib/apiFetch";
 import { aacTabletEventsIngestPath } from "@/lib/aac/viaService";
 import type { TabletEventType } from "@shared/schema";
-
-type PendingTabletEvent = {
-  clientEventId: string;
-  eventType: TabletEventType;
-  payload: Record<string, unknown>;
-  occurredAt: string; // ISO for durable local storage
-};
+import {
+  appendFailed,
+  deliverPending,
+  enforceCapacity,
+  nextBackoffMs,
+  type FailedStore,
+  type IngestStatus,
+  type PendingTabletEvent,
+} from "@/lib/tabletEventDelivery";
 
 const STORAGE_KEY = "auxel_tablet_event_queue_v1";
-const MAX_QUEUE = 300;
+const FAILED_STORAGE_KEY = "auxel_tablet_event_failed_v1";
+/** S5-1: room for a long offline stretch; overflow is counted in the failed store, never dropped silently. */
+const MAX_QUEUE = 2000;
+const MAX_FAILED_KEPT = 500;
 const FLUSH_MAX_BATCH = 25;
-const MAX_FLUSH_FAILURES = 8;
 
 function safeParseQueue(raw: string | null): PendingTabletEvent[] {
   if (!raw) return [];
@@ -27,17 +32,35 @@ function safeParseQueue(raw: string | null): PendingTabletEvent[] {
   }
 }
 
+function safeParseFailed(raw: string | null): FailedStore {
+  try {
+    const parsed = raw ? (JSON.parse(raw) as FailedStore) : null;
+    if (parsed && typeof parsed.total === "number" && Array.isArray(parsed.entries)) return parsed;
+  } catch {
+    // fall through
+  }
+  return { total: 0, entries: [] };
+}
+
 function uuid(): string {
   return globalThis.crypto?.randomUUID?.() ?? `evt-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+/**
+ * Queues the tablet's events (Talk taps, mode changes, support requests) on the device and delivers
+ * them under the S5-1 acknowledgement rules (lib/tabletEventDelivery.ts). An expired session pauses
+ * delivery but never navigates: the child stays on Talk.
+ */
 export function useTabletEvents(childId: number | null) {
   const [queuedCount, setQueuedCount] = useState(0);
   const [syncPending, setSyncPending] = useState(false);
-  /** True when uploads have stopped (403 or repeated failures) — events stay queued locally. */
-  const [syncPaused, setSyncPaused] = useState(false);
+  /** True while the server refuses this session (401/403); events stay queued. */
+  const [pausedForAuth, setPausedForAuth] = useState(false);
+  const [failedCount, setFailedCount] = useState(0);
   const flushingRef = useRef(false);
-  const flushFailuresRef = useRef(0);
+  const pausedForAuthRef = useRef(false);
+  const backoffMsRef = useRef<number | undefined>(undefined);
+  const nextAttemptAtRef = useRef(0);
 
   const enabled = childId != null;
 
@@ -50,20 +73,47 @@ export function useTabletEvents(childId: number | null) {
     }
   };
 
+  const readFailed = (): FailedStore => {
+    if (typeof window === "undefined") return { total: 0, entries: [] };
+    try {
+      return safeParseFailed(window.localStorage.getItem(FAILED_STORAGE_KEY));
+    } catch {
+      return { total: 0, entries: [] };
+    }
+  };
+
+  const recordFailed = (added: { event: PendingTabletEvent; status: number | "overflow" }[]) => {
+    if (added.length === 0 || typeof window === "undefined") return;
+    const next = appendFailed(readFailed(), added, MAX_FAILED_KEPT, new Date().toISOString());
+    try {
+      window.localStorage.setItem(FAILED_STORAGE_KEY, JSON.stringify(next));
+    } catch {
+      // storage unavailable: the count below still reflects it for this session
+    }
+    setFailedCount(next.total);
+  };
+
   const writeQueue = (next: PendingTabletEvent[]) => {
     if (typeof window === "undefined") return;
+    const { queue, overflow } = enforceCapacity(next, MAX_QUEUE);
+    recordFailed(overflow.map((event) => ({ event, status: "overflow" as const })));
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next.slice(0, MAX_QUEUE)));
-      setQueuedCount(next.length);
+      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      setQueuedCount(queue.length);
     } catch {
       // localStorage unavailable in restricted browsers (e.g. Safari private mode)
     }
   };
 
+  const setAuthPause = (paused: boolean) => {
+    pausedForAuthRef.current = paused;
+    setPausedForAuth(paused);
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     setQueuedCount(readQueue().length);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    setFailedCount(readFailed().total);
   }, []);
 
   const enqueue = useMemo(() => {
@@ -79,50 +129,66 @@ export function useTabletEvents(childId: number | null) {
       q.unshift(nextEvent);
       writeQueue(q);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled]);
 
-  async function flushOnce(): Promise<void> {
-    if (!enabled) return;
-    if (flushingRef.current) return;
-    if (flushFailuresRef.current >= MAX_FLUSH_FAILURES) return;
-
-    flushingRef.current = true;
-    setSyncPending(true);
+  /** One request to the ingest endpoint; its status, or null when there was no answer. */
+  async function send(events: PendingTabletEvent[]): Promise<IngestStatus> {
+    let body: unknown;
     try {
-      const q = readQueue();
-      if (q.length === 0) return;
-      const batch = q.slice(0, FLUSH_MAX_BATCH);
-
-      const body = api.tabletEvents.ingest.input.parse({
+      body = api.tabletEvents.ingest.input.parse({
         childId,
-        events: batch.map((e) => ({
+        events: events.map((e) => ({
           clientEventId: e.clientEventId,
           eventType: e.eventType,
           payload: e.payload,
           occurredAt: e.occurredAt,
         })),
       });
-
+    } catch (err) {
+      if (err instanceof ZodError) return 400; // the server would refuse it the same way
+      throw err;
+    }
+    try {
       await apiFetch(aacTabletEventsIngestPath(), {
         method: api.tabletEvents.ingest.method,
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
-        on401: "redirect",
+        // S5-1: never navigate from the child's tablet; an expired session only pauses sync.
+        on401: "throw",
       });
-
-      flushFailuresRef.current = 0;
-      setSyncPaused(false);
-      const remaining = q.slice(batch.length);
-      writeQueue(remaining);
+      return 201;
     } catch (err) {
-      // 403 is not transient (wrong child / child-mode lock): stop retrying instead of
-      // burning the retry budget, and report the pause rather than failing silently.
-      const forbidden = err instanceof ApiError && err.status === 403;
-      flushFailuresRef.current = forbidden ? MAX_FLUSH_FAILURES : flushFailuresRef.current + 1;
-      if (flushFailuresRef.current >= MAX_FLUSH_FAILURES) setSyncPaused(true);
-      const message = err instanceof ApiError ? err.message : "Tablet sync failed";
-      if (import.meta.env.DEV) {
-        console.warn("[tablet-events] flush failed:", message);
+      return err instanceof ApiError ? err.status : null;
+    }
+  }
+
+  async function flushOnce(options?: { ignoreBackoff?: boolean }): Promise<void> {
+    if (!enabled) return;
+    if (flushingRef.current) return;
+    if (pausedForAuthRef.current) return;
+    if (!options?.ignoreBackoff && Date.now() < nextAttemptAtRef.current) return;
+
+    flushingRef.current = true;
+    setSyncPending(true);
+    try {
+      const batch = readQueue().slice(0, FLUSH_MAX_BATCH);
+      if (batch.length === 0) return;
+      const result = await deliverPending(batch, send);
+
+      const done = new Set([...result.delivered, ...result.rejected.map((r) => r.event.clientEventId)]);
+      if (done.size > 0) writeQueue(readQueue().filter((e) => !done.has(e.clientEventId)));
+      recordFailed(result.rejected);
+
+      if (result.stop === "auth") {
+        setAuthPause(true);
+      } else if (result.stop === "retry") {
+        backoffMsRef.current = nextBackoffMs(backoffMsRef.current);
+        nextAttemptAtRef.current = Date.now() + backoffMsRef.current;
+        if (import.meta.env.DEV) console.warn("[tablet-events] delivery will retry in", backoffMsRef.current, "ms");
+      } else {
+        backoffMsRef.current = undefined;
+        nextAttemptAtRef.current = 0;
       }
     } finally {
       flushingRef.current = false;
@@ -137,22 +203,25 @@ export function useTabletEvents(childId: number | null) {
       void flushOnce();
     }, 2000);
 
-    const onOnline = () => {
-      flushFailuresRef.current = 0;
+    // Coming back online or to the foreground (often after signing in again) resumes delivery now.
+    const resume = () => {
+      setAuthPause(false);
+      backoffMsRef.current = undefined;
+      nextAttemptAtRef.current = 0;
       void flushOnce();
     };
-    window.addEventListener("online", onOnline);
-
+    window.addEventListener("online", resume);
     const onVisibility = () => {
-      if (document.visibilityState === "visible") void flushOnce();
+      if (document.visibilityState === "visible") resume();
     };
     document.addEventListener("visibilitychange", onVisibility);
 
     return () => {
       window.clearInterval(id);
-      window.removeEventListener("online", onOnline);
+      window.removeEventListener("online", resume);
       document.removeEventListener("visibilitychange", onVisibility);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [enabled, childId]);
 
   return {
@@ -160,6 +229,9 @@ export function useTabletEvents(childId: number | null) {
     flushOnce,
     queuedCount,
     syncPending,
-    syncPaused,
+    pausedForAuth,
+    failedCount,
+    /** Kept for existing callers: delivery is paused until the session is valid again. */
+    syncPaused: pausedForAuth,
   };
 }
