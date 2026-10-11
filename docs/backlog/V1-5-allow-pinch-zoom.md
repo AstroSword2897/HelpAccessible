@@ -39,6 +39,18 @@ with 16 px inputs on small screens, if device testing shows it matters.
 - It has no `maximum-scale`, no `minimum-scale` and no `user-scalable=no` / `0`.
 - Red before the fix.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+- **Red before:** `client/indexHtml.viewport.test.ts` "never limits zoom" failed against
+  `maximum-scale=1`. **Green after:** 2/2.
+- **Mutation:** putting `maximum-scale=1` back is the red state above.
+- **Local CI mirror (`ci.yml`):** 22/23 steps passed at `5760aa6`.
+  - The unit step's tests all passed (322 files, 4481 tests), but 4 test files never started: the
+    worker timed out while the machine was heavily loaded (load average 40+ from a simulator dyld
+    cache rebuild and a parallel synthetic run).
+  - Those 4 files (`quietMode`, `requestContext`, `voiceAnalyticsSchema`, `childModeGate`) were
+    then run on their own: 48/48 passed.
+- **Extra jobs:** 10/10, with Semgrep 0 findings.
+- **Not verified:** zooming on real devices, and the iOS Safari input auto-zoom side effect (Step 10).
