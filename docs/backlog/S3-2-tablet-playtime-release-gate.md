@@ -18,10 +18,8 @@ With `ENABLE_LEARN_AND_PLAY=0` and `VITE_ENABLE_LEARN_AND_PLAY=0`:
   Dig, plus the Learn panel ("Learning Time!", prompts, Hint, Request a toy).
 - With the flag off, that screen calls the disabled APIs and gets 404s (seen:
   `GET /api/learn-and-play/world-state`, plus the 404 console error that failed the journey).
-- **A deep link bypasses even a hidden tab.** `/child?mode=games`, which `/play` redirects to,
-  starts the tablet in "world" mode. The panel mounts for the first render, and the existing
-  "active mode must be visible" effect only corrects it afterwards. The panel's fetches have
-  already started by then.
+- **`/play` leads straight in.** It redirects to `/child?mode=games`, which starts the tablet in
+  "world" mode. Because the mode counts as visible, the panel stays and the 404s repeat.
 
 So a V1 build (flag off) would still show the excluded feature to children, in a broken state.
 
@@ -29,9 +27,11 @@ So a V1 build (flag off) would still show the excluded feature to children, in a
 
 - **Playtime is a visible mode only when `isLearnAndPlayUiEnabled()`.** With it off, the tablet
   shows Talk alone: no Playtime tab, and a `?mode=world` or `?mode=games` link lands on Talk.
-- **The My World panel renders only when "world" is a visible mode**, so it never mounts, and
-  never fetches, for a mode that's hidden. That covers the deep link, the screen-time lock (V1-1)
-  and the failed profile load (V1-4) as well as the flag.
+- **A hidden mode is never mounted.** The tablet already corrects the active mode to Talk as soon
+  as it renders, before the profile loads, so `?mode=world`, `?mode=games` and `?mode=prompts` land
+  on Talk and My World never mounts or fetches. A test counts mounts to keep it that way.
+  (An earlier draft added a second guard on the panel. A mutation check showed it was dead code, so
+  it was dropped.)
 - **Flag on:** unchanged.
 - **Talk is never affected.**
 
@@ -48,7 +48,7 @@ Playtime tab. Before, it showed a degraded one. That's the V1 decision (D2), not
 
 | Unit | Responsibility |
 |---|---|
-| `client/src/pages/child/ChildTablet.tsx` | `effectiveVisibleModes` includes "world" only when the flag is on; the world panel renders only for a visible mode |
+| `client/src/pages/child/ChildTablet.tsx` | `effectiveVisibleModes` includes "world" only when the flag is on |
 | `test/synthetics` `assert_v1_exclusions` + `release_v1_exclusions.yaml` | The exit criterion: API, deep link and tablet checks with Learn & Play off; Talk works. Blocked, not failed, when Learn & Play is on |
 
 ## 5. Tests (red first)
