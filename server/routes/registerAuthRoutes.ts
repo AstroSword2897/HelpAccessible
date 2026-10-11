@@ -18,8 +18,11 @@ import {
   sendPasswordResetOtpEmail,
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
+import { logger } from "../log";
+import { AccountDeletionUnavailableError, deleteAccount } from "../accountDeletion/deleteAccount";
 import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
 import { assertOwnsChild } from "../security/authMiddleware";
+import { assertNotChildMode } from "../security/childModeGate";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
@@ -226,6 +229,35 @@ export function registerAuthRoutes(app: Express): void {
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
       res.status(500).json({ message: "Update failed" });
+    }
+  });
+
+  // S3-3: in-app account deletion (App Store 5.1.1(v)). Child mode never reaches here: the gate's
+  // allowlist doesn't include this route.
+  app.delete(authApi.deleteAccount.path, authRateLimit, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    // Defence in depth: the global gate already refuses this route in child mode.
+    if (!assertNotChildMode(req, res)) return;
+    const parsed = authApi.deleteAccount.input.safeParse(req.body);
+    if (!parsed.success) return res.status(400).json({ message: "Enter your password to delete your account." });
+    try {
+      const user = await storage.getUserById(req.sessionUser.id);
+      if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
+        return res.status(400).json({ message: "Password is incorrect." });
+      }
+      await deleteAccount(storage, user.id);
+      res.clearCookie(sessionStore.cookieName, { path: "/" });
+      res.json({ ok: true });
+    } catch (err) {
+      if (err instanceof AccountDeletionUnavailableError) {
+        return res.status(501).json({ error: { code: err.code, message: err.message } });
+      }
+      logger.error(
+        { event_type: "account_deletion_failed", err: err instanceof Error ? err.message : String(err) },
+        "account deletion failed",
+      );
+      // The account still exists (rows go in one transaction); sessions or stored samples may already be gone.
+      res.status(500).json({ message: "Your account could not be deleted. Please sign in and try again." });
     }
   });
 
