@@ -67,6 +67,50 @@ localStorage, and every 2 s sends up to 25 of them to `POST /api/tablet/events`.
   - overflow moves the oldest events to the failed store with a count;
   - backoff doubles to 60 s and resets on success.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defects (1–5), fixed.
+
+**Red before the fix:**
+- the hook test for an expired session recorded `["/login"]` as an attempted navigation: the
+  tablet would have left Talk;
+- the one-bad-event test delivered nothing (`[]`);
+- the repeated-500 test never delivered.
+
+To make navigation observable, the test stubs `location` and records any assignment to `href`. jsdom
+doesn't navigate, so a pathname check couldn't fail.
+
+**Green after:**
+- the pure rules (22 tests): the status table row by row, isolation of a rejected event, stop on
+  auth or a temporary error, partial progress kept, capacity and overflow, failed-store counting,
+  backoff;
+- the hook (4 tests): no navigation on 401, with the queue kept, `pausedForAuth` set and delivery
+  resuming on visibility; one invalid event to the failed store while the others and later taps are
+  delivered; delivery after 10 consecutive 500s; overflow past 2000 counted as `overflow`, the
+  oldest first.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `0540683`; restored with
+`git checkout --`). All 7 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| Q1 | `on401: "redirect"` again | hook test |
+| Q2 | No one-at-a-time isolation | 3 tests |
+| Q3 | 401/403 treated as temporary | 5 tests |
+| Q4 | A temporary error pauses for good | hook test |
+| Q5 | Overflow dropped silently | hook test |
+| Q6 | 404 retried instead of rejected | rules test |
+| Q7 | Rejected events not recorded | hook test |
+
+**Real browser** (with S5-2 and SYN-1 merged locally, Learn & Play off, throwaway server and
+database): `caregiver.tablet_talk_offline` passed. Offline taps were queued, then delivered after
+reconnecting, and read back from `/api/tablet/events`.
+
+**Runs:**
+- `tsc`: clean; ESLint: clean (a stale `eslint-disable` removed).
+- Local CI mirror (`ci.yml`): 23/23 at `0540683` (333 files, 4602 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Not in this ticket:** a caregiver-facing view of `failedCount` and `pausedForAuth` (they're
+exposed by the hook; diagnostics UI is a follow-up); the Learn & Play trial outbox (VERIFY-5, its
+own ticket); session-log durability (S5-2 §2).
