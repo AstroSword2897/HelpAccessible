@@ -1,6 +1,6 @@
 /**
- * S3-2: the My World (Playtime) panel is never even mounted for a mode the tablet doesn't offer, so
- * a ?mode= link can't start its queries for one render before the tablet corrects itself.
+ * S3-2: the My World (Playtime) panel is never mounted for a mode the tablet doesn't offer, so a
+ * ?mode= link can't start its queries. Counts mounts of the real tablet's panel slot.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
