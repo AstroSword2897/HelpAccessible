@@ -137,7 +137,7 @@ related set.
 
 **Runs:**
 - `tsc`: clean; `ci-eslint-new`: no new errors.
-- Local CI mirror (`ci.yml`): 23/23 at `7c93497`, 4524+ unit tests with Postgres.
+- Local CI mirror (`ci.yml`): 23/23 at `7c93497`, 4551 unit tests with Postgres.
 - Extra jobs: 10/10, with Semgrep 0 findings.
 
 **Not done here, by design:** the V1 exclusion journey (S3-2); build exclusion of the Learn & Play
