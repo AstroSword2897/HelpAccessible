@@ -119,13 +119,20 @@ restored with `git checkout --`). All 6 killed:
 | N5 | Core tap logged on the active board instead of `core` | logging test |
 | N6 | No / All done sent as a help request | 2 tests |
 
-**Synthetics against a real server and browser, Learn & Play off** (`ENABLE_LEARN_AND_PLAY` unset;
-throwaway server on :3110, database dropped after):
-- `caregiver.tablet_talk_support_words`, `caregiver.tablet_talk` and `caregiver.screen_time`: 3/3
-  passed, run on a local merge with SYN-1 (#197).
-- Without #197, all three fail on the console-error rule because of 401s before sign-in and 403s on
-  `/api/voice-analytics/event`. That is pre-existing: the V1-1 run showed the same. #197 is the
-  harness fix, and VERIFY-6 removes the consent 403s.
+**Synthetics against a real server and browser, Learn & Play off**:
+- **Correction (2026-10-10):** a first run left `ENABLE_LEARN_AND_PLAY` and
+  `VITE_ENABLE_LEARN_AND_PLAY` unset. Outside production both default to **on**
+  (`server/learnAndPlayEnabled.ts`, `featureFlag.ts`), so that run had Learn & Play **on**. It's
+  not evidence for the flag-off case. (The unit tests above do mock the flag off.)
+- **Rerun with both flags explicitly `0`** (throwaway server on :3110, database dropped after, local
+  merge with SYN-1 #197 for the console-error rules): `caregiver.tablet_talk_support_words`,
+  `caregiver.tablet_talk` and `caregiver.screen_time` 3/3 passed.
+- **Full catalog** on an integration tree (V1-1, V1-3, VERIFY-6, V1-4, V1-5, DASH-1, SYN-1), both
+  flags `0`: 24/27 passed. The 3 failures are the Learn & Play journeys (`learn_and_play`,
+  `play_comm`, `tablet_playtime`), which can't pass with it off. With both flags on, 27/27.
+- **Without #197**, Talk journeys fail the console-error rule on 401s before sign-in and 403s on
+  `/api/voice-analytics/event`. That's pre-existing; #197 is the harness fix, and VERIFY-6 removes
+  the consent 403s.
 
 **Runs:**
 - `tsc`: clean.
