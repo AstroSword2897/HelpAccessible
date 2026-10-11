@@ -1,0 +1,109 @@
+/**
+ * Every table in the schemas the app can write, classified by what account deletion does with it
+ * (S3-3; docs/backlog/S3-3-account-deletion.md §2, §3). A system test reads information_schema and
+ * fails unless every table is listed exactly once here, so a new table can't be added without
+ * deciding what deleting an account does to it.
+ */
+
+export type DeletableSchema = "public" | "assessment";
+
+export interface KeyedTable {
+  schema: DeletableSchema;
+  table: string;
+}
+
+/** Rows keyed by `child_id`: deleted for every child the account owns. */
+export const CHILD_ID_TABLES: readonly KeyedTable[] = [
+  { schema: "assessment", table: "skill_assessments" },
+  { schema: "assessment", table: "skill_session_logs" },
+  { schema: "assessment", table: "skill_targets" },
+  { schema: "public", table: "adaptive_audit_events" },
+  { schema: "public", table: "adaptive_events" },
+  { schema: "public", table: "adaptive_state_checkpoints" },
+  { schema: "public", table: "adaptive_state_current" },
+  { schema: "public", table: "adaptive_state_snapshots" },
+  { schema: "public", table: "behavior_apply_idempotency" },
+  { schema: "public", table: "behavior_events" },
+  { schema: "public", table: "care_plan_items" },
+  { schema: "public", table: "care_plan_replace_audit" },
+  { schema: "public", table: "child_mode_locks" },
+  { schema: "public", table: "child_screen_time_usage" },
+  { schema: "public", table: "communication_messages" },
+  { schema: "public", table: "crisis_events" },
+  { schema: "public", table: "crisis_signal_snapshots" },
+  { schema: "public", table: "crisis_suppression_rules" },
+  { schema: "public", table: "functional_support_events" },
+  { schema: "public", table: "functional_support_plans" },
+  { schema: "public", table: "instructional_decisions" },
+  { schema: "public", table: "instructional_review_queue" },
+  { schema: "public", table: "intervention_completions" },
+  { schema: "public", table: "lap_star_ledger" },
+  { schema: "public", table: "lap_theme_pref_audit" },
+  { schema: "public", table: "lap_theme_preference" },
+  { schema: "public", table: "learner_profile" },
+  { schema: "public", table: "outcome_snapshots" },
+  { schema: "public", table: "playtime_sessions" },
+  { schema: "public", table: "playtime_settings" },
+  { schema: "public", table: "playtime_settings_070_audit" },
+  { schema: "public", table: "playtime_world_activity_ledger" },
+  { schema: "public", table: "playtime_world_visit" },
+  { schema: "public", table: "pronunciation_overrides" },
+  { schema: "public", table: "repair_events" },
+  { schema: "public", table: "session_logs" },
+  { schema: "public", table: "tablet_events" },
+  { schema: "public", table: "voice_usage_events" },
+] as const;
+
+/**
+ * Tables with no child column that still hold account data, each deleted by its own rule in
+ * server/storage/db/accountDeletion.ts.
+ */
+export const SPECIAL_RULE_TABLES: readonly string[] = [
+  "child_profiles", // the children themselves
+  "crisis_alert_deliveries", // by crisis event of the child, and by recipient user
+  "email_deliveries", // by user (FK cascade, deleted explicitly)
+  "email_delivery_events", // by the user's deliveries (FK is SET NULL)
+  "mail_attachments", // via the user's mail messages
+  "mail_messages", // via the user's mailboxes and connections
+  "mail_provider_connections", // by user (FK is SET NULL)
+  "mail_sync_cursors", // via the user's mailboxes
+  "mailboxes", // by user (FK is SET NULL)
+  "outbox_events", // by payload.childId
+  "parental_controls", // by user
+  "password_reset_otps", // by user
+  "password_reset_tokens", // by user
+  "partner_response_events", // via functional_support_events
+  "sessions", // by user
+  "synthetic_accounts", // by user
+  "therapist_access_log", // by child; rows naming a deleted therapist are kept (TO CONFIRM, F0.4)
+  "therapist_child_links", // by child, caregiver or therapist
+  "therapist_invites", // by child, caregiver or therapist
+  "users", // the account
+  "assessment.assessment_responses", // via skill_assessments (FK cascade)
+  "assessment.shadow_scores", // via skill_assessments (FK cascade)
+] as const;
+
+/** Tables that hold no account or child data: content, configuration, or an operator's inbox. */
+export const NON_ACCOUNT_TABLES: readonly string[] = [
+  "assessment.item_bank", // assessment content
+  "data_migration_markers",
+  "data_retention_policies",
+  "email_inbox_messages", // operator test inbox, not tied to an account
+  "prompts", // learning content
+  "voice_system_events", // system events, no child or user column
+  "schema_migrations", // migration ledger (scripts/migrate.sh); absent where migrations ran by hand
+] as const;
+
+/** Listed tables that a database may legitimately not have. */
+export const OPTIONAL_TABLES: readonly string[] = ["schema_migrations"] as const;
+
+/**
+ * Schemas the app role cannot delete from. aac is written by aac-service (refused while
+ * AAC_VIA_SERVICE is on); mlplatform is written by the ETL role, and the app doesn't feed it yet.
+ */
+export const UNREACHABLE_SCHEMAS: readonly string[] = ["aac", "mlplatform"] as const;
+
+/** Qualified name used by the drift test: "table" in public, "schema.table" elsewhere. */
+export function qualifiedTableName(t: KeyedTable): string {
+  return t.schema === "public" ? t.table : `${t.schema}.${t.table}`;
+}
