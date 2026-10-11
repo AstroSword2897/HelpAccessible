@@ -107,6 +107,38 @@ caregiver, BLM and the safety gate aren't flags; they're always on.
 - **`AUTH_VERIFY_VIA_SERVICE`, `AAC_VIA_SERVICE`, `ASSESSMENT_VIA_SERVICE`** are infrastructure
   routing, not product features. They stay outside the registry.
 
-## 7. Evidence
+## 7. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Red before the fix:** the invalid-value cases in `learnAndPlayEnabled.test.ts` and
+`featureFlag.test.ts` failed ("expected true to be false"): `ENABLE_LEARN_AND_PLAY=maybe` and
+`VITE_ENABLE_LEARN_AND_PLAY=maybe` enabled Learn & Play outside production. The registry and
+manifest tests had no module to import.
+
+**Green after:** registry and manifest 22/22; with the two existing flag tests, 34/34 in the
+related set.
+
+**Manifest CLI, run by hand** (`NODE_ENV=production`):
+- nothing set → "matches release/v1.0.features.json", exit 0;
+- `ENABLE_LEARN_AND_PLAY=1` → exit 1: "learnAndPlay: enabled, but release expects disabled" and
+  "server on but client off";
+- `ENABLE_LEARN_AND_PLAY=maybe` → exit 1 (invalid value).
+
+**Mutation checks** (isolated worktree, clean tree before and after at `7c93497`; restored with
+`git checkout --`). All 6 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| R1 | An invalid value falls through to the default | 5 tests |
+| R2 | Production uses the development default when unset | 8 tests |
+| R3 | A feature ignores its parent being off | 1 test |
+| R4 | Server/client disagreement not reported | manifest test |
+| R5 | A feature missing from the release file ignored | manifest test |
+| R6 | Conflicts don't fail the comparison | manifest test |
+
+**Runs:**
+- `tsc`: clean; `ci-eslint-new`: no new errors.
+- Local CI mirror (`ci.yml`): 23/23 at `7c93497`, 4524+ unit tests with Postgres.
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Not done here, by design:** the V1 exclusion journey (S3-2); build exclusion of the Learn & Play
+pages from the bundle (§6 decision); the manifest isn't wired into a release workflow yet (Step 9).
