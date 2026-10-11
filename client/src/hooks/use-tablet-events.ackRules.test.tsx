@@ -116,4 +116,17 @@ describe("useTabletEvents acknowledgement rules (S5-1)", () => {
     expect(stored.has("eventually")).toBe(true);
     expect(queued()).toBe(0);
   });
+
+  it("past capacity, the oldest taps are counted in the failed store, never dropped silently", async () => {
+    const { result } = renderHook(() => useTabletEvents(1));
+
+    act(() => {
+      for (let i = 0; i < 2001; i += 1) result.current.enqueue("communication_tap", { text: `t${i}` });
+    });
+
+    expect(queued()).toBe(2000);
+    expect(result.current.failedCount).toBe(1);
+    const failed = JSON.parse(localStorage.getItem(FAILED) ?? "{}");
+    expect(failed.entries[0]).toMatchObject({ status: "overflow", event: { payload: { text: "t0" } } });
+  });
 });
