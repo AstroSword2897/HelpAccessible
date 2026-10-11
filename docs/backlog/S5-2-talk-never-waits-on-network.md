@@ -33,6 +33,12 @@ ACTIVE PLAN, Step 5 ("no communication action ever depends on ... the network"; 
   - the avatar picker;
   - crisis escalation, which already never waits on TTS or telemetry.
 
+**Deliberately unchanged: the crisis safety tile.** Its speech still waits for the crisis request
+(`/api/crisis/child-signal`). On a stalled network, a child's "not safe" is signalled but not spoken
+until the server answers. An existing contract test pins that order ("crisis-before-TTS"), and
+decision D3 keeps the Crisis Engine unchanged. **Open safety decision:** speak in parallel with the
+signal (the signal still starts first), or keep the current order.
+
 **Not in this ticket (recorded):** session logs are written once, with no retry. Offline, a tap's
 activity-history entry is lost, though its tablet event isn't. Making session logs durable needs a
 client idempotency key on `session_logs` (a migration, an API change, and a queue like S5-1). Owner
