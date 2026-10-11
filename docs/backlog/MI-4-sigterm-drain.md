@@ -57,6 +57,46 @@ OTel shutdown calls themselves.
 `server/readiness.test.ts`: after `markDraining()`, readiness is 503 `draining`, whatever the
 dependency checks say.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Red before the fix:** `readiness.test.ts` "draining" failed (`markDraining is not a function`);
+`gracefulShutdown.test.ts` couldn't import the module.
+
+**Green after (10/10 in the two files):**
+- a request 300 ms into its work when shutdown starts still returns 200;
+- a connection opened after shutdown starts is refused;
+- the steps run only after that request has finished, in order (relay, OpenTelemetry, pool);
+- a request that never ends is cut off at the drain timeout, so shutdown still finishes;
+- one failing step doesn't stop the next;
+- two signals run the shutdown once;
+- readiness answers `draining` once shutdown starts, whatever the dependency checks say.
+
+**By hand, against the real server** (`tsx server/index.ts`, port 3111, no database):
+`/ready` was 200, then SIGTERM; the log shows "shutdown: in-flight requests drained", the process
+exited 0, and nothing was left listening.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `a5194ed`; restored with
+`git checkout --`). All 5 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| G1 | Doesn't wait for the drain | 2 tests |
+| G2 | No forced close at the timeout | timeout test |
+| G3 | A failing step skips the rest | step test |
+| G4 | Not idempotent | signal test |
+| G5 | Readiness ignores draining | readiness test |
+
+**Runs:**
+- `tsc`: clean; `ci-eslint-new`: no new errors. (`server/index.ts` already had 1 error and 2
+  warnings on `main`, none on lines changed here.)
+- Local CI mirror (`ci.yml`): 23/23 at `a5194ed` (4551 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Deploy note:** set the platform's stop grace period to at least `SHUTDOWN_DRAIN_TIMEOUT_MS`
+(default 10 s) plus a few seconds, and point the load balancer's health check at `/ready`. There is
+no platform config in this repository to change.
+
+**Not covered:** an in-flight request that hits the drain timeout is cut off (by design); clients
+retry. Multi-instance coordination (MI-1, MI-2, MI-5, MI-6) is deferred.
