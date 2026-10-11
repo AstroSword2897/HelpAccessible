@@ -1,0 +1,121 @@
+/**
+ * Account deletion for MemoryStorage (tests and no-database mode; S3-3).
+ * MemoryStorage has many collections, so this sweeps every one by what its rows say about
+ * themselves (childId, userId, ...) instead of keeping a second hand-written list that could drift
+ * from the real schema. A test deep-scans the store afterwards to prove nothing is left.
+ */
+import type { AccountDeletionPlan } from "../types";
+
+type Row = Record<string, unknown>;
+type Store = Record<string, unknown> & { childProfiles: Map<number, { id: number; userId: number }> };
+
+const CHILD_FIELDS = ["childId", "child_id"] as const;
+const USER_FIELDS = ["userId", "user_id", "caregiverId", "caregiver_id", "recipientId"] as const;
+/** Collections where the user may also be the therapist on the row (links and invites). */
+const THERAPIST_COLLECTIONS = new Set(["therapistChildLinksList", "therapistInvitesList"]);
+/** Fields that reference a user on someone else's row: cleared instead of deleting the row. */
+const ACTOR_FIELDS = ["actorUserId", "updatedByUserId"] as const;
+
+function isRow(value: unknown): value is Row {
+  return typeof value === "object" && value !== null && !Array.isArray(value) && !(value instanceof Map) && !(value instanceof Set) && !(value instanceof Date);
+}
+
+function ownedChildIds(store: Store, userId: number): Set<number> {
+  return new Set([...store.childProfiles.values()].filter((c) => c.userId === userId).map((c) => c.id));
+}
+
+function belongs(row: Row, collection: string, userId: number, childIds: ReadonlySet<number>): boolean {
+  for (const f of CHILD_FIELDS) if (typeof row[f] === "number" && childIds.has(row[f] as number)) return true;
+  for (const f of USER_FIELDS) if (row[f] === userId) return true;
+  if (THERAPIST_COLLECTIONS.has(collection) && row.therapistId === userId) return true;
+  const nested = row.user;
+  if (isRow(nested) && nested.id === userId) return true; // sessions carry their user
+  return false;
+}
+
+export async function getAccountDeletionPlan(store: Store, userId: number): Promise<AccountDeletionPlan> {
+  const mailboxIds = new Set(
+    [...((store.mailboxes as Map<number, Row> | undefined)?.values() ?? [])].filter((m) => m.userId === userId).map((m) => m.id as number),
+  );
+  const connectionIds = new Set(
+    [...((store.mailProviderConnections as Map<number, Row> | undefined)?.values() ?? [])].filter((c) => c.userId === userId).map((c) => c.id as number),
+  );
+  const messages = [...((store.mailMessages as Map<number, Row> | undefined)?.values() ?? [])].filter(
+    (m) => mailboxIds.has(m.mailboxId as number) || connectionIds.has(m.connectionId as number),
+  );
+  const messageIds = new Set(messages.map((m) => m.id as number));
+  const attachmentKeys = [...((store.mailAttachments as Map<number, Row> | undefined)?.values() ?? [])]
+    .filter((a) => messageIds.has(a.messageId as number))
+    .map((a) => a.blobKey);
+  const keys = [...messages.flatMap((m) => [m.rawBlobKey, m.normalizedBlobKey]), ...attachmentKeys].filter(
+    (k): k is string => typeof k === "string",
+  );
+  return { childIds: [...ownedChildIds(store, userId)], blobKeys: [...new Set(keys)] };
+}
+
+export async function deleteAccountData(store: Store, userId: number): Promise<void> {
+  const childIds = ownedChildIds(store, userId);
+  // Mail rows hang off mailboxes and connections, which carry the user id.
+  const plan = await getAccountDeletionPlan(store, userId);
+  const mailMessageIds = new Set<number>();
+  const mailboxIds = new Set(
+    [...((store.mailboxes as Map<number, Row> | undefined)?.values() ?? [])].filter((m) => m.userId === userId).map((m) => m.id as number),
+  );
+  const connectionIds = new Set(
+    [...((store.mailProviderConnections as Map<number, Row> | undefined)?.values() ?? [])].filter((c) => c.userId === userId).map((c) => c.id as number),
+  );
+  for (const m of (store.mailMessages as Map<number, Row> | undefined)?.values() ?? []) {
+    if (mailboxIds.has(m.mailboxId as number) || connectionIds.has(m.connectionId as number)) mailMessageIds.add(m.id as number);
+  }
+  const deliveryIds = new Set(
+    [...((store.emailDeliveries as Map<number, Row> | undefined)?.values() ?? [])].filter((d) => d.userId === userId).map((d) => d.id as number),
+  );
+  const crisisEventIds = new Set(
+    ((store.crisisEventsList as Row[] | undefined) ?? []).filter((e) => childIds.has(e.childId as number)).map((e) => e.id as number),
+  );
+  void plan;
+
+  for (const [name, value] of Object.entries(store)) {
+    if (Array.isArray(value)) {
+      const kept: unknown[] = [];
+      for (const item of value) {
+        if (!isRow(item)) {
+          kept.push(item);
+          continue;
+        }
+        if (belongs(item, name, userId, childIds) || (name === "crisisAlertDeliveriesList" && crisisEventIds.has(item.crisisEventId as number))) continue;
+        for (const f of ACTOR_FIELDS) if (item[f] === userId) item[f] = null;
+        kept.push(item);
+      }
+      store[name] = kept;
+    } else if (value instanceof Map) {
+      const next = new Map<unknown, unknown>();
+      for (const [key, item] of value) {
+        if (name === "users" && key === userId) continue;
+        if (name === "childProfiles" && childIds.has(key as number)) continue;
+        if (name === "mailMessages" && mailMessageIds.has(key as number)) continue;
+        if (name === "mailAttachments" && mailMessageIds.has((item as Row).messageId as number)) continue;
+        if (name === "emailDeliveries" && deliveryIds.has(key as number)) continue;
+        if (name === "emailDeliveryEvents") continue;
+        if (name === "mailSyncCursors" && mailboxIds.has((item as Row).mailboxId as number)) continue;
+        if (typeof key === "number" && childIds.has(key) && !isRow(item)) continue;
+        if (isRow(item) && belongs(item, name, userId, childIds)) continue;
+        next.set(key, item);
+      }
+      store[name] = next;
+    }
+  }
+  // emailDeliveryEvents is an array in MemoryStorage: drop the user's deliveries' events.
+  const events = store.emailDeliveryEvents;
+  if (Array.isArray(events)) {
+    store.emailDeliveryEvents = (events as Row[]).filter((e) => !deliveryIds.has(e.deliveryId as number));
+  }
+  // Outbox rows name the child inside their payload.
+  const outbox = store.outboxEventsList;
+  if (Array.isArray(outbox)) {
+    store.outboxEventsList = (outbox as Row[]).filter((e) => {
+      const payload = e.payload;
+      return !(isRow(payload) && typeof payload.childId === "number" && childIds.has(payload.childId));
+    });
+  }
+}
