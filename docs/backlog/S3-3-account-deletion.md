@@ -123,6 +123,81 @@ are present. Errors stay on the page and the form stays usable.
 **Mutations to check:** one table dropped from the list; the transaction removed; objects deleted
 after the database; the password check removed; the child-mode refusal removed.
 
-## 7. Evidence
+## 7. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Capability added; the missing in-app deletion (Apple 5.1.1(v)) is closed for V1's
+default configuration.
+
+**Classification is complete and enforced.** Every base table in `public` and `assessment` (66 on a
+fully migrated database) is listed exactly once:
+- 38 deleted by child;
+- 22 by special rule;
+- 6 non-account, plus `schema_migrations` where present.
+
+The drift guard fails if a table is added without a decision, or a listed one disappears.
+
+**Tests:**
+- **Postgres system tests (8/8):**
+  - drift guard (2);
+  - one family deleted completely while another family and a therapist stay intact. Every
+    child-keyed table was seeded for both families; outbox payloads, crisis alert deliveries,
+    therapist links, invites and the access log, sessions, reset data, PIN, email and mail rows all
+    checked; no orphaned rows (partner responses, assessment responses and shadow scores, delivery
+    events, mail messages, attachments and cursors); a lap-theme audit row on the other family's
+    child keeps its place with the actor cleared;
+  - idempotent repeat;
+  - all-or-nothing (a trigger failing the final `users` delete leaves every row).
+- **Orchestrator (3):** sessions revoked first, samples next, rows last; an object-store failure
+  stops before any row is deleted and a retry finishes; refused when `AAC_VIA_SERVICE` is on.
+- **Route (7):** success clears the cookie and deletes the children; wrong or missing password; no
+  session; child mode (off the gate's allowlist and refused by the handler); a therapist's own
+  account; the 501 refusal.
+- **Memory storage (2):** deep scan of the whole store after deletion finds no reference to the
+  deleted family; the other family's references are unchanged.
+- **Client (7):** the button needs the password and `DELETE`; the server's message is shown and the
+  form stays usable; the 501 message; device cleanup removes every `auxel*` key and the three
+  IndexedDB databases, leaves other keys, and finishes even if storage throws or a database is
+  blocked.
+
+**Real server, real database** (`tsx server/index.ts` on :3111, throwaway database, local Redis):
+- signup 201; a Talk session log 201;
+- `DELETE /api/auth/account` with a wrong password → 400 "Password is incorrect.";
+- with the right password → 200 `{ ok: true }` and `Set-Cookie: auxel_session=; Expires=Thu, 01 Jan
+  1970`;
+- the old cookie then gets 401 on `/api/auth/me`, and signing in again gets 401;
+- the database had 0 rows left for that user's `users`, `child_profiles`, `session_logs` and
+  `sessions`.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `2af74d4`; restored with
+`git checkout --`). All 9 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| D1 | `session_logs` dropped from the list | system tests (2) |
+| D2 | No transaction | atomicity test |
+| D3 | Rows deleted before objects | orchestrator (2) |
+| D4 | Password not checked | route test |
+| D5 | Handler's child-mode guard removed | route test |
+| D6 | Outbox rows kept | system test |
+| D7 | Sessions not revoked | orchestrator test |
+| D8 | Memory sweep ignores child ids | memory test |
+| D9 | aac refusal removed | orchestrator and route (2) |
+
+**Runs:**
+- `tsc`: clean; ESLint on the changed files: no issues; banned-copy: OK.
+- Local CI mirror (`ci.yml`): 23/23 at `2af74d4` (330 files, 4546 unit tests with Postgres).
+  - An earlier run, made while a dev server and a real-server check were running at load average
+    24, failed one `server/routing.test.ts` case ("expected 400 to be 404"). A rerun alone failed a
+    different case in the same file. That file then passed 3/3 on both `main` and this branch, and
+    the full mirror passed alone. The interference wasn't identified; it's recorded here rather than
+    dismissed.
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Still open (§3):**
+- backups, logs and the email provider's records (F0.4);
+- aac-service data (refused while that flag is on);
+- mlplatform (not written by the app);
+- the voice service's cached enrollment files on the GPU host (there's no delete API; this comes
+  in with VERIFY-2's `voice_enrollments`, which cascades on the child);
+- **TO CONFIRM:** the therapist access-log and care-plan audit rows keep a deleted therapist's
+  numeric id.
