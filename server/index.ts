@@ -17,7 +17,9 @@ import { assertTransportPolicy, getListenHost } from "./security/transportPolicy
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 import { clientErrorMessage } from "./security/clientErrorMessage";
-import { readinessHandler } from "./readiness";
+import { markDraining, readinessHandler } from "./readiness";
+import { createGracefulShutdown, drainTimeoutFromEnv } from "./gracefulShutdown";
+import { pool } from "./db";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 import { assertAacViaServicePolicy } from "./aacServiceClient";
@@ -288,21 +290,32 @@ app.get("/ready", readinessHandler);
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
         globalThis.__auxelShutdownHandlersRegistered = true;
-        const shutdown = async () => {
-          await relay.stop();
-          try {
-            const { shutdownOpenTelemetry } = await import("./instrumentation");
-            await shutdownOpenTelemetry();
-          } catch {
-            // Instrumentation may be absent if preload was skipped.
-          }
+        // MI-4: drain in-flight requests before background work stops and the process exits.
+        const shutdown = createGracefulShutdown({
+          server: httpServer,
+          drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          log: (message) => log(message, "shutdown"),
+          steps: [
+            { name: "outbox relay", run: () => relay.stop() },
+            {
+              name: "opentelemetry",
+              run: async () => {
+                // Instrumentation may be absent if preload was skipped.
+                const { shutdownOpenTelemetry } = await import("./instrumentation").catch(() => ({
+                  shutdownOpenTelemetry: async () => undefined,
+                }));
+                await shutdownOpenTelemetry();
+              },
+            },
+            { name: "postgres pool", run: async () => void (await pool?.end()) },
+          ],
+        });
+        const onSignal = () => {
+          markDraining();
+          void shutdown().finally(() => process.exit(0));
         };
-        process.once("SIGTERM", () => {
-          void shutdown().finally(() => process.exit(0));
-        });
-        process.once("SIGINT", () => {
-          void shutdown().finally(() => process.exit(0));
-        });
+        process.once("SIGTERM", onSignal);
+        process.once("SIGINT", onSignal);
       }
     }
   }
