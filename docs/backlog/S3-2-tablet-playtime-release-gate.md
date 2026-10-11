@@ -65,6 +65,43 @@ Playtime tab. Before, it showed a degraded one. That's the V1 decision (D2), not
   the gated deep link `/play/routine` shows "Learn & Play is not available", `/play` lands on a
   tablet with no Playtime tab, a Talk tap is saved, and there are no console errors.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Found by:** the V1 exclusion journey (real server, browser, both flags `0`). Its API checks passed
+(three paths, 404 `FEATURE_DISABLED`), then it landed on a tablet that still offered Playtime and
+logged a browser 404 on `GET /api/learn-and-play/world-state`.
+
+**Red before the fix** (`ChildTablet.releaseGate.test.tsx`, flag mocked off): 4 of 6 failed: the
+Playtime tab was present, and `?mode=world|games|prompts` didn't land on Talk.
+
+**Green after:** the tablet shows Talk alone; the three `?mode=` links land on Talk, with no request
+to `/api/learn-and-play`, `/api/play-comm` or `/api/playtime`; a Talk tap still logs; with the flag
+on the Playtime tab is offered. `ChildTablet.releaseGate.mount.test.tsx` counts mounts of the My
+World panel: 0 with the flag off from `?mode=games`.
+
+**Real browser journey** (`release.v1_exclusions`, throwaway server on :3110, database dropped
+after; local merge with SYN-1 #197 for the console-error rules):
+- both flags `0`: **passed**, with `caregiver.tablet_talk` (2/2): API 404s, `/play/routine` shows
+  "Learn & Play is not available", `/play` lands on a tablet with no Playtime tab, a Talk tap is
+  saved, no console errors;
+- both flags `1`: the journey reports **BLOCKED** ("Learn & Play is on in this environment"). The
+  Playwright run exits non-zero, like the other `untestable` journeys, so a full-catalog run with
+  Learn & Play on should exclude it (`--grep-invert release.v1_exclusions`).
+
+**Mutation checks** (isolated worktree, clean tree before and after at `57cb62e`; restored with
+`git checkout --`):
+
+| # | Mutation | Result |
+|---|---|---|
+| T1 | The tab ignores the flag | killed (5 tests) |
+| T3 | The flag is inverted | killed (7 tests) |
+| T2 | An extra guard so the panel renders only for a visible mode | **survived**, so the guard was dead code (the tablet already corrects the mode before the panel can mount). Dropped; §2 corrected. |
+
+**Runs:**
+- `tsc`: clean. Client plus synthetics unit tests: 100 files, 431 tests.
+- Local CI mirror (`ci.yml`): 23/23 at `57cb62e`.
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Behaviour change for deployments:** a production build with the flag off (the default) no longer
+offers Playtime to the child. That's decision D2, but anyone running the household beta against a
+production build should know.
