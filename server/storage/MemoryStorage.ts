@@ -72,9 +72,10 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { BehaviorEventListOptions, IStorage } from "./types";
+import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage } from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
+import * as accountDeletionMem from "./memory/accountDeletion";
 import * as mail from "./memory/mail";
 import * as sessionLogs from "./memory/sessionLogs";
 import * as voice from "./memory/voice";
@@ -320,6 +321,14 @@ export class MemoryStorage implements IStorage {
 
   async deleteSessionsForUser(userId: number): Promise<void> {
     return auth.deleteSessionsForUser(this, userId);
+  }
+
+  async getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan> {
+    return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
+  }
+
+  async deleteAccountData(userId: number): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId);
   }
 
   async deleteExpiredSessions(now?: Date): Promise<number> {
