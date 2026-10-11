@@ -213,6 +213,41 @@ export async function assert_v1_exclusions(ctx: ActionContext): Promise<void> {
   await logged;
 }
 
+/**
+ * S5-2 / Step 5 (offline criteria 2 and 4): with the network off, Talk still works and the child sees
+ * no error; the taps wait on the device and reach the server once the network is back.
+ */
+export async function use_talk_offline_then_sync(ctx: ActionContext): Promise<void> {
+  const queueLength = () =>
+    ctx.page.evaluate(() => (JSON.parse(localStorage.getItem("auxel_tablet_event_queue_v1") ?? "[]") as unknown[]).length);
+  await open_tablet(ctx);
+  const row = ctx.page.getByRole("group", { name: "Say it fast" });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await expect.poll(queueLength, { timeout: 20_000 }).toBe(0);
+  const tappedAt = new Date().toISOString();
+
+  await ctx.page.context().setOffline(true);
+  await row.getByRole("button", { name: "No" }).click();
+  await expect(row.getByRole("button", { name: "All done" })).toBeEnabled();
+  await row.getByRole("button", { name: "All done" }).click();
+  await expect.poll(queueLength, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+  await expect(ctx.page.getByText("Unable to save progress")).toHaveCount(0);
+
+  await ctx.page.context().setOffline(false);
+  await expect.poll(queueLength, { timeout: 30_000 }).toBe(0);
+
+  await exit_child_mode(ctx);
+  const childId = await getChildId(ctx);
+  const res = await ctx.request.get(
+    `${ctx.baseUrl}/api/tablet/events?childId=${childId}&eventType=communication_tap&limit=50`,
+    { headers: await sessionHeaders(ctx) },
+  );
+  expect(res.ok(), `tablet events ${res.status()}`).toBeTruthy();
+  const rows = (await res.json()) as { occurredAt: string; payload: { text?: string } }[];
+  const delivered = rows.filter((r) => r.occurredAt >= tappedAt).map((r) => r.payload.text);
+  expect(delivered).toEqual(expect.arrayContaining(["No", "All done"]));
+}
+
 export async function double_tap_core_intent(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
   const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
@@ -550,6 +585,7 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   open_tablet,
   tap_core_intent,
   use_talk_support_words,
+  use_talk_offline_then_sync,
   assert_v1_exclusions,
   double_tap_core_intent,
   confirm_pronunciation_or_skip,
