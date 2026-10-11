@@ -263,6 +263,7 @@ export default function ChildTablet() {
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
   /** Simple profiles never saw the Learn tab; they now see My World without lessons. */
   const showLessons = profile?.interfaceType !== "simple";
+  const learnAndPlayReleased = isLearnAndPlayUiEnabled();
   const effectiveVisibleModes = useMemo<TabletMode[]>(() => {
     const adaptiveModes =
       uiContract?.visibleModes ??
@@ -278,11 +279,17 @@ export default function ChildTablet() {
     // visible, a ?mode=world link is ignored, and the "active mode must be visible" effect
     // moves a child who is already in Playtime back to Talk when the lock starts.
     // V1-4: the same path keeps Playtime out while the child's settings haven't loaded.
-    if (screenTimeLockReason == null && profile != null && (lessonsVisible || adaptiveModes.includes("games"))) {
+    // S3-2: and when Learn & Play isn't released (V1.0 ships with it off), the tablet offers Talk only.
+    if (
+      learnAndPlayReleased &&
+      screenTimeLockReason == null &&
+      profile != null &&
+      (lessonsVisible || adaptiveModes.includes("games"))
+    ) {
       modes.push("world");
     }
     return modes;
-  }, [uiContract?.visibleModes, profile, screenTimeLockReason]);
+  }, [uiContract?.visibleModes, profile, screenTimeLockReason, learnAndPlayReleased]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -1091,7 +1098,8 @@ export default function ChildTablet() {
             />
           )}
 
-          {activeMode === "world" && childId != null && (
+          {/* S3-2: only for a visible mode, so a ?mode= link never mounts a hidden panel (and its fetches). */}
+          {activeMode === "world" && effectiveVisibleModes.includes("world") && childId != null && (
             <ErrorBoundary
               fallbackTitle="Playtime paused"
               fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
