@@ -80,7 +80,6 @@ caregiver, BLM and the safety gate aren't flags; they're always on.
 | `scripts/release-manifest.ts` | CLI: prints the manifest; `--expect <file>` exits 1 on any mismatch or conflict |
 | `release/v1.0.features.json` | The approved V1.0 feature decisions |
 | `server/learnAndPlayEnabled.ts`, `server/lapThemeFlags.ts`, `client/src/lib/learn-and-play/featureFlag.ts` | Delegate to the registry |
-| `test/synthetics` `assert_v1_exclusions` + `release_v1_exclusions.yaml` | Exit criterion: Learn & Play unreachable by UI, deep link and API; Talk works |
 
 ## 5. Tests (red first where behaviour changes)
 
@@ -96,12 +95,9 @@ caregiver, BLM and the safety gate aren't flags; they're always on.
   - a feature on where V1.0 says off fails;
   - server and client disagreeing is a conflict;
   - an invalid value is a conflict.
-- **Synthetics, both flags `0`:**
-  - `/api/learn-and-play/config` → 404 `FEATURE_DISABLED`;
-  - `/play` deep link → the unavailable page, not Playtime;
-  - no Playtime tab on the tablet;
-  - a Talk tile works.
-  - With Learn & Play on, the journey reports itself untestable (blocked), not failed.
+- **The exclusion journey** (Learn & Play unreachable by API, deep link and tablet; Talk works) is
+  S3-2, not here: it can't pass until the tablet stops showing Playtime. Tracing it found that
+  the tablet offers a Playtime tab whatever the flag says (S3-2 §1).
 
 ## 6. Open decisions (not taken here)
 
