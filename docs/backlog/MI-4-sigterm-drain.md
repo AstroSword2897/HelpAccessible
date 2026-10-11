@@ -91,7 +91,7 @@ exited 0, and nothing was left listening.
 **Runs:**
 - `tsc`: clean; `ci-eslint-new`: no new errors. (`server/index.ts` already had 1 error and 2
   warnings on `main`, none on lines changed here.)
-- Local CI mirror (`ci.yml`): 23/23 at `a5194ed` (4551 unit tests with Postgres).
+- Local CI mirror (`ci.yml`): 23/23 at `a5194ed` (4532 unit tests with Postgres).
 - Extra jobs: 10/10, with Semgrep 0 findings.
 
 **Deploy note:** set the platform's stop grace period to at least `SHUTDOWN_DRAIN_TIMEOUT_MS`
