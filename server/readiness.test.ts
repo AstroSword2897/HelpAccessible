@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 import { describe, expect, it } from "vitest";
-import { evaluateReadiness } from "./readiness";
+import { evaluateReadiness, markDraining, resetDrainingForTests } from "./readiness";
 
 describe("evaluateReadiness", () => {
   it("skips postgres and redis when neither is configured (non-prod)", async () => {
@@ -59,5 +59,21 @@ describe("evaluateReadiness", () => {
     });
     expect(result.status).toBe("fail");
     expect(result.checks.redis).toBe("fail");
+  });
+
+  it("answers draining (fail) once shutdown has started, whatever the dependency checks say (MI-4)", async () => {
+    markDraining();
+    try {
+      const result = await evaluateReadiness({
+        databaseConfigured: true,
+        checkDatabase: async () => true,
+        redisUrl: "redis://ok",
+        pingRedis: async () => true,
+        isProduction: true,
+      });
+      expect(result).toEqual({ status: "draining", checks: { postgres: "skipped", redis: "skipped" } });
+    } finally {
+      resetDrainingForTests();
+    }
   });
 });
