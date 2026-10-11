@@ -1098,8 +1098,7 @@ export default function ChildTablet() {
             />
           )}
 
-          {/* S3-2: only for a visible mode, so a ?mode= link never mounts a hidden panel (and its fetches). */}
-          {activeMode === "world" && effectiveVisibleModes.includes("world") && childId != null && (
+          {activeMode === "world" && childId != null && (
             <ErrorBoundary
               fallbackTitle="Playtime paused"
               fallbackDescription="Ask a grown-up for help. Talk still works for messages and safety."
