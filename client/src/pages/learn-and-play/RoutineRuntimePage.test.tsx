@@ -120,4 +120,19 @@ describe("RoutineRuntimePage (V1-2)", () => {
 
     expect(screen.getByText("Missing routine.")).toBeInTheDocument();
   });
+
+  // A link that parses as JSON but isn't a routine used to render a blank screen with no way out
+  // but the browser's back button (review of PR #206).
+  it.each([
+    ["an empty object", {}],
+    ["no steps", { name: "Morning", themeId: "train_station", steps: [] }],
+    ["steps that aren't steps", { name: "Morning", themeId: "train_station", steps: [{ id: 1 }] }],
+    ["a step with no text", { name: "Morning", themeId: "train_station", steps: [{ id: "a", text: "", imageUrl: "" }] }],
+    ["a JSON array", []],
+  ])("routine data with %s shows the missing-routine message", (_label, payload) => {
+    renderAt(`/play/routine?data=${encodeURIComponent(JSON.stringify(payload))}`);
+
+    expect(screen.getByText("Missing routine.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Home" })).toBeInTheDocument();
+  });
 });
