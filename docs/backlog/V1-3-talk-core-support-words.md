@@ -86,6 +86,55 @@ Also:
 - **Synthetics:** a Talk journey taps a support word and waits for the session log, with Learn &
   Play off.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed.
+
+**Red before the fix** (`ChildTablet.talkSupportWords.test.tsx`, `talkSupportWords.test.ts`,
+`stopWorkflow.test.ts`):
+- with Learn & Play off there was no "Say it fast" row (all five tablet cases failed);
+- `close_app` resolved to `/welcome`.
+
+**Green after:**
+- all six words show on Talk in order, each speaks its label, and they're logged on the intended
+  paths: `help_requested`, `break_requested` and `more_time_requested` with source `talk`; No and
+  All done as `communication_tap` on `core`;
+- no `/api/play-comm` request;
+- Stop opens the neutral options, and Close stays on `/child`;
+- the row is also shown when only the child's Playtime setting is off.
+
+**Tap pacing:** taps made while the previous tap is still being logged are ignored, because the row
+is disabled while the tablet is busy (the same `isBusy` rule as board tiles). The test taps one
+word at a time, as a child does.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `61ee382`; each file
+restored with `git checkout --`). All 6 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| N1 | Row not rendered | 5 tests |
+| N2 | Neutral Stop options gated on `playtimeUiEnabled` again | Stop test |
+| N3 | Close back to `/welcome` | 2 tests |
+| N4 | Support words not spoken | speech test |
+| N5 | Core tap logged on the active board instead of `core` | logging test |
+| N6 | No / All done sent as a help request | 2 tests |
+
+**Synthetics against a real server and browser, Learn & Play off**:
+- **Correction (2026-10-10):** a first run left `ENABLE_LEARN_AND_PLAY` and
+  `VITE_ENABLE_LEARN_AND_PLAY` unset. Outside production both default to **on**
+  (`server/learnAndPlayEnabled.ts`, `featureFlag.ts`), so that run had Learn & Play **on**. It's
+  not evidence for the flag-off case. (The unit tests above do mock the flag off.)
+- **Rerun with both flags explicitly `0`** (throwaway server on :3110, database dropped after, local
+  merge with SYN-1 #197 for the console-error rules): `caregiver.tablet_talk_support_words`,
+  `caregiver.tablet_talk` and `caregiver.screen_time` 3/3 passed.
+- **Full catalog** on an integration tree (V1-1, V1-3, VERIFY-6, V1-4, V1-5, DASH-1, SYN-1), both
+  flags `0`: 24/27 passed. The 3 failures are the Learn & Play journeys (`learn_and_play`,
+  `play_comm`, `tablet_playtime`), which can't pass with it off. With both flags on, 27/27.
+- **Without #197**, Talk journeys fail the console-error rule on 401s before sign-in and 403s on
+  `/api/voice-analytics/event`. That's pre-existing; #197 is the harness fix, and VERIFY-6 removes
+  the consent 403s.
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`): 23/23 at `61ee382` (4540 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep 0 findings.
