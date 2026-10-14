@@ -65,13 +65,16 @@ describe("AU-PLAY-05 progression", () => {
     });
   });
 
-  it("progression persists across sessions — a fresh app sees the same collection", async () => {
+  // Not a process restart: both apps share the in-memory store. What this proves is that the
+  // collection lives in storage, not in route state. Durability on Postgres is covered by
+  // test/system/playtime-world-progress.system.test.ts.
+  it("a new app instance over the same storage sees the same collection (no route-held state)", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await withApp(sessionFor(caregiver), async (request) => {
       await request("POST", PROGRESS, { childId: child.id, itemId: "train_station.dining_car" });
     });
 
-    // New app registration = new process, in-memory route state wiped. The ledger is durable.
+    // New app registration: route-level state (the in-memory trial map) is wiped; storage is not.
     await withApp(sessionFor(caregiver), async (request) => {
       const res = await request("GET", `${WORLD}?childId=${child.id}`);
       expect(res.json.earnedItemIds).toEqual(["train_station.dining_car"]);
@@ -194,15 +197,21 @@ describe("AU-PLAY-05: no clinical data controls progression", () => {
 
     await withApp(sessionFor(caregiverA), async (request) => {
       for (const [i, itemId] of ITEMS.entries()) {
-        await request("POST", "/api/learn-and-play/trials", trial(childA.id, i, true, "INDEPENDENT"));
-        await request("POST", PROGRESS, { childId: childA.id, itemId });
+        // The setup must actually land: a rejected trial would make the comparison vacuous.
+        const t = await request("POST", "/api/learn-and-play/trials", trial(childA.id, i, true, "INDEPENDENT"));
+        expect(t.status, JSON.stringify(t.json)).toBe(201);
+        expect(t.json.accepted).toBe(1);
+        expect((await request("POST", PROGRESS, { childId: childA.id, itemId })).status).toBe(200);
       }
     });
 
     await withApp(sessionFor(caregiverB), async (request) => {
       for (const [i, itemId] of ITEMS.entries()) {
-        await request("POST", "/api/learn-and-play/trials", trial(childB.id, i, false, "PHYSICAL"));
-        await request("POST", PROGRESS, { childId: childB.id, itemId });
+        // The setup must actually land: a rejected trial would make the comparison vacuous.
+        const t = await request("POST", "/api/learn-and-play/trials", trial(childB.id, i, false, "PHYSICAL"));
+        expect(t.status, JSON.stringify(t.json)).toBe(201);
+        expect(t.json.accepted).toBe(1);
+        expect((await request("POST", PROGRESS, { childId: childB.id, itemId })).status).toBe(200);
       }
     });
 

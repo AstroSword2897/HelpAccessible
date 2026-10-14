@@ -20,6 +20,7 @@ import { assertNoBannedPlayCommFields } from "@shared/learn-and-play/play-comm";
 import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { getIaIndependentLevelsForChild } from "./registerLearnAndPlayRoutes";
 
@@ -107,6 +108,18 @@ async function computeReconciledWorldState(childId: number) {
 }
 
 export function registerPlaytimeWorldStateRoutes(app: Express): void {
+  // Global kill switch (AU-PLAY-01). The /api/learn-and-play paths are already closed by
+  // registerLearnAndPlayRoutes' catch-all; the caregiver reset lives under /api/playtime, so it
+  // needs its own gate or it would clear a world while the feature is switched off.
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/playtime/world-state", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Learn & Play is not enabled" },
+      });
+    });
+    return;
+  }
+
   app.get(api.learnAndPlayWorldState.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.get.query.safeParse(req.query);
@@ -161,6 +174,10 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
    * Takes only the item's identity: no result, no correctness, no help level. Whether the child
    * got the activity right is decided elsewhere and never reaches this route, which is what keeps
    * clinical performance from controlling progression.
+   *
+   * Earning is device-reported: the server can't see the interaction, so it checks only that the
+   * item exists and its location is playable. A client could claim any playable item; that's
+   * accepted because collectibles are cosmetic and decide nothing.
    */
   app.post(api.learnAndPlayWorldState.progress.path, async (req, res) => {
     if (!requireAuth(req, res)) return;

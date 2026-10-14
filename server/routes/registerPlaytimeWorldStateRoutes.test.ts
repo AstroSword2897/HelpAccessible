@@ -4,6 +4,7 @@ import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { __resetLearnAndPlayMemoryForTests } from "./registerLearnAndPlayRoutes";
+import { api } from "@shared/routes";
 import { withApp } from "./playtimeWorldStateTestHarness";
 
 async function seedCaregiverChild() {
@@ -348,6 +349,76 @@ describe("playtime world-state routes", () => {
       });
       expect(res.status).toBe(200);
       expect(res.json.lastVisitedLocationId).toBe("train_station");
+    });
+  });
+
+  it("with Learn & Play switched off, every world-state route, reset included, is 404 FEATURE_DISABLED", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const prev = process.env.ENABLE_LEARN_AND_PLAY;
+    process.env.ENABLE_LEARN_AND_PLAY = "0";
+    try {
+      await withApp(sessionFor(caregiver), async (request) => {
+        const calls: Array<[string, string, unknown?]> = [
+          ["GET", `/api/learn-and-play/world-state?childId=${child.id}`],
+          ["POST", "/api/learn-and-play/world-state/visit", { childId: child.id, locationId: null }],
+          ["POST", "/api/learn-and-play/world-state/progress", { childId: child.id, itemId: "train_station.dining_car" }],
+          ["POST", "/api/learn-and-play/world-state/customization", { childId: child.id, optionId: "dino_dig.pennant", valueId: "red" }],
+          ["POST", "/api/playtime/world-state/reset", { childId: child.id }],
+        ];
+        for (const [method, path, body] of calls) {
+          const res = await request(method, path, body);
+          expect(res.status, path).toBe(404);
+          expect((res.json.error as { code?: string } | undefined)?.code, path).toBe("FEATURE_DISABLED");
+        }
+      });
+    } finally {
+      if (prev === undefined) delete process.env.ENABLE_LEARN_AND_PLAY;
+      else process.env.ENABLE_LEARN_AND_PLAY = prev;
+    }
+    expect(await storage.countPlaytimeWorldResetAudit(child.id)).toBe(0);
+  });
+
+  it("every 403 body matches the documented 403 schema (plain and coded errors)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const other = await (storage as MemoryStorage).createUser({
+      email: `world-403-${Date.now()}@ex.com`,
+      passwordHash: "h",
+      name: "Other",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    const routes = api.learnAndPlayWorldState;
+
+    // Coded: customization is off by default (CUSTOMIZATION_DISABLED).
+    await withApp(sessionFor(caregiver), async (request) => {
+      const res = await request("POST", routes.customization.path, { childId: child.id, optionId: "dino_dig.pennant", valueId: "red" });
+      expect(res.status).toBe(403);
+      expect(routes.customization.responses[403].safeParse(res.json).success, JSON.stringify(res.json)).toBe(true);
+    });
+    // Plain: a location the child can't play yet.
+    await withApp(sessionFor(caregiver), async (request) => {
+      const res = await request("POST", routes.visit.path, { childId: child.id, locationId: "dino_dig" });
+      expect(res.status).toBe(403);
+      expect(routes.visit.responses[403].safeParse(res.json).success, JSON.stringify(res.json)).toBe(true);
+    });
+    // Another family's caregiver, on every write route.
+    await withApp(sessionFor(other), async (request) => {
+      for (const [route, body] of [
+        [routes.visit, { childId: child.id, locationId: null }],
+        [routes.progress, { childId: child.id, itemId: "train_station.dining_car" }],
+        [routes.customization, { childId: child.id, optionId: "dino_dig.pennant", valueId: "red" }],
+        [routes.reset, { childId: child.id }],
+      ] as const) {
+        const res = await request("POST", route.path, body);
+        expect(res.status, route.path).toBe(403);
+        expect(route.responses[403].safeParse(res.json).success, `${route.path} ${JSON.stringify(res.json)}`).toBe(true);
+      }
+    });
+    // Coded: Playtime switched off for this child (PLAYTIME_DISABLED).
+    await storage.updateChildProfile(child.id, { playtimeEnabled: false });
+    await withApp(sessionFor(caregiver), async (request) => {
+      const res = await request("POST", routes.progress.path, { childId: child.id, itemId: "train_station.dining_car" });
+      expect(res.status).toBe(403);
+      expect(routes.progress.responses[403].safeParse(res.json).success, JSON.stringify(res.json)).toBe(true);
     });
   });
 });
