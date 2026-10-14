@@ -1785,6 +1785,29 @@ export const playtimeWorldVisit = pgTable("playtime_world_visit", {
 
 export type PlaytimeWorldVisitRow = typeof playtimeWorldVisit.$inferSelect;
 
+/**
+ * Stored objects still to delete after an account deletion (S3-3, migration 075). Written in the
+ * same transaction that deletes the account's rows; a record goes once its object is gone, and a
+ * sweeper retries the rest. Holds only the object key: no user or child column.
+ */
+export const pendingObjectDeletions = pgTable(
+  "pending_object_deletions",
+  {
+    id: serial("id").primaryKey(),
+    objectKey: text("object_key").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => ({
+    pendingObjectDeletionsKeyUq: uniqueIndex("pending_object_deletions_key_unique").on(t.objectKey),
+    pendingObjectDeletionsRequestedIdx: index("idx_pending_object_deletions_requested").on(t.requestedAt),
+  }),
+);
+
+export type PendingObjectDeletionRow = typeof pendingObjectDeletions.$inferSelect;
+
 export const lapThemePreference = pgTable("lap_theme_preference", {
   childId: integer("child_id")
     .primaryKey()
