@@ -61,7 +61,7 @@ describe("MemoryStorage.deleteAccountData (S3-3)", () => {
     }
     const bBefore = references(storage, b.userId, [b.childId]).length;
 
-    await storage.deleteAccountData(a.userId);
+    await storage.deleteAccountData(a.userId, []);
 
     expect(references(storage, a.userId, [a.childId])).toEqual([]);
     expect(references(storage, b.userId, [b.childId]).length).toBe(bBefore);
@@ -78,7 +78,7 @@ describe("MemoryStorage.deleteAccountData (S3-3)", () => {
     (storage as unknown as Row).lapThemeAuditProbe = [shared];
     void auditRows;
 
-    await storage.deleteAccountData(a.userId);
+    await storage.deleteAccountData(a.userId, []);
 
     expect((storage as unknown as Row).lapThemeAuditProbe).toEqual([{ id: 77, childId: b.childId, actorUserId: null }]);
   });
