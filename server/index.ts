@@ -255,8 +255,10 @@ app.get("/ready", readinessHandler);
   const sessionStore = getRuntimeSessionStore();
   if (!globalThis.__auxelCronsStarted) {
     globalThis.__auxelCronsStarted = true;
+    // Kept so shutdown can stop them before draining (MI-4).
+    const recurringJobs: Array<ReturnType<typeof setInterval>> = [];
 
-    setInterval(() => {
+    recurringJobs.push(setInterval(() => {
       sessionStore
         .deleteExpiredSessions()
         .then((n) => {
@@ -265,12 +267,12 @@ app.get("/ready", readinessHandler);
         .catch(() => {
           // ignore cleanup errors
         });
-    }, 60 * 60 * 1000);
+    }, 60 * 60 * 1000));
 
-    setInterval(() => {
+    recurringJobs.push(setInterval(() => {
       const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
       storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
-    }, 60 * 60 * 1000);
+    }, 60 * 60 * 1000));
 
     if (process.env.NODE_ENV !== "test") {
       const runStartupSweep =
@@ -279,13 +281,13 @@ app.get("/ready", readinessHandler);
         runCrisisSweep(storage);
       }
 
-      setInterval(() => {
+      recurringJobs.push(setInterval(() => {
         runCrisisSweep(storage).catch(() => {});
-      }, 6 * 60 * 60 * 1000);
+      }, 6 * 60 * 60 * 1000));
 
-      setInterval(() => {
+      recurringJobs.push(setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
-      }, 5 * 60 * 1000);
+      }, 5 * 60 * 1000));
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
@@ -294,6 +296,7 @@ app.get("/ready", readinessHandler);
         const shutdown = createGracefulShutdown({
           server: httpServer,
           drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          intervals: recurringJobs,
           log: (message) => log(message, "shutdown"),
           steps: [
             { name: "outbox relay", run: () => relay.stop() },
