@@ -6,7 +6,7 @@
  */
 import { describe, expect, it } from "vitest";
 // @ts-expect-error — plain .mjs script, no type declarations by design.
-import { findViolations, stripComments } from "./ci-playtime-no-reward-mechanics.mjs";
+import { findViolations, scanRepository, SEARCH_PATHS, stripComments } from "./ci-playtime-no-reward-mechanics.mjs";
 
 const flags = (src: string): string[] =>
   (findViolations(src) as Array<{ label: string }>).map((v) => v.label);
@@ -29,6 +29,9 @@ describe("prohibited-mechanics wall catches real violations", () => {
     ["const emotionEstimate = read();", "inferred emotion"],
     ["const inferredPreference = guess();", "inferred preference"],
     ["const experiencePoints = 10;", "experience points"],
+    ["const randomReward = pick();", "random reward"],
+    ["const rewardChain = [];", "reward chain"],
+    ["const predictPreference = guess();", "inferred preference"],
   ])("flags %s", (source, label) => {
     expect(flags(source)).toContain(label);
   });
@@ -70,5 +73,31 @@ describe("comments explain rules without tripping them", () => {
 
   it("does not mistake a URL's // for a comment", () => {
     expect(stripComments("const u = 'https://example.com/streak';")).toContain("streak");
+  });
+
+  // A comment marker inside a string is not a comment; treating it as one hid real code.
+  it.each([
+    ['const sep = "//"; const streakCount = 1;', "streak"],
+    ["const sep = '//'; const xp = 1;", "XP"],
+    ["const tpl = `//`; const leaderboard = [];", "leaderboard"],
+    ['const open = "/*"; const lootBox = 1; const close = "*/";', "loot box"],
+    ['const q = "say \\"//\\" here"; const streakCount = 1;', "streak"],
+  ])("still flags code after a comment marker inside a string: %s", (source, label) => {
+    expect(flags(source)).toContain(label);
+  });
+});
+
+describe("the wall scans the real files", () => {
+  it("every listed file exists and is clean today", () => {
+    const result = scanRepository() as { checked: number; missing: string[]; violations: unknown[] };
+    expect(result.missing).toEqual([]);
+    expect(result.checked).toBe((SEARCH_PATHS as string[]).length);
+    expect(result.violations).toEqual([]);
+  });
+
+  it("reports a missing file instead of skipping it", () => {
+    const result = scanRepository(["does/not/exist.ts"]) as { checked: number; missing: string[] };
+    expect(result.missing).toEqual(["does/not/exist.ts"]);
+    expect(result.checked).toBe(0);
   });
 });
