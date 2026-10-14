@@ -129,4 +129,24 @@ describe("useTabletEvents acknowledgement rules (S5-1)", () => {
     const failed = JSON.parse(localStorage.getItem(FAILED) ?? "{}");
     expect(failed.entries[0]).toMatchObject({ status: "overflow", event: { payload: { text: "t0" } } });
   });
+
+  // Review of PR #229: delivery took the 25 newest, so under a steady stream of taps the oldest
+  // waited longest and were the first evicted at capacity.
+  it("delivers the oldest taps first, in the order they happened", async () => {
+    const batches: string[][] = [];
+    reply = (body) => {
+      batches.push(body.events.map((e) => String(e.payload.text)));
+      for (const e of body.events) stored.add(String(e.payload.text));
+      return HttpResponse.json({ accepted: body.events.length, deduped: 0 }, { status: 201 });
+    };
+    const { result } = renderHook(() => useTabletEvents(1));
+    act(() => {
+      for (let i = 0; i < 30; i += 1) result.current.enqueue("communication_tap", { text: `t${i}` });
+    });
+
+    await act(() => result.current.flushOnce({ ignoreBackoff: true }));
+
+    expect(batches[0]).toEqual(Array.from({ length: 25 }, (_, i) => `t${i}`));
+    expect(queued()).toBe(5);
+  });
 });
