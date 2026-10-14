@@ -223,3 +223,31 @@ The drift guard fails if a table is added without a decision, or a listed one di
   in with VERIFY-2's `voice_enrollments`, which cascades on the child);
 - **TO CONFIRM:** the therapist access-log and care-plan audit rows keep a deleted therapist's
   numeric id.
+
+### Review round (2026-10-13, PR #228)
+
+**Rows first with durable pending object deletions** (§2 revised).
+- *Red before:* the orchestrator tests failed (no `pendingObjectDeletions` module; a failed object
+  delete threw and left the account in place). The system test's new assertions on
+  `pending_object_deletions` failed (no table).
+- *Green after:* unit, memory and route tests 13/13; Postgres system test 9/9 on a fresh database
+  and again on a reused one.
+- *Mutations* (isolated worktree, `git status` clean before and after, restored with
+  `git checkout --`). All 3 killed:
+
+  | # | Mutation | Killed by |
+  |---|---|---|
+  | D1 | Pending records written outside the transaction | system atomicity test |
+  | D2 | A record cleared when its delete failed | orchestrator test |
+  | D3 | Objects deleted before the rows | 3 orchestrator tests |
+
+**Fixture defect found while doing this.** On a fresh database the generic seeder's default ids
+(1) tied family B's `skill_session_logs` row to family A's skill target and B's
+`child_mode_locks` row to A's caregiver, so A's deletion removed them and the system test failed.
+On a reused database it passed, which is how the first round missed it. Each family's rows now
+reference only that family. Not a deletion defect: no real row links two families. A query of
+every foreign key from a child-keyed table to a table other than `child_profiles` or `users`
+found only `skill_session_logs.skill_target_id`.
+
+**Tables from PR #214** are listed and optional; the deleter skips an optional table only when
+`to_regclass` says it doesn't exist.
