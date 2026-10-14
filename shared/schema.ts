@@ -1853,9 +1853,8 @@ export const playtimeWorldResetAudit = pgTable(
     childId: integer("child_id")
       .notNull()
       .references(() => childProfiles.id, { onDelete: "cascade" }),
-    actorUserId: integer("actor_user_id")
-      .notNull()
-      .references(() => users.id),
+    // No foreign key (as carePlanReplaceAudit): the record outlives the actor's account.
+    actorUserId: integer("actor_user_id").notNull(),
     priorItemCount: integer("prior_item_count").notNull(),
     priorCustomizationCount: integer("prior_customization_count").notNull(),
     resetAt: timestamp("reset_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
