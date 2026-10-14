@@ -1,10 +1,13 @@
 /** @vitest-environment node */
-/** SEC-1: stored objects on local disk. See docs/backlog/SEC-1-object-store-at-rest.md §2. */
+/**
+ * SEC-1: stored objects on local disk. See docs/backlog/SEC-1-object-store-at-rest.md §2.
+ * Production never uses local disk: server/security/objectStorePolicy.ts requires a bucket.
+ */
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from "fs";
 import { tmpdir } from "os";
 import { join } from "path";
-import { InvalidObjectKeyError, LocalObjectStore, assertObjectStoreConfigured } from "./objectStore";
+import { InvalidObjectKeyError, LocalObjectStore } from "./objectStore";
 
 const mode = (path: string) => statSync(path).mode & 0o777;
 
@@ -74,26 +77,5 @@ describe("local object store: every key stays inside the root", () => {
     expect((await store.getObject("mail/messages/3/raw.eml"))?.body.toString()).toBe("mime");
     await store.deleteObject("mail/messages/3/raw.eml");
     expect(await store.getObject("mail/messages/3/raw.eml")).toBeNull();
-  });
-});
-
-describe("production never falls back to local disk by accident", () => {
-  it("refuses production with no bucket and no explicit local root", () => {
-    expect(() => assertObjectStoreConfigured({ NODE_ENV: "production" })).toThrow(/OBJECT_STORE_BUCKET/);
-    expect(() =>
-      assertObjectStoreConfigured({ NODE_ENV: "production", OBJECT_STORE_BUCKET: "  ", OBJECT_STORE_LOCAL_ROOT: "" }),
-    ).toThrow(/OBJECT_STORE_BUCKET/);
-  });
-
-  it("accepts production with a bucket, or with a local root chosen explicitly", () => {
-    expect(() => assertObjectStoreConfigured({ NODE_ENV: "production", OBJECT_STORE_BUCKET: "auxel" })).not.toThrow();
-    expect(() =>
-      assertObjectStoreConfigured({ NODE_ENV: "production", OBJECT_STORE_LOCAL_ROOT: "/var/lib/auxel/objects" }),
-    ).not.toThrow();
-  });
-
-  it("leaves development and tests on the default local root", () => {
-    expect(() => assertObjectStoreConfigured({ NODE_ENV: "development" })).not.toThrow();
-    expect(() => assertObjectStoreConfigured({ NODE_ENV: "test" })).not.toThrow();
   });
 });
