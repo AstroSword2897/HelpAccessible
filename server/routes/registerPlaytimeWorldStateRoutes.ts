@@ -174,6 +174,10 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
    * Takes only the item's identity: no result, no correctness, no help level. Whether the child
    * got the activity right is decided elsewhere and never reaches this route, which is what keeps
    * clinical performance from controlling progression.
+   *
+   * Earning is device-reported: the server can't see the interaction, so it checks only that the
+   * item exists and its location is playable. A client could claim any playable item; that's
+   * accepted because collectibles are cosmetic and decide nothing.
    */
   app.post(api.learnAndPlayWorldState.progress.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
