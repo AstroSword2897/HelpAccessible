@@ -156,6 +156,41 @@ describe("LocationEnvironment", () => {
     expect(onActivityCompleted).not.toHaveBeenCalled();
   });
 
+  it("finishing an earning interaction reports the item id, and nothing else, to the caller", () => {
+    const onItemEarned = vi.fn();
+    render(
+      <LocationEnvironment
+        locationId="dino_dig"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+        onItemEarned={onItemEarned}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-dig_site_a"));
+    fireEvent.click(screen.getByRole("button", { name: "Dig here to see what you find." }));
+    expect(onItemEarned).toHaveBeenCalledTimes(1);
+    expect(onItemEarned.mock.calls[0]).toEqual(["dino_dig.ammonite"]);
+  });
+
+  it("an explore hotspot earns nothing", () => {
+    const onItemEarned = vi.fn();
+    render(
+      <LocationEnvironment
+        locationId="train_station"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+        onItemEarned={onItemEarned}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-bench"));
+    fireEvent.click(screen.getByRole("button", { name: "Close Bench" }));
+    expect(onItemEarned).not.toHaveBeenCalled();
+  });
+
   it("a solo ordering task records problem solving, not cooperative play", async () => {
     render(
       <LocationEnvironment
