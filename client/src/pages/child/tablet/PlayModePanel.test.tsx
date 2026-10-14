@@ -8,8 +8,15 @@ import { server } from "../../../../../test/setup";
 import { PlayModePanel } from "./PlayModePanel";
 
 vi.mock("@/pages/child/tablet/environments/LocationEnvironment", () => ({
-  LocationEnvironment: (props: { locationId: string }) => (
-    <div data-testid="location-environment" data-location={props.locationId} />
+  LocationEnvironment: (props: {
+    locationId: string;
+    onItemEarned?: (itemId: string) => void;
+    onCustomize?: (optionId: string, valueId: string) => void;
+  }) => (
+    <div data-testid="location-environment" data-location={props.locationId}>
+      <button type="button" data-testid="fake-earn" onClick={() => props.onItemEarned?.("train_station.dining_car")} />
+      <button type="button" data-testid="fake-customize" onClick={() => props.onCustomize?.("train_station.banner", "teal")} />
+    </div>
   ),
 }));
 
@@ -154,5 +161,33 @@ describe("PlayModePanel (My World persistent shell)", () => {
     expect(screen.getByRole("region", { name: "All activities" })).toBeInTheDocument();
     fireEvent.click(screen.getByTestId("galaxy"));
     expect(onDomainSelect).toHaveBeenCalledWith("communication");
+  });
+
+  it("an earned item and a decoration choice reach the server as identity only", async () => {
+    let earnedWith: unknown = null;
+    let customizedWith: unknown = null;
+    server.use(
+      http.get("/api/learn-and-play/world-state", () =>
+        HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 }),
+      ),
+      http.post("/api/learn-and-play/world-state/progress", async ({ request }) => {
+        earnedWith = await request.json();
+        return HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 });
+      }),
+      http.post("/api/learn-and-play/world-state/customization", async ({ request }) => {
+        customizedWith = await request.json();
+        return HttpResponse.json(worldStateResponse({ lastVisitedLocationId: "train_station" }), { status: 200 });
+      }),
+    );
+    renderPanel();
+    await waitFor(() => expect(screen.getByTestId("location-environment")).toBeInTheDocument());
+
+    fireEvent.click(screen.getByTestId("fake-earn"));
+    await waitFor(() => expect(earnedWith).not.toBeNull());
+    expect(earnedWith).toEqual({ childId: 1, itemId: "train_station.dining_car" });
+
+    fireEvent.click(screen.getByTestId("fake-customize"));
+    await waitFor(() => expect(customizedWith).not.toBeNull());
+    expect(customizedWith).toEqual({ childId: 1, optionId: "train_station.banner", valueId: "teal" });
   });
 });
