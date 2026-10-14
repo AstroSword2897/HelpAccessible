@@ -48,13 +48,24 @@ F0.4 (Step 6); the defaults below are the conservative ones and are marked TO CO
   the caregiver's audit of who looked at their child, and they hold only a numeric id once the user
   is gone. Rows about a deleted child go with the child.
 
-**Order and failure.**
-1. Look up the user's children.
-2. Delete stored objects first (voice samples, mail blobs). If any fails, **stop with a 500 and
-   change nothing in the database**, so the account still exists and the caregiver can retry. An
-   orphaned blob is the worse failure, so it's never produced.
-3. Delete all rows in **one transaction**, children's data first, then the user. All or nothing.
-4. The operation is idempotent: a retry after a failure converges.
+**Order and failure** (revised after review of PR #228; the first version deleted objects first).
+1. Look up the user's children and every stored object they own (each child's voice-sample keys,
+   the mail blobs).
+2. In **one transaction**: record every one of those object keys in `pending_object_deletions`,
+   then delete all rows, children's data first, then the user. All or nothing: either the account
+   is gone and every object it owned is on record for deletion, or nothing changed.
+3. After the commit, delete each object and clear its record. A failure leaves the record (with
+   the attempt count and the error) and **doesn't fail the request**: the account is already
+   deleted, and the caregiver asked for exactly that.
+4. A sweeper retries every remaining record at startup and hourly, oldest first, until each object
+   is gone. Object deletes are idempotent (a missing object counts as deleted), so a retry
+   converges.
+
+Why not objects first: a failure after some objects were deleted but before the rows left a live
+account with its voice samples and mail blobs already missing, and nothing retried unless the
+caregiver tried again. Rows first with a durable record means no object is ever orphaned (each one
+the account owned is on record until it's gone), and the deletion the caregiver asked for always
+completes.
 
 **Refuses rather than leaving data behind.** When `AAC_VIA_SERVICE` is on, child tablet events are
 also stored in aac-service (`aac.*`), which the monolith can't erase (no delete API, no grants).
@@ -94,7 +105,10 @@ are present. Errors stay on the page and the form stays usable.
 | `server/accountDeletion/childDataTables.ts` (new) | The list of every table keyed by child (and by user) and how each is deleted; plus the explicit list of schemas the app cannot reach |
 | `server/storage/db/accountDeletion.ts` (new) | `deleteAccountData(userId)`: one transaction over that list |
 | `server/storage/memory/accountDeletion.ts` (new) | The same for `MemoryStorage` |
-| `server/accountDeletion/deleteAccount.ts` (new) | Orchestrates: children lookup, objects first, then the storage call; typed errors |
+| `server/accountDeletion/deleteAccount.ts` (new) | Orchestrates: plan (children, object keys), the storage call (rows and pending-deletion records in one transaction), then the object deletes; typed errors |
+| `server/accountDeletion/pendingObjectDeletions.ts` (new) | Deletes recorded objects and clears or annotates each record; used after a deletion and by the sweeper |
+| `migrations/075_pending_object_deletions.sql`, `shared/schema.ts` | The `pending_object_deletions` table (object key, requested at, attempts, last error) |
+| `server/index.ts` | Runs the sweeper at startup and hourly |
 | `server/routes/registerAuthRoutes.ts` | `DELETE /api/auth/account`: session, password, rate limit, errors, cookie |
 | `shared/routes.ts` | The route contract |
 | `client/src/pages/dashboard/Account.tsx`, `client/src/lib/clearLocalAccountData.ts` | The confirmation UI and the device cleanup |
@@ -112,16 +126,24 @@ are present. Errors stay on the page and the form stays usable.
   - object-store samples for the deleted children are gone, and the bystander's remain;
   - sessions (`public` and `auth`) are gone.
 - **Atomicity:** a failure part-way through the transaction leaves every row in place.
-- **Objects first:** an object-store failure leaves the database untouched and answers 500; a retry
-  succeeds.
+- **Objects after rows, on record:** the rows and the pending-deletion records commit together;
+  an object-store failure still answers 200, leaves the record (attempts, error), and the sweeper
+  removes the object and the record later; a failure inside the transaction leaves no records.
 - **Route tests:** wrong password, no session, child mode (refused), a therapist account, the
   `AAC_VIA_SERVICE` refusal, the cookie cleared.
 - **Memory storage parity:** the same assertions against `MemoryStorage`.
 - **Client:** the button stays disabled until the password and `DELETE` are entered; local queues
   are cleared after success; a failed request leaves the form usable.
 
-**Mutations to check:** one table dropped from the list; the transaction removed; objects deleted
-after the database; the password check removed; the child-mode refusal removed.
+**Mutations to check:** one table dropped from the list; the transaction removed; the pending
+records written outside the transaction; a record cleared when its delete failed; the password
+check removed; the child-mode refusal removed.
+
+**Tables from open PRs.** `playtime_world_progress`, `playtime_world_customization` and
+`playtime_world_reset_audit` (PR #214, migration 073) are child-keyed and listed with the others,
+and also marked optional until #214 merges: deletion skips an optional table only when it doesn't
+exist. A reset audit row on *another* family's child keeps its numeric actor id when the actor's
+account is deleted, as `care_plan_replace_audit` does (no foreign key, PR #214).
 
 ## 7. Evidence (2026-10-10)
 
