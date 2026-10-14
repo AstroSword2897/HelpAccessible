@@ -34,12 +34,20 @@ CREATE TABLE IF NOT EXISTS playtime_world_customization (
 CREATE TABLE IF NOT EXISTS playtime_world_reset_audit (
   id SERIAL PRIMARY KEY,
   child_id INTEGER NOT NULL REFERENCES child_profiles(id) ON DELETE CASCADE,
-  -- NOT NULL on purpose: a destructive write is never anonymous.
-  actor_user_id INTEGER NOT NULL REFERENCES users(id),
+  -- NOT NULL on purpose: a destructive write is never anonymous. No foreign key, as in
+  -- care_plan_replace_audit: the actor is often not the child's owner (a linked therapist), and the
+  -- record must outlive that account without blocking its deletion.
+  actor_user_id INTEGER NOT NULL,
   prior_item_count INTEGER NOT NULL,
   prior_customization_count INTEGER NOT NULL,
   reset_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- A database that ran an earlier draft of this migration (or drizzle push) has the foreign key.
+ALTER TABLE playtime_world_reset_audit
+  DROP CONSTRAINT IF EXISTS playtime_world_reset_audit_actor_user_id_fkey;
+ALTER TABLE playtime_world_reset_audit
+  DROP CONSTRAINT IF EXISTS playtime_world_reset_audit_actor_user_id_users_id_fk;
 
 CREATE INDEX IF NOT EXISTS idx_playtime_world_reset_audit_child
   ON playtime_world_reset_audit(child_id, reset_at);
