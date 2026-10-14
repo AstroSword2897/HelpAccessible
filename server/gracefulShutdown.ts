@@ -16,13 +16,17 @@ export function drainTimeoutFromEnv(raw: string | undefined): number {
 }
 
 /**
- * MI-4: an orderly stop. Stop accepting connections, let in-flight requests finish (bounded by
- * drainTimeoutMs, then cut off), then run the steps in order (each guarded, so one failure doesn't
- * skip the rest). Idempotent: a second signal waits on the first shutdown instead of starting another.
+ * MI-4: an orderly stop. Stop the recurring jobs (so no new background work starts), stop
+ * accepting connections, let in-flight requests finish (bounded by drainTimeoutMs, then cut off),
+ * then run the steps in order (each guarded, so one failure doesn't skip the rest). A job already
+ * running when the signal arrives isn't awaited. Idempotent: a second signal waits on the first
+ * shutdown instead of starting another.
  */
 export function createGracefulShutdown(args: {
   server: Server;
   drainTimeoutMs: number;
+  /** Recurring jobs (setInterval handles), cleared before the drain. */
+  intervals?: ReadonlyArray<ReturnType<typeof setInterval>>;
   steps: ShutdownStep[];
   log: (message: string) => void;
 }): () => Promise<void> {
@@ -48,6 +52,7 @@ export function createGracefulShutdown(args: {
 
   return () => {
     running ??= (async () => {
+      for (const interval of args.intervals ?? []) clearInterval(interval);
       await drain();
       for (const step of args.steps) {
         try {
