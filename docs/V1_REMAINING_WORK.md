@@ -1,10 +1,39 @@
 # AuXel V1: remaining work, in order
 
-_Status as of 2026-10-10. The scope authority is [`docs/v1_intel`](v1_intel), with the owner
-amendments in its §18. This document is the execution order and the evidence each step needs._
+_Decisions locked 2026-10-10; status updated 2026-10-13 (§0). The scope authority is
+[`docs/v1_intel`](v1_intel), with the owner amendments in its §18. This document is the execution
+order and the evidence each step needs._
 
 A passing test suite, merged PRs or App Store acceptance are not release readiness. A step is
 done only when its exit criterion has evidence.
+
+**Reading `docs/v1_intel`.** Its §18 amendments override the sections they name, and the earlier
+text was left as written. Where they disagree, the amendment wins:
+- §10 excludes the Crisis Engine: **A-1 keeps it**, unchanged;
+- §1 and §4 describe "supported Learn functions": **A-2 hides Learn**, with Playtime, in V1;
+- §10 doesn't mention routines or assessment AI analysis: **A-3 and A-8 exclude them**;
+- §4 doesn't require offline Talk: **A-4 requires it**, including cold start;
+- §12 and §13: A-5 (Capacitor first), A-6 (branching), A-7 (RAG may ship off).
+
+## 0. Status (2026-10-13)
+
+"Branch" means pushed with local CI green but no PR yet: opening those PRs is waiting on the owner
+(`gh` isn't signed in here). Hosted CI still fails on every PR while the same jobs pass locally;
+the cause is unconfirmed.
+
+| Step | Done (evidence on the branch or PR) | Open |
+|---|---|---|
+| 0 | #197–#205 merged | #206, #207 and AUX-95 (in the #230 preview branch) open; hosted CI cause |
+| 1 | VERIFY-7 (#208), MI-3 (#209); VERIFY-1, VERIFY-4, VERIFY-3, VERIFY-2 (migration 074) on branches | PRs for the four branches |
+| 2 | Core support words (#224); VERIFY-6, `maximum-scale` removed (V1-5) and Talk on a failed profile load (V1-4) on branches | PRs; #227 also carries VERIFY-6 and V1-4 until they have their own |
+| 3 | Feature registry and release manifest (#225); tablet Playtime release gate (#227); account deletion with durable object deletion (#228); SIGTERM drain (#226) | Dashboard and route gating beyond the tablet; build-time exclusion (undecided, `v1_intel` §13.1) |
+| 4 | ADR-013 drafted (branch `docs/adr-013-native-ios-delivery`) | Capacitor spike: blocked until the owner runs `sudo xcodebuild -runFirstLaunch` |
+| 5 | Talk tap queue acknowledgement rules, first in first out (#229); Talk never waits on the network (branch); Learn & Play outbox with quarantine (branch) | Offline cold start, which depends on Step 4 |
+| 6–10 | Not started | 6 needs owner approval and a legal review; 8 is blocked on D6 |
+
+Outside V1 (development line): the Playtime world stack #210–#223 has its review fixes pushed;
+PR #196 duplicates it. The dashboard shows recommendations under Analytics before the activity
+logs (branch `feat/dashboard-analytics-recommendations`).
 
 ## 1. Decisions (locked 2026-10-10)
 
@@ -27,7 +56,7 @@ The reproduction tests become each fix's red test.
 | VERIFY-1 | High | A child-mode tablet locked to child A downloads sibling B's voice recording (200 + audio) | `server/routes/registerVoiceRoutes.ts` voice-sample GET (no child-mode pinning) |
 | VERIFY-4 | High (privacy) | With `OPENAI_API_KEY` set, assessment free text (name, health details, school) is sent to OpenAI verbatim | `server/routes/registerAssessmentRoutes.ts` analyze |
 | VERIFY-3 | Medium | A malformed cookie makes auth-service return 500 HTML with a stack trace instead of 401 JSON | `auth-service/src/http.ts` `parseCookie`, called outside `try` |
-| VERIFY-2 | Medium | `enrollment_id` reaches a file path unvalidated (`../`, absolute paths) | `voice-service/main.py` `_enrollment_cache_path`; `shared/communicationBoard.ts` only trims it |
+| VERIFY-2 | Medium | `enrollment_id` reaches a file path unvalidated (`../`, absolute paths) | `voice-service/main.py` `_enrollment_cache_path`; `shared/communicationBoard.ts` only trims it. Fixed on a branch: server-only, single-use ids (migration 074) |
 | VERIFY-5 | Medium (data loss) | The Learn & Play trial outbox never deletes delivered records, never replays failed ones, and treats 404 as delivered | `client/src/lib/learn-and-play/offlineQueue.ts` |
 | VERIFY-6 | Low | The tablet sends voice telemetry for children without voice consent (server rejects with 403) | tablet voice telemetry queue |
 | VERIFY-7 | Low | AAC and assessment proxies serve non-JSON upstream bodies as `text/html` on AuXel's origin | `registerAacProxyRoutes.ts`, `registerAssessmentProxyRoutes.ts` |
