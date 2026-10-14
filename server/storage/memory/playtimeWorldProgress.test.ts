@@ -88,6 +88,10 @@ describe("memory playtimeWorldProgress", () => {
     expect(await store.getPlaytimeWorldCustomization(child.id)).toBeNull();
     expect(await store.getPlaytimeWorldVisit(child.id)).toBeNull();
     expect(await store.countPlaytimeWorldResetAudit(child.id)).toBe(1);
+    // The row itself names who reset and what was removed, not just that a reset happened.
+    expect(store.playtimeWorldResetAudits.filter((r) => r.childId === child.id)).toEqual([
+      expect.objectContaining({ actorUserId: user.id, priorItemCount: 2, priorCustomizationCount: 1 }),
+    ]);
   });
 
   it("reset never touches another child's world", async () => {
