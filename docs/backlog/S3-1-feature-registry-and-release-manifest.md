@@ -54,11 +54,17 @@ and the `isLap*Enabled` functions now resolve through the registry.
 
 **Release manifest** (`shared/releaseManifest.ts`, CLI `scripts/release-manifest.ts`,
 `npm run release:manifest`):
-- It writes a JSON record: commit, time, mode, and for every feature its server and client state
-  and why (`env`, `default`, `invalid`, `parent_off`).
-- It reports **conflicts**: the server and client disagree, or a value is invalid.
+- It writes a JSON record: commit, time, `mode` (`{server, client}`, each `production` or
+  `development`: how unset flags resolve), and for every feature its server and client state and
+  why (`env`, `default`, `invalid`, `parent_off`).
+- It reports **conflicts**: the server and client disagree, a value is invalid, or the two sides
+  run in different modes (a development bundle turns its unset client flags on).
 - `--expect release/v1.0.features.json` exits non-zero when any feature differs from the approved
-  V1.0 decision, or when there's any conflict.
+  V1.0 decision, when the file names a key that isn't a release-controlled feature (a misspelling
+  would otherwise check nothing), or when there's any conflict.
+- CI (`behavior-gates`) runs it with `NODE_ENV=production` and no flags, so a change to a
+  production default fails the PR. The deployed environment is checked with the same command at
+  release time.
 
 **`release/v1.0.features.json`:** every registry feature is off for V1.0 (A-2). Talk, crisis,
 caregiver, BLM and the safety gate aren't flags; they're always on.
