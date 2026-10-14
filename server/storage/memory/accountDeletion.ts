@@ -4,7 +4,7 @@
  * themselves (childId, userId, ...) instead of keeping a second hand-written list that could drift
  * from the real schema. A test deep-scans the store afterwards to prove nothing is left.
  */
-import type { AccountDeletionPlan } from "../types";
+import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
 
 type Row = Record<string, unknown>;
 type Store = Record<string, unknown> & { childProfiles: Map<number, { id: number; userId: number }> };
@@ -53,10 +53,36 @@ export async function getAccountDeletionPlan(store: Store, userId: number): Prom
   return { childIds: [...ownedChildIds(store, userId)], blobKeys: [...new Set(keys)] };
 }
 
-export async function deleteAccountData(store: Store, userId: number): Promise<void> {
+/** Rows first, then the pending-deletion records, so a failure part-way records nothing. */
+export async function deleteAccountData(store: Store, userId: number, objectKeys: readonly string[]): Promise<void> {
+  deleteRows(store, userId);
+  const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
+  for (const objectKey of objectKeys) {
+    if (!pending.has(objectKey)) pending.set(objectKey, { objectKey, requestedAt: new Date(), attempts: 0, lastError: null });
+  }
+}
+
+export function listPendingObjectDeletions(store: Store, limit: number): PendingObjectDeletion[] {
+  const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
+  return [...pending.values()]
+    .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
+    .slice(0, limit)
+    .map((r) => ({ ...r }));
+}
+
+export function clearPendingObjectDeletion(store: Store, objectKey: string): void {
+  (store.pendingObjectDeletions as Map<string, PendingObjectDeletion>).delete(objectKey);
+}
+
+export function recordPendingObjectDeletionFailure(store: Store, objectKey: string, error: string): void {
+  const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
+  const row = pending.get(objectKey);
+  if (row) pending.set(objectKey, { ...row, attempts: row.attempts + 1, lastError: error.slice(0, 500) });
+}
+
+function deleteRows(store: Store, userId: number): void {
   const childIds = ownedChildIds(store, userId);
   // Mail rows hang off mailboxes and connections, which carry the user id.
-  const plan = await getAccountDeletionPlan(store, userId);
   const mailMessageIds = new Set<number>();
   const mailboxIds = new Set(
     [...((store.mailboxes as Map<number, Row> | undefined)?.values() ?? [])].filter((m) => m.userId === userId).map((m) => m.id as number),
@@ -73,7 +99,6 @@ export async function deleteAccountData(store: Store, userId: number): Promise<v
   const crisisEventIds = new Set(
     ((store.crisisEventsList as Row[] | undefined) ?? []).filter((e) => childIds.has(e.childId as number)).map((e) => e.id as number),
   );
-  void plan;
 
   for (const [name, value] of Object.entries(store)) {
     if (Array.isArray(value)) {
