@@ -26,6 +26,8 @@ import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
+import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
+import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
 
 export { log };
 
@@ -284,6 +286,16 @@ app.get("/ready", readinessHandler);
       setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
       }, 5 * 60 * 1000);
+
+      // S3-3: stored objects left after an account deletion are retried until each is gone.
+      const sweepDeletedObjects = () =>
+        sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) log(`pending object deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+          })
+          .catch(() => undefined);
+      void sweepDeletedObjects();
+      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
