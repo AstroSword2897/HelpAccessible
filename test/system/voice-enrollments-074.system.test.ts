@@ -1,9 +1,9 @@
 /** @vitest-environment node */
 /**
- * VERIFY-2: migration 073 (server-only voice enrollment ids) on Postgres.
+ * VERIFY-2: migration 074 (server-only voice enrollment ids) on Postgres.
  *
- * Part 1 runs in an isolated scratch schema with a minimal pre-073 child_profiles table, seeds boards
- * that still carry voice.enrollmentId (valid, path-like, UUID, absent), and applies 073 twice, so
+ * Part 1 runs in an isolated scratch schema with a minimal pre-074 child_profiles table, seeds boards
+ * that still carry voice.enrollmentId (valid, path-like, UUID, absent), and applies 074 twice, so
  * nothing in `public` is touched and re-runs are proven safe.
  * Part 2 goes through DatabaseStorage only (no raw SQL against `public`), plus one raw insert that the
  * table's CHECK must refuse even when application validation is bypassed.
@@ -19,17 +19,17 @@ import { DatabaseStorage } from "../../server/storage";
 const hasDb = Boolean(process.env.DATABASE_URL?.trim());
 const describeSystem = hasDb ? describe : describe.skip;
 
-const MIGRATION_073 = path.resolve(__dirname, "../../migrations/073_voice_enrollments.sql");
+const MIGRATION_074 = path.resolve(__dirname, "../../migrations/074_voice_enrollments.sql");
 const FORMAT_CHECK = "voice_enrollments_enrollment_id_format";
 const hexId = (): string => randomBytes(32).toString("hex");
 
-describeSystem("migration 073: voice enrollment ids move out of the board (scratch schema)", () => {
-  const schema = `m073_${randomUUID().replace(/-/g, "")}`;
+describeSystem("migration 074: voice enrollment ids move out of the board (scratch schema)", () => {
+  const schema = `m074_${randomUUID().replace(/-/g, "")}`;
   const validId = hexId();
   let client: PoolClient;
   const ids: Record<string, number> = {};
 
-  const applyMigration = () => client.query(fs.readFileSync(MIGRATION_073, "utf8"));
+  const applyMigration = () => client.query(fs.readFileSync(MIGRATION_074, "utf8"));
 
   beforeAll(async () => {
     client = await pool!.connect();
