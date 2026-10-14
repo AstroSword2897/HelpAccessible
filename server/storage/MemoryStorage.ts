@@ -72,7 +72,7 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage } from "./types";
+import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage, PendingObjectDeletion } from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
 import * as accountDeletionMem from "./memory/accountDeletion";
@@ -102,6 +102,8 @@ import * as playtimeWorldActivityLedgerMem from "./memory/playtimeWorldActivityL
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
+  /** S3-3: object keys awaiting deletion after an account deletion, keyed by object key. */
+  pendingObjectDeletions = new Map<string, PendingObjectDeletion>();
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
@@ -327,8 +329,20 @@ export class MemoryStorage implements IStorage {
     return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
   }
 
-  async deleteAccountData(userId: number): Promise<void> {
-    return accountDeletionMem.deleteAccountData(this as never, userId);
+  async deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys);
+  }
+
+  async listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
+    return accountDeletionMem.listPendingObjectDeletions(this as never, limit);
+  }
+
+  async clearPendingObjectDeletion(objectKey: string): Promise<void> {
+    accountDeletionMem.clearPendingObjectDeletion(this as never, objectKey);
+  }
+
+  async recordPendingObjectDeletionFailure(objectKey: string, error: string): Promise<void> {
+    accountDeletionMem.recordPendingObjectDeletionFailure(this as never, objectKey, error);
   }
 
   async deleteExpiredSessions(now?: Date): Promise<number> {
