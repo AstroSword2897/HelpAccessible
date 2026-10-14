@@ -123,4 +123,34 @@ describe("createGracefulShutdown (MI-4)", () => {
 
     expect(runs).toBe(1);
   });
+
+  // Review of PR #226: the hourly/5-minute jobs kept firing during the drain and after the pool
+  // closed. They stop first, so no new background work starts while requests finish.
+  it("stops the recurring jobs before draining, so none fires during or after shutdown", async () => {
+    let releaseRequest: () => void = () => undefined;
+    const { server, port } = await startServer((_req, res) => {
+      releaseRequest = () => res.end("done");
+    });
+    let ticks = 0;
+    const interval = setInterval(() => void ticks++, 5);
+    const shutdown = createGracefulShutdown({
+      server,
+      drainTimeoutMs: 1_000,
+      intervals: [interval],
+      steps: [],
+      log: () => undefined,
+    });
+
+    const inFlight = get(port);
+    await new Promise((r) => setTimeout(r, 20));
+    const stopping = shutdown();
+    const ticksAtSignal = ticks;
+    await new Promise((r) => setTimeout(r, 40));
+    expect(ticks).toBe(ticksAtSignal);
+
+    releaseRequest();
+    expect((await inFlight).body).toBe("done");
+    await stopping;
+    clearInterval(interval);
+  });
 });
