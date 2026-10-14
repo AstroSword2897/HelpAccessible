@@ -9,6 +9,7 @@ import {
   deliverPending,
   enforceCapacity,
   nextBackoffMs,
+  oldestBatch,
   type FailedStore,
   type IngestStatus,
   type PendingTabletEvent,
@@ -172,7 +173,8 @@ export function useTabletEvents(childId: number | null) {
     flushingRef.current = true;
     setSyncPending(true);
     try {
-      const batch = readQueue().slice(0, FLUSH_MAX_BATCH);
+      // Oldest first, so an old tap is never starved by new ones (S5-1 review).
+      const batch = oldestBatch(readQueue(), FLUSH_MAX_BATCH);
       if (batch.length === 0) return;
       const result = await deliverPending(batch, send);
 

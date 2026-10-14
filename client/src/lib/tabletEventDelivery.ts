@@ -57,6 +57,15 @@ export async function deliverPending(
   return result;
 }
 
+/**
+ * The next batch to send: the oldest `size` events, oldest first. The queue is stored newest first
+ * (devices already hold it that way), so delivery reads it from the end; first in, first out means
+ * an old tap is never starved by new ones, and it goes before capacity could evict it.
+ */
+export function oldestBatch(queue: PendingTabletEvent[], size: number): PendingTabletEvent[] {
+  return queue.slice(-size).reverse();
+}
+
 /** The queue is newest first; anything past `max` is the oldest and leaves the queue. */
 export function enforceCapacity(
   queue: PendingTabletEvent[],

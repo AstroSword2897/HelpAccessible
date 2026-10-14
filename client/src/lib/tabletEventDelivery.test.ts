@@ -6,6 +6,7 @@ import {
   deliverPending,
   enforceCapacity,
   nextBackoffMs,
+  oldestBatch,
   type PendingTabletEvent,
 } from "./tabletEventDelivery";
 
@@ -55,6 +56,18 @@ describe("deliverPending (S5-1)", () => {
     const result = await deliverPending([ev("a"), ev("b"), ev("c")], send);
 
     expect(result).toEqual({ delivered: ["a"], rejected: [], stop: "auth" });
+  });
+});
+
+describe("oldestBatch (S5-1 review: first in, first out)", () => {
+  it("takes the oldest events, oldest first, from a newest-first queue", () => {
+    const queue = [ev("e5"), ev("e4"), ev("e3"), ev("e2"), ev("e1")];
+    expect(oldestBatch(queue, 3).map((e) => e.clientEventId)).toEqual(["e1", "e2", "e3"]);
+  });
+
+  it("takes everything when the queue is shorter than a batch", () => {
+    expect(oldestBatch([ev("b"), ev("a")], 25).map((e) => e.clientEventId)).toEqual(["a", "b"]);
+    expect(oldestBatch([], 25)).toEqual([]);
   });
 });
 
