@@ -58,6 +58,41 @@ decision, not part of this fix.
 - **Existing `voiceTts` tests:** they now state consent explicitly. Their expectations are
   unchanged.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defect, fixed. It was first seen in the V1-3 synthetic run against a real
+server: `POST /api/voice-analytics/event 403 "Caregiver consent required for voice analytics."` on
+ordinary Talk taps.
+
+**Red before the fix:** `voiceTts.consent.test.ts` failed 4 of 5 (events queued without consent:
+browser speech, fallback, failed server attempt). The tablet test failed for a profile without
+consent (an event was queued after a Talk tap).
+
+**Green after:**
+- without consent, speech still plays (browser and fallback) and nothing is queued;
+- with consent, the same events as before are queued, and the consent flag isn't sent in the event
+  body;
+- the tablet follows `communicationBoard.voice.caregiverConsentAt`;
+- the existing `voiceTts.fallback` expectations are unchanged.
+
+Client suite: 97 files, 418 tests.
+
+**Mutation checks** (isolated worktree, clean tree before and after at `a739c88`; restored with
+`git checkout --`). All 5 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| C1 | Consent check removed | 5 tests |
+| C2 | Check fails open (only `false` blocks) | 3 tests |
+| C3 | Tablet always says consented | tablet test |
+| C4 | Tablet never says consented | tablet test |
+| C5 | `speakCommunicationPhrase` drops the flag | 3 tests |
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`): 23/23 at `a739c88` (4547 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep (78 rules, 18 changed files) 0 findings.
+
+**Still open, for a decision:** a tablet in child mode never sends voice analytics, because
+`/api/voice-analytics/event` isn't on the child-mode allowlist (403 `CHILD_MODE_LOCKED`, then
+dropped). Enabling it means allowlisting the route, pinned to the child.
