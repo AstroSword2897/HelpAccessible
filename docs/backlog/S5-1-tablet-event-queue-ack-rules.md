@@ -36,6 +36,10 @@ localStorage, and every 2 s sends up to 25 of them to `POST /api/tablet/events`.
 - **Capacity:** the queue holds up to 2000 events. Overflow moves the oldest events to the failed
   store with reason `overflow`, so nothing disappears uncounted. The failed store keeps the newest
   500 entries and a running total.
+- **First in, first out:** each delivery sends the oldest 25 taps, oldest first. The queue is
+  stored newest first (devices already hold it that way), so delivery reads it from the end. An
+  old tap is never starved by new ones, and it's sent before capacity could evict it. (Review of
+  PR #229: delivery took the newest 25.)
 - **Single flight:** one delivery at a time per tablet (already the case). Duplicate delivery
   from two tabs is harmless: the server dedupes on `client_event_id`.
 - **Visible state:** the hook exposes `pausedForAuth`, `failedCount` and `queuedCount`. Caregiver
