@@ -1,5 +1,5 @@
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "fs";
-import { dirname, isAbsolute, join, resolve, sep } from "path";
+import { dirname, join, resolve, sep } from "path";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -58,7 +58,7 @@ export class LocalObjectStore implements ObjectStore {
   }
 
   private pathFor(key: string): string {
-    if (!key || key.includes("\0") || isAbsolute(key)) throw new InvalidObjectKeyError();
+    if (!key || key.includes("\0")) throw new InvalidObjectKeyError();
     const filePath = resolve(this.root, key);
     if (!filePath.startsWith(this.root + sep)) throw new InvalidObjectKeyError();
     return filePath;
