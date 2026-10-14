@@ -77,6 +77,10 @@ describeSystem("account deletion removes one family completely and leaves anothe
   }
   const seed = (schema: string, table: string, values: Record<string, unknown>) =>
     seedGenericRow(client, schema, table, { ...(OVERRIDES[table]?.() ?? {}), ...values });
+  // Child-keyed tables from open PRs (OPTIONAL_TABLES) may not exist on this database yet.
+  const present = new Set<string>();
+  const childTables = () => CHILD_ID_TABLES.filter((t) => present.has(qualifiedTableName(t)));
+  const objectKeysA = [`voice-samples/a1-${randomUUID()}.webm`, `mail/a-${randomUUID()}`];
   const count = async (sql: string, params: unknown[]) =>
     Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
 
@@ -89,11 +93,17 @@ describeSystem("account deletion removes one family completely and leaves anothe
     ids.a2 = (await newChild(a.id, "A2")).id;
     ids.b1 = (await newChild(b.id, "B1")).id;
 
+    const existing = await pool!.query<{ name: string }>(
+      `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
+       FROM information_schema.tables WHERE table_schema IN ('public', 'assessment')`,
+    );
+    for (const r of existing.rows) present.add(r.name);
+
     client = await pool!.connect();
     await client.query("SET session_replication_role = replica");
     try {
     for (const childId of [ids.a1, ids.a2, ids.b1]) {
-      for (const t of CHILD_ID_TABLES) await seed(t.schema, t.table, { child_id: childId });
+      for (const t of childTables()) await seed(t.schema, t.table, { child_id: childId });
     }
     ids.crisisA = Number((await seed("public", "crisis_events", { child_id: ids.a1 })).id);
     ids.crisisB = Number((await seed("public", "crisis_events", { child_id: ids.b1 })).id);
@@ -130,7 +140,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       await client.query("RESET session_replication_role");
     }
 
-    await storage.deleteAccountData(ids.userA);
+    await storage.deleteAccountData(ids.userA, objectKeysA);
   });
 
   afterAll(async () => {
@@ -138,8 +148,16 @@ describeSystem("account deletion removes one family completely and leaves anothe
     client.release();
   });
 
+  it("every object family A owned is on record for deletion (review of PR #228)", async () => {
+    const { rows } = await pool!.query<{ object_key: string }>(
+      "SELECT object_key FROM pending_object_deletions WHERE object_key = ANY($1) ORDER BY object_key",
+      [objectKeysA],
+    );
+    expect(rows.map((r) => r.object_key)).toEqual([...objectKeysA].sort());
+  });
+
   it("no child-keyed row of family A remains; family B's rows are all there", async () => {
-    for (const t of CHILD_ID_TABLES) {
+    for (const t of childTables()) {
       const name = `"${t.schema}"."${t.table}"`;
       expect({ table: name, a: await count(`${name} WHERE child_id = ANY($1)`, [[ids.a1, ids.a2]]) }).toEqual({ table: name, a: 0 });
       expect({ table: name, b: (await count(`${name} WHERE child_id = $1`, [ids.b1])) >= 1 }).toEqual({ table: name, b: true });
@@ -188,7 +206,8 @@ describeSystem("account deletion removes one family completely and leaves anothe
   });
 
   it("deleting again is a no-op (idempotent)", async () => {
-    await expect(storage.deleteAccountData(ids.userA)).resolves.toBeUndefined();
+    await expect(storage.deleteAccountData(ids.userA, objectKeysA)).resolves.toBeUndefined();
+    expect(await count("pending_object_deletions WHERE object_key = ANY($1)", [objectKeysA])).toBe(objectKeysA.length);
   });
 });
 
@@ -202,13 +221,16 @@ describeSystem("account deletion is all or nothing (S3-3)", () => {
     const fn = `s33_block_${randomUUID().replace(/-/g, "")}`;
     await pool!.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.id = ${user.id} THEN RAISE EXCEPTION 'blocked for test'; END IF; RETURN OLD; END $$`);
     await pool!.query(`CREATE TRIGGER ${fn} BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+    const key = `atomic-${randomUUID()}`;
     try {
-      await expect(storage.deleteAccountData(user.id)).rejects.toThrow(/blocked for test/);
+      await expect(storage.deleteAccountData(user.id, [key])).rejects.toThrow(/blocked for test/);
     } finally {
       await pool!.query(`DROP TRIGGER ${fn} ON users`);
       await pool!.query(`DROP FUNCTION ${fn}()`);
     }
     expect(Number((await pool!.query("SELECT count(*) FROM child_profiles WHERE id = $1", [child.id])).rows[0].count)).toBe(1);
     expect(Number((await pool!.query("SELECT count(*) FROM session_logs WHERE child_id = $1", [child.id])).rows[0].count)).toBe(1);
+    // The pending-deletion record rolls back with the rows: no object is deleted for a live account.
+    expect(Number((await pool!.query("SELECT count(*) FROM pending_object_deletions WHERE object_key = $1", [key])).rows[0].count)).toBe(0);
   });
 });
