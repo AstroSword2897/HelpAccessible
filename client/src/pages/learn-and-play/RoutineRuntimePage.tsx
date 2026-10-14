@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
+import { z } from "zod";
 import {
   coerceLapThemeId,
   type ComplexityLevel,
@@ -21,6 +22,36 @@ interface RoutinePayload {
 }
 
 /**
+ * What the screen needs to show a routine: a name and at least one step with text. The payload
+ * comes from the URL, so anything else (an empty object, no steps) is "Missing routine", never a
+ * blank screen. Fields the screen doesn't read are passed through unchecked.
+ */
+const routinePayloadSchema = z
+  .object({
+    name: z.string(),
+    themeId: z.string().optional().default(""),
+    steps: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          text: z.string().trim().min(1),
+          imageUrl: z.string().optional().default(""),
+        }),
+      )
+      .min(1),
+  })
+  .passthrough();
+
+function parseRoutinePayload(raw: string): RoutinePayload | null {
+  try {
+    const parsed = routinePayloadSchema.safeParse(JSON.parse(decodeURIComponent(raw)));
+    return parsed.success ? (parsed.data as unknown as RoutinePayload) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Playtime routine player (kept on the dev line; V1's routine panel is separate work).
  * Intended function: show one routine step at a time from the URL payload; Next advances only
  * on a tap, and Finish ends the routine and returns to /play.
@@ -37,12 +68,7 @@ export default function RoutineRuntimePage() {
 
   const payload = useMemo(() => {
     const raw = new URLSearchParams(search).get("data");
-    if (!raw) return null;
-    try {
-      return JSON.parse(decodeURIComponent(raw)) as RoutinePayload;
-    } catch {
-      return null;
-    }
+    return raw ? parseRoutinePayload(raw) : null;
   }, [search]);
 
   if (!activeChildId || !payload) {
