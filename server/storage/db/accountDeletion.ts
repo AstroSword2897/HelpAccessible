@@ -67,8 +67,8 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
         // A table from a PR that hasn't merged may not exist yet; every other table must.
         if (OPTIONAL_TABLES.includes(qualifiedTableName(t))) {
           const found = await tx.execute(sql`SELECT to_regclass(${`${t.schema}.${t.table}`}) AS oid`);
-          const row = (Array.isArray(found) ? found[0] : (found as { rows?: { oid: unknown }[] }).rows?.[0]) as { oid: unknown } | undefined;
-          if (!row?.oid) continue;
+          const rows = (Array.isArray(found) ? found : (found as unknown as { rows?: unknown[] }).rows ?? []) as { oid: unknown }[];
+          if (!rows[0]?.oid) continue;
         }
         await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
       }
