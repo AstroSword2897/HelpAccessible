@@ -13,7 +13,8 @@ import { storage } from "../storage";
  *
  * Unlike recordWorldActivityCompletion this does NOT swallow errors: progression is the thing
  * the child is here for, and a silently dropped find would show up as a collectible that
- * vanished. The caller surfaces the failure so the child can simply try again.
+ * vanished. The route answers with an error, and the tablet (useRecordProgress) retries temporary
+ * failures; earning twice is a no-op, so a retry never duplicates a find.
  */
 export async function recordProgressionEarned(childId: number, itemId: string): Promise<boolean> {
   return storage.recordWorldProgressIfNew(childId, itemId);
