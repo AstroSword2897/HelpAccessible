@@ -50,4 +50,28 @@ describe("release manifest (S3-1)", () => {
 
     expect(compareWithExpected(manifest, partial)).toEqual(["learnAndPlay: not listed in the release file"]);
   });
+
+  // Review of PR #225: a misspelt key ("learnAndPlai") was ignored, so the file could look
+  // complete while checking nothing for that feature.
+  it("a key in the release file that isn't a release-controlled feature is a mismatch", () => {
+    const manifest = buildReleaseManifest({ ...base, serverEnv: { NODE_ENV: "production" }, clientEnv: { PROD: true } });
+
+    expect(compareWithExpected(manifest, { ...v1Expected, learnAndPlai: false })).toEqual([
+      "learnAndPlai: not a release-controlled feature",
+    ]);
+  });
+
+  it("records the mode each side resolved in", () => {
+    const prod = buildReleaseManifest({ ...base, serverEnv: { NODE_ENV: "production" }, clientEnv: { PROD: true } });
+    expect(prod.mode).toEqual({ server: "production", client: "production" });
+
+    const dev = buildReleaseManifest({ ...base, serverEnv: {}, clientEnv: {} });
+    expect(dev.mode).toEqual({ server: "development", client: "development" });
+  });
+
+  it("a production server with a development client bundle is a conflict", () => {
+    const manifest = buildReleaseManifest({ ...base, serverEnv: { NODE_ENV: "production" }, clientEnv: { PROD: false } });
+
+    expect(manifest.conflicts).toContain("mode: server production but client development");
+  });
 });
