@@ -49,7 +49,7 @@ invalid or unknown id is discarded and the request falls back._
 - **Enrollment:** the server stores the id the voice service returns (after checking it's a
   64-hex digest). The response to the browser is `{ clipCount, enrollmentStatus: "uploaded" }`.
 - **Removal:** deleting the voice sample also clears the stored id.
-- **Migration 073:**
+- **Migration 074:**
   - creates the table;
   - copies each existing **valid** board id into it;
   - then removes `voice.enrollmentId` from every stored board, so the id doesn't stay in client
@@ -103,7 +103,7 @@ invalid or unknown id is discarded and the request falls back._
 - **Deploy dependency:** the app and the voice service must ship together, because the protocol
   changes (handles plus the token). `docker-compose.yml` and `.env.example` gain
   `VOICE_SERVICE_TOKEN`.
-- **The data change in migration 073** (copy valid ids, strip the board key, discard invalid
+- **The data change in migration 074** (copy valid ids, strip the board key, discard invalid
   ids) is the owner-approved behaviour of this fix.
 
 ## 4. Responsibilities
@@ -112,7 +112,7 @@ invalid or unknown id is discarded and the request falls back._
 |---|---|
 | `voice-service/service_auth.py` (new) | Token policy and the FastAPI dependency (port of inference-service) |
 | `voice-service/main.py` | Boot policy check; token on data routes; `_is_valid_enrollment_id`, contained `_enrollment_cache_path`; handle store (`_issue_handle`, `_consume_handle`); `/enrollments/handle`; `enrollment_handle` on synthesis |
-| `migrations/073_voice_enrollments.sql`, `shared/schema.ts` | Table, check constraint, backfill, board key removal |
+| `migrations/074_voice_enrollments.sql`, `shared/schema.ts` | Table, check constraint, backfill, board key removal |
 | `IStorage` + `db/voiceEnrollments.ts` + `memory/voiceEnrollments.ts` | `getVoiceEnrollmentId`, `setVoiceEnrollmentId` (validates), `clearVoiceEnrollmentId` |
 | `shared/communicationBoard.ts`, `shared/schema.ts` type | No `enrollmentId` in the board |
 | `server/voiceTtsProxy.ts` | Token header; on enroll, validate the returned id; per request: look up → handle → synthesize; discard and fall back on 404 |
@@ -137,7 +137,7 @@ invalid or unknown id is discarded and the request falls back._
   - the speak proxy sends `enrollment_handle` (never `enrollment_id`) with the token header;
   - on a handle 404 the stored id is cleared, `enrollmentStatus` becomes `"none"`, and the
     request falls back to the reference sample;
-  - a system test for migration 073 (backfill valid, discard invalid, board key removed, cascade
+  - a system test for migration 074 (backfill valid, discard invalid, board key removed, cascade
     on child delete).
 - **client:** the wizard and Configuration no longer send or store an enrollment id.
 
@@ -164,7 +164,7 @@ invalid or unknown id is discarded and the request falls back._
 | `server/routes/registerChildProfileRoutes.childMode.test.ts` | `PUT /api/child-profile` with a planted `voice.enrollmentId` stores nothing |
 | `shared/communicationBoard.test.ts` | Normalization drops a client `enrollmentId`, keeps the other voice fields |
 | `server/storageParity.test.ts` | DB and memory agree: upsert, child scoping, format rejection, clear |
-| `test/system/voice-enrollments-073.system.test.ts` (new) | Migration 073 in a scratch schema: only the valid id is copied; `enrollmentId` removed from every board (valid, path, UUID, uppercase); other fields kept; re-run changes nothing; CHECK refuses raw non-hex inserts; cascade on child delete. Also DatabaseStorage round trip across instances |
+| `test/system/voice-enrollments-074.system.test.ts` (new) | Migration 074 in a scratch schema: only the valid id is copied; `enrollmentId` removed from every board (valid, path, UUID, uppercase); other fields kept; re-run changes nothing; CHECK refuses raw non-hex inserts; cascade on child delete. Also DatabaseStorage round trip across instances |
 
 **Mutation checks** (isolated worktree, clean tree before and after at `1321cac` / `21c9033`; each
 file restored with `git checkout --`). All 18 killed:
@@ -207,7 +207,7 @@ file restored with `git checkout --`). All 18 killed:
   no server voice, and Talk falls back to browser speech.
 - Ship the app and the voice service together: an old voice service doesn't know
   `/enrollments/handle`, so every speak request would fall back to the reference sample.
-- Run migration 073 with the app deploy. It discards invalid board ids (owner decision); valid
+- Run migration 074 with the app deploy. It discards invalid board ids (owner decision); valid
   ones keep working with no re-enrollment.
 
 **Follow-up (needs your decision):** `shared/voiceServiceClient.ts` (plus its test) is a typed
