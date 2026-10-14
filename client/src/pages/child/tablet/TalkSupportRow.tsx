@@ -30,7 +30,9 @@ export function TalkSupportRow({ disabled, onSelect }: Props) {
           data-testid={`talk-support-${word.id}`}
           disabled={disabled}
           onClick={() => onSelect(word)}
-          className={`min-h-[44px] px-4 py-2 rounded-2xl text-base font-semibold border disabled:opacity-50 ${TONE[word.id]}`}
+          // Fast Support size (72px), above the 64px child minimum.
+          style={{ minHeight: 72, minWidth: 72 }}
+          className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${TONE[word.id]}`}
         >
           {word.label}
         </button>
