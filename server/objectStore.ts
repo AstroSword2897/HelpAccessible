@@ -39,16 +39,6 @@ export class InvalidObjectKeyError extends Error {
   }
 }
 
-type Env = Record<string, string | undefined>;
-
-/** Production must name where child data is stored; missing configuration never picks local disk. */
-export function assertObjectStoreConfigured(env: Env = process.env): void {
-  if (env.NODE_ENV !== "production") return;
-  if (env.OBJECT_STORE_BUCKET?.trim() || env.OBJECT_STORE_LOCAL_ROOT?.trim()) return;
-  throw new Error(
-    "Object store not configured: set OBJECT_STORE_BUCKET, or OBJECT_STORE_LOCAL_ROOT to choose local disk deliberately.",
-  );
-}
 
 function metaPath(filePath: string): string {
   return `${filePath}.meta.json`;
@@ -61,7 +51,7 @@ function normalizeBody(body: Buffer | string): Buffer {
 export class LocalObjectStore implements ObjectStore {
   private readonly root: string;
 
-  constructor(root: string = process.env.OBJECT_STORE_LOCAL_ROOT?.trim() || DEFAULT_LOCAL_ROOT) {
+  constructor(root: string = DEFAULT_LOCAL_ROOT) {
     this.root = resolve(root);
     mkdirSync(this.root, { recursive: true, mode: PRIVATE_DIR_MODE });
     chmodSync(this.root, PRIVATE_DIR_MODE);
