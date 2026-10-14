@@ -228,6 +228,8 @@ jobs:
           PLAYTIME_BASE_REF: origin/${{ github.base_ref || 'main' }}
       - name: No banned play-comm fields (Sev-1 isolation gate)
         run: bash scripts/ci-no-play-comm-banned-fields.sh
+      - name: No reward mechanics in Playtime progression (AU-PLAY-05)
+        run: bash scripts/ci-playtime-no-reward-mechanics.sh
       - name: Playtime a11y and sensory suites
         run: |
           npx vitest run \

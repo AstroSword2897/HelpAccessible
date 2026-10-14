@@ -42,6 +42,15 @@ function worldStateResponse(overrides: Partial<Record<string, unknown>> = {}) {
     locationStates: { train_station: "playable", dino_dig: "locked-with-progress" },
     lastVisitedLocationId: null,
     sensoryControls: { sensoryIntensity: "standard", reducedMotion: false, soundEnabled: true },
+    earnedItemIds: [],
+    customizationChoices: {
+      "train_station.banner": "cream",
+      "train_station.planter": "red",
+      "dino_dig.pennant": "red",
+      "dino_dig.crate_tag": "green",
+    },
+    customizationEnabled: false,
+    allowedCustomizationOptionIds: [],
     ...overrides,
   };
 }

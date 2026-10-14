@@ -16,7 +16,9 @@
  * this repo runs on — an earlier bash version of this check silently passed a real violation.
  *
  * Comments are stripped before scanning, so a comment explaining a rule ("never a streak") does
- * not trip it; only code does.
+ * not trip it; only code does. String and template literals are read as code, and a // or /*
+ * inside one is not a comment (an earlier regex stripper erased the rest of such a line).
+ * Regex literals aren't recognised; a // inside one would hide the rest of its line.
  */
 import { readFileSync, existsSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -24,7 +26,7 @@ import { fileURLToPath } from "node:url";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-const SEARCH_PATHS = [
+export const SEARCH_PATHS = [
   "shared/learn-and-play/worldProgression.ts",
   "shared/learn-and-play/worldCustomization.ts",
   "shared/learn-and-play/worldState.ts",
@@ -33,8 +35,7 @@ const SEARCH_PATHS = [
   "server/storage/db/playtimeWorldProgress.ts",
   "server/storage/memory/playtimeWorldProgress.ts",
   "server/routes/registerPlaytimeWorldStateRoutes.ts",
-  "client/src/components/learn-and-play/CollectionsPanel.tsx",
-  "client/src/components/learn-and-play/CustomizationPanel.tsx",
+  // Each Playtime UI file joins this list in the PR that adds it (CollectionsPanel, CustomizationPanel).
 ];
 
 /**
@@ -65,11 +66,48 @@ const RULES = [
   { regex: /(inferred|predict)[_]?preference/i, label: "inferred preference" },
 ];
 
-/** Replaces comment bodies with spaces so line and column numbers stay truthful. */
+/**
+ * Replaces comment bodies with spaces so line and column numbers stay truthful. Walks the source
+ * once, tracking whether it is inside a string ('...', "...", `...`), so a comment marker inside
+ * a string is left alone. String contents are kept: a banned name in a string is still flagged.
+ */
 export function stripComments(source) {
-  return source
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, " "))
-    .replace(/(^|[^:])\/\/[^\n]*/g, (m, keep) => keep + " ".repeat(m.length - keep.length));
+  let out = "";
+  let i = 0;
+  let quote = null;
+  while (i < source.length) {
+    const ch = source[i];
+    const next = source[i + 1];
+    if (quote) {
+      out += ch;
+      if (ch === "\\" && i + 1 < source.length) {
+        out += next;
+        i += 2;
+        continue;
+      }
+      if (ch === quote || (ch === "\n" && quote !== "`")) quote = null;
+      i += 1;
+      continue;
+    }
+    if (ch === "/" && next === "/") {
+      while (i < source.length && source[i] !== "\n") {
+        out += " ";
+        i += 1;
+      }
+      continue;
+    }
+    if (ch === "/" && next === "*") {
+      const end = source.indexOf("*/", i + 2);
+      const stop = end === -1 ? source.length : end + 2;
+      out += source.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+      continue;
+    }
+    if (ch === "'" || ch === '"' || ch === "`") quote = ch;
+    out += ch;
+    i += 1;
+  }
+  return out;
 }
 
 export function findViolations(source) {
@@ -85,31 +123,41 @@ export function findViolations(source) {
   return found;
 }
 
-function main() {
-  let failed = false;
+/** Scans the listed files. A missing file is reported, never skipped. */
+export function scanRepository(paths = SEARCH_PATHS) {
+  const missing = [];
+  const violations = [];
   let checked = 0;
-
-  for (const relativePath of SEARCH_PATHS) {
+  for (const relativePath of paths) {
     const fullPath = join(ROOT, relativePath);
     if (!existsSync(fullPath)) {
-      // Never skip silently: a moved file would quietly retire the wall.
-      console.error(`ci-playtime-no-reward-mechanics FAIL: expected file is missing: ${relativePath}`);
-      console.error("  (if it moved, update SEARCH_PATHS rather than letting the check lapse)");
-      failed = true;
+      missing.push(relativePath);
       continue;
     }
     checked += 1;
-
     for (const violation of findViolations(readFileSync(fullPath, "utf8"))) {
-      console.error(
-        `ci-playtime-no-reward-mechanics FAIL: ${relativePath}:${violation.line} uses a prohibited mechanic (${violation.label})`,
-      );
-      console.error(`    ${violation.text}`);
-      failed = true;
+      violations.push({ path: relativePath, ...violation });
     }
   }
+  return { checked, missing, violations };
+}
 
-  if (failed) {
+function main() {
+  const { checked, missing, violations } = scanRepository();
+
+  for (const relativePath of missing) {
+    // Never skip silently: a moved file would quietly retire the wall.
+    console.error(`ci-playtime-no-reward-mechanics FAIL: expected file is missing: ${relativePath}`);
+    console.error("  (if it moved, update SEARCH_PATHS rather than letting the check lapse)");
+  }
+  for (const violation of violations) {
+    console.error(
+      `ci-playtime-no-reward-mechanics FAIL: ${violation.path}:${violation.line} uses a prohibited mechanic (${violation.label})`,
+    );
+    console.error(`    ${violation.text}`);
+  }
+
+  if (missing.length > 0 || violations.length > 0) {
     console.error("");
     console.error(
       "AU-PLAY-05 forbids XP, streaks, leaderboards, loot boxes, reward chains, and any reward",
