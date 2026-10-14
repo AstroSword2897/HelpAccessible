@@ -393,6 +393,16 @@ export const playtimeSettingsUpdateInputSchema = insertPlaytimeSettingsSchema
 
 const lapThemeIdSchema = z.enum(['train_station', 'dino_dig']);
 
+/**
+ * A 403 from the world-state routes is either a plain message (another family's child, a location
+ * that isn't playable) or a coded error: PLAYTIME_DISABLED, CHILD_MODE_LOCKED, FORBIDDEN (a
+ * therapist writing) or CUSTOMIZATION_DISABLED.
+ */
+const worldStateForbiddenSchema = z.union([
+  errorSchemas.forbidden,
+  z.object({ error: z.object({ code: z.string(), message: z.string() }) }),
+]);
+
 export const playtimeWorldStateResponseSchema = z.object({
   completedActivityCount: z.number().int().nonnegative(),
   countsByLocation: z.record(lapThemeIdSchema, z.number().int().nonnegative()),
@@ -569,7 +579,7 @@ export const api = {
       input: z.object({ childId: z.number().int().positive(), locationId: lapThemeIdSchema.nullable() }),
       responses: {
         200: playtimeWorldStateResponseSchema,
-        403: errorSchemas.forbidden,
+        403: worldStateForbiddenSchema,
       },
     },
     /** AU-PLAY-05: the child earned a specific catalog item by finishing a specific interaction. */
@@ -579,7 +589,7 @@ export const api = {
       input: z.object({ childId: z.number().int().positive(), itemId: z.string().min(1).max(128) }),
       responses: {
         200: playtimeWorldStateResponseSchema,
-        403: errorSchemas.forbidden,
+        403: worldStateForbiddenSchema,
       },
     },
     /** AU-PLAY-05: the child picked a cosmetic preset. Refused unless the caregiver allows it. */
@@ -593,7 +603,7 @@ export const api = {
       }),
       responses: {
         200: playtimeWorldStateResponseSchema,
-        403: errorSchemas.forbidden,
+        403: worldStateForbiddenSchema,
       },
     },
     /** AU-PLAY-05: caregiver-only. Deliberately NOT on CHILD_MODE_ALLOWED_ROUTES. */
@@ -603,7 +613,7 @@ export const api = {
       input: z.object({ childId: z.number().int().positive() }),
       responses: {
         200: playtimeWorldStateResponseSchema,
-        403: errorSchemas.forbidden,
+        403: worldStateForbiddenSchema,
       },
     },
   },

@@ -107,6 +107,8 @@ describe("AU-PLAY-05 customization", () => {
       const world = await request("GET", `${WORLD}?childId=${child.id}`);
       expect(world.json.allowedCustomizationOptionIds).toEqual(["train_station.banner"]);
     });
+    // The refused choice never reached storage; the allowed one did.
+    expect((await storage.getPlaytimeWorldCustomization(child.id))?.choicesJson).toEqual({ "train_station.banner": "teal" });
   });
 
   it("an unknown preset value is rejected — only catalog values can be stored", async () => {
@@ -121,6 +123,7 @@ describe("AU-PLAY-05 customization", () => {
       });
       expect(res.status).toBe(400);
     });
+    expect(await storage.getPlaytimeWorldCustomization(child.id)).toBeNull();
   });
 
   it("world state always returns a complete choice map, even with nothing stored", async () => {
@@ -176,18 +179,45 @@ describe("AU-PLAY-05 reset", () => {
     });
 
     expect(await (storage as MemoryStorage).countPlaytimeWorldResetAudit(child.id)).toBe(1);
+    expect((storage as MemoryStorage).playtimeWorldResetAudits.filter((r) => r.childId === child.id)).toEqual([
+      expect.objectContaining({ actorUserId: caregiver.id, priorItemCount: 2, priorCustomizationCount: 1 }),
+    ]);
   });
 
   it("leaves trials and the activity ledger alone — clinical records are not world data", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await seedWorld(child.id);
+    const realTrial = {
+      trialId: `trial-reset-kept-${child.id}`,
+      childId: child.id,
+      domainId: "communication",
+      subdomainId: "comm_request",
+      plannedLevel: 1,
+      selectedOptionId: "opt-1",
+      correct: true,
+      startedAtMs: 0,
+      firstResponseLatencyMs: 100,
+      endedAtMs: 500,
+      finalHelpLevel: "INDEPENDENT",
+      promptStepCount: 0,
+      errorCorrectionCount: 0,
+      didFade: false,
+      context: "game",
+      themeId: "train_station",
+    };
 
     await withApp(sessionFor(caregiver), async (request) => {
-      await request("POST", RESET, { childId: child.id });
+      // A real trial through the real endpoint, not only a seeded ledger row.
+      const posted = await request("POST", "/api/learn-and-play/trials", realTrial);
+      expect(posted.status, JSON.stringify(posted.json)).toBe(201);
+      expect((await request("POST", RESET, { childId: child.id })).status).toBe(200);
+      // The trial is still held: resubmitting it is a duplicate, not a new record.
+      const again = await request("POST", "/api/learn-and-play/trials", realTrial);
+      expect(again.json).toMatchObject({ accepted: 0, deduped: 1 });
     });
 
     const counts = await (storage as MemoryStorage).getWorldActivityCountsByLocation(child.id);
-    expect(counts.train_station).toBe(1);
+    expect(counts.train_station).toBe(2);
   });
 
   it("the active world still reads playable straight after a reset, with a zeroed count", async () => {
@@ -213,18 +243,26 @@ describe("AU-PLAY-05 reset", () => {
       role: "caregiver",
     } as Parameters<MemoryStorage["createUser"]>[0]);
 
+    await seedWorld(child.id);
+
     await withApp(sessionFor(other), async (request) => {
       const res = await request("POST", RESET, { childId: child.id });
       expect(res.status).toBe(403);
     });
     expect(await (storage as MemoryStorage).countPlaytimeWorldResetAudit(child.id)).toBe(0);
+    expect(await storage.getEarnedWorldItemIds(child.id)).toHaveLength(2);
+    expect(await storage.getPlaytimeWorldCustomization(child.id)).not.toBeNull();
   });
 
-  it("is refused without a session", async () => {
+  it("is refused without a session, and changes nothing", async () => {
     const { child } = await seedCaregiverChild();
+    await seedWorld(child.id);
     await withApp(null, async (request) => {
       const res = await request("POST", RESET, { childId: child.id });
       expect(res.status).toBe(401);
     });
+    expect(await (storage as MemoryStorage).countPlaytimeWorldResetAudit(child.id)).toBe(0);
+    expect(await storage.getEarnedWorldItemIds(child.id)).toHaveLength(2);
+    expect(await storage.getPlaytimeWorldVisit(child.id)).not.toBeNull();
   });
 });

@@ -42,9 +42,14 @@ describe("progression isolation from clinical and behavioural data", () => {
     const src = codeWithoutComments("worldProgression.ts");
     const fn = src.slice(src.indexOf("export function itemForInteraction"));
     const signature = fn.slice(0, fn.indexOf("{"));
-    expect(signature).toMatch(/locationId/);
-    expect(signature).toMatch(/hotspotId/);
-    expect(signature).toMatch(/variantIndex/);
+    const params = signature
+      .slice(signature.indexOf("(") + 1, signature.lastIndexOf(")"))
+      .split(",")
+      .map((p) => p.trim().split(/[?:\s]/)[0])
+      .filter(Boolean);
+    // Exactly these three: an extra parameter (attempts, latency, ...) would let a result leak in.
+    expect(params).toEqual(["locationId", "hotspotId", "variantIndex"]);
+    expect(itemForInteraction.length).toBe(3);
     expect(signature).not.toMatch(/correct|result|trial|score|help/i);
   });
 
@@ -136,9 +141,14 @@ describe("collections view", () => {
   });
 
   it("marks exactly the earned items", () => {
-    const collections = computeCollections(["dino_dig.ammonite", "train_station.dining_car"]);
+    // Passed in reverse: the view follows catalog order, never the order items were earned in.
+    const collections = computeCollections(["train_station.dining_car", "dino_dig.ammonite"]);
     const earned = collections.flatMap((c) => c.items).filter((i) => i.earned).map((i) => i.id);
-    expect(earned.sort()).toEqual(["dino_dig.ammonite", "train_station.dining_car"]);
+    const catalogOrder = PROGRESSION_COLLECTIONS.flatMap((c) =>
+      PROGRESSION_CATALOG.filter((i) => i.collectionId === c.id).map((i) => i.id),
+    ).filter((id) => id === "dino_dig.ammonite" || id === "train_station.dining_car");
+    expect(catalogOrder).toHaveLength(2);
+    expect(earned).toEqual(catalogOrder);
   });
 
   it("ignores unknown stored ids rather than inventing entries", () => {
