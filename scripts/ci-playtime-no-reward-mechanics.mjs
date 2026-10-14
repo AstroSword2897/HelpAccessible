@@ -37,6 +37,7 @@ export const SEARCH_PATHS = [
   "server/routes/registerPlaytimeWorldStateRoutes.ts",
   // Each Playtime UI file joins this list in the PR that adds it.
   "client/src/components/learn-and-play/CollectionsPanel.tsx",
+  "client/src/components/learn-and-play/CustomizationPanel.tsx",
 ];
 
 /**
