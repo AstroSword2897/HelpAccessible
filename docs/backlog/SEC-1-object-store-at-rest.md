@@ -1,4 +1,4 @@
-# SEC-1: stored objects on local disk are private to the app, stay inside their root, and production never falls back to disk by accident
+# SEC-1: stored objects on local disk are private to the app and stay inside their root
 
 _Tier A (child data at rest). Committed on `feat/s3-account-deletion` (PR #228), at the owner's
 request: S3-3 deletes these objects, and this protects them while they exist. Absorbs VERIFY-8
@@ -18,11 +18,11 @@ and attachments. Without `OBJECT_STORE_BUCKET` it writes them to local disk:
   the root (`join("/app/uploads/object-store", "voice/../../../etc/passwd")` is `/app/etc/passwd`).
   Not reachable today: voice keys are built from a numeric id and mail keys pass `safeFilePart`.
   One new caller that builds a key from input would make it reachable.
-- **Silent fallback in production.** With no bucket, production uses local disk. The Compose `app`
-  service sets no `OBJECT_STORE_*` variable and mounts no volume, so recordings would go into the
-  container's filesystem (root-owned `/app`, the app runs as uid 10001): the write most likely
-  fails, and anything that is written is lost with the container. Read from `Dockerfile` and
-  `docker-compose.yml`; not run.
+- **Production is already protected** from local disk: `server/security/objectStorePolicy.ts`
+  stops a production server (`NODE_ENV` or `AUXEL_ENV` production) from starting without
+  `OBJECT_STORE_BUCKET`, and has its own tests. An earlier draft of this ticket said otherwise; that
+  was wrong (the startup checks in `server/index.ts` hadn't been read). So the risk above is to
+  development and test machines, which hold real recordings whenever someone records a voice.
 
 ## 2. Intended behaviour
 
@@ -33,13 +33,7 @@ and attachments. Without `OBJECT_STORE_BUCKET` it writes them to local disk:
    strictly inside it. Refused: empty keys, absolute paths, any key that resolves outside the root,
    and keys containing a NUL byte. A refused key throws `InvalidObjectKeyError` for put, get,
    delete and metadata alike; nothing is read, written or deleted.
-3. **Configured root.** `OBJECT_STORE_LOCAL_ROOT` sets the directory. Unset, development and tests
-   keep `uploads/object-store/` under the working directory.
-4. **Production refuses an accidental fallback.** With `NODE_ENV=production`, the server refuses to
-   start unless `OBJECT_STORE_BUCKET` is set, or `OBJECT_STORE_LOCAL_ROOT` is set explicitly (an
-   operator choosing local disk, for example a mounted, encrypted volume). Missing configuration
-   never selects a storage location for child data. This matches the feature-registry rule:
-   invalid configuration never enables anything.
+3. **Production unchanged.** It never uses local disk (`objectStorePolicy`).
 
 ## 3. Governance
 
@@ -64,19 +58,30 @@ and attachments. Without `OBJECT_STORE_BUCKET` it writes them to local disk:
 | Unit | Responsibility |
 |---|---|
 | `server/objectStore.ts` `LocalObjectStore` | Owns its root: creates it `0700`, resolves and checks every key, writes files `0600` |
-| `server/objectStore.ts` `assertObjectStoreConfigured` | Says whether the environment chose a storage location; throws in production when it didn't |
-| `server/index.ts` | Calls the check before listening, so a misconfigured production server never starts |
+| `server/security/objectStorePolicy.ts` (existing, unchanged) | Refuses to start production without a bucket |
 
 ## 5. Tests (red first)
 
 `server/objectStore.test.ts` (node environment, a temporary root per test):
 - a stored object and its metadata are `0600` and the root `0700`; an existing `0644` file is
   `0600` after being written again; an existing `0755` root is `0700` once the store starts;
-- `..`, nested `..`, absolute, empty and NUL keys are refused by put, get, delete and metadata, and
-  no file appears outside the root; a normal nested key still round-trips;
-- production with no bucket and no local root throws; with either one it doesn't; development
-  with neither doesn't.
+- `..`, nested `..`, absolute, empty, NUL, `.` and `voice/..` keys are refused by put, get, delete
+  and metadata, and no file appears outside the root; a normal nested key still round-trips.
 
-## 6. Evidence
+## 6. Evidence (2026-10-13)
 
-_Filled in after the change._
+- *Red before:* 10 of the 11 tests failed (files `644`, directories `755`, escaping keys accepted;
+  the round trip passed). The escaping keys reached only the test's temporary parent directory.
+- *Green after:* 11/11; `objectStorePolicy.test.ts` 2/2; typecheck and ESLint clean.
+- *Mutations* (this worktree, `git status` clean before and after, restored with `git checkout --`):
+
+  | # | Mutation | Result |
+  |---|---|---|
+  | M1 | A rewritten file keeps its old permissions | killed (1 test) |
+  | M2 | No containment check | killed (4 tests) |
+  | M3 | An existing root isn't tightened | killed (1 test) |
+  | M4 | No separate absolute-path check | **survived**: an absolute key resolves outside the root and the containment check refuses it, so the separate check was removed |
+  | M5 | New directories get the default mode | killed (1 test) |
+
+- *Not covered:* a symbolic link placed inside the root that points outside it. Only the app's own
+  user can create one inside a `0700` root. Disk encryption is an owner decision (§3).
