@@ -6,6 +6,7 @@
 import {
   RELEASE_FEATURES,
   featureEnvVar,
+  isProductionEnv,
   parseFlagValue,
   resolveFeature,
   type FeatureEnv,
@@ -23,9 +24,13 @@ export interface ManifestFeature {
   buildInclusion: "present";
 }
 
+export type ManifestMode = "production" | "development";
+
 export interface ReleaseManifest {
   commit: string;
   generatedAt: string;
+  /** How each side resolves unset flags: production defaults everything off. */
+  mode: { server: ManifestMode; client: ManifestMode };
   features: ManifestFeature[];
   conflicts: string[];
 }
@@ -37,6 +42,14 @@ export function buildReleaseManifest(args: {
   clientEnv: FeatureEnv;
 }): ReleaseManifest {
   const conflicts: string[] = [];
+  const mode = {
+    server: isProductionEnv(args.serverEnv, "server") ? "production" : "development",
+    client: isProductionEnv(args.clientEnv, "client") ? "production" : "development",
+  } as const;
+  if (mode.server !== mode.client) {
+    // A development bundle turns its unset client flags on, whatever the server says.
+    conflicts.push(`mode: server ${mode.server} but client ${mode.client}`);
+  }
   const features = RELEASE_FEATURES.map((feature): ManifestFeature => {
     const server = resolveFeature(feature.id, args.serverEnv, "server");
     const client = feature.clientEnv ? resolveFeature(feature.id, args.clientEnv, "client") : undefined;
@@ -52,12 +65,17 @@ export function buildReleaseManifest(args: {
     }
     return { id: feature.id, label: feature.label, server, ...(client ? { client } : {}), buildInclusion: "present" };
   });
-  return { commit: args.commit, generatedAt: args.generatedAt, features, conflicts };
+  return { commit: args.commit, generatedAt: args.generatedAt, mode, features, conflicts };
 }
 
 /** Every difference from the approved release decisions, plus every conflict. Empty means it matches. */
 export function compareWithExpected(manifest: ReleaseManifest, expected: Record<string, boolean>): string[] {
   const problems: string[] = [];
+  const known = new Set<string>(manifest.features.map((f) => f.id));
+  for (const key of Object.keys(expected)) {
+    // A misspelt key would otherwise look like a decision while checking nothing.
+    if (!known.has(key)) problems.push(`${key}: not a release-controlled feature`);
+  }
   for (const feature of manifest.features) {
     if (!(feature.id in expected)) {
       problems.push(`${feature.id}: not listed in the release file`);
