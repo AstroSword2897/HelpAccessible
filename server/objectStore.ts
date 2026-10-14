@@ -27,7 +27,7 @@ export interface ObjectStore {
   getObjectMetadata(key: string): Promise<{ sizeBytes: number | null; contentType: string | null } | null>;
 }
 
-const LOCAL_ROOT = join(process.cwd(), "uploads", "object-store");
+const DEFAULT_LOCAL_ROOT = join(process.cwd(), "uploads", "object-store");
 
 function metaPath(filePath: string): string {
   return `${filePath}.meta.json`;
@@ -37,14 +37,16 @@ function normalizeBody(body: Buffer | string): Buffer {
   return Buffer.isBuffer(body) ? body : Buffer.from(body);
 }
 
-class LocalObjectStore implements ObjectStore {
+export class LocalObjectStore implements ObjectStore {
+  constructor(private readonly root: string = DEFAULT_LOCAL_ROOT) {}
+
   async putObject(args: {
     key: string;
     body: Buffer | string;
     contentType?: string | null;
     metadata?: Record<string, string>;
   }): Promise<{ key: string; sizeBytes: number }> {
-    const filePath = join(LOCAL_ROOT, args.key);
+    const filePath = join(this.root, args.key);
     mkdirSync(dirname(filePath), { recursive: true });
     const body = normalizeBody(args.body);
     writeFileSync(filePath, body);
@@ -63,7 +65,7 @@ class LocalObjectStore implements ObjectStore {
   }
 
   async getObject(key: string): Promise<ObjectStoreObject | null> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = join(this.root, key);
     if (!existsSync(filePath)) return null;
     const body = readFileSync(filePath);
     let contentType: string | null = null;
@@ -86,14 +88,14 @@ class LocalObjectStore implements ObjectStore {
   }
 
   async deleteObject(key: string): Promise<void> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = join(this.root, key);
     if (existsSync(filePath)) rmSync(filePath, { force: true });
     const metadataPath = metaPath(filePath);
     if (existsSync(metadataPath)) rmSync(metadataPath, { force: true });
   }
 
   async getObjectMetadata(key: string): Promise<{ sizeBytes: number | null; contentType: string | null } | null> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = join(this.root, key);
     if (!existsSync(filePath)) return null;
     const stats = statSync(filePath);
     const object = await this.getObject(key);
