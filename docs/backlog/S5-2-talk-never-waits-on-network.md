@@ -62,6 +62,43 @@ Review rule 1 (Talk always reachable); plan Step 5 offline criteria 2 and 4.
   tap's `communication_tap` is in the tablet queue.
 - **The same support word twice within the cooldown** is spoken once.
 
-## 6. Evidence
+## 6. Evidence (2026-10-10)
 
-_Filled in after implementation._
+**Status:** Confirmed defects, fixed. The red run found a worse problem than the doc first
+described: **"No" was never spoken.** The communication words and board tiles awaited the
+session-log request before speaking, so on a stalled network the child's voice waited for a server
+write.
+
+**Red before the fix** (`ChildTablet.talkNeverWaits.test.tsx`), all 3 failed:
+- with a session-log request that never answers, "No" was never spoken (`expected [] to include
+  'No'`);
+- with a failing one, the child got "Unable to save progress";
+- a double tap couldn't be measured (no speech at all).
+
+**Green after:** 3/3, and all tablet tests pass (16 files, 72 tests), including the unchanged
+crisis contract test ("crisis-before-TTS").
+
+**Mutation checks** (isolated worktree, clean tree before and after at `c7f8263`). All 4 killed:
+
+| # | Mutation | Killed by |
+|---|---|---|
+| M1 | Talk disabled while a request is pending | hanging-request test |
+| M2 | Log awaited before speech | 3 tests |
+| M3 | No cooldown on support words | double-tap test |
+| M4 | Log failure not quiet | failed-log test |
+
+**Real browser** (local merge with S5-1 and SYN-1, Learn & Play off, throwaway server and
+database): `caregiver.tablet_talk_offline`, `caregiver.tablet_talk` and
+`caregiver.tablet_talk_support_words` 3/3:
+- offline, "No" and "All done" stayed usable with no error shown;
+- the taps waited on the device;
+- after reconnecting the queue drained and the server returned both taps from
+  `/api/tablet/events`.
+
+**Runs:**
+- `tsc`: clean.
+- Local CI mirror (`ci.yml`): 23/23 at `01474e3` (334 files, 4562 unit tests with Postgres).
+- Extra jobs: 10/10, with Semgrep 0 findings.
+
+**Open (§2):** the crisis safety tile's speech order (safety decision, D3); session-log
+durability offline (owner decision).
