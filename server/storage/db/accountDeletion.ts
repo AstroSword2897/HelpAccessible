@@ -3,12 +3,12 @@
  * The table list lives in server/accountDeletion/childDataTables.ts and is checked against
  * information_schema by a system test.
  */
-import { eq, sql, type SQL } from "drizzle-orm";
-import { childProfiles } from "@shared/schema";
+import { asc, eq, sql, type SQL } from "drizzle-orm";
+import { childProfiles, pendingObjectDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
-import { CHILD_ID_TABLES } from "../../accountDeletion/childDataTables";
-import type { AccountDeletionPlan } from "../types";
+import { CHILD_ID_TABLES, OPTIONAL_TABLES, qualifiedTableName } from "../../accountDeletion/childDataTables";
+import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
 
 function intList(ids: readonly number[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `);
@@ -41,10 +41,20 @@ export async function getAccountDeletionPlan(userId: number): Promise<AccountDel
   return { childIds: children.map((c) => c.id), blobKeys: rows.map((r) => r.key) };
 }
 
-/** Deletes the account and everything keyed to it, atomically. Safe to repeat. */
-export async function deleteAccountData(userId: number): Promise<void> {
+/**
+ * Deletes the account and everything keyed to it, and records `objectKeys` as pending deletion,
+ * atomically: the objects are only ever deleted for an account whose rows are gone. Safe to repeat.
+ */
+export async function deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
   const database = requireDatabase();
   await database.transaction(async (tx) => {
+    if (objectKeys.length > 0) {
+      await tx
+        .insert(pendingObjectDeletions)
+        .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
+        .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
+    }
+
     const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
     const childIds = kids.map((c) => c.id);
 
@@ -54,6 +64,12 @@ export async function deleteAccountData(userId: number): Promise<void> {
         sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
       );
       for (const t of CHILD_ID_TABLES) {
+        // A table from a PR that hasn't merged may not exist yet; every other table must.
+        if (OPTIONAL_TABLES.includes(qualifiedTableName(t))) {
+          const found = await tx.execute(sql`SELECT to_regclass(${`${t.schema}.${t.table}`}) AS oid`);
+          const row = (Array.isArray(found) ? found[0] : (found as { rows?: { oid: unknown }[] }).rows?.[0]) as { oid: unknown } | undefined;
+          if (!row?.oid) continue;
+        }
         await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
       }
       // Outbox payloads carry the child's ABC text; the envelope names the child.
@@ -106,4 +122,36 @@ export async function deleteAccountData(userId: number): Promise<void> {
       await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
     });
   });
+}
+
+export async function listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
+  const database = requireDatabase();
+  const rows = await database
+    .select({
+      objectKey: pendingObjectDeletions.objectKey,
+      requestedAt: pendingObjectDeletions.requestedAt,
+      attempts: pendingObjectDeletions.attempts,
+      lastError: pendingObjectDeletions.lastError,
+    })
+    .from(pendingObjectDeletions)
+    .orderBy(asc(pendingObjectDeletions.requestedAt), asc(pendingObjectDeletions.id))
+    .limit(limit);
+  return rows;
+}
+
+export async function clearPendingObjectDeletion(objectKey: string): Promise<void> {
+  const database = requireDatabase();
+  await database.delete(pendingObjectDeletions).where(eq(pendingObjectDeletions.objectKey, objectKey));
+}
+
+export async function recordPendingObjectDeletionFailure(objectKey: string, error: string): Promise<void> {
+  const database = requireDatabase();
+  await database
+    .update(pendingObjectDeletions)
+    .set({
+      attempts: sql`${pendingObjectDeletions.attempts} + 1`,
+      lastError: error.slice(0, 500),
+      lastAttemptAt: new Date(),
+    })
+    .where(eq(pendingObjectDeletions.objectKey, objectKey));
 }
