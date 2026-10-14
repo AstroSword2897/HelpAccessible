@@ -102,8 +102,23 @@ describeSystem("account deletion removes one family completely and leaves anothe
     client = await pool!.connect();
     await client.query("SET session_replication_role = replica");
     try {
-    for (const childId of [ids.a1, ids.a2, ids.b1]) {
-      for (const t of childTables()) await seed(t.schema, t.table, { child_id: childId });
+    // Each family's rows reference only that family. The generic seeder fills other integer
+    // columns with 1, which on a fresh database is family A's caregiver (and A's first skill
+    // target), so family B's rows would otherwise be tied to A and deleted with A.
+    const sameFamily: Record<string, (owner: number, targetId: unknown) => Record<string, unknown>> = {
+      "assessment.skill_session_logs": (_owner, targetId) => ({ skill_target_id: targetId }),
+      child_mode_locks: (owner) => ({ user_id: owner }),
+      care_plan_replace_audit: (owner) => ({ actor_user_id: owner }),
+      lap_theme_pref_audit: (owner) => ({ actor_user_id: owner }),
+      lap_theme_preference: (owner) => ({ updated_by_user_id: owner }),
+    };
+    for (const [childId, owner] of [[ids.a1, ids.userA], [ids.a2, ids.userA], [ids.b1, ids.userB]] as const) {
+      const target = await seed("assessment", "skill_targets", { child_id: childId });
+      for (const t of childTables()) {
+        const name = qualifiedTableName(t);
+        if (name === "assessment.skill_targets") continue;
+        await seed(t.schema, t.table, { child_id: childId, ...(sameFamily[name]?.(owner, target.id) ?? {}) });
+      }
     }
     ids.crisisA = Number((await seed("public", "crisis_events", { child_id: ids.a1 })).id);
     ids.crisisB = Number((await seed("public", "crisis_events", { child_id: ids.b1 })).id);
