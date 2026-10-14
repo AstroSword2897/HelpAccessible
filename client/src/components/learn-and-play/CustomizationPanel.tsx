@@ -1,3 +1,4 @@
+import { useEffect, useRef, type KeyboardEvent } from "react";
 import { motion } from "framer-motion";
 import {
   customizationOptionsForLocation,
@@ -34,12 +35,48 @@ export function CustomizationPanel({
   const options: CustomizationOption[] = customizationOptionsForLocation(locationId).filter((option) =>
     allowedOptionIds.includes(option.id),
   );
-  if (options.length === 0) return null;
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const hasOptions = options.length > 0;
+
+  // Focus moves in on open and returns to whatever opened the dialog when it closes.
+  useEffect(() => {
+    if (!hasOptions) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialogRef.current?.querySelector<HTMLElement>("button")?.focus();
+    return () => {
+      if (opener?.isConnected) opener.focus();
+    };
+  }, [hasOptions]);
+
+  if (!hasOptions) return null;
+
+  const onKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape") {
+      event.stopPropagation();
+      onClose();
+      return;
+    }
+    if (event.key !== "Tab") return;
+    const buttons = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>("button") ?? []);
+    if (buttons.length === 0) return;
+    const first = buttons[0];
+    const last = buttons[buttons.length - 1];
+    if (event.shiftKey && document.activeElement === first) {
+      event.preventDefault();
+      last.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first.focus();
+    }
+  };
 
   return (
     <motion.div
+      ref={dialogRef}
       role="dialog"
+      aria-modal="true"
       aria-label="Decorate"
+      onKeyDown={onKeyDown}
       data-testid="customization-panel"
       className="relative overflow-hidden rounded-2xl border-2 border-slate-500 bg-slate-950/90 p-4 text-slate-50 shadow-xl"
       initial={reducedMotion ? { opacity: 1 } : { opacity: 0, y: 12, scale: 0.97 }}
@@ -51,11 +88,12 @@ export function CustomizationPanel({
         type="button"
         aria-label="Close Decorate"
         onClick={onClose}
-        className="absolute right-3 top-3 z-10 flex h-9 w-9 items-center justify-center rounded-full border border-slate-500 bg-slate-800/90 text-lg leading-none text-slate-200 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        style={{ minWidth: 64, minHeight: 64 }}
+        className="absolute right-3 top-3 z-10 flex items-center justify-center rounded-full border border-slate-500 bg-slate-800/90 text-lg leading-none text-slate-200 hover:bg-slate-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
       >
         ×
       </button>
-      <div className="pr-10">
+      <div className="pr-20">
         <p className="mb-3 text-lg">Make it yours.</p>
         <div className="grid gap-3">
           {options.map((option) => {
