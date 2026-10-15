@@ -27,4 +27,8 @@ describe("isLearnAndPlayEnabled", () => {
   it("can be forced off in test", () => {
     expect(isLearnAndPlayEnabled({ NODE_ENV: "test", ENABLE_LEARN_AND_PLAY: "0" })).toBe(false);
   });
+
+  it("treats an invalid value as off outside production (S3-1)", () => {
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "development", ENABLE_LEARN_AND_PLAY: "maybe" })).toBe(false);
+  });
 });

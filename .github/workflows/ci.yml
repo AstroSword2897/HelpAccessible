@@ -228,6 +228,12 @@ jobs:
           PLAYTIME_BASE_REF: origin/${{ github.base_ref || 'main' }}
       - name: No banned play-comm fields (Sev-1 isolation gate)
         run: bash scripts/ci-no-play-comm-banned-fields.sh
+      - name: Release manifest - production defaults match release/v1.0.features.json (S3-1)
+        # Checks the code's defaults with no flags set; the deployed environment is checked at
+        # release time with the same command (docs/backlog/S3-1-feature-registry-and-release-manifest.md).
+        run: npm run release:manifest -- --expect release/v1.0.features.json
+        env:
+          NODE_ENV: production
       - name: Playtime a11y and sensory suites
         run: |
           npx vitest run \
