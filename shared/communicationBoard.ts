@@ -170,12 +170,7 @@ export function normalizeCommunicationBoard(raw: unknown): CommunicationBoardSet
     if (vi.enrollmentStatus === "none" || vi.enrollmentStatus === "uploaded") {
       vv.enrollmentStatus = vi.enrollmentStatus;
     }
-    if (vi.enrollmentId === null) {
-      vv.enrollmentId = null;
-    } else if (typeof vi.enrollmentId === "string") {
-      const id = vi.enrollmentId.trim().slice(0, 128);
-      if (id.length > 0) vv.enrollmentId = id;
-    }
+    // The enrollment id is server-only (VERIFY-2): any value a client sends is ignored, never stored.
     if (typeof vi.enrollmentClipCount === "number" && Number.isFinite(vi.enrollmentClipCount)) {
       vv.enrollmentClipCount = Math.max(0, Math.min(12, Math.floor(vi.enrollmentClipCount)));
     }

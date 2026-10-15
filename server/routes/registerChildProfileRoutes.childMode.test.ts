@@ -147,3 +147,35 @@ describe("PUT /api/child-profile field restriction while childMode.active", () =
     });
   });
 });
+
+describe("PUT /api/child-profile can't set a voice enrollment id (VERIFY-2)", () => {
+  beforeAll(() => {
+    mswServer.close();
+  });
+
+  afterAll(() => {
+    mswServer.listen({ onUnhandledRequest: "error" });
+  });
+
+  beforeEach(() => {
+    resetStorageForTests();
+  });
+
+  it("drops a client-sent enrollmentId from the board and leaves the server-only store untouched", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    const planted = "../../../../tmp/evil";
+    await withApp(user, { active: false, childId: null }, async (request) => {
+      const res = await request("PUT", "/api/child-profile", {
+        childId: child.id,
+        communicationBoard: { icons: {}, voice: { enrollmentId: planted, enrollmentStatus: "uploaded" } },
+      });
+      expect(res.status).toBe(200);
+      expect(JSON.stringify(res.json)).not.toContain(planted);
+    });
+
+    const board = (await storage.getChildProfile(child.id))?.communicationBoard;
+    expect(board?.voice).toEqual(expect.objectContaining({ enrollmentStatus: "uploaded" }));
+    expect(board?.voice).not.toHaveProperty("enrollmentId");
+    expect(await storage.getVoiceEnrollmentId(child.id)).toBeNull();
+  });
+});

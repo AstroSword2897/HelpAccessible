@@ -391,6 +391,51 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect((await mem.listPronunciationOverrides(null)).map((r) => r.term)).toEqual([seeds[0].term.toLowerCase()]);
   });
 
+  it("keeps server-only voice enrollment ids aligned: upsert, child scoping, format check, clear (VERIFY-2)", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    const label = uniqueLabel("parity-voice-enroll");
+    const [{ child: dbChild }, { child: memChild }, { child: dbOther }, { child: memOther }] = await Promise.all([
+      seedUserChild(db, `${label}-db`),
+      seedUserChild(mem, `${label}-mem`),
+      seedUserChild(db, `${label}-db-other`),
+      seedUserChild(mem, `${label}-mem-other`),
+    ]);
+    const first = "a".repeat(64);
+    const second = "b".repeat(64);
+    type Pair = [IStorage, number, number];
+
+    const run = async ([storage, childId, otherId]: Pair) => {
+      const before = await storage.getVoiceEnrollmentId(childId);
+      await storage.setVoiceEnrollmentId(childId, first);
+      await storage.setVoiceEnrollmentId(childId, second); // re-enrolling replaces the id
+      const afterUpsert = await storage.getVoiceEnrollmentId(childId);
+      const otherSees = await storage.getVoiceEnrollmentId(otherId);
+      const rejected = await storage.setVoiceEnrollmentId(childId, "../../etc/passwd").then(() => false, () => true);
+      const afterRejected = await storage.getVoiceEnrollmentId(childId);
+      await storage.clearVoiceEnrollmentId(otherId); // clearing another child leaves this one
+      const afterOtherClear = await storage.getVoiceEnrollmentId(childId);
+      await storage.clearVoiceEnrollmentId(childId);
+      return { before, afterUpsert, otherSees, rejected, afterRejected, afterOtherClear, afterClear: await storage.getVoiceEnrollmentId(childId) };
+    };
+
+    const [dbResult, memResult] = await Promise.all([
+      run([db, dbChild.id, dbOther.id]),
+      run([mem, memChild.id, memOther.id]),
+    ]);
+
+    expect(dbResult).toEqual(memResult);
+    expect(memResult).toEqual({
+      before: null,
+      afterUpsert: second,
+      otherSees: null,
+      rejected: true,
+      afterRejected: second,
+      afterOtherClear: second,
+      afterClear: null,
+    });
+  });
+
   it("keeps voice usage and system events aligned: defaults, newest-first order, summary (AUX-57)", async () => {
     const db = new DatabaseStorage();
     const mem = new MemoryStorage();

@@ -26,6 +26,8 @@ services:
       VOICE_EMBED_CACHE: ${VOICE_EMBED_CACHE:-1}
       VOICE_EMBED_CACHE_DIR: /var/lib/auxel-voice/embeddings
       VOICE_POSTPROCESS_AUDIO: ${VOICE_POSTPROCESS_AUDIO:-1}
+      # Only the Node app may call /enroll, /synthesize and /warmup. The container refuses to start without it.
+      VOICE_SERVICE_TOKEN: ${VOICE_SERVICE_TOKEN:-}
       COQUI_TOS_AGREED: "1"
     volumes:
       - auxel_voice_cache:/var/lib/auxel-voice
