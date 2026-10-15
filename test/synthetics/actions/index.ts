@@ -188,6 +188,39 @@ export async function use_talk_support_words(ctx: ActionContext): Promise<void> 
   }
 }
 
+/**
+ * S3-1 exit criterion (docs/v1_intel §12 Phase 5): with Learn & Play released off, the excluded
+ * feature is unreachable by API, deep link and tablet UI, and an included feature (Talk) still works.
+ * On a build where Learn & Play is on, the journey can't check exclusion and says so (blocked).
+ */
+export async function assert_v1_exclusions(ctx: ActionContext): Promise<void> {
+  const headers = await sessionHeaders(ctx);
+  const config = await ctx.request.get(`${ctx.baseUrl}/api/learn-and-play/config`, { headers });
+  if (config.ok()) untestable("Learn & Play is on in this environment; V1 exclusion can't be checked");
+  for (const path of ["/api/learn-and-play/config", "/api/play-comm/support-plans/1", "/api/playtime/session/status"]) {
+    const res = await ctx.request.get(`${ctx.baseUrl}${path}`, { headers });
+    expect(res.status(), `${path} must be disabled`).toBe(404);
+    expect(((await res.json()) as { error?: { code?: string } }).error?.code, path).toBe("FEATURE_DISABLED");
+  }
+  // A gated deep link shows the unavailable page. /play itself only redirects to the tablet, which must
+  // then offer no Playtime.
+  await ctx.page.goto("/play/routine");
+  await expect(ctx.page.getByRole("heading", { name: /Learn & Play is not available/i })).toBeVisible({ timeout: 20_000 });
+  await ctx.page.goto("/play");
+  await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
+  await open_tablet(ctx);
+  await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
+  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+  const logged = ctx.page.waitForResponse(
+    (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
+    { timeout: 20_000 },
+  );
+  await tile.click();
+  await logged;
+}
+
 export async function double_tap_core_intent(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
   const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
@@ -531,6 +564,7 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   open_tablet,
   tap_core_intent,
   use_talk_support_words,
+  assert_v1_exclusions,
   double_tap_core_intent,
   confirm_pronunciation_or_skip,
   assert_logs_row,
