@@ -1,0 +1,188 @@
+/**
+ * V1-3: the six core support words (Help, Break, Stop, No, More time, All done) are on Talk and work
+ * with Learn & Play off. See docs/backlog/V1-3-talk-core-support-words.md §5.
+ *
+ * Renders the real ChildTablet against MSW with the Learn & Play UI flag off (or the per-child
+ * Playtime setting off) and checks what a child can do from Talk: every word is visible, speaks,
+ * and is logged on the right path (learner support for Help/Break/Stop/More time, a core
+ * communication tap for No/All done); Stop opens the neutral options and "Close" stays on Talk;
+ * nothing calls /api/play-comm.
+ */
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Router } from "wouter";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../test/setup";
+import ChildTablet from "./ChildTablet";
+
+const flags = { lapEnabled: false };
+vi.mock("@/lib/learn-and-play/featureFlag", () => ({
+  isLearnAndPlayUiEnabled: () => flags.lapEnabled,
+}));
+
+const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/voiceTts", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/voiceTts")>("@/lib/voiceTts");
+  return {
+    ...actual,
+    speakCommunicationPhrase: (...args: unknown[]) => speakCommunicationPhrase(...args),
+    warmVoiceService: vi.fn(),
+  };
+});
+
+const TABLET_QUEUE_KEY = "auxel_tablet_event_queue_v1";
+const WORDS = ["Help", "Break", "Stop", "No", "More time", "All done"];
+
+type TabletEvent = { eventType: string; payload: Record<string, unknown> };
+const flushedEvents: TabletEvent[] = [];
+const requestedPaths: string[] = [];
+
+function createWrapper() {
+  const qc = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  });
+  return function Wrapper({ children }: { children: React.ReactNode }) {
+    return (
+      <QueryClientProvider client={qc}>
+        <Router>{children}</Router>
+      </QueryClientProvider>
+    );
+  };
+}
+
+/** Every tablet event the tap produced, whether still queued on the device or already sent. */
+function tabletEvents(): TabletEvent[] {
+  const queued = JSON.parse(localStorage.getItem(TABLET_QUEUE_KEY) ?? "[]") as TabletEvent[];
+  return [...flushedEvents, ...queued];
+}
+
+function onRequest({ request }: { request: Request }) {
+  requestedPaths.push(new URL(request.url).pathname);
+}
+
+async function renderTalk() {
+  render(<ChildTablet />, { wrapper: createWrapper() });
+  return screen.findByRole("group", { name: "Say it fast" });
+}
+
+describe("Talk core support words with Learn & Play off (V1-3)", () => {
+  beforeEach(() => {
+    flags.lapEnabled = false;
+    flushedEvents.length = 0;
+    requestedPaths.length = 0;
+    localStorage.removeItem(TABLET_QUEUE_KEY);
+    speakCommunicationPhrase.mockReset();
+    speakCommunicationPhrase.mockResolvedValue(undefined);
+    window.history.replaceState(null, "", "/child");
+    server.events.on("request:start", onRequest);
+    server.use(
+      http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
+      http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+      http.post("/api/tablet/events", async ({ request }) => {
+        const body = (await request.json()) as { events: TabletEvent[] };
+        flushedEvents.push(...body.events);
+        return HttpResponse.json({ accepted: body.events.length, deduped: 0 }, { status: 201 });
+      }),
+      http.post("/api/session-logs", () => HttpResponse.json({ id: 1 }, { status: 201 })),
+    );
+  });
+
+  afterEach(() => {
+    server.events.removeListener("request:start", onRequest);
+    flags.lapEnabled = true;
+  });
+
+  it("shows all six words on Talk, in order", async () => {
+    const row = await renderTalk();
+
+    expect(within(row).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(WORDS);
+  });
+
+  it("each word speaks its label", async () => {
+    const row = await renderTalk();
+
+    for (const word of WORDS.filter((w) => w !== "Stop")) {
+      speakCommunicationPhrase.mockClear();
+      fireEvent.click(within(row).getByRole("button", { name: word }));
+      await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalled());
+      expect(speakCommunicationPhrase.mock.calls[0][0]).toBe(word);
+    }
+  });
+
+  it("logs support requests as learner support and No / All done as core communication taps", async () => {
+    const row = await renderTalk();
+
+    // One word at a time, as a child taps: the row is disabled while the previous tap is logged.
+    for (const word of ["Help", "Break", "More time", "No", "All done"]) {
+      const button = within(row).getByRole("button", { name: word });
+      await waitFor(() => expect(button).toBeEnabled());
+      const before = tabletEvents().length;
+      fireEvent.click(button);
+      await waitFor(() => expect(tabletEvents().length).toBeGreaterThan(before));
+    }
+
+    await waitFor(() => {
+      const events = tabletEvents();
+      expect(events.filter((e) => e.eventType.endsWith("_requested")).map((e) => [e.eventType, e.payload.source]).sort())
+        .toEqual([
+          ["break_requested", "talk"],
+          ["help_requested", "talk"],
+          ["more_time_requested", "talk"],
+        ]);
+      expect(
+        events
+          .filter((e) => e.eventType === "communication_tap")
+          .map((e) => [e.payload.boardId, e.payload.tileId, e.payload.text, e.payload.kind])
+          .sort(),
+      ).toEqual([
+        ["core", "all_done", "All done", "phrase"],
+        ["core", "no", "No", "phrase"],
+      ]);
+    });
+    expect(requestedPaths.filter((p) => p.startsWith("/api/play-comm"))).toEqual([]);
+  });
+
+  it("Stop opens the neutral options, and Close stays on Talk instead of a caregiver page", async () => {
+    const row = await renderTalk();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Stop" }));
+
+    const options = await screen.findByTestId("neutral-stop-options");
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "stop_requested")).toBe(true));
+    fireEvent.click(within(options).getByText("Close"));
+
+    await waitFor(() => expect(screen.queryByTestId("neutral-stop-options")).not.toBeInTheDocument());
+    expect(window.location.pathname).toBe("/child");
+    expect(window.location.pathname).not.toBe("/welcome");
+    expect(screen.getByRole("group", { name: "Say it fast" })).toBeInTheDocument();
+  });
+
+  it("stays on Talk when only the child's Playtime setting is off", async () => {
+    flags.lapEnabled = true;
+    server.use(
+      http.get("/api/child-profile", () =>
+        HttpResponse.json(
+          {
+            id: 1,
+            userId: 1,
+            name: "My child",
+            avatar: "default-avatar.png",
+            theme: "playful",
+            complexityLevel: 1,
+            interfaceType: "hybrid",
+            sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+            communicationBoard: { icons: {} },
+            playtimeEnabled: false,
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+
+    const row = await renderTalk();
+
+    expect(within(row).getAllByRole("button")).toHaveLength(WORDS.length);
+  });
+});

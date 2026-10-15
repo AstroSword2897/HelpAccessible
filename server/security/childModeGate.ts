@@ -39,6 +39,10 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/learn-and-play/rum" },
   { method: "GET", path: "/api/learn-and-play/world-state" },
   { method: "POST", path: "/api/learn-and-play/world-state/visit" },
+  // AU-PLAY-05: the child earns collectibles and picks cosmetic presets on their own device.
+  // The caregiver-only reset (POST /api/playtime/world-state/reset) is deliberately NOT here.
+  { method: "POST", path: "/api/learn-and-play/world-state/progress" },
+  { method: "POST", path: "/api/learn-and-play/world-state/customization" },
 
   // Play-comm / AAC (child-originated actions only — not partner-response or support-plan writes).
   { method: "POST", path: "/api/play-comm/messages/draft" },

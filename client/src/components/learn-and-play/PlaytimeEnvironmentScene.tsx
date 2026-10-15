@@ -2,7 +2,9 @@ import type { CSSProperties, ReactNode } from "react";
 import { motion } from "framer-motion";
 import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { WORLD_OBJECT_CATALOG } from "@shared/learn-and-play/worldState";
+import { customizationOptionsForLocation } from "@shared/learn-and-play/worldCustomization";
 import {
+  environmentDecorAssetPath,
   environmentLayerAssetPath,
   environmentObjectAssetPath,
   type EnvironmentLayerName,
@@ -105,6 +107,14 @@ const AMBIENT: Record<LapThemeId, AmbientSpec[]> = {
   ],
 };
 
+/** Where each customizable decoration hangs in the scene. */
+const DECOR_POSITIONS: Record<string, ObjectPlacement> = {
+  "train_station.banner": { left: "32%", top: "52%", width: "22%" },
+  "train_station.planter": { left: "5%", top: "74%", width: "11%" },
+  "dino_dig.pennant": { left: "22%", top: "40%", width: "8%" },
+  "dino_dig.crate_tag": { left: "42%", top: "60%", width: "9%" },
+};
+
 export function hotspotPosition(locationId: LapThemeId, hotspotId: string): HotspotPosition {
   return HOTSPOT_POSITIONS[locationId][hotspotId] ?? { left: "50%", top: "50%" };
 }
@@ -113,6 +123,8 @@ type Props = {
   locationId: LapThemeId;
   unlockedObjectIds: string[];
   reducedMotion: boolean;
+  /** AU-PLAY-05: option id -> chosen preset value id. Absent renders the scene undecorated. */
+  customizationChoices?: Record<string, string>;
   children: ReactNode;
 };
 
@@ -124,7 +136,13 @@ type Props = {
  * Unlocked world objects and ambient drift are content *within* those layers, not
  * additional compositing layers.
  */
-export function PlaytimeEnvironmentScene({ locationId, unlockedObjectIds, reducedMotion, children }: Props) {
+export function PlaytimeEnvironmentScene({
+  locationId,
+  unlockedObjectIds,
+  reducedMotion,
+  customizationChoices,
+  children,
+}: Props) {
   const parallax = reducedMotion ? 0 : 4;
   const stack: Array<[EnvironmentLayerName, number, number]> = [
     ["far", -parallax * 2, 1],
@@ -207,6 +225,36 @@ export function PlaytimeEnvironmentScene({ locationId, unlockedObjectIds, reduce
           />
         );
       })}
+
+      {customizationChoices
+        ? customizationOptionsForLocation(locationId).map((option) => {
+            const valueId = customizationChoices[option.id];
+            if (!valueId) return null;
+            const pos = DECOR_POSITIONS[option.id];
+            if (!pos) return null;
+            return (
+              <img
+                key={option.id}
+                src={environmentDecorAssetPath(locationId, option.slot, valueId)}
+                alt=""
+                aria-hidden
+                data-testid={`world-decor-${option.id}`}
+                data-decor-value={valueId}
+                style={{
+                  position: "absolute",
+                  left: pos.left,
+                  top: pos.top,
+                  width: pos.width,
+                  zIndex: 4,
+                  pointerEvents: "none",
+                }}
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).style.display = "none";
+                }}
+              />
+            );
+          })
+        : null}
 
       <div className="absolute inset-0 p-4" style={{ zIndex: 6 }} data-layer="interactive">
         {children}

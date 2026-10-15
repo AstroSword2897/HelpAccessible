@@ -13,3 +13,15 @@ export function environmentObjectAssetPath(locationId: LapThemeId, objectId: str
   const name = objectId.startsWith(`${locationId}.`) ? objectId.slice(locationId.length + 1) : objectId;
   return `/assets/themes/${locationId}/environment/objects/${name}.svg`;
 }
+
+/**
+ * A customizable decoration (AU-PLAY-05): one file per slot/preset pair, so a child's choice is
+ * an asset swap rather than a filter or a recolour of the baked scene layers.
+ */
+export function environmentDecorAssetPath(
+  locationId: LapThemeId,
+  slot: string,
+  valueId: string,
+): string {
+  return `/assets/themes/${locationId}/environment/decor/${slot}-${valueId}.svg`;
+}

@@ -1,43 +1,36 @@
 import type { Page, Response } from "@playwright/test";
+import { unexpectedConsoleErrors, type ConsoleEntry } from "./outcome";
+
+export { isAllowlistedConsoleError, isNotFoundConsoleError } from "./outcome";
 
 export type JourneyWatch = {
   http5xx: Array<{ url: string; status: number }>;
-  consoleErrors: string[];
+  /** Console errors that should fail the journey, worked out when read (see outcome.ts). */
+  readonly consoleErrors: string[];
 };
 
-const ALLOWLIST_CONSOLE = [
-  /Download the React DevTools/i,
-  // React Query bootstrap on public routes before a session cookie exists.
-  /Failed to load resource: the server responded with a status of 401 \(\)/,
-  // Child-mode and AuthZ denials are expected on caregiver GETs while /child is active.
-  /Failed to load resource: the server responded with a status of 403 \(\)/,
-];
-
+/** Records what the browser reports during a journey; the rules for what counts live in outcome.ts. */
 export function attachJourneyWatch(page: Page): JourneyWatch {
-  const watch: JourneyWatch = { http5xx: [], consoleErrors: [] };
-  let pendingChildProfile404 = 0;
+  const http5xx: Array<{ url: string; status: number }> = [];
+  const entries: ConsoleEntry[] = [];
+  let childProfile404Responses = 0;
 
   page.on("pageerror", (err) => {
-    watch.consoleErrors.push(err.message);
+    entries.push({ source: "pageerror", text: err.message });
   });
   page.on("console", (msg) => {
     if (msg.type() !== "error") return;
-    const text = msg.text();
-    if (ALLOWLIST_CONSOLE.some((re) => re.test(text))) return;
-    if (/404 \(\)/.test(text) && pendingChildProfile404 > 0) {
-      pendingChildProfile404 -= 1;
-      return;
-    }
-    watch.consoleErrors.push(text);
+    entries.push({ source: "console", text: msg.text(), url: msg.location()?.url || undefined });
   });
   page.on("response", (res: Response) => {
-    if (res.status() >= 500) {
-      watch.http5xx.push({ url: res.url(), status: res.status() });
-    }
-    if (res.status() === 404 && res.url().includes("/api/child-profile")) {
-      pendingChildProfile404 += 1;
-    }
+    if (res.status() >= 500) http5xx.push({ url: res.url(), status: res.status() });
+    if (res.status() === 404 && res.url().includes("/api/child-profile")) childProfile404Responses += 1;
   });
 
-  return watch;
+  return {
+    http5xx,
+    get consoleErrors() {
+      return unexpectedConsoleErrors(entries, childProfile404Responses);
+    },
+  };
 }
