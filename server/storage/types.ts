@@ -102,6 +102,7 @@ export type PendingObjectDeletion = {
   requestedAt: Date;
   attempts: number;
   lastError: string | null;
+  lastAttemptAt: Date | null;
 };
 
 export interface IStorage {
