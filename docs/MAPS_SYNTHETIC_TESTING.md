@@ -44,6 +44,7 @@ Find where the application does not work, where users misunderstand it, and wher
 export SYNTHETICS_BASE_URL=https://localhost
 export SYNTHETICS_SHARED_SECRET=...
 export SYNTHETICS_PASSWORD=...
+export SYNTHETICS_CAREGIVER_PIN=...   # the same PIN the server provisions accounts with (4-6 digits)
 export OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318
 export SYNTHETICS_SCHEDULE=nightly
 

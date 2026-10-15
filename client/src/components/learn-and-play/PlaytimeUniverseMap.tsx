@@ -9,6 +9,8 @@ export type PlaytimeUniverseMapProps = {
   locationStates: Partial<Record<LapThemeId, LocationCardState>>;
   countsByLocation: Partial<Record<LapThemeId, number>>;
   onSelectLocation: (locationId: LapThemeId) => void;
+  /** AU-PLAY-05: opens the child's collections. Omitted hides the entry point. */
+  onOpenCollections?: () => void;
 };
 
 function objectCountFor(locationId: LapThemeId): number {
@@ -19,6 +21,7 @@ export function PlaytimeUniverseMap({
   locationStates,
   countsByLocation,
   onSelectLocation,
+  onOpenCollections,
 }: PlaytimeUniverseMapProps) {
   const completedActivityCount = LAP_THEME_IDS.reduce(
     (total, locationId) => total + (countsByLocation[locationId] ?? 0),
@@ -32,6 +35,16 @@ export function PlaytimeUniverseMap({
     >
       <h1 className="mb-2 pr-16 text-3xl font-semibold">My World</h1>
       <p className="mb-4 text-base text-slate-300">Pick a place to visit.</p>
+      {onOpenCollections ? (
+        <button
+          type="button"
+          data-testid="open-collections"
+          onClick={onOpenCollections}
+          className="mb-4 rounded-full border-2 border-sky-300 bg-slate-900/60 px-5 py-3 text-base font-semibold text-slate-50 hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
+        >
+          My Collection
+        </button>
+      ) : null}
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         {LAP_THEME_IDS.map((locationId) => {
           const state = locationStates[locationId] ?? "unavailable";

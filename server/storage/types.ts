@@ -654,5 +654,27 @@ export interface IStorage {
     childId: number,
     lastVisitedLocationId: import("@shared/learn-and-play/themeRegistry").LapThemeId | null,
   ): Promise<import("@shared/schema").PlaytimeWorldVisitRow>;
+
+  /** AU-PLAY-05 progression. Returns true iff this item was newly earned. */
+  recordWorldProgressIfNew(childId: number, itemId: string): Promise<boolean>;
+  getEarnedWorldItemIds(childId: number): Promise<string[]>;
+  getPlaytimeWorldCustomization(
+    childId: number,
+  ): Promise<import("@shared/schema").PlaytimeWorldCustomizationRow | null>;
+  setPlaytimeWorldCustomizationChoice(
+    childId: number,
+    optionId: string,
+    valueId: string,
+  ): Promise<import("@shared/schema").PlaytimeWorldCustomizationRow>;
+  /**
+   * Caregiver-initiated reset of a child's world: clears progression, customization and the
+   * last-visited pointer, and writes one audit row. Never touches trials, stars or any clinical
+   * record. Rejects a missing actor — a destructive write is never anonymous.
+   */
+  resetPlaytimeWorld(
+    childId: number,
+    actorUserId: number,
+  ): Promise<{ priorItemCount: number; priorCustomizationCount: number }>;
+  countPlaytimeWorldResetAudit(childId: number): Promise<number>;
 }
 

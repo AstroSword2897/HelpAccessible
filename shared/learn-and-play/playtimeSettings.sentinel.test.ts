@@ -5,11 +5,13 @@
  *   []    -> NOTHING allowed
  *   [..]  -> only those ids
  *
- * Applies to both allowedWorldIds and allowedDomainIds. Garbage fails closed ([]).
+ * Applies to allowedWorldIds, allowedDomainIds and allowedCustomizationIds (AU-PLAY-05).
+ * Garbage fails closed ([]).
  */
 import { describe, expect, it } from "vitest";
 import { DOMAIN_IDS } from "./taxonomy";
 import { LAP_THEME_IDS } from "./themeRegistry";
+import { CUSTOMIZATION_OPTION_IDS } from "./worldCustomization";
 import {
   AAC_ALWAYS_AVAILABLE_MODALITY,
   isDomainAllowed,
@@ -19,10 +21,11 @@ import {
 
 type Settings = ReturnType<typeof normalizePlaytimeSettings>;
 
-const LIST_FIELDS = ["allowedWorldIds", "allowedDomainIds"] as const;
+const LIST_FIELDS = ["allowedWorldIds", "allowedDomainIds", "allowedCustomizationIds"] as const;
 const KNOWN: Record<(typeof LIST_FIELDS)[number], readonly string[]> = {
   allowedWorldIds: LAP_THEME_IDS,
   allowedDomainIds: DOMAIN_IDS,
+  allowedCustomizationIds: CUSTOMIZATION_OPTION_IDS,
 };
 
 describe("R1: normalizePlaytimeSettings allowed-list sentinel", () => {

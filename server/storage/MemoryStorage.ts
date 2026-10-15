@@ -99,6 +99,7 @@ import * as playtimeSessionsMem from "./memory/playtimeSessions";
 import * as childModeLocksMem from "./memory/childModeLocks";
 import * as playtimeSettingsMem from "./memory/playtimeSettings";
 import * as playtimeWorldActivityLedgerMem from "./memory/playtimeWorldActivityLedger";
+import * as playtimeWorldProgressMem from "./memory/playtimeWorldProgress";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
@@ -173,6 +174,11 @@ export class MemoryStorage implements IStorage {
   playtimeWorldActivityLedger: import("@shared/schema").PlaytimeWorldActivityLedgerRow[] = [];
   nextPlaytimeWorldActivityLedgerId = 1;
   playtimeWorldVisits: import("@shared/schema").PlaytimeWorldVisitRow[] = [];
+  playtimeWorldProgress: import("@shared/schema").PlaytimeWorldProgressRow[] = [];
+  nextPlaytimeWorldProgressId = 1;
+  playtimeWorldCustomizations: import("@shared/schema").PlaytimeWorldCustomizationRow[] = [];
+  playtimeWorldResetAudits: import("@shared/schema").PlaytimeWorldResetAuditRow[] = [];
+  nextPlaytimeWorldResetAuditId = 1;
   childScreenTimeUsage: import("@shared/schema").ChildScreenTimeUsageRow[] = [];
   nextChildScreenTimeUsageId = 1;
   lapThemePreferences: import("@shared/schema").LapThemePreferenceRow[] = [];
@@ -1078,6 +1084,30 @@ export class MemoryStorage implements IStorage {
     lastVisitedLocationId: Parameters<IStorage["setPlaytimeWorldVisit"]>[1],
   ) {
     return playtimeWorldActivityLedgerMem.setPlaytimeWorldVisit(this, childId, lastVisitedLocationId);
+  }
+
+  async recordWorldProgressIfNew(childId: number, itemId: string) {
+    return playtimeWorldProgressMem.recordWorldProgressIfNew(this, childId, itemId);
+  }
+
+  async getEarnedWorldItemIds(childId: number) {
+    return playtimeWorldProgressMem.getEarnedWorldItemIds(this, childId);
+  }
+
+  async getPlaytimeWorldCustomization(childId: number) {
+    return playtimeWorldProgressMem.getPlaytimeWorldCustomization(this, childId);
+  }
+
+  async setPlaytimeWorldCustomizationChoice(childId: number, optionId: string, valueId: string) {
+    return playtimeWorldProgressMem.setPlaytimeWorldCustomizationChoice(this, childId, optionId, valueId);
+  }
+
+  async resetPlaytimeWorld(childId: number, actorUserId: number) {
+    return playtimeWorldProgressMem.resetPlaytimeWorld(this, childId, actorUserId);
+  }
+
+  async countPlaytimeWorldResetAudit(childId: number) {
+    return playtimeWorldProgressMem.countPlaytimeWorldResetAudit(this, childId);
   }
 
   async provisionSyntheticPool(password: string) {
