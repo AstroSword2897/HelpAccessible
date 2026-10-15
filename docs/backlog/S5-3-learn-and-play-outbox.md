@@ -65,6 +65,32 @@ data is never silently rewritten or deleted.
 - Two concurrent replays post each trial once.
 - Triggers: `online` and visibility call the replay; nothing is mounted with the Learn & Play UI off.
 
-## 6. Evidence
+## 6. Evidence (recorded 2026-10-14)
 
-_Filled in after implementation._
+- *Tests:* 15/15 across `offlineQueue.ackRules.test.ts` (S5-3 rules), `offlineQueue.test.ts` (the
+  four tests from before, unchanged in intent, now on `fake-indexeddb` instead of a hand-written
+  mock) and `useTrialOutboxReplay.test.tsx`.
+- *Mutations* (a temporary worktree at this branch's head, `git status` clean before and after,
+  each restored with `git checkout --`, worktree removed afterwards). All 10 killed:
+
+  | # | Mutation | Tests failed |
+  |---|---|---|
+  | D1 | 400/404 acknowledged as delivered | 2 |
+  | D2 | Replay posts routine trials | 1 |
+  | D3 | Enqueue posts routine trials | 1 |
+  | D4 | No single flight | 1 |
+  | D5 | Replay keeps going after a 401 | 1 |
+  | D6 | Remembered delivered ids unbounded | 1 |
+  | D7 | Duplicate check ignores delivered ids | 2 |
+  | D8 | A failed trial also stays pending | 3 |
+  | D9 | No replay when the network comes back | 1 |
+  | D10 | Replay runs with the Learn & Play UI off | 1 |
+
+- *Known gap, found in review (not fixed):* single flight covers replays only. `enqueueTrial`
+  delivers on its own, so a trial enqueued while a replay runs can be posted by both, and two
+  concurrent enqueues of one `trialId` can both pass the duplicate check (it and the write are
+  separate transactions). The server's duplicate check is the in-memory `trialById` (F-04), so a
+  double post can count twice across a restart. Low impact while Learn & Play is off in V1; the
+  real fix is durable server idempotency (R18), which must land before Learn & Play ships.
+- *Without IndexedDB* (some private-browsing modes), a trial is posted once and its result
+  ignored: nothing can be queued there. Unchanged from before; recorded.
