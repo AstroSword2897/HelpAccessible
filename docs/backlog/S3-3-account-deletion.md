@@ -139,11 +139,12 @@ are present. Errors stay on the page and the form stays usable.
 records written outside the transaction; a record cleared when its delete failed; the password
 check removed; the child-mode refusal removed.
 
-**Tables from open PRs.** `playtime_world_progress`, `playtime_world_customization` and
-`playtime_world_reset_audit` (PR #214, migration 073) are child-keyed and listed with the others,
-and also marked optional until #214 merges: deletion skips an optional table only when it doesn't
-exist. A reset audit row on *another* family's child keeps its numeric actor id when the actor's
-account is deleted, as `care_plan_replace_audit` does (no foreign key, PR #214).
+**Playtime world tables.** `playtime_world_progress`, `playtime_world_customization` and
+`playtime_world_reset_audit` (migration 073, on main since #196) are child-keyed and listed with the
+others; every listed table must exist. A reset audit row on *another* family's child keeps its
+numeric actor id when the actor's account is deleted, as `care_plan_replace_audit` does. 073 created
+a foreign key on that actor, which made such a deletion fail; migration 076 drops it (identical file
+in PR #218).
 
 ## 7. Evidence (2026-10-10)
 
@@ -249,5 +250,7 @@ reference only that family. Not a deletion defect: no real row links two familie
 every foreign key from a child-keyed table to a table other than `child_profiles` or `users`
 found only `skill_session_logs.skill_target_id`.
 
-**Tables from PR #214** are listed and optional; the deleter skips an optional table only when
-`to_regclass` says it doesn't exist.
+**Playtime world tables** (2026-10-14, after #196 merged): required like every other listed table;
+the runtime `to_regclass` check is gone. On a fresh database the system test failed with main's 073
+("violates foreign key constraint playtime_world_reset_audit_actor_user_id_users_id_fk") and passes
+9/9, twice, with 076.
