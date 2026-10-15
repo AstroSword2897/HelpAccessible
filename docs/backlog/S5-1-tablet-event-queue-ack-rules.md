@@ -157,3 +157,17 @@ in again. Today they are kept.
 
 Existing tests in `use-tablet-events.ackRules.test.tsx` read the queue through the new per-child key
 (the storage format changed; their assertions didn't).
+
+**Evidence (2026-10-14).**
+- *Red before:* both new tests failed. Child 1's offline tap went out under child 2, and the old
+  queue's tap went out under whichever child was open.
+- *Green after:* 2/2 new; 102/102 across `client/src/hooks` and `client/src/pages/child`; typecheck
+  and ESLint clean.
+- *Mutations* (this worktree, clean before and after, restored with `git checkout --`). All 4 killed:
+
+  | # | Mutation | Tests failed |
+  |---|---|---|
+  | M1 | One shared queue again | 5 |
+  | M2 | `enqueue` not re-bound when the child changes | 1 |
+  | M3 | Old device-wide queue not retired | 1 |
+  | M4 | Old queue counted but not removed | 1 |
