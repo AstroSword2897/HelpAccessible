@@ -8,7 +8,8 @@ import { http, HttpResponse } from "msw";
 import { server } from "../../../test/setup";
 import { useTabletEvents } from "./use-tablet-events";
 
-const QUEUE = "auxel_tablet_event_queue_v1";
+// Every test here uses child 1; the queue is per child (S5-1 §7).
+const QUEUE = "auxel_tablet_event_queue_v2:1";
 const FAILED = "auxel_tablet_event_failed_v1";
 const stored = new Set<string>();
 let reply: (body: { events: { clientEventId: string; payload: Record<string, unknown> }[] }) => Response;
