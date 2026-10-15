@@ -171,3 +171,9 @@ Existing tests in `use-tablet-events.ackRules.test.tsx` read the queue through t
   | M2 | `enqueue` not re-bound when the child changes | 1 |
   | M3 | Old device-wide queue not retired | 1 |
   | M4 | Old queue counted but not removed | 1 |
+
+**Consolidation (2026-10-14).** Putting #229 together with #231 and the V1-3 work exposed three
+readers of the old shared key that no single PR could see: the S5-2 and V1-3 ChildTablet tests, and
+the synthetic journey `use_talk_offline_then_sync` (which would have counted zero queued taps
+without failing, or never seen them). All three now read the per-child key
+(`auxel_tablet_event_queue_v2:<childId>`; the synthetic sums every child's queue on the device).
