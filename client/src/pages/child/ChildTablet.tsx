@@ -361,6 +361,9 @@ export default function ChildTablet() {
     }
   }
 
+  /** S5-2: Talk session-log writes that failed this session (diagnostics; never shown to the child). */
+  const talkLogFailures = useRef(0);
+
   async function createLog(
     eventType: string,
     details: string,
@@ -368,6 +371,8 @@ export default function ChildTablet() {
       isCorrect?: boolean;
       responseTimeMs?: number;
       payload?: Record<string, unknown>;
+      /** S5-2: a Talk log failure isn't shown to the child; the tap is spoken and queued (S5-1). */
+      quiet?: boolean;
     },
   ) {
     if (childId == null) {
@@ -393,6 +398,11 @@ export default function ChildTablet() {
         payloadSchemaVersion: 1,
       });
     } catch {
+      if (options?.quiet) {
+        talkLogFailures.current += 1;
+        if (import.meta.env.DEV) console.warn("[talk] session log not saved; the tap is queued as a tablet event");
+        return;
+      }
       toast({
         title: "Unable to save progress",
         description: "Check the server connection and try again.",
@@ -487,13 +497,15 @@ export default function ChildTablet() {
     };
 
     tabletEvents.enqueue("communication_tap", payload);
-    await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
+    // S5-2: the session log never delays the child's voice or the next tap.
+    void createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
       payload: {
         boardId: activeBoard.id,
         text: hotspot.speak,
         kind: hotspot.kind,
         label: activeBoard.title,
       },
+      quiet: true,
     });
 
     if (hotspot.kind === "letter") {
@@ -509,6 +521,8 @@ export default function ChildTablet() {
       hotspot.kind === "safety" && hotspot.routeTo === "crisis" && childId != null;
 
     // Crisis escalation must never wait on TTS or adaptive telemetry.
+    // S5-2 deliberately leaves this path as it was (D3: Crisis Engine unchanged): its speech still
+    // follows the crisis request. Whether it should is an open safety decision (S5-2 doc §2).
     if (isCrisisSafety) {
       const now = Date.now();
       if (crisisSignalInFlight.current || now - lastCrisisAtMs.current < CRISIS_SIGNAL_COOLDOWN_MS) {
@@ -544,14 +558,14 @@ export default function ChildTablet() {
       return;
     }
 
-    await speakPhrase(hotspot.speak, "boardTileTap");
-    await emitAdaptiveEvent({
+    void speakPhrase(hotspot.speak, "boardTileTap");
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
 
     if (hotspot.adaptiveSignal === "distress") {
-      await emitAdaptiveEvent({
+      void emitAdaptiveEvent({
         eventType: "SENSORY_OVERLOAD_DETECTED",
         payload: { channel: "visual", intensity: 0.7 },
       });
@@ -574,11 +588,12 @@ export default function ChildTablet() {
       kind: "scale-point",
       painComposition: parts,
     });
-    await createLog("communication", statement, {
+    void speakPhrase(statement, "painScaleCompose");
+    void createLog("communication", statement, {
       payload: { text: statement, kind: "pain_scale" },
+      quiet: true,
     });
-    await speakPhrase(statement, "painScaleCompose");
-    await emitAdaptiveEvent({
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
@@ -647,11 +662,13 @@ export default function ChildTablet() {
 
   async function onLearnerSupport(action: LearnerSupportAction, source: "talk" | "learn" | "play" | "routine") {
     tabletEvents.enqueue(action, { source });
-    await createLog(action, `Learner ${action} from ${source}`, {
+    // S5-2: Break/Stop/Help respond at once; logging and adaptive telemetry run alongside.
+    void createLog(action, `Learner ${action} from ${source}`, {
       payload: { source },
+      quiet: source === "talk",
     });
     if (action === "break_requested" || action === "stop_requested") {
-      await emitAdaptiveEvent({
+      void emitAdaptiveEvent({
         eventType: action === "break_requested" ? "BREAK_REQUESTED" : "STOP_REQUESTED",
         payload: { source },
       });
@@ -715,6 +732,11 @@ export default function ChildTablet() {
    * All done are communication, logged as a Core 40 tap. Never depends on Learn & Play.
    */
   async function onTalkSupportWord(word: TalkSupportWord) {
+    // S5-2: Talk stays enabled during requests, so double taps are paced here, as tiles are.
+    const tapKey = `support:${word.id}`;
+    const nowMs = Date.now();
+    if (nowMs - (lastBoardTapByTileMs.current.get(tapKey) ?? 0) < BOARD_TAP_COOLDOWN_MS) return;
+    lastBoardTapByTileMs.current.set(tapKey, nowMs);
     if (word.learnerSupportAction) {
       void speakPhrase(word.label, "talkSupportWord");
       await onLearnerSupport(word.learnerSupportAction, "talk");
@@ -727,11 +749,12 @@ export default function ChildTablet() {
       kind: "phrase",
       catalogVersion: aacBoards.data?.catalogVersion ?? AAC_CATALOG_VERSION,
     });
-    await createLog("communication", `Talk: ${word.label}`, {
+    void speakPhrase(word.label, "talkSupportWord");
+    void createLog("communication", `Talk: ${word.label}`, {
       payload: { boardId: "core", text: word.label, kind: "phrase", label: "Talk" },
+      quiet: true,
     });
-    await speakPhrase(word.label, "talkSupportWord");
-    await emitAdaptiveEvent({
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
@@ -1061,7 +1084,8 @@ export default function ChildTablet() {
               activeBoard={activeBoard}
               boardPageIndex={boardPageIndex}
               messageBuffer={messageBuffer}
-              isBusy={isBusy}
+              // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
+              isBusy={false}
               childId={childId}
               pronunciationReview={pronunciationReview}
               onBoardChange={handleBoardChange}
