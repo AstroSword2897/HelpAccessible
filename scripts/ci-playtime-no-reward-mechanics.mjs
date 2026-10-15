@@ -91,7 +91,11 @@ const RULES = [
 export function stripComments(source) {
   let out = "";
   let i = 0;
+  // null = code; "'" / '"' / "`" = inside that kind of string. A "${" inside a template switches
+  // back to code, so its comments are comments; `expressions` remembers each open "${" and how many
+  // braces deep the code inside it is, so the matching "}" returns to the template.
   let quote = null;
+  const expressions = [];
   while (i < source.length) {
     const ch = source[i];
     const next = source[i + 1];
@@ -99,6 +103,13 @@ export function stripComments(source) {
       out += ch;
       if (ch === "\\" && i + 1 < source.length) {
         out += next;
+        i += 2;
+        continue;
+      }
+      if (quote === "`" && ch === "$" && next === "{") {
+        out += next;
+        expressions.push({ depth: 0 });
+        quote = null;
         i += 2;
         continue;
       }
@@ -119,6 +130,16 @@ export function stripComments(source) {
       out += source.slice(i, stop).replace(/[^\n]/g, " ");
       i = stop;
       continue;
+    }
+    const open = expressions[expressions.length - 1];
+    if (open && ch === "{") open.depth += 1;
+    if (open && ch === "}") {
+      if (open.depth === 0) {
+        expressions.pop();
+        quote = "`";
+      } else {
+        open.depth -= 1;
+      }
     }
     if (ch === "'" || ch === '"' || ch === "`") quote = ch;
     out += ch;
