@@ -47,8 +47,9 @@ describe("adaptive engine", () => {
 
     expect(model.snapshot.sequenceNumber).toBe(0);
     expect(model.snapshot.lastEventType).toBe("BASELINE_INITIALIZED");
-    expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
-    expect(model.uiContract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+    expect(model.uiContract.allowedActions).toContain("communicate");
+    expect(model.uiContract.visibleModes).toContain("communicate");
+    expect(model.uiContract.maxSimultaneousChoices).toBe(4); // complexity 1: choiceLimitCap 4
   });
 
   it("reconciles baseline after profile changes while keeping persisted sequence", async () => {
@@ -95,10 +96,11 @@ describe("adaptive engine", () => {
     expect(model.uiContract.landscape).toBe("MINIMAL_OVERLOAD");
     expect(model.uiContract.visibleModes).toEqual(["communicate"]);
     expect(model.uiContract.visibleModes).toContain("communicate");
-    expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
+    expect(model.uiContract.allowedActions).toContain("communicate");
+    expect(model.uiContract.visibleModes).toContain("communicate");
     expect(model.uiContract.forbiddenActions).toContain("startPrompts");
     expect(model.uiContract.forbiddenActions).toContain("startGames");
-    expect(model.uiContract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+    expect(model.uiContract.maxSimultaneousChoices).toBe(4); // complexity 1: choiceLimitCap 4
 
     const decisions = await storage.listInstructionalDecisions(child.id);
     expect(decisions.length).toBeGreaterThan(0);
@@ -207,7 +209,8 @@ describe("adaptive engine", () => {
     expect(model.audit).toBeNull();
     expect(model.snapshot.sequenceNumber).toBe(2);
     expect(model.uiContract.landscape).toBe("MINIMAL_OVERLOAD");
-    expect(model.uiContract.communicationAlwaysAvailable).toBe(true);
+    expect(model.uiContract.allowedActions).toContain("communicate");
+    expect(model.uiContract.visibleModes).toContain("communicate");
   });
 
   it("MemoryStorage rejects duplicate (childId, sequenceNumber) snapshots", async () => {

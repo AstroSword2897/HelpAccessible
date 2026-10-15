@@ -80,6 +80,7 @@ describe("POST /v1/session/verify", () => {
 
 describe("hashToken", () => {
   it("matches SHA-256 hex of the raw token", () => {
-    expect(hashToken("abc")).toMatch(/^[0-9a-f]{64}$/);
+    // FIPS 180-2 known answer: any other algorithm or encoding fails, so this pins parity with the monolith.
+    expect(hashToken("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
 });

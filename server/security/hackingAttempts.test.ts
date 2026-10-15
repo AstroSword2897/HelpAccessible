@@ -206,13 +206,20 @@ describe("Hacking attempts: MemoryStorage email lookup (injection string as data
   it("stores and finds only exact normalized email", async () => {
     const { MemoryStorage } = await import("../storage");
     const store = new MemoryStorage();
+    // A look-alike user stored first: a lookup that matches loosely (substring, first row)
+    // would return this one instead of the user whose email was asked for.
+    await store.createUser({
+      email: "unsafe@example.com",
+      passwordHash: "h",
+      name: "Look-alike",
+    });
     await store.createUser({
       email: "safe@example.com",
       passwordHash: "h",
       name: "Safe",
     });
-    expect(await store.getUserByEmail("safe@example.com")).toBeDefined();
-    expect(await store.getUserByEmail("SAFE@EXAMPLE.COM")).toBeDefined();
+    expect((await store.getUserByEmail("safe@example.com"))?.email).toBe("safe@example.com");
+    expect((await store.getUserByEmail("SAFE@EXAMPLE.COM"))?.email).toBe("safe@example.com");
     expect(await store.getUserByEmail("safe@example.com ")).toBeUndefined();
   });
 });
