@@ -194,7 +194,9 @@ async function attachSessionUser(
   session: { id: number; email: string; name: string; token: string },
 ): Promise<void> {
   const dbUser = await storage.getUserById(session.id);
-  const role = dbUser?.role === "therapist" ? "therapist" : "caregiver";
+  // A session can outlive its account (a sign-in that raced the account's deletion): signed out.
+  if (!dbUser) return;
+  const role = dbUser.role === "therapist" ? "therapist" : "caregiver";
   req.sessionUser = {
     id: session.id,
     email: session.email,
