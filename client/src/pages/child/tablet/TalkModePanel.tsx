@@ -5,7 +5,9 @@ import { MessageBar } from "@/components/child/MessageBar";
 import { PronunciationFeedback } from "@/components/child/PronunciationFeedback";
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
+import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { modePanelMotion } from "./modeMotion";
+import { TalkSupportRow } from "./TalkSupportRow";
 
 type Props = {
   reduceMotion: boolean;
@@ -20,6 +22,8 @@ type Props = {
   onBoardChange: (boardId: string) => void;
   onPageChange: (index: number) => void;
   onTileTap: (tile: AacHotspot) => void;
+  /** V1-3: one of the six core support words, always shown on Talk. */
+  onSupportWord: (word: TalkSupportWord) => void;
   onPainCompose: (
     statement: string,
     parts: { location?: string; quality?: string; severity?: string },
@@ -43,6 +47,7 @@ export function TalkModePanel({
   onBoardChange,
   onPageChange,
   onTileTap,
+  onSupportWord,
   onPainCompose,
   onClearMessage,
   onSpeakMessage,
@@ -56,6 +61,7 @@ export function TalkModePanel({
       className="h-full flex flex-col gap-5"
     >
       <div className="shrink-0 space-y-3 px-0.5">
+        <TalkSupportRow disabled={isBusy} onSelect={onSupportWord} />
         <BoardPicker
           enabledBoardIds={enabledBoardIds}
           activeBoardId={activeBoardId}
