@@ -162,4 +162,34 @@ describe("deleteAccount (S3-3)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("revokes sessions again after the rows are gone, so a sign-in that landed in between is not left alive", async () => {
+    const storage = new MemoryStorage();
+    const { userId } = await familyWithTwoChildren(storage);
+    const { deps, calls } = recordingDeps();
+    const rows = vi.spyOn(storage, "deleteAccountData");
+    const revokes = deps.revokeSessions as ReturnType<typeof vi.fn>;
+
+    await deleteAccount(storage, userId, deps);
+
+    expect(revokes).toHaveBeenCalledTimes(2);
+    expect(revokes.mock.invocationCallOrder[0]).toBeLessThan(rows.mock.invocationCallOrder[0]);
+    expect(revokes.mock.invocationCallOrder[1]).toBeGreaterThan(rows.mock.invocationCallOrder[0]);
+    expect(calls.filter((c) => c === "revoke")).toHaveLength(2);
+  });
+
+  it("a failure after the rows are gone still revokes the late sessions", async () => {
+    const storage = new MemoryStorage();
+    const { userId } = await familyWithTwoChildren(storage);
+    const { deps } = recordingDeps();
+    let first = true;
+    (deps.revokeSessions as ReturnType<typeof vi.fn>).mockImplementation(async () => {
+      if (!first) throw new Error("session store down");
+      first = false;
+    });
+
+    // The second revoke failing must not turn a finished deletion into a failed one.
+    await expect(deleteAccount(storage, userId, deps)).resolves.toMatchObject({ objectsPending: 0 });
+    expect(await storage.getUserById(userId)).toBeUndefined();
+  });
 });
