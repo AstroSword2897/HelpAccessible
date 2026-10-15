@@ -92,6 +92,26 @@ describe("CustomizationPanel makes the background inactive while it is open (rev
     expect(document.querySelectorAll("[inert]")).toHaveLength(1);
   });
 
+  it("gives focus back to the opener only after the background is usable again", () => {
+    render(<Harness />);
+    const opener = screen.getByRole("button", { name: "Decorate" });
+    opener.focus();
+    // A real browser refuses to focus an inert element, which jsdom does not model; record the state.
+    let inertWhenFocused: boolean | null = null;
+    const focus = opener.focus.bind(opener);
+    opener.focus = () => {
+      inertWhenFocused = isInert(opener);
+      focus();
+    };
+    act(() => {
+      fireEvent.click(opener);
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Close Decorate" }));
+    });
+    expect(inertWhenFocused).toBe(false);
+  });
+
   it("brings focus back into the dialog if it lands outside (a WebView without inert)", () => {
     const { dialog } = openPanel();
     const outside = screen.getByTestId("hotspot");
