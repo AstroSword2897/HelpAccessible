@@ -258,7 +258,6 @@ describe("LocationEnvironment", () => {
           unlockedObjectIds={[]}
           sensoryControls={null}
           osReducedMotion={false}
-          customizationEnabled
           allowedCustomizationOptionIds={["train_station.banner"]}
           customizationChoices={{}}
           onCustomize={vi.fn()}
