@@ -126,9 +126,15 @@ export async function listPendingObjectDeletions(limit: number): Promise<Pending
       requestedAt: pendingObjectDeletions.requestedAt,
       attempts: pendingObjectDeletions.attempts,
       lastError: pendingObjectDeletions.lastError,
+      lastAttemptAt: pendingObjectDeletions.lastAttemptAt,
     })
     .from(pendingObjectDeletions)
-    .orderBy(asc(pendingObjectDeletions.requestedAt), asc(pendingObjectDeletions.id))
+    // Never tried first, then tried longest ago: a record that keeps failing moves to the back.
+    .orderBy(
+      sql`${pendingObjectDeletions.lastAttemptAt} ASC NULLS FIRST`,
+      asc(pendingObjectDeletions.requestedAt),
+      asc(pendingObjectDeletions.id),
+    )
     .limit(limit);
   return rows;
 }
