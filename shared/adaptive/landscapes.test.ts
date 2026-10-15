@@ -52,8 +52,9 @@ describe("adaptive landscapes", () => {
 
     expect(contract.singleFocus).toBe(true);
     expect(contract.visibleModes).toEqual(["communicate"]);
-    expect(contract.communicationAlwaysAvailable).toBe(true);
-    expect(contract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+    expect(contract.allowedActions).toContain("communicate");
+    expect(contract.visibleModes).toContain("communicate");
+    expect(contract.maxSimultaneousChoices).toBe(3); // the state's choiceLimitCap
   });
 
   it("keeps Learn/Play mode actions under the choice cap for ADAPTIVE_DEFAULT", () => {
