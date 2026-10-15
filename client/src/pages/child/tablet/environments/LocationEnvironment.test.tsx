@@ -247,4 +247,32 @@ describe("LocationEnvironment", () => {
     expect(container.className).toContain("max-h-[calc(100%-2rem)]");
     expect(container.className).toContain("overflow-y-auto");
   });
+
+  it("while Decorate is open the scene is inactive, and the controls around the scene are not", async () => {
+    render(
+      <div>
+        <button type="button">Help</button>
+        <LocationEnvironment
+          locationId="train_station"
+          childId={1}
+          unlockedObjectIds={[]}
+          sensoryControls={null}
+          osReducedMotion={false}
+          customizationEnabled
+          allowedCustomizationOptionIds={["train_station.banner"]}
+          customizationChoices={{}}
+          onCustomize={vi.fn()}
+        />
+      </div>,
+    );
+    fireEvent.click(screen.getByTestId("open-customization"));
+
+    expect(screen.getByTestId("hotspot-ticket_booth").closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Help" }).closest("[inert]")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Decorate" }).closest("[inert]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Decorate" }));
+    // The dialog leaves after its exit animation; the scene is usable again once it has.
+    await waitFor(() => expect(document.querySelectorAll("[inert]")).toHaveLength(0));
+  });
 });
