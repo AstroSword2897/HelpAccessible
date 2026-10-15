@@ -6,6 +6,7 @@ import {
 } from "@shared/learn-and-play/worldCustomization";
 import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { gameFeelTransition } from "./gameFeel/motion";
+import { useModalBackground } from "./useModalBackground";
 
 type Props = {
   locationId: LapThemeId;
@@ -37,6 +38,10 @@ export function CustomizationPanel({
   );
   const dialogRef = useRef<HTMLDivElement>(null);
   const hasOptions = options.length > 0;
+
+  // Declared before the focus effect on purpose: on close, cleanups run in this order, and the
+  // opener can only take focus back once the background is no longer inert.
+  useModalBackground(dialogRef, hasOptions);
 
   // Focus moves in on open and returns to whatever opened the dialog when it closes.
   useEffect(() => {
