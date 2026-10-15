@@ -36,6 +36,7 @@ jobs:
           if [ -z "${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}" ]; then echo "::error::OTEL_EXPORTER_OTLP_ENDPOINT repository variable is required"; missing=1; fi
           if [ -z "${{ secrets.SYNTHETICS_SHARED_SECRET }}" ]; then echo "::error::SYNTHETICS_SHARED_SECRET repository secret is required"; missing=1; fi
           if [ -z "${{ secrets.SYNTHETICS_PASSWORD }}" ]; then echo "::error::SYNTHETICS_PASSWORD repository secret is required"; missing=1; fi
+          if [ -z "${{ secrets.SYNTHETICS_CAREGIVER_PIN }}" ]; then echo "::error::SYNTHETICS_CAREGIVER_PIN repository secret is required (the PIN the server provisions synthetic accounts with)"; missing=1; fi
           exit "$missing"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -64,6 +65,7 @@ jobs:
           SYNTHETICS_BASE_URL: ${{ vars.SYNTHETICS_BASE_URL }}
           SYNTHETICS_SHARED_SECRET: ${{ secrets.SYNTHETICS_SHARED_SECRET }}
           SYNTHETICS_PASSWORD: ${{ secrets.SYNTHETICS_PASSWORD }}
+          SYNTHETICS_CAREGIVER_PIN: ${{ secrets.SYNTHETICS_CAREGIVER_PIN }}
           SYNTHETICS_SCHEDULE: ${{ steps.sched.outputs.value }}
           OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}
           OTEL_SERVICE_NAME: auxel-synthetics
@@ -91,6 +93,7 @@ jobs:
           if [ -z "${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}" ]; then echo "::error::OTEL_EXPORTER_OTLP_ENDPOINT repository variable is required"; missing=1; fi
           if [ -z "${{ secrets.SYNTHETICS_SHARED_SECRET }}" ]; then echo "::error::SYNTHETICS_SHARED_SECRET repository secret is required"; missing=1; fi
           if [ -z "${{ secrets.SYNTHETICS_PASSWORD }}" ]; then echo "::error::SYNTHETICS_PASSWORD repository secret is required"; missing=1; fi
+          if [ -z "${{ secrets.SYNTHETICS_CAREGIVER_PIN }}" ]; then echo "::error::SYNTHETICS_CAREGIVER_PIN repository secret is required (the PIN the server provisions synthetic accounts with)"; missing=1; fi
           if [ -z "${{ secrets.OPENAI_API_KEY }}" ]; then echo "::error::OPENAI_API_KEY repository secret is required"; missing=1; fi
           exit "$missing"
       - uses: actions/checkout@v4
@@ -105,6 +108,7 @@ jobs:
           SYNTHETICS_BASE_URL: ${{ vars.SYNTHETICS_BASE_URL }}
           SYNTHETICS_SHARED_SECRET: ${{ secrets.SYNTHETICS_SHARED_SECRET }}
           SYNTHETICS_PASSWORD: ${{ secrets.SYNTHETICS_PASSWORD }}
+          SYNTHETICS_CAREGIVER_PIN: ${{ secrets.SYNTHETICS_CAREGIVER_PIN }}
           OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
           OTEL_EXPORTER_OTLP_ENDPOINT: ${{ vars.OTEL_EXPORTER_OTLP_ENDPOINT }}
           OTEL_SERVICE_NAME: auxel-synthetics

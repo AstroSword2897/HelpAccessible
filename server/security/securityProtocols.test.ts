@@ -123,4 +123,9 @@ describe("Security L4: opaque tokens (hashToken)", () => {
     expect(h).toMatch(/^[0-9a-f]{64}$/);
     expect(hashToken(raw)).toBe(h);
   });
+
+  it("is SHA-256 hex, the same function auth-service uses to look sessions up", () => {
+    // FIPS 180-2 known answer for "abc"; auth-service's verifySession.unit.test.ts pins the same value.
+    expect(hashToken("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
 });
