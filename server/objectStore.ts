@@ -31,6 +31,8 @@ const DEFAULT_LOCAL_ROOT = join(process.cwd(), "uploads", "object-store");
 // Child voice recordings and caregiver email live here: readable by the app's own user only.
 const PRIVATE_DIR_MODE = 0o700;
 const PRIVATE_FILE_MODE = 0o600;
+const S3_CONNECT_TIMEOUT_MS = 5_000;
+const S3_REQUEST_TIMEOUT_MS = 10_000;
 
 export class InvalidObjectKeyError extends Error {
   constructor() {
@@ -155,6 +157,13 @@ class S3CompatibleObjectStore implements ObjectStore {
               secretAccessKey: process.env.OBJECT_STORE_SECRET_ACCESS_KEY,
             }
           : undefined,
+      // The SDK's default request timeout is none, and without throwOnRequestTimeout an exceeded
+      // timeout only logs a warning: a stalled store would hold the request for ever.
+      requestHandler: {
+        connectionTimeout: S3_CONNECT_TIMEOUT_MS,
+        requestTimeout: S3_REQUEST_TIMEOUT_MS,
+        throwOnRequestTimeout: true,
+      },
     });
   }
 
