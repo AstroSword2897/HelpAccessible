@@ -245,7 +245,10 @@ export function registerAuthRoutes(app: Express): void {
       if (!user || !(await verifyPassword(parsed.data.password, user.passwordHash))) {
         return res.status(400).json({ message: "Password is incorrect." });
       }
-      await deleteAccount(storage, user.id);
+      const { objectsPending } = await deleteAccount(storage, user.id);
+      // The only trace that a deletion was honoured: the user id (already in the request log) and how
+      // many stored objects are left to the sweeper. No email, child id or object key.
+      logger.info({ event_type: "account_deleted", user_id: user.id, objects_pending: objectsPending }, "account deleted");
       res.clearCookie(sessionStore.cookieName, { path: "/" });
       res.json({ ok: true });
     } catch (err) {
