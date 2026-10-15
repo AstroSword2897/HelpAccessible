@@ -340,6 +340,15 @@ write in flight (F5 rows) and the mail-blob link (F6); see "Open" below._
 tombstone table would also let a restore from backup re-delete accounts it brings back (a
 restore currently resurrects deleted accounts).
 
+**Mail blobs, checked (2026-10-14).** The audit said the mail-blob deletion path never runs on real
+data. That is right, and it is not a deletion defect: the only mail connection the app creates
+(`server/mail/service.ts`) is one global "Mailgun test inbox" with `visibilityScope: "global"` and
+no owner, so there is no user whose deletion could take its messages with it. It is the operator's
+inbox. The deletion SQL for user-owned mail stays (it is correct, and tested), but covers no
+production data today. What it leaves open is a governance question for F0.4: whether anything a
+caregiver sends can land in that inbox, and for how long it is kept. The content of the inbox is
+UNINSPECTED.
+
 **Open (not in this round):** a write in flight during deletion can leave an orphan row in the 24
 child-keyed tables that have no foreign key (found by the audit, reproduced); closing it needs
 either foreign keys or a deletion lock that writes check.
