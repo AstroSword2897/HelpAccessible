@@ -173,3 +173,12 @@ parser (`server/assessment/flags.ts`), so the manifest and the code could still 
 `ASSESSMENT_ADAPTIVE_SCORING`, `VITE_AAC_VIA_SERVICE`, `VITE_ASSESSMENT_VIA_SERVICE`. Their V1
 values (the assessment ones are off under A-8 and the advanced-pipeline exclusion; the two
 `VIA_SERVICE` ones are an architecture choice) need confirming before they go in the manifest.
+
+**Evidence (2026-10-14).**
+- *Red before:* the wiring test failed for `assessmentAiAnalysis` (never read through the registry)
+  and for `server/assessment/flags.ts` (read `ASSESSMENT_AI_ANALYSIS` directly). The other 13
+  checks passed: every other flag already went through the registry.
+- *Green after:* 15/15 wiring checks; 54/54 across the registry, assessment and assessment-route
+  tests, including VERIFY-4's own gate tests; typecheck and ESLint clean.
+- *Mutations* (clean before and after, restored with `git checkout --`). Both killed:
+  R1, AI analysis on by default in development (2 tests); R2, the route ignores the gate (1 test).
