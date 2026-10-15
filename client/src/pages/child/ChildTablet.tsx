@@ -172,6 +172,14 @@ export default function ChildTablet() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [requirePinToLeave]);
   const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
+  /**
+   * V1-1: why the tablet is screen-time locked right now, or null when it isn't.
+   * Intended function: the single signal the render uses to (a) hide Playtime and (b) show the
+   * lock banner. Overall: a screen-time limit restricts recreational Playtime only. Talk stays
+   * on screen and working, so a child is never left unable to communicate (review rule 1).
+   * A failed status request leaves this null, so a lookup failure can't hide anything either.
+   */
+  const screenTimeLockReason = screenTimeStatus?.locked ? screenTimeStatus.reason : null;
   const { mutate: tickScreenTime } = useScreenTimeTick();
 
   // One tick per minute while the tablet is actually visible — avoids counting time in a
@@ -256,9 +264,15 @@ export default function ChildTablet() {
     if (adaptiveModes.includes("communicate")) modes.push("communicate");
     // Learn + Play are one tab: visible when either underlying mode is allowed.
     const lessonsVisible = adaptiveModes.includes("prompts") && profile?.interfaceType !== "simple";
-    if (lessonsVisible || adaptiveModes.includes("games")) modes.push("world");
+    // V1-1: while locked, only Talk is offered. Dropping "world" here is enough to enforce it
+    // everywhere: the Playtime tab isn't rendered, requestModeSwitch refuses modes that aren't
+    // visible, a ?mode=world link is ignored, and the "active mode must be visible" effect
+    // moves a child who is already in Playtime back to Talk when the lock starts.
+    if (screenTimeLockReason == null && (lessonsVisible || adaptiveModes.includes("games"))) {
+      modes.push("world");
+    }
     return modes;
-  }, [uiContract?.visibleModes, profile?.interfaceType]);
+  }, [uiContract?.visibleModes, profile?.interfaceType, screenTimeLockReason]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -831,22 +845,6 @@ export default function ChildTablet() {
     );
   }
 
-  if (screenTimeStatus?.locked && screenTimeStatus.reason && childId != null) {
-    return (
-      <ScreenTimeLockedScreen
-        childId={childId}
-        reason={screenTimeStatus.reason}
-        onExit={(pin) => {
-          void exitChildMode(pin)
-            .then(() => setLocation("/"))
-            .catch(() => {
-              setShowExitPin(true);
-            });
-        }}
-      />
-    );
-  }
-
   return (
     <div
       className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
@@ -977,6 +975,23 @@ export default function ChildTablet() {
           />
         </div>
       </header>
+
+      {/* V1-1: the lock banner sits above <main>, never in place of it, so the Talk board below
+          stays visible and tappable while a caregiver unlocks. Previously a locked tablet
+          returned the lock screen instead of the whole tablet, which removed Talk. */}
+      {screenTimeLockReason != null && childId != null && (
+        <ScreenTimeLockedScreen
+          childId={childId}
+          reason={screenTimeLockReason}
+          onExit={(pin) => {
+            void exitChildMode(pin)
+              .then(() => setLocation("/"))
+              .catch(() => {
+                setShowExitPin(true);
+              });
+          }}
+        />
+      )}
 
       <main className="flex-1 relative p-6">
         <AnimatePresence mode="wait">

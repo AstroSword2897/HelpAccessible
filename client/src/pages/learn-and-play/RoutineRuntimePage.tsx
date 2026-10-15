@@ -1,21 +1,15 @@
 import { useMemo, useState } from "react";
 import { useLocation, useSearch } from "wouter";
+import { z } from "zod";
 import {
-  calculateStars,
-  buildEconomySnapshot,
   coerceLapThemeId,
-  storageKeyForChild,
   type ComplexityLevel,
   type DomainId,
   type LapThemeId,
-  type StarEarnRecord,
-  type SubdomainId,
-  type TrialResult,
 } from "@shared/learn-and-play";
 import { PlayLayout } from "@/components/learn-and-play/PlayLayout";
 import { ThemeEngine } from "@/components/learn-and-play/ThemeEngine";
 import { useActiveChild } from "@/hooks/use-active-child";
-import { enqueueTrial } from "@/lib/learn-and-play/offlineQueue";
 import { trackLapEvent } from "@/lib/learn-and-play/analytics";
 import "@/components/learn-and-play/learn-and-play.css";
 
@@ -27,21 +21,54 @@ interface RoutinePayload {
   steps: Array<{ id: string; text: string; imageUrl: string }>;
 }
 
+/**
+ * What the screen needs to show a routine: a name and at least one step with text. The payload
+ * comes from the URL, so anything else (an empty object, no steps) is "Missing routine", never a
+ * blank screen. Fields the screen doesn't read are passed through unchecked.
+ */
+const routinePayloadSchema = z
+  .object({
+    name: z.string(),
+    themeId: z.string().optional().default(""),
+    steps: z
+      .array(
+        z.object({
+          id: z.string().min(1),
+          text: z.string().trim().min(1),
+          imageUrl: z.string().optional().default(""),
+        }),
+      )
+      .min(1),
+  })
+  .passthrough();
+
+function parseRoutinePayload(raw: string): RoutinePayload | null {
+  try {
+    const parsed = routinePayloadSchema.safeParse(JSON.parse(decodeURIComponent(raw)));
+    return parsed.success ? (parsed.data as unknown as RoutinePayload) : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Playtime routine player (kept on the dev line; V1's routine panel is separate work).
+ * Intended function: show one routine step at a time from the URL payload; Next advances only
+ * on a tap, and Finish ends the routine and returns to /play.
+ * Overall (V1-2): the screen observes nothing about how the child did a step — no correctness,
+ * help level or timing — so it must record nothing that claims to. Finishing writes no skill
+ * trials, no stars and no star-ledger entries; only the non-clinical `routine_completed`
+ * analytics event (a development-only console shim today).
+ */
 export default function RoutineRuntimePage() {
   const { activeChildId } = useActiveChild();
   const search = useSearch();
   const [, setLocation] = useLocation();
   const [stepIndex, setStepIndex] = useState(0);
-  const [stars, setStars] = useState(0);
 
   const payload = useMemo(() => {
     const raw = new URLSearchParams(search).get("data");
-    if (!raw) return null;
-    try {
-      return JSON.parse(decodeURIComponent(raw)) as RoutinePayload;
-    } catch {
-      return null;
-    }
+    return raw ? parseRoutinePayload(raw) : null;
   }, [search]);
 
   if (!activeChildId || !payload) {
@@ -59,7 +86,7 @@ export default function RoutineRuntimePage() {
   const theme: LapThemeId = coerceLapThemeId(payload.themeId);
 
   return (
-    <PlayLayout currentStars={stars} nextMilestone={150}>
+    <PlayLayout>
       <h1 className="text-xl font-semibold">{payload.name}</h1>
       <ThemeEngine theme={theme}>
         {step ? (
@@ -69,56 +96,16 @@ export default function RoutineRuntimePage() {
             <button
               type="button"
               className="mt-4 rounded bg-emerald-500 px-4 py-2 text-slate-950"
-              onClick={async () => {
+              onClick={() => {
                 if (stepIndex < payload.steps.length - 1) {
                   setStepIndex((i) => i + 1);
                   return;
                 }
-                const routineSessionId = crypto.randomUUID();
-                const trials: TrialResult[] = payload.steps.map((s) => ({
-                  trialId: crypto.randomUUID(),
-                  childId: activeChildId,
-                  domainId: payload.domainId,
-                  subdomainId: "dl_chores" as SubdomainId,
-                  plannedLevel: payload.targetComplexity,
-                  selectedOptionId: s.id,
-                  correct: true,
-                  startedAtMs: Date.now(),
-                  firstResponseLatencyMs: 0,
-                  endedAtMs: Date.now(),
-                  finalHelpLevel: "INDEPENDENT",
-                  promptStepCount: 0,
-                  errorCorrectionCount: 0,
-                  didFade: false,
-                  context: "game",
-                  themeId: theme,
-                  routineSessionId,
-                }));
-                for (const trial of trials) {
-                  await enqueueTrial(trial);
-                }
-                const starsAwarded = calculateStars("INDEPENDENT", false, false);
-                const earn: StarEarnRecord = {
-                  earnId: crypto.randomUUID(),
-                  childId: activeChildId,
-                  trialId: trials[0]!.trialId,
-                  starsAwarded,
-                  awardedAtIso: new Date().toISOString(),
-                  economySnapshot: buildEconomySnapshot("INDEPENDENT", false, false),
-                };
-                try {
-                  const key = storageKeyForChild(activeChildId, "earns");
-                  const existing = JSON.parse(localStorage.getItem(key) || "[]") as StarEarnRecord[];
-                  existing.push(earn);
-                  localStorage.setItem(key, JSON.stringify(existing));
-                  const total = existing.reduce((n, e) => n + e.starsAwarded, 0);
-                  localStorage.setItem(storageKeyForChild(activeChildId, "stars"), String(total));
-                  setStars(total);
-                } catch {
-                  setStars(starsAwarded);
-                }
-                trackLapEvent("routine_completed", { routineSessionId });
-                trackLapEvent("stars_awarded", { stars: starsAwarded });
+                // Finishing a routine is not evidence of skill, independence or correctness:
+                // no skill trials, no stars (V1-2). This replaces a per-step trial write
+                // (correct: true, INDEPENDENT, 0 ms latency) and a star award that fed the
+                // domain levels, world unlocks and Playtime star totals with unobserved data.
+                trackLapEvent("routine_completed", { routineSessionId: crypto.randomUUID() });
                 setLocation("/play");
               }}
             >

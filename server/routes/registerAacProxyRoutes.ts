@@ -11,6 +11,7 @@ import { assertChildAccess } from "../security/childAccess";
 import { aacIngestRateLimit } from "../security/rateLimit";
 import { storage } from "../storage";
 import { requireAuth } from "./httpContext";
+import { relayUpstreamBody } from "./relayUpstreamBody";
 
 /** The only aac-service operations the browser may reach through the proxy. */
 const ALLOWED = new Set(["GET /v1/boards", "GET /v1/tablet-events", "POST /v1/tablet-events"]);
@@ -180,16 +181,7 @@ export function registerAacProxyRoutes(
       const upstream = await fetch(url, { method: req.method, headers, body, signal: ac.signal });
       const text = await upstream.text();
       recordAacProxyRequest(upstream.status >= 500 ? "upstream_error" : "forwarded");
-      res.status(upstream.status);
-      if (text) {
-        try {
-          res.json(JSON.parse(text));
-        } catch {
-          res.send(text);
-        }
-      } else {
-        res.end();
-      }
+      relayUpstreamBody(res, upstream.status, text);
     } catch (err) {
       recordAacProxyRequest("upstream_error");
       logger.error({ event_type: "aac_proxy", err: err instanceof Error ? err.message : String(err) }, "aac proxy failed");

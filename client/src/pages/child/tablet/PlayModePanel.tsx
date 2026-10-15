@@ -9,8 +9,14 @@ import type { AssessmentDomainScores } from "@shared/schema";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
 import { PlayGalaxyView } from "@/components/learn-and-play/PlayGalaxyView";
 import { PlaytimeUniverseMap } from "@/components/learn-and-play/PlaytimeUniverseMap";
+import { CollectionsPanel } from "@/components/learn-and-play/CollectionsPanel";
 import { LocationEnvironment } from "./environments/LocationEnvironment";
-import { useWorldState, useVisitLocation } from "@/hooks/learn-and-play/useWorldState";
+import {
+  useWorldState,
+  useVisitLocation,
+  useRecordProgress,
+  useSetCustomization,
+} from "@/hooks/learn-and-play/useWorldState";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { modePanelMotion } from "./modeMotion";
 import "@/components/learn-and-play/learn-and-play.css";
@@ -46,6 +52,10 @@ type Props = {
  * the world-state query here to pick up newly-unlocked objects/locations live. The domain galaxy
  * stays below the environment, so structured domain play (/play/domain/...) remains reachable
  * from My World.
+ *
+ * AU-PLAY-05: the world now accumulates. Finishing an interaction that earns a collectible posts
+ * it to the progression ledger (never the activity's result), collections are browsable from the
+ * universe map, and a child may dress their world with presets the caregiver has allowed.
  */
 export function PlayModePanel({
   reduceMotion,
@@ -61,7 +71,10 @@ export function PlayModePanel({
   const queryClient = useQueryClient();
   const { data: worldState, isLoading: worldStateLoading } = useWorldState(childId);
   const { mutate: visitLocation } = useVisitLocation(childId);
+  const { mutate: recordProgress } = useRecordProgress(childId);
+  const { mutate: setCustomization } = useSetCustomization(childId);
   const [selectedLocationId, setSelectedLocationId] = useState<LapThemeId | null | undefined>(undefined);
+  const [showCollections, setShowCollections] = useState(false);
 
   useEffect(() => {
     if (worldState === undefined) return;
@@ -81,6 +94,11 @@ export function PlayModePanel({
 
   function handleActivityCompleted() {
     void queryClient.invalidateQueries({ queryKey: ["learnAndPlayWorldState", childId] });
+  }
+
+  /** Takes an item id only: what the child earned, never how well they did it. */
+  function handleItemEarned(itemId: string) {
+    recordProgress(itemId);
   }
 
   function handleSelectDomain(domainId: DomainId) {
@@ -125,6 +143,23 @@ export function PlayModePanel({
     );
   }
 
+  if (showCollections) {
+    return (
+      <motion.div
+        key="world-collections"
+        {...modePanelMotion(reduceMotion, "slide")}
+        className="relative flex items-center justify-center"
+        data-testid="play-section"
+      >
+        <CollectionsPanel
+          earnedItemIds={worldState?.earnedItemIds ?? []}
+          playableLocationIds={worldState?.playableLocationIds ?? []}
+          onClose={() => setShowCollections(false)}
+        />
+      </motion.div>
+    );
+  }
+
   if (selectedLocationId === null) {
     return (
       <motion.div
@@ -139,6 +174,7 @@ export function PlayModePanel({
           }
           countsByLocation={worldState?.countsByLocation ?? {}}
           onSelectLocation={handleSelectLocation}
+          onOpenCollections={() => setShowCollections(true)}
         />
       </motion.div>
     );
@@ -167,6 +203,10 @@ export function PlayModePanel({
         sensoryControls={worldState?.sensoryControls ?? null}
         osReducedMotion={reduceMotion}
         onActivityCompleted={handleActivityCompleted}
+        onItemEarned={handleItemEarned}
+        customizationChoices={worldState?.customizationChoices ?? {}}
+        allowedCustomizationOptionIds={worldState?.allowedCustomizationOptionIds ?? []}
+        onCustomize={(optionId, valueId) => setCustomization({ optionId, valueId })}
       />
       <section aria-label="All activities" data-testid="domain-activities">
         <PlayGalaxyView
