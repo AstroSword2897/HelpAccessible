@@ -281,3 +281,21 @@ alerted. Today every record is retried, fairly, until it succeeds.
 **Tests (red first):** a delete that never answers is counted as failed and the deletion still
 returns; two concurrent sweeps delete each key once; after the oldest records fail, the next sweep
 reaches a newer one (memory storage, and Postgres in the system test).
+
+**Evidence (2026-10-14).**
+- *Red before:* the hung delete never returned; two concurrent sweeps deleted keys twice; after
+  the oldest records failed, the next sweep tried them again and never reached a newer one.
+- *Green after:* 20 unit, memory and parity tests; Postgres system test 10/10 (the ordering test
+  was written after the fix: the mutation below is what shows it can fail).
+- *S3 client:* against a TCP server that never answers, `deleteObject` was still hanging after 40 s
+  with only `requestTimeout` set (the SDK logs a warning); with `throwOnRequestTimeout` it rejects
+  with `TimeoutError` after about 30 s (three attempts).
+- *Mutations* (clean before and after, restored with `git checkout --`). All 5 killed:
+
+  | # | Mutation | Tests failed |
+  |---|---|---|
+  | S1 | No time limit on an object delete | 3 |
+  | S2 | Sweeps can overlap | 1 |
+  | S3 | Memory storage ordered by request time only | 1 |
+  | S4 | A failure doesn't record when it happened | 1 |
+  | S5 | Postgres ordered by request time only | 1 (system test) |
