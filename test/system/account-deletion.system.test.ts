@@ -242,3 +242,25 @@ describeSystem("account deletion is all or nothing (S3-3)", () => {
     expect(Number((await pool!.query("SELECT count(*) FROM pending_object_deletions WHERE object_key = $1", [key])).rows[0].count)).toBe(0);
   });
 });
+
+describeSystem("the sweep reaches every recorded object (S3-3, review round 3)", () => {
+  it("lists never-tried records first and moves a record that keeps failing to the back", async () => {
+    const storage = new DatabaseStorage();
+    const tag = randomUUID();
+    const [old1, old2, newer] = [`fair/${tag}/old1`, `fair/${tag}/old2`, `fair/${tag}/new`];
+    await pool!.query(
+      `INSERT INTO pending_object_deletions (object_key, requested_at) VALUES
+         ($1, now() - interval '2 hours'), ($2, now() - interval '2 hours'), ($3, now() - interval '1 hour')`,
+      [old1, old2, newer],
+    );
+    await storage.recordPendingObjectDeletionFailure(old1, "gone for good");
+    await storage.recordPendingObjectDeletionFailure(old2, "gone for good");
+
+    const order = (await storage.listPendingObjectDeletions(10_000)).map((r) => r.objectKey).filter((k) => k.startsWith(`fair/${tag}/`));
+    expect(order).toEqual([newer, old1, old2]);
+    const failed = (await storage.listPendingObjectDeletions(10_000)).find((r) => r.objectKey === old1);
+    expect(failed?.lastAttemptAt).toBeInstanceOf(Date);
+
+    await pool!.query("DELETE FROM pending_object_deletions WHERE object_key LIKE $1", [`fair/${tag}/%`]);
+  });
+});
