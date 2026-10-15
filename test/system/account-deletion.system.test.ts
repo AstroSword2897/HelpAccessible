@@ -8,7 +8,7 @@
  *    special-rule tables. Deleting family A leaves no row for A anywhere and every row of B intact.
  * Rows are seeded with session_replication_role = replica (foreign keys off for seeding only).
  */
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { pool } from "../../server/db";
@@ -33,6 +33,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
   crisis_alert_deliveries: () => ({ status: "pending" }),
+  // VERIFY-2: the id is 64 lowercase hex characters, one per row.
+  voice_enrollments: () => ({ enrollment_id: randomBytes(32).toString("hex") }),
 };
 
 describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
