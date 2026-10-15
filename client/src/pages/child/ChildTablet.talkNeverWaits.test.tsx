@@ -20,7 +20,8 @@ vi.mock("@/lib/voiceTts", async () => {
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
 
-const QUEUE = "auxel_tablet_event_queue_v1";
+// The queue is per child (S5-1 §7); this test renders child 1.
+const QUEUE = "auxel_tablet_event_queue_v2:1";
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
