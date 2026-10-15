@@ -8,6 +8,9 @@
  *   leaderboard                      no comparing children to each other
  *   loot box / random reward         every find is deterministic and earned by a known action
  *   multiplier / combo               reward chains that pull for "one more go"
+ *   points / currency                a score or a spendable count; finds are not priced
+ *   trial result fields              .correct, finalHelpLevel, latency, error-correction and prompt
+ *                                    counts: what is found never depends on how the trial went
  *   engagement / emotion inference   nothing may be awarded from inferred state
  *   preference inference             customization is chosen, never guessed from gameplay
  *
@@ -50,10 +53,23 @@ export const SEARCH_PATHS = [
  * covers the actual prohibition.
  */
 const RULES = [
-  // `xp` alone or starting an identifier: xp, XP, xp_total, xpGain — but not export/experience.
-  { regex: /(^|[^A-Za-z0-9_])[Xx][Pp](?![a-z])/, label: "XP" },
-  // `XP` arriving at a camelCase boundary: totalXP, earnedXp, gainXP.
-  { regex: /[a-z0-9][Xx][Pp](?![a-z])/, label: "XP" },
+  // `xp` alone or starting a word: xp, XP, xpGain, and after an underscore (total_xp, MY_XP) —
+  // but not export/experience/exp, where a letter comes before it.
+  { regex: /(^|[^A-Za-z0-9])[Xx][Pp](?![a-z])/, label: "XP" },
+  // `XP` arriving at a camelCase boundary: totalXP, earnedXp, gainXP. The capital is required, so
+  // a plain `exp` (a JWT claim, an exponent) is not an XP.
+  { regex: /[a-z0-9](?:XP|Xp)(?![a-z])/, label: "XP" },
+  // A score or a spendable count. `points` as a whole word or at a camelCase boundary (totalPoints),
+  // so endpoints / mountPoint / pointerEvents are left alone.
+  { regex: /(^|[^A-Za-z0-9])[Pp]oints(?![a-z])|[a-z0-9]Points(?![a-z])/, label: "points" },
+  // `currency` at the start of a word, but not inside `concurrency`.
+  { regex: /(^|[^A-Za-z0-9])[Cc]urrency|[a-z0-9]Currency|(^|[^A-Za-z0-9])CURRENCY/, label: "currency" },
+  // Progression is decided by which item was found, never by how the trial went. Naming a trial's
+  // result fields here is the coupling, whatever the name of the variable that carries them.
+  {
+    regex: /\.(?:correct|isCorrect)\b|\b(?:finalHelpLevel|firstResponseLatencyMs|errorCorrectionCount|promptStepCount)\b/,
+    label: "trial result",
+  },
   { regex: /combo(?!box)/i, label: "combo" },
   { regex: /experience[_]?points/i, label: "experience points" },
   { regex: /streak/i, label: "streak" },
