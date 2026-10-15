@@ -7,7 +7,7 @@ import { asc, eq, sql, type SQL } from "drizzle-orm";
 import { childProfiles, pendingObjectDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
-import { CHILD_ID_TABLES, OPTIONAL_TABLES, qualifiedTableName } from "../../accountDeletion/childDataTables";
+import { CHILD_ID_TABLES } from "../../accountDeletion/childDataTables";
 import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
 
 function intList(ids: readonly number[]): SQL {
@@ -64,12 +64,6 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
         sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
       );
       for (const t of CHILD_ID_TABLES) {
-        // A table from a PR that hasn't merged may not exist yet; every other table must.
-        if (OPTIONAL_TABLES.includes(qualifiedTableName(t))) {
-          const found = await tx.execute(sql`SELECT to_regclass(${`${t.schema}.${t.table}`}) AS oid`);
-          const rows = (Array.isArray(found) ? found : (found as unknown as { rows?: unknown[] }).rows ?? []) as { oid: unknown }[];
-          if (!rows[0]?.oid) continue;
-        }
         await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
       }
       // Outbox payloads carry the child's ABC text; the envelope names the child.
