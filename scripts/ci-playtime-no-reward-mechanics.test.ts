@@ -68,6 +68,9 @@ describe("prohibited-mechanics wall does not fire on innocent code", () => {
     // Words that merely contain xp / point / coin / correct, and ordinary names.
     "const prefix_xpath_unused = 1;",
     "const exp_value = 1;",
+    "const exp = claims.exp;",
+    "const concurrency = 4;",
+    "const MAX_CONCURRENCY = 4;",
     "const expiry_date = 1;",
     "const pointerEvents = 'none';",
     "const endpoints = [];",
