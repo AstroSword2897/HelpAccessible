@@ -30,3 +30,29 @@ A ping is only logged after it happens. An unsigned gate never blocks the Week-1
 - No `POST /api/learn-and-play/theme-preference/kid`
 - No `InterestOnboardingPicker` on production routes
 - `LAP_KID_ONBOARDING` must not be enabled in committed prod configs
+
+## Adjacent, flagged for the same reviewers: world customization (AU-PLAY-05)
+
+AU-PLAY-05 lets a child pick cosmetic presets for their own world (banner colour, pennant colour
+and similar). That is a child-stated choice persisted server-side, so it is raised here rather
+than assumed to be out of scope — reviewers should decide whether it falls under the same
+questions as `kid_preference`.
+
+How it differs from `kid_preference`, which is why it was not treated as blocked:
+
+- It is **decoration only**. It never feeds `resolveLapTheme`, content selection, difficulty, or
+  any inference. `kid_preference` is a precedence tier that decides which world a child gets;
+  these choices decide nothing but which colour an image is.
+- It is a **closed set of preset ids**, never free text, so no child-authored content is stored.
+- It is **stored separately** (`playtime_world_customization`), not in `lap_theme_preference`, and
+  nothing reads it outside the Playtime scene renderer.
+- It is **off by default** and cannot be written at all until a caregiver explicitly enables it
+  (`PlaytimeSettings.customizationEnabled`, default `false`), so no child-stated value exists for a
+  child whose caregiver has not opted in.
+- A caregiver can **erase it** at any time via the Playtime world reset, which deletes the row
+  outright (no append-only audit of the choices themselves), answering the deletion question
+  this gate raises for `kid_preference`.
+
+If reviewers decide this is in scope after all, the switch to flip is
+`DEFAULT_PLAYTIME_SETTINGS.customizationEnabled` plus the two routes in
+`server/routes/registerPlaytimeWorldStateRoutes.ts`; nothing else depends on it.

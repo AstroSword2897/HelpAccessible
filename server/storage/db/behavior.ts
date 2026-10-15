@@ -491,21 +491,24 @@ function pgLockAcquired(raw: unknown): boolean {
   return value === true || value === "t" || value === "true";
 }
 
+/**
+ * MI-3: lock, delete and release on one connection. A transaction lock is released by Postgres at
+ * commit or rollback; a session lock taken and released in separate pool calls can leak on an idle
+ * connection and silently stop every later run.
+ */
 export async function cleanupExpiredApplyIdempotency(olderThan: Date): Promise<number> {
   const database = requireDatabase();
-  const lockRaw = await database.execute(
-    sql`SELECT pg_try_advisory_lock(${BEHAVIOR_MAINTENANCE_ADVISORY_NS}, 1) AS locked`,
-  );
-  if (!pgLockAcquired(lockRaw)) return 0;
-  try {
-    const deleted = await database
+  return database.transaction(async (tx) => {
+    const lockRaw = await tx.execute(
+      sql`SELECT pg_try_advisory_xact_lock(${BEHAVIOR_MAINTENANCE_ADVISORY_NS}, 1) AS locked`,
+    );
+    if (!pgLockAcquired(lockRaw)) return 0;
+    const deleted = await tx
       .delete(behaviorApplyIdempotency)
       .where(lt(behaviorApplyIdempotency.appliedAt, olderThan))
       .returning({ id: behaviorApplyIdempotency.id });
     return deleted.length;
-  } finally {
-    await database.execute(sql`SELECT pg_advisory_unlock(${BEHAVIOR_MAINTENANCE_ADVISORY_NS}, 1)`);
-  }
+  });
 }
 
 export async function getLearnerProfile(childId: number): Promise<LearnerProfileRow | undefined> {

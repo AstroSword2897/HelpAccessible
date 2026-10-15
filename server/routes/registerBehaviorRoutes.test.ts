@@ -438,11 +438,18 @@ describe("POST /api/care-plan/apply-recommendations", () => {
       expect(res.status).toBe(200);
       const body = res.json as {
         childId: number;
-        inserted: unknown[];
+        inserted: Array<{ id: number; interventionId: string }>;
         carePlanItemCount: number;
       };
       expect(body.childId).toBe(child.id);
-      expect(body.carePlanItemCount).toBeGreaterThanOrEqual(0);
+      // The response reports what was really stored: the same items, by id, not just the same count.
+      const stored = await storage.listCarePlanItems(child.id);
+      expect(body.inserted.length).toBeGreaterThan(0);
+      expect(body.carePlanItemCount).toBe(body.inserted.length);
+      const byId = (a: { id: number }, b: { id: number }) => a.id - b.id;
+      expect(body.inserted.map(({ id, interventionId }) => ({ id, interventionId })).sort(byId)).toEqual(
+        stored.map(({ id, interventionId }) => ({ id, interventionId })).sort(byId),
+      );
     });
   });
 
