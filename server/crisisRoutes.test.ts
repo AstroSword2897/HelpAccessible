@@ -7,6 +7,7 @@ import { server as mswServer } from "../test/setup";
 import { MemoryStorage, resetStorageForTests } from "./storage";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import * as crisisAlerts from "./crisisAlerts";
+import { SUPPRESSION_AFTER_RESOLUTION } from "./crisisEngine";
 import * as behaviorPhase3 from "./behaviorPhase3";
 import * as crisisEmail from "./crisisEmail";
 
@@ -128,7 +129,11 @@ describe("POST /api/crisis/sos", () => {
       expect(res.status).toBe(201);
       expect(res.json.isDuplicate).toBe(false);
       expect(res.json.severity).toBe("urgent");
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalled();
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ childId: child.id, triggerType: "caregiver_sos" }),
+        storage,
+      );
     });
   });
 
@@ -240,7 +245,7 @@ describe("POST /api/crisis/sos", () => {
       });
       expect(res.status).toBe(200);
       expect(res.json.isSuppressed).toBe(true);
-      expect(res.json.suppressedUntil).toBeTruthy();
+      expect(res.json.suppressedUntil).toBe(suppressedUntil.toISOString());
       expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
     });
 
@@ -261,11 +266,15 @@ describe("POST /api/crisis/child-signal", () => {
       });
       expect(res.status).toBe(201);
       expect(res.json.isDuplicate).toBe(false);
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalled();
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ childId: child.id, triggerType: "child_safety_signal" }),
+        storage,
+      );
     });
 
     const open = await storage.getOpenCrisisEvent(child.id, "child_safety_signal");
-    expect(open).toBeDefined();
+    expect(open).toMatchObject({ childId: child.id, triggerType: "child_safety_signal", status: "open" });
   });
 
   it("rejects non-safety tiles", async () => {
@@ -300,7 +309,7 @@ describe("POST /api/crisis/child-signal", () => {
       });
       expect(res.status).toBe(200);
       expect(res.json.isSuppressed).toBe(true);
-      expect(res.json.suppressedUntil).toBeTruthy();
+      expect(res.json.suppressedUntil).toBe(suppressedUntil.toISOString());
       expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
     });
 
@@ -525,14 +534,20 @@ describe("crisis transitions", () => {
     });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const before = Date.now();
       const res = await request({
         method: "POST",
         path: `/api/crisis/events/${event.id}/resolve`,
         body: { resolutionNote: "All safe" },
       });
+      const after = Date.now();
       expect(res.status).toBe(200);
       expect(res.json.newStatus).toBe("resolved");
-      expect(res.json.suppressedUntil).toBeTruthy();
+      // Suppression lasts the configured cooldown for this trigger, from the moment of resolving.
+      const windowMs = SUPPRESSION_AFTER_RESOLUTION.caregiver_sos * 60 * 60 * 1000;
+      const until = Date.parse(res.json.suppressedUntil as string);
+      expect(until).toBeGreaterThanOrEqual(before + windowMs);
+      expect(until).toBeLessThanOrEqual(after + windowMs);
     });
 
     const rules = await storage.getCrisisSuppressionRules(child.id);

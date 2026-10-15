@@ -26,6 +26,8 @@ export async function upsertPlaytimeSettings(
     existing.soundEnabled = settings.soundEnabled;
     existing.allowedCommunicationModalities = settings.allowedCommunicationModalities;
     existing.requiredSubdomainIds = settings.requiredSubdomainIds;
+    existing.customizationEnabled = settings.customizationEnabled;
+    existing.allowedCustomizationIds = settings.allowedCustomizationIds;
     existing.updatedAt = now;
     return existing;
   }
@@ -40,6 +42,8 @@ export async function upsertPlaytimeSettings(
     soundEnabled: settings.soundEnabled,
     allowedCommunicationModalities: settings.allowedCommunicationModalities,
     requiredSubdomainIds: settings.requiredSubdomainIds,
+    customizationEnabled: settings.customizationEnabled,
+    allowedCustomizationIds: settings.allowedCustomizationIds,
     updatedAt: now,
   };
   store.playtimeSettings.push(row);

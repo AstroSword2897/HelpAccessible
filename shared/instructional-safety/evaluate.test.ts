@@ -12,6 +12,7 @@ import {
   evaluate,
 } from "./evaluate";
 import { explanationContainsBannedLanguage } from "./bannedExplanation";
+import { INSTRUCTIONAL_EXPLANATION_TEMPLATES } from "./explanations";
 import { migrateV1AdaptiveState } from "./compat/v1State";
 import { filterEvaluationByDecisions, resolveGatedAdaptiveView } from "./gate";
 import {
@@ -82,7 +83,8 @@ describe("evaluate", () => {
       expect(landscape.allowedActions).toContain("communicate");
       expect(landscape.forbiddenActions).not.toContain("communicate");
       const contract = deriveUiContract({ childId: 1, state, landscape, evaluation });
-      expect(contract.communicationAlwaysAvailable).toBe(true);
+      expect(contract.allowedActions).toContain("communicate");
+      expect(contract.visibleModes).toContain("communicate");
     }
   });
 
@@ -340,6 +342,12 @@ describe("evaluate", () => {
     expect(explanationContainsBannedLanguage("cognitiveProcessingSpeed")).toBe(true);
   });
 
+  it("does not flag any approved explanation template as banned", () => {
+    for (const template of INSTRUCTIONAL_EXPLANATION_TEMPLATES) {
+      expect(explanationContainsBannedLanguage(template), template).toBe(false);
+    }
+  });
+
   it("maps v1 cognitiveProcessingSpeed snapshots to presentationPacePreset", () => {
     const migrated = migrateV1AdaptiveState({
       schemaVersion: 1,
@@ -524,7 +532,8 @@ describe("gated adaptive view", () => {
       ctx: ctx(),
     });
     expect(gated.uiContract.landscape).toBe("ADAPTIVE_DEFAULT");
-    expect(gated.uiContract.communicationAlwaysAvailable).toBe(true);
+    expect(gated.uiContract.allowedActions).toContain("communicate");
+    expect(gated.uiContract.visibleModes).toContain("communicate");
   });
 
   function landscapeDecisions() {

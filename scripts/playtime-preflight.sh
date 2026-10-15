@@ -93,6 +93,13 @@ else
   fail "theme consistency check"
 fi
 
+section "5b. Prohibited reward mechanics (AU-PLAY-05)"
+if bash scripts/ci-playtime-no-reward-mechanics.sh; then
+  :
+else
+  fail "prohibited reward mechanics check"
+fi
+
 section "6. Flags in committed config"
 if rg -n 'LAP_KID_ONBOARDING\s*[=:]\s*"?(1|true|yes)' \
   .env.example deploy .github/workflows 2>/dev/null; then

@@ -97,7 +97,7 @@ describe("adaptive replay", () => {
     });
 
     expect(replay.landscapeId).toBe("MINIMAL_OVERLOAD");
-    expect(replay.uiContract.maxSimultaneousChoices).toBeLessThanOrEqual(4);
+    expect(replay.uiContract.maxSimultaneousChoices).toBe(3); // overload keeps the baseline cap, never raises it
     expect(replay.uiContract.visibleModes).toEqual(["communicate"]);
     expect(replay.uiContract.allowedActions).not.toContain("startPrompts");
   });
