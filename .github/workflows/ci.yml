@@ -235,6 +235,7 @@ jobs:
           npx vitest run \
             client/src/components/learn-and-play/StorybookFrame.test.tsx \
             client/src/components/learn-and-play/TrialCanvas.a11y.test.tsx \
+            client/src/components/learn-and-play/CollectionsPanel.a11y.test.tsx \
             client/src/components/learn-and-play/gameFeel/particles.test.ts \
             client/src/lib/learn-and-play/playtimeRum.test.ts \
             client/src/hooks/learn-and-play/useResolvedLapTheme.test.tsx \
