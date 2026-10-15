@@ -254,3 +254,30 @@ found only `skill_session_logs.skill_target_id`.
 the runtime `to_regclass` check is gone. On a fresh database the system test failed with main's 073
 ("violates foreign key constraint playtime_world_reset_audit_actor_user_id_users_id_fk") and passes
 9/9, twice, with 076.
+
+### Review round 3 (2026-10-14): object deletes can't hang, overlap or starve
+
+_Found by the production-readiness audit (F4); confirmed in code._
+
+**Problem.**
+- No call to the object store had a time limit (the S3 client's default request timeout is none),
+  so one stalled delete held the caregiver's deletion request open, after the rows were already gone.
+- Hourly sweeps could overlap and delete the same keys twice (harmless, but wasted and noisy).
+- The sweep took the 200 *oldest-requested* records. 200 that fail for good would be retried for
+  ever, and every newer record would never be tried.
+
+**Intended behaviour.**
+1. Each object delete gets 10 seconds (`OBJECT_DELETE_TIMEOUT_MS`). Running out counts as a failure:
+   the record stays, with the error "timed out", for the next sweep. The S3 client also gets
+   connection (5 s) and request (10 s) timeouts, so the socket itself doesn't wait for ever.
+2. One sweep at a time in a process: a sweep started while one runs shares the running one.
+3. The sweep takes records never tried first, then the ones tried longest ago
+   (`last_attempt_at NULLS FIRST`, then `requested_at`). A record that keeps failing moves to the
+   back, so a newer record is always reached.
+
+**Open (owner decision):** whether a record should stop being retried after N failures, and who is
+alerted. Today every record is retried, fairly, until it succeeds.
+
+**Tests (red first):** a delete that never answers is counted as failed and the deletion still
+returns; two concurrent sweeps delete each key once; after the oldest records fail, the next sweep
+reaches a newer one (memory storage, and Postgres in the system test).
