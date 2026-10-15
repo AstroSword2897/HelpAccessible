@@ -321,6 +321,21 @@ write in flight (F5 rows) and the mail-blob link (F6); see "Open" below._
 3. Each completed deletion logs one line, `account_deleted`, with the user id and the number of
    objects left to the sweeper. No child id, name, email or object key.
 
+**Evidence (2026-10-14).**
+- *Found while testing:* the database-backed session store refuses to create a session for a user
+  who doesn't exist (the sessions table has a foreign key), and deleting the account's rows removes
+  its sessions. So the orphan-session race exists only with the **Redis** store, which is what
+  production uses and which creates a session without checking the user. The test stubs the store
+  to return such a session.
+- *Red before:* the second revoke didn't exist (1 test), the stubbed orphan session signed the
+  request in (1), no deletion line was logged (1).
+- *Green after:* 20 tests in the three files; 417 across `server/routes` and `server/security`;
+  typecheck clean.
+- *Mutations* (clean before and after, restored with `git checkout --`). All 5 killed: no revoke
+  after the commit; a failing late revoke failing the deletion; the middleware accepting a missing
+  user; no log line; a log line naming the email.
+- *Not covered:* the auth-service session path (VERIFICATION NOT RUN, see above).
+
 **Open (owner decision):** a durable record of deleted user ids. A log line can be rotated away; a
 tombstone table would also let a restore from backup re-delete accounts it brings back (a
 restore currently resurrects deleted accounts).
