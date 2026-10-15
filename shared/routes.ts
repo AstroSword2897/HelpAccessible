@@ -1418,6 +1418,12 @@ export const authApi = {
     path: '/api/auth/me' as const,
     input: z.object({ name: z.string().min(1).max(200) }),
   },
+  /** S3-3: deletes the signed-in account and everything keyed to it. Needs the password again. */
+  deleteAccount: {
+    method: 'DELETE' as const,
+    path: '/api/auth/account' as const,
+    input: z.object({ password: z.string().min(1).max(200) }),
+  },
   changePassword: {
     path: '/api/auth/change-password' as const,
     input: z.object({

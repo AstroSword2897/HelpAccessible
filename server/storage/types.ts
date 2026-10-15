@@ -93,6 +93,18 @@ export type BehaviorEventListOptions = {
 
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
 
+/** What account deletion must remove outside the database, besides the rows (S3-3). */
+export type AccountDeletionPlan = { childIds: number[]; blobKeys: string[] };
+
+/** A stored object still to delete after an account deletion (S3-3, migration 075). */
+export type PendingObjectDeletion = {
+  objectKey: string;
+  requestedAt: Date;
+  attempts: number;
+  lastError: string | null;
+  lastAttemptAt: Date | null;
+};
+
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
@@ -123,6 +135,19 @@ export interface IStorage {
   getSessionByToken(token: string): Promise<(Session & { user: User }) | undefined>;
   deleteSession(token: string): Promise<void>;
   deleteSessionsForUser(userId: number): Promise<void>;
+  /** S3-3: the children and mail blobs the account owns outside its rows. */
+  getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan>;
+  /**
+   * S3-3: deletes the account, its children and everything keyed to them, and records every key in
+   * `objectKeys` as pending deletion, in one transaction.
+   */
+  deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void>;
+  /** S3-3: pending object deletions, oldest first. */
+  listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]>;
+  /** S3-3: the object is gone; forget its record. */
+  clearPendingObjectDeletion(objectKey: string): Promise<void>;
+  /** S3-3: a delete attempt failed; count it and keep the error for diagnostics. */
+  recordPendingObjectDeletionFailure(objectKey: string, error: string): Promise<void>;
   deleteExpiredSessions(now?: Date): Promise<number>;
   getFirstUser(): Promise<User | undefined>;
 
