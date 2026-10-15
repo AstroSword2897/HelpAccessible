@@ -4,6 +4,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { isFeatureEnabled } from "@shared/featureRegistry";
 
 function envOn(env: NodeJS.ProcessEnv, name: string): boolean {
   const raw = env[name]?.trim().toLowerCase();
@@ -28,7 +29,8 @@ export function isAssessmentCatShadowEnabled(env: NodeJS.ProcessEnv = process.en
  * external model (VERIFY-4; docs/v1_intel §7.6, amendment A-8).
  */
 export function isAssessmentAiAnalysisEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  return envOn(env, "ASSESSMENT_AI_ANALYSIS");
+  // Read through the registry, so the release manifest reports exactly what this gate does (S3-1 §8).
+  return isFeatureEnabled("assessmentAiAnalysis", env, "server");
 }
 
 export function readAssessmentGateVerdict(
