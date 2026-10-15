@@ -32,6 +32,24 @@ describe("prohibited-mechanics wall catches real violations", () => {
     ["const randomReward = pick();", "random reward"],
     ["const rewardChain = [];", "reward chain"],
     ["const predictPreference = guess();", "inferred preference"],
+    // An underscore is a word boundary in snake_case and SCREAMING_CASE names (review of PR #219).
+    ["const total_xp = 10;", "XP"],
+    ["const MY_XP = 10;", "XP"],
+    ["const earned_xp_today = 10;", "XP"],
+    ["const my_Xp = 1;", "XP"],
+    // Points and currency: a count that is spent or shown as a score (review of PR #219).
+    ["const points = 10;", "points"],
+    ["const totalPoints = 10;", "points"],
+    ["const points_earned = 10;", "points"],
+    ["const currency = 10;", "currency"],
+    ["const virtualCurrency = 10;", "currency"],
+    // Progression must not be decided by how a trial went: reading the result is the coupling.
+    ["const unlocked = trial.correct;", "trial result"],
+    ["if (result.isCorrect) unlock(item);", "trial result"],
+    ["const earned = trial.finalHelpLevel === 'INDEPENDENT';", "trial result"],
+    ["const quick = trial.firstResponseLatencyMs < 2000;", "trial result"],
+    ["const tidy = trial.errorCorrectionCount === 0;", "trial result"],
+    ["const hinted = trial.promptStepCount > 0;", "trial result"],
   ])("flags %s", (source, label) => {
     expect(flags(source)).toContain(label);
   });
@@ -47,6 +65,19 @@ describe("prohibited-mechanics wall does not fire on innocent code", () => {
     "const experienceOfTheChild = describe();",
     "const complexityLevel = 3;",
     "const maxParticles = 24;",
+    // Words that merely contain xp / point / coin / correct, and ordinary names.
+    "const prefix_xpath_unused = 1;",
+    "const exp_value = 1;",
+    "const expiry_date = 1;",
+    "const pointerEvents = 'none';",
+    "const endpoints = [];",
+    "const checkpoint = 1;",
+    "const viewpoint = 1;",
+    "const mountPoint = document.body;",
+    "const correctedSpelling = 'x';",
+    "const incorrectly = false;",
+    "const currentLocation = 'train_station';",
+    "const trialId = 'abc';",
   ])("ignores %s", (source) => {
     expect(flags(source)).toEqual([]);
   });
