@@ -110,7 +110,7 @@ describe("playtime world-state routes", () => {
     });
   });
 
-  it("response has exactly the documented eight keys", async () => {
+  it("response has exactly the documented twelve keys", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await withApp(sessionFor(caregiver), async (request) => {
       const res = await request("GET", `/api/learn-and-play/world-state?childId=${child.id}`);
@@ -124,6 +124,10 @@ describe("playtime world-state routes", () => {
           "sensoryControls",
           "unlockedLocationIds",
           "unlockedObjectIds",
+          "earnedItemIds",
+          "customizationChoices",
+          "customizationEnabled",
+          "allowedCustomizationOptionIds",
         ].sort(),
       );
     });

@@ -402,6 +402,9 @@ export const playtimeSettings = pgTable(
       .$type<CommunicationModality[]>()
       .notNull(),
     requiredSubdomainIds: jsonb("required_subdomain_ids").$type<SubdomainId[]>().notNull().default([]),
+    // AU-PLAY-05. Off by default: no child-made choice is stored until a caregiver opts in.
+    customizationEnabled: boolean("customization_enabled").notNull().default(false),
+    allowedCustomizationIds: jsonb("allowed_customization_ids").$type<string[] | null>(),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
@@ -1203,6 +1206,7 @@ export const insertPlaytimeSettingsSchema = createInsertSchema(playtimeSettings,
   allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])).nullable(),
   allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])).nullable(),
   requiredSubdomainIds: z.array(z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]])),
+  allowedCustomizationIds: z.array(z.string()).nullable(),
 })
   .omit({ id: true, updatedAt: true })
   .extend({
@@ -1784,6 +1788,83 @@ export const playtimeWorldVisit = pgTable("playtime_world_visit", {
 });
 
 export type PlaytimeWorldVisitRow = typeof playtimeWorldVisit.$inferSelect;
+
+/**
+ * One row per collectible a child has earned (AU-PLAY-05). Append-only and idempotent: unique on
+ * (childId, itemId), so re-playing the same interaction never duplicates a find. What earns an
+ * item is a specific product interaction named by shared/learn-and-play/worldProgression.ts —
+ * never a score, a count, or whether the child answered correctly.
+ *
+ * No CHECK on item_id on purpose: the catalog lives in code and is expected to grow, and the
+ * location CHECK on playtime_world_activity_ledger already shows what a value constraint here
+ * would cost (a migration per catalog edit).
+ */
+export const playtimeWorldProgress = pgTable(
+  "playtime_world_progress",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    itemId: text("item_id").notNull(),
+    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    playtimeWorldProgressChildItemUq: uniqueIndex("playtime_world_progress_child_item_unique").on(
+      t.childId,
+      t.itemId,
+    ),
+    playtimeWorldProgressChildIdx: index("idx_playtime_world_progress_child").on(
+      t.childId,
+      t.occurredAt,
+    ),
+  }),
+);
+
+export type PlaytimeWorldProgressRow = typeof playtimeWorldProgress.$inferSelect;
+
+/**
+ * Singleton per child (AU-PLAY-05): the cosmetic choices a child has made about their own world,
+ * as a map of option id -> preset value id. Only ever preset ids from
+ * shared/learn-and-play/worldCustomization.ts, never free text, and never derived from how the
+ * child plays. Written only while the caregiver has customization switched on.
+ */
+export const playtimeWorldCustomization = pgTable("playtime_world_customization", {
+  childId: integer("child_id")
+    .primaryKey()
+    .references(() => childProfiles.id, { onDelete: "cascade" }),
+  choicesJson: jsonb("choices_json").$type<Record<string, string>>().notNull().default({}),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+});
+
+export type PlaytimeWorldCustomizationRow = typeof playtimeWorldCustomization.$inferSelect;
+
+/**
+ * Caregiver-initiated reset of a child's Playtime world (AU-PLAY-05). Modelled on
+ * carePlanReplaceAudit: a destructive write is never anonymous, so actor_user_id is NOT NULL and
+ * the storage layer refuses a reset without one. Records what was removed, not what it was worth.
+ */
+export const playtimeWorldResetAudit = pgTable(
+  "playtime_world_reset_audit",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    actorUserId: integer("actor_user_id")
+      .notNull()
+      .references(() => users.id),
+    priorItemCount: integer("prior_item_count").notNull(),
+    priorCustomizationCount: integer("prior_customization_count").notNull(),
+    resetAt: timestamp("reset_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    playtimeWorldResetAuditChildIdx: index("idx_playtime_world_reset_audit_child").on(
+      t.childId,
+      t.resetAt,
+    ),
+  }),
+);
+
+export type PlaytimeWorldResetAuditRow = typeof playtimeWorldResetAudit.$inferSelect;
 
 export const lapThemePreference = pgTable("lap_theme_preference", {
   childId: integer("child_id")
