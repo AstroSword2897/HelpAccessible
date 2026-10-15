@@ -4,6 +4,7 @@ import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess } from "../security/childAccess";
 import { getAssessmentServiceToken, getAssessmentServiceUrl, isAssessmentViaService } from "../assessmentServiceClient";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
+import { relayUpstreamBody } from "./relayUpstreamBody";
 import { logger } from "../log";
 import { api } from "@shared/routes";
 
@@ -28,17 +29,7 @@ async function forwardToAssessmentService(
       body: req.method === "GET" || req.method === "HEAD" ? undefined : JSON.stringify(req.body),
       signal: ac.signal,
     });
-    const text = await upstream.text();
-    res.status(upstream.status);
-    if (text) {
-      try {
-        res.json(JSON.parse(text));
-      } catch {
-        res.send(text);
-      }
-    } else {
-      res.end();
-    }
+    relayUpstreamBody(res, upstream.status, await upstream.text());
   } catch (err) {
     logger.error(
       { event_type: "assessment_proxy", err: err instanceof Error ? err.message : String(err) },

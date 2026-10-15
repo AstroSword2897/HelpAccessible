@@ -11,11 +11,8 @@ describe("Adaptive L1–3 inventory (AUX-124 / P6)", () => {
     expect(rows).toHaveLength(3);
     // formula: clampChoiceLimit(5 - complexity) → L1=4, L2=3, L3=2
     expect(rows.map((r) => r.choiceLimitCap)).toEqual([4, 3, 2]);
-    expect(rows.map((r) => r.presentationPacePreset)).toEqual([
-      expect.any(Number),
-      expect.any(Number),
-      expect.any(Number),
-    ]);
+    // presentationPacePreset = complexity / 3
+    expect(rows.map((r) => r.presentationPacePreset)).toEqual([1 / 3, 2 / 3, 1]);
     expect(new Set(rows.map((r) => r.choiceLimitCap)).size).toBe(3);
   });
 

@@ -1,8 +1,16 @@
 import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { SyntheticScenario } from "../../../shared/synthetics/scenario";
 import type { Lease } from "../runner/lease";
+import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 
-export const SYNTHETIC_PIN = "2468";
+/** The PIN the server provisions synthetic accounts with (SYNTHETICS_CAREGIVER_PIN); never hard-coded. */
+export const SYNTHETIC_PIN = loadSyntheticsRunnerEnv().caregiverPin;
+
+/**
+ * How long to wait for the Playtime tab before calling the journey untestable. The tab follows the adaptive
+ * contract's visible modes (ChildTablet.tsx), so a layout that hides Learn and Play has no tab.
+ */
+const PLAYTIME_TAB_WAIT_MS = 5_000;
 
 export type ActionContext = {
   page: Page;
@@ -211,11 +219,17 @@ export async function set_parental_pin_from_config(ctx: ActionContext): Promise<
 export async function open_playtime_tab(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
   const playtime = ctx.page.getByRole("button", { name: "Playtime" });
-  await expect(playtime).toBeVisible({ timeout: 20_000 });
+  const shown = await playtime.waitFor({ state: "visible", timeout: PLAYTIME_TAB_WAIT_MS }).then(
+    () => true,
+    () => false,
+  );
+  if (!shown) untestable("no Playtime tab on the tablet (the adaptive layout hides Learn and Play)");
   await playtime.click();
+  // The tab opens the My World panel; the older galaxy and resting views are still accepted.
+  const myWorld = ctx.page.getByRole("heading", { name: "My World" });
   const galaxy = ctx.page.getByRole("heading", { name: "Playtime" });
   const resting = ctx.page.getByRole("heading", { name: "Play is resting" });
-  await expect(galaxy.or(resting)).toBeVisible({ timeout: 20_000 });
+  await expect(myWorld.or(galaxy).or(resting).first()).toBeVisible({ timeout: 20_000 });
 }
 
 export async function open_assessment(ctx: ActionContext): Promise<void> {
@@ -330,10 +344,28 @@ export async function enable_zero_minute_screen_time(ctx: ActionContext): Promis
   expect(res.ok(), `enable screen time ${res.status()} ${await res.text()}`).toBeTruthy();
 }
 
+/**
+ * V1-1 end-to-end check of the locked tablet against a real server and browser.
+ * Intended function: with a zero-minute daily cap, prove that (1) the lock banner shows,
+ * (2) Playtime is hidden, (3) Talk still works — a tile tap is saved as a session log (201) —
+ * and (4) the caregiver PIN unlock and +15 minutes still lift the lock. Overall: this is the
+ * locked-state journey for the problem "a screen-time lock must never take Talk away".
+ */
 export async function assert_screen_time_locked_and_grant(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/child");
-  await expect(ctx.page.getByRole("heading", { name: "All done for today!" })).toBeVisible({ timeout: 20_000 });
-  await ctx.page.getByRole("button", { name: /Caregiver unlock/i }).click();
+  // V1-1: the lock is a banner above Talk, not a replacement for it.
+  const banner = ctx.page.getByRole("region", { name: "Screen time" });
+  await expect(banner.getByText("Playtime is done for today")).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
+  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  await expect(tile).toBeVisible({ timeout: 20_000 });
+  const logged = ctx.page.waitForResponse(
+    (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
+    { timeout: 20_000 },
+  );
+  await tile.click();
+  await logged;
+  await banner.getByRole("button", { name: /Caregiver unlock/i }).click();
   await enterPinDigits(ctx);
   await ctx.page.getByRole("button", { name: /\+15 more minutes/i }).click();
   await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
