@@ -77,9 +77,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
   }
   const seed = (schema: string, table: string, values: Record<string, unknown>) =>
     seedGenericRow(client, schema, table, { ...(OVERRIDES[table]?.() ?? {}), ...values });
-  // Child-keyed tables from open PRs (OPTIONAL_TABLES) may not exist on this database yet.
-  const present = new Set<string>();
-  const childTables = () => CHILD_ID_TABLES.filter((t) => present.has(qualifiedTableName(t)));
+  const childTables = () => CHILD_ID_TABLES;
   const objectKeysA = [`voice-samples/a1-${randomUUID()}.webm`, `mail/a-${randomUUID()}`];
   const count = async (sql: string, params: unknown[]) =>
     Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
@@ -93,11 +91,6 @@ describeSystem("account deletion removes one family completely and leaves anothe
     ids.a2 = (await newChild(a.id, "A2")).id;
     ids.b1 = (await newChild(b.id, "B1")).id;
 
-    const existing = await pool!.query<{ name: string }>(
-      `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
-       FROM information_schema.tables WHERE table_schema IN ('public', 'assessment')`,
-    );
-    for (const r of existing.rows) present.add(r.name);
 
     client = await pool!.connect();
     await client.query("SET session_replication_role = replica");
