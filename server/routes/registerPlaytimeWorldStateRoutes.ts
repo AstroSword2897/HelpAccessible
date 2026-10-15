@@ -3,15 +3,24 @@ import { api } from "@shared/routes";
 import { resolveLapTheme, LAP_THEME_IDS, type LapThemeId } from "@shared/learn-and-play";
 import { computeWorldState } from "@shared/learn-and-play/worldState";
 import {
+  allowedCustomizationOptionIds,
+  isCustomizationAllowed,
   isWorldAllowed,
   restrictThemeToAllowedWorlds,
   type PlaytimeSettings,
 } from "@shared/learn-and-play/playtimeSettings";
+import { progressionItemById } from "@shared/learn-and-play/worldProgression";
+import {
+  isCustomizationValueId,
+  resolveCustomizationChoices,
+} from "@shared/learn-and-play/worldCustomization";
+import { recordProgressionEarned } from "../playtime/worldProgressLedger";
+import { assertChildModeChild, assertNotChildMode } from "../security/childModeGate";
 import { assertNoBannedPlayCommFields } from "@shared/learn-and-play/play-comm";
 import { storage } from "../storage";
 import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess, assertPlaytimeEnabled } from "../security/childAccess";
-import { assertChildModeChild } from "../security/childModeGate";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
 import { getIaIndependentLevelsForChild } from "./registerLearnAndPlayRoutes";
 
@@ -47,6 +56,9 @@ async function computeReconciledWorldState(childId: number) {
     LAP_THEME_IDS.filter((id) => unlockedSet.has(id) && isWorldAllowed(settings, id)),
   );
   if (activeThemeId) playableSet.add(activeThemeId);
+
+  const earnedItemIds = await storage.getEarnedWorldItemIds(childId);
+  const customizationRow = await storage.getPlaytimeWorldCustomization(childId);
 
   const visit = await storage.getPlaytimeWorldVisit(childId);
   const lastVisitedLocationId =
@@ -87,10 +99,27 @@ async function computeReconciledWorldState(childId: number) {
       reducedMotion: settings.reducedMotion,
       soundEnabled: settings.soundEnabled,
     },
+    earnedItemIds,
+    // Always a complete map: a scene must render even if the catalog changed under a stored value.
+    customizationChoices: resolveCustomizationChoices(customizationRow?.choicesJson ?? null),
+    customizationEnabled: settings.customizationEnabled,
+    allowedCustomizationOptionIds: allowedCustomizationOptionIds(settings),
   };
 }
 
 export function registerPlaytimeWorldStateRoutes(app: Express): void {
+  // Global kill switch (AU-PLAY-01). The /api/learn-and-play paths are already closed by
+  // registerLearnAndPlayRoutes' catch-all; the caregiver reset lives under /api/playtime, so it
+  // needs its own gate or it would clear a world while the feature is switched off.
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/playtime/world-state", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Learn & Play is not enabled" },
+      });
+    });
+    return;
+  }
+
   app.get(api.learnAndPlayWorldState.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.get.query.safeParse(req.query);
@@ -135,6 +164,116 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     await storage.setPlaytimeWorldVisit(parsed.data.childId, parsed.data.locationId);
 
     const body = await computeReconciledWorldState(parsed.data.childId);
+    assertNoBannedPlayCommFields(body, "world-state response");
+    res.json(body);
+  });
+
+  /**
+   * The child finished a specific interaction that earns a specific collectible.
+   *
+   * Takes only the item's identity: no result, no correctness, no help level. Whether the child
+   * got the activity right is decided elsewhere and never reaches this route, which is what keeps
+   * clinical performance from controlling progression.
+   *
+   * Earning is device-reported: the server can't see the interaction, so it checks only that the
+   * item exists and its location is playable. A client could claim any playable item; that's
+   * accepted because collectibles are cosmetic and decide nothing.
+   */
+  app.post(api.learnAndPlayWorldState.progress.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.learnAndPlayWorldState.progress.input.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    }
+    const { childId, itemId } = parsed.data;
+
+    if (!assertChildModeChild(req, res, childId)) return;
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "write"))) return;
+    if (!assertPlaytimeEnabled(childProfile, res)) return;
+
+    const item = progressionItemById(itemId);
+    if (!item) {
+      return res.status(400).json({ message: "Unknown item." });
+    }
+
+    // A collectible can only be earned somewhere the child is actually allowed to be, so a
+    // caregiver turning a world off also stops that world's collection filling up.
+    const current = await computeReconciledWorldState(childId);
+    if (!current.playableLocationIds.includes(item.locationId)) {
+      return res.status(403).json({ message: "That location is not currently playable." });
+    }
+
+    await recordProgressionEarned(childId, itemId);
+
+    const body = await computeReconciledWorldState(childId);
+    assertNoBannedPlayCommFields(body, "world-state response");
+    res.json(body);
+  });
+
+  /** The child picked a cosmetic preset. Fails closed unless the caregiver allows this option. */
+  app.post(api.learnAndPlayWorldState.customization.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    const parsed = api.learnAndPlayWorldState.customization.input.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    }
+    const { childId, optionId, valueId } = parsed.data;
+
+    if (!assertChildModeChild(req, res, childId)) return;
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "write"))) return;
+    if (!assertPlaytimeEnabled(childProfile, res)) return;
+
+    const settings = await loadPlaytimeSettings(childId);
+    if (!isCustomizationAllowed(settings, optionId)) {
+      // One code for "switched off" and "not on the allowed list" on purpose: the child's device
+      // learns it may not change this, and nothing more about the caregiver's configuration.
+      return res.status(403).json({
+        error: { code: "CUSTOMIZATION_DISABLED", message: "That choice isn't available right now." },
+      });
+    }
+    if (!isCustomizationValueId(optionId, valueId)) {
+      return res.status(400).json({ message: "Unknown choice." });
+    }
+
+    await storage.setPlaytimeWorldCustomizationChoice(childId, optionId, valueId);
+
+    const body = await computeReconciledWorldState(childId);
+    assertNoBannedPlayCommFields(body, "world-state response");
+    res.json(body);
+  });
+
+  /**
+   * Caregiver-only reset. Clears progression, collections, customization and the last-visited
+   * pointer; never touches trials, stars, theme preference or any clinical record.
+   *
+   * Guarded three ways: absent from CHILD_MODE_ALLOWED_ROUTES, assertNotChildMode as defence in
+   * depth, and assertChildAccess in "write" mode (which also excludes therapists).
+   */
+  app.post(api.learnAndPlayWorldState.reset.path, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (!assertNotChildMode(req, res)) return;
+    const parsed = api.learnAndPlayWorldState.reset.input.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    }
+    const { childId } = parsed.data;
+
+    const childProfile = await storage.getChildProfile(childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!(await assertChildAccess(req, res, storage, childProfile.userId, childId, "write"))) return;
+
+    const actorUserId = req.sessionUser?.id;
+    if (!actorUserId) {
+      return res.status(403).json({ message: "A reset must have an identified caregiver." });
+    }
+
+    await storage.resetPlaytimeWorld(childId, actorUserId);
+
+    const body = await computeReconciledWorldState(childId);
     assertNoBannedPlayCommFields(body, "world-state response");
     res.json(body);
   });
