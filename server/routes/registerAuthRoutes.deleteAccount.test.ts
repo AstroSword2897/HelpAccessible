@@ -11,6 +11,7 @@ import { server as mswServer } from "../../test/setup";
 import { resetStorageForTests, storage } from "../storage";
 import { hashPassword } from "../auth";
 import { matchesAllowedRoute } from "../security/childModeGate";
+import { logger } from "../log";
 import { registerAuthRoutes } from "./registerAuthRoutes";
 
 type SessionUser = { id: number; email: string; name: string; role?: string };
@@ -91,6 +92,29 @@ describe("DELETE /api/auth/account (S3-3)", () => {
     expect(reply.setCookie.join(";")).toMatch(/Expires=Thu, 01 Jan 1970|Max-Age=0/);
     expect(await storage.getUserById(user.id)).toBeUndefined();
     expect(await storage.getChildProfile(childId)).toBeUndefined();
+  });
+
+  it("logs one account_deleted line with the user id and the pending-object count, and nothing that names the family", async () => {
+    const { user, childId, password } = await caregiverWithChild();
+    const info = vi.spyOn(logger, "info");
+
+    await call(user, { password });
+
+    const lines = info.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((o) => o?.event_type === "account_deleted");
+    expect(lines).toEqual([{ event_type: "account_deleted", user_id: user.id, objects_pending: 0 }]);
+    expect(JSON.stringify(info.mock.calls)).not.toContain(user.email);
+    expect(JSON.stringify(info.mock.calls)).not.toContain(`"childId":${childId}`);
+    info.mockRestore();
+  });
+
+  it("logs nothing as deleted when the password is wrong", async () => {
+    const { user } = await caregiverWithChild();
+    const info = vi.spyOn(logger, "info");
+
+    await call(user, { password: "not the password" });
+
+    expect(info.mock.calls.some((c) => (c[0] as Record<string, unknown>)?.event_type === "account_deleted")).toBe(false);
+    info.mockRestore();
   });
 
   it("refuses a wrong password and changes nothing", async () => {
