@@ -1,0 +1,18 @@
+# V1-3: the six core support words work on Talk without Learn & Play (review rule 1). V1 ships with
+# Playtime off, so this journey must pass with ENABLE_LEARN_AND_PLAY off.
+id: caregiver.tablet_talk_support_words
+name: Tablet Talk core support words
+persona: power_user
+goal: Talk shows Help, Break, Stop, No, More time and All done; All done is saved; Stop then Close stays on Talk.
+severity: critical
+timeout_ms: 120000
+schedule: every_15m
+steps:
+  - action: login
+  - action: use_talk_support_words
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: session_logs_nonempty }

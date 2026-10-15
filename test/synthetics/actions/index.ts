@@ -152,6 +152,42 @@ export async function tap_core_intent(ctx: ActionContext): Promise<void> {
   await tile.click();
 }
 
+/**
+ * V1-3: the six core support words are on Talk and work without Learn & Play. Taps All done (a
+ * communication word: saved as a session log) and Stop (a support request: neutral options), then
+ * Close, which must leave the child on Talk. Fails if any tap reaches /api/play-comm.
+ */
+export async function use_talk_support_words(ctx: ActionContext): Promise<void> {
+  const playComm: string[] = [];
+  const onRequest = (req: { url(): string }) => {
+    if (new URL(req.url()).pathname.startsWith("/api/play-comm")) playComm.push(req.url());
+  };
+  ctx.page.on("request", onRequest);
+  try {
+    await open_tablet(ctx);
+    const row = ctx.page.getByRole("group", { name: "Say it fast" });
+    await expect(row.getByRole("button")).toHaveText(["Help", "Break", "Stop", "No", "More time", "All done"], {
+      timeout: 20_000,
+    });
+    const logged = ctx.page.waitForResponse(
+      (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
+      { timeout: 20_000 },
+    );
+    await row.getByRole("button", { name: "All done" }).click();
+    await logged;
+    await expect(row.getByRole("button", { name: "Stop" })).toBeEnabled({ timeout: 20_000 });
+    await row.getByRole("button", { name: "Stop" }).click();
+    const options = ctx.page.getByRole("dialog", { name: "What next?" });
+    await options.getByRole("button", { name: "Close" }).click();
+    await expect(options).toHaveCount(0);
+    await expect(ctx.page).toHaveURL(/\/child/);
+    await expect(row).toBeVisible();
+    expect(playComm, "Talk support words must not call /api/play-comm").toEqual([]);
+  } finally {
+    ctx.page.off("request", onRequest);
+  }
+}
+
 export async function double_tap_core_intent(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
   const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
@@ -494,6 +530,7 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   exit_child_mode,
   open_tablet,
   tap_core_intent,
+  use_talk_support_words,
   double_tap_core_intent,
   confirm_pronunciation_or_skip,
   assert_logs_row,
