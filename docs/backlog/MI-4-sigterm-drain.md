@@ -100,3 +100,32 @@ no platform config in this repository to change.
 
 **Not covered:** an in-flight request that hits the drain timeout is cut off (by design); clients
 retry. Multi-instance coordination (MI-1, MI-2, MI-5, MI-6) is deferred.
+
+## 7. Review round 2 (2026-10-14): give the load balancer time, and survive a second signal
+
+_Found in review of the pushed PR; both confirmed in `server/index.ts` and `gracefulShutdown.ts`._
+
+**Problem.**
+- `markDraining()` and `server.close()` ran in the same moment. The edge probes `/ready` every
+  10 s (`deploy/caddy/Caddyfile`, `health_interval 10s`), so for up to 10 s after the signal it
+  still routes new connections here, and they were refused. §2 step 1's promise ("traffic moves
+  away") was not kept.
+- The handlers used `process.once`. After the first signal there was no listener, so a second
+  SIGTERM or Ctrl-C hit Node's default action and ended the process in the middle of the drain,
+  skipping the relay, OpenTelemetry and pool steps. §2 step 5 says a second signal doesn't start a
+  second shutdown.
+
+**Intended behaviour.**
+1. On the first signal: stop the recurring jobs, mark not ready (`/ready` answers 503), and **keep
+   serving** for `SHUTDOWN_NOT_READY_DELAY_MS` (default 11 000 ms, bounded 0–60 000: one probe
+   interval plus margin). Only then stop accepting and drain (§2 steps 2–4). A delay of 0 is the
+   old behaviour.
+2. Later signals while shutting down are ignored (logged), not fatal. The handlers stay installed;
+   shutdown still ends by itself, bounded by the delay plus `SHUTDOWN_DRAIN_TIMEOUT_MS`.
+3. The platform's stop grace period must cover delay + drain + the steps: `docker-compose.yml`
+   gives the app 45 s (11 + 10 + steps, with margin); Docker's default is 10 s, which would kill
+   the process during the delay.
+
+**Tests (red first):** during the delay a new connection is still accepted and not-ready is
+already reported; after it, connections are refused; a delay of 0 changes nothing; the environment
+value is bounded; a second signal neither starts another shutdown nor removes the handler.
