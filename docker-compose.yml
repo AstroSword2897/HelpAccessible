@@ -89,6 +89,9 @@ services:
         # Commit stamped into the bundle and served by /health (export it: AUXEL_BUILD_SHA=$(git rev-parse HEAD)).
         AUXEL_BUILD_SHA: ${AUXEL_BUILD_SHA:-}
     container_name: auxel-app
+    # Shutdown (MI-4): 11 s not-ready delay + 10 s drain + the relay, telemetry and pool steps.
+    # Docker's default is 10 s, which would kill the process during the delay.
+    stop_grace_period: 45s
     ports:
       - "127.0.0.1:3000:3000"
     env_file:
