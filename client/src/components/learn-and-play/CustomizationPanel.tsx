@@ -6,6 +6,7 @@ import {
 } from "@shared/learn-and-play/worldCustomization";
 import type { LapThemeId } from "@shared/learn-and-play/themeRegistry";
 import { gameFeelTransition } from "./gameFeel/motion";
+import { useModalBackground } from "./useModalBackground";
 
 type Props = {
   locationId: LapThemeId;
@@ -47,6 +48,8 @@ export function CustomizationPanel({
       if (opener?.isConnected) opener.focus();
     };
   }, [hasOptions]);
+
+  useModalBackground(dialogRef, hasOptions);
 
   if (!hasOptions) return null;
 
