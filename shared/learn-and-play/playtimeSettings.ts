@@ -2,6 +2,7 @@ import { DOMAIN_IDS, domainForSubdomain, SUBDOMAIN_IDS, type DomainId, type Subd
 import { LAP_THEME_IDS, type LapThemeId, type LapThemeResolutionSource } from "./themeRegistry";
 import { communicationModalitySchema } from "./play-comm/schemas";
 import type { CommunicationModality } from "./play-comm/types";
+import { CUSTOMIZATION_OPTION_IDS } from "./worldCustomization";
 
 export type SensoryIntensity = "calm" | "standard" | "high";
 
@@ -20,6 +21,12 @@ export type PlaytimeSettings = {
   soundEnabled: boolean;
   allowedCommunicationModalities: CommunicationModality[];
   requiredSubdomainIds: SubdomainId[];
+  /**
+   * AU-PLAY-05. Off by default: nothing a child chooses about their world is stored until a
+   * caregiver turns this on. See docs/PLAYTIME_KID_PREFERENCE_LEGAL_GATE.md.
+   */
+  customizationEnabled: boolean;
+  allowedCustomizationIds: AllowedList<string>;
 };
 
 export const ALL_COMMUNICATION_MODALITIES = communicationModalitySchema.options;
@@ -36,6 +43,8 @@ export const DEFAULT_PLAYTIME_SETTINGS: PlaytimeSettings = {
   soundEnabled: true,
   allowedCommunicationModalities: [...ALL_COMMUNICATION_MODALITIES],
   requiredSubdomainIds: [],
+  customizationEnabled: false,
+  allowedCustomizationIds: null,
 };
 
 function isLapThemeId(value: unknown): value is LapThemeId {
@@ -44,6 +53,10 @@ function isLapThemeId(value: unknown): value is LapThemeId {
 
 function isDomainId(value: unknown): value is DomainId {
   return typeof value === "string" && (DOMAIN_IDS as readonly string[]).includes(value);
+}
+
+function isCustomizationOptionId(value: unknown): value is string {
+  return typeof value === "string" && CUSTOMIZATION_OPTION_IDS.includes(value);
 }
 
 function isCommunicationModality(value: unknown): value is CommunicationModality {
@@ -97,6 +110,27 @@ export function restrictThemeToAllowedWorlds(
   return { themeId: firstAllowed, source: "allowed_worlds", worldsAvailable: true };
 }
 
+/**
+ * Whether a child may change one cosmetic option. Fails closed twice over: customization must be
+ * switched on at all, and the option must be inside the caregiver's allowed list.
+ */
+export function isCustomizationAllowed(
+  settings: Pick<PlaytimeSettings, "customizationEnabled" | "allowedCustomizationIds">,
+  optionId: string,
+): boolean {
+  if (!settings.customizationEnabled) return false;
+  if (!isCustomizationOptionId(optionId)) return false;
+  return settings.allowedCustomizationIds === null || settings.allowedCustomizationIds.includes(optionId);
+}
+
+/** The options a child may actually be offered, in catalog order. */
+export function allowedCustomizationOptionIds(
+  settings: Pick<PlaytimeSettings, "customizationEnabled" | "allowedCustomizationIds">,
+): string[] {
+  if (!settings.customizationEnabled) return [];
+  return CUSTOMIZATION_OPTION_IDS.filter((id) => isCustomizationAllowed(settings, id));
+}
+
 /** Required activities whose activity type (domain) the caregiver doesn't allow; they can never be completed. */
 export function requiredOutsideAllowedDomains(
   settings: Pick<PlaytimeSettings, "allowedDomainIds" | "requiredSubdomainIds">,
@@ -140,6 +174,9 @@ export function normalizePlaytimeSettings(raw: unknown): PlaytimeSettings {
   if (typeof o.soundEnabled === "boolean") base.soundEnabled = o.soundEnabled;
 
   base.allowedCommunicationModalities = normalizeModalities(o.allowedCommunicationModalities);
+
+  if (typeof o.customizationEnabled === "boolean") base.customizationEnabled = o.customizationEnabled;
+  base.allowedCustomizationIds = normalizeAllowedList(o.allowedCustomizationIds, isCustomizationOptionId);
 
   if (Array.isArray(o.requiredSubdomainIds)) {
     base.requiredSubdomainIds = o.requiredSubdomainIds.filter(

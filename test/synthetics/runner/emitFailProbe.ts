@@ -6,6 +6,7 @@
  *   SYNTHETICS_BASE_URL=https://localhost \
  *   SYNTHETICS_SHARED_SECRET=x \
  *   SYNTHETICS_PASSWORD=SyntheticPass12! \
+ *   SYNTHETICS_CAREGIVER_PIN=<4-6 digits> \
  *   npx tsx test/synthetics/runner/emitFailProbe.ts
  */
 import {
