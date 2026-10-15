@@ -129,3 +129,16 @@ _Found in review of the pushed PR; both confirmed in `server/index.ts` and `grac
 **Tests (red first):** during the delay a new connection is still accepted and not-ready is
 already reported; after it, connections are refused; a delay of 0 changes nothing; the environment
 value is bounded; a second signal neither starts another shutdown nor removes the handler.
+
+**Evidence (2026-10-14).**
+- *Red before:* the grace-delay test (a request during the delay was refused) and the signal tests
+  (no installer; the second signal was fatal) failed; the environment-value cases had nothing to
+  call.
+- *Green after:* 15/15 in `gracefulShutdown.test.ts`; typecheck clean. The compose file parses and
+  gives the app `stop_grace_period: 45s` (`docker compose config` could not run here: it needs an
+  unrelated Grafana secret, and Docker is not responding).
+- *Mutations* (clean tree, restored with `git checkout --`). All 6 killed: no delay; never
+  reporting not ready; reporting not ready only after the delay; a second signal starting again;
+  the handler removed after the first signal; the delay left unbounded.
+- *Not covered:* a real rolling deploy behind Caddy. The 11 s default assumes the edge's 10 s probe
+  interval (`deploy/caddy/Caddyfile`); a different edge needs a different value.
