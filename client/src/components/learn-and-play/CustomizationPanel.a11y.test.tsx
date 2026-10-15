@@ -12,9 +12,16 @@ import { CUSTOMIZATION_OPTION_IDS } from "@shared/learn-and-play/worldCustomizat
 function Harness() {
   const [open, setOpen] = useState(false);
   return (
-    <div>
+    <div data-testid="app">
+      <header>
+        <button type="button">Header action</button>
+      </header>
+      <main data-testid="scene">
       <button type="button" onClick={() => setOpen(true)}>
         Decorate
+      </button>
+      <button type="button" data-testid="hotspot">
+        Open activity
       </button>
       {open ? (
         <CustomizationPanel
@@ -26,6 +33,10 @@ function Harness() {
           onClose={() => setOpen(false)}
         />
       ) : null}
+      </main>
+      <footer>
+        <button type="button">Footer action</button>
+      </footer>
     </div>
   );
 }
@@ -39,6 +50,57 @@ function openPanel() {
   });
   return { opener, dialog: screen.getByRole("dialog", { name: "Decorate" }) };
 }
+
+const isInert = (el: Element) => el.hasAttribute("inert");
+
+describe("CustomizationPanel makes the background inactive while it is open (review of #221)", () => {
+  it("everything outside the dialog is inert, and nothing the dialog sits in is", () => {
+    const { dialog } = openPanel();
+    expect(isInert(screen.getByRole("banner", { hidden: true }))).toBe(true);
+    expect(isInert(screen.getByRole("contentinfo", { hidden: true }))).toBe(true);
+    expect(isInert(screen.getByTestId("hotspot"))).toBe(true);
+    expect(isInert(screen.getByTestId("scene"))).toBe(false);
+    expect(isInert(screen.getByTestId("app"))).toBe(false);
+    expect(isInert(dialog)).toBe(false);
+  });
+
+  it("clears the inert marks when the dialog closes", () => {
+    const { dialog } = openPanel();
+    act(() => {
+      fireEvent.keyDown(dialog, { key: "Escape" });
+    });
+    expect(document.querySelectorAll("[inert]")).toHaveLength(0);
+  });
+
+  it("leaves alone something that was already inert before the dialog opened", () => {
+    render(
+      <div>
+        <div data-testid="already" {...{ inert: "" }}>
+          <button type="button">Hidden by someone else</button>
+        </div>
+        <Harness />
+      </div>,
+    );
+    const opener = screen.getByRole("button", { name: "Decorate" });
+    act(() => {
+      fireEvent.click(opener);
+    });
+    act(() => {
+      fireEvent.click(screen.getByRole("button", { name: "Close Decorate" }));
+    });
+    expect(isInert(screen.getByTestId("already"))).toBe(true);
+    expect(document.querySelectorAll("[inert]")).toHaveLength(1);
+  });
+
+  it("brings focus back into the dialog if it lands outside (a WebView without inert)", () => {
+    const { dialog } = openPanel();
+    const outside = screen.getByTestId("hotspot");
+    act(() => {
+      outside.focus();
+    });
+    expect(dialog.contains(document.activeElement)).toBe(true);
+  });
+});
 
 describe("CustomizationPanel accessibility", () => {
   it("is a modal dialog and the close control is at least 64px", () => {
