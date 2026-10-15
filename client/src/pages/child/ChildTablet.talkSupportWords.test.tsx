@@ -32,7 +32,8 @@ vi.mock("@/lib/voiceTts", async () => {
   };
 });
 
-const TABLET_QUEUE_KEY = "auxel_tablet_event_queue_v1";
+// The queue is per child (S5-1 §7); this test renders child 1.
+const TABLET_QUEUE_KEY = "auxel_tablet_event_queue_v2:1";
 const WORDS = ["Help", "Break", "Stop", "No", "More time", "All done"];
 
 type TabletEvent = { eventType: string; payload: Record<string, unknown> };
