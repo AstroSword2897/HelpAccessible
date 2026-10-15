@@ -37,6 +37,8 @@ describe("prohibited-mechanics wall catches real violations", () => {
     ["const MY_XP = 10;", "XP"],
     ["const earned_xp_today = 10;", "XP"],
     ["const my_Xp = 1;", "XP"],
+    ["const MY_XP_VALUE = 10;", "XP"],
+    ["const XP_VALUE = 10;", "XP"],
     // Points and currency: a count that is spent or shown as a score (review of PR #219).
     ["const points = 10;", "points"],
     ["const totalPoints = 10;", "points"],
@@ -83,6 +85,40 @@ describe("prohibited-mechanics wall does not fire on innocent code", () => {
     "const trialId = 'abc';",
   ])("ignores %s", (source) => {
     expect(flags(source)).toEqual([]);
+  });
+});
+
+describe("template literals: ${...} is code, so comments inside it are comments", () => {
+  it.each([
+    "const text = `${/* no streak */ 1}`;",
+    "const text = `${1 /* xp */}`;",
+    "const text = `a ${ `b ${ /* streak */ 2 }` } c`;",
+    "const text = `${ { a: 1 }.a /* streak */ }`;",
+    "const text = `${ 1 // streak\n}`;",
+    // After the expression ends, the template resumes and then closes: the comment that follows
+    // is a comment. (A scanner that never leaves the expression, or resumes as code, reads the
+    // closing backtick or the apostrophe as a new string and keeps the comment.)
+    "const text = `${1}`; // never a streak",
+    "const text = `${1} it's`; // never a streak",
+    "const text = `a ${ { x: 1 }.x } b`; /* never a streak */",
+  ])("ignores a comment inside the expression of %s", (source) => {
+    expect(flags(source)).toEqual([]);
+  });
+
+  it.each([
+    ["const text = `${streakCount}`;", "streak"],
+    ["const text = `${ /* note */ totalXP }`;", "XP"],
+    ["const text = `a ${ `b ${ comboCount }` } c`;", "combo"],
+  ])("still flags code inside the expression of %s", (source, label) => {
+    expect(flags(source)).toContain(label);
+  });
+
+  it("closes the expression at its own brace, so text after the template is code again", () => {
+    expect(flags("const a = `${ { x: 1 }.x }`; // fine\nconst streakCount = 1;")).toEqual(["streak"]);
+  });
+
+  it("does not treat // inside template text as a comment", () => {
+    expect(flags("const u = `http://a/${1}`; const streakCount = 1;")).toContain("streak");
   });
 });
 
