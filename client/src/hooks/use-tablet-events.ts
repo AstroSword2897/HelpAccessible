@@ -10,12 +10,16 @@ import {
   enforceCapacity,
   nextBackoffMs,
   oldestBatch,
+  type FailedStatus,
   type FailedStore,
   type IngestStatus,
   type PendingTabletEvent,
 } from "@/lib/tabletEventDelivery";
 
-const STORAGE_KEY = "auxel_tablet_event_queue_v1";
+/** One queue per child: a tap is only ever sent with the child it was recorded for (S5-1 §7). */
+const queueKey = (childId: number) => `auxel_tablet_event_queue_v2:${childId}`;
+/** The old device-wide queue. Its events name no child, so they are never sent. */
+const LEGACY_STORAGE_KEY = "auxel_tablet_event_queue_v1";
 const FAILED_STORAGE_KEY = "auxel_tablet_event_failed_v1";
 /** S5-1: room for a long offline stretch; overflow is counted in the failed store, never dropped silently. */
 const MAX_QUEUE = 2000;
@@ -66,9 +70,9 @@ export function useTabletEvents(childId: number | null) {
   const enabled = childId != null;
 
   const readQueue = () => {
-    if (typeof window === "undefined") return [] as PendingTabletEvent[];
+    if (typeof window === "undefined" || childId == null) return [] as PendingTabletEvent[];
     try {
-      return safeParseQueue(window.localStorage.getItem(STORAGE_KEY));
+      return safeParseQueue(window.localStorage.getItem(queueKey(childId)));
     } catch {
       return [] as PendingTabletEvent[];
     }
@@ -83,7 +87,7 @@ export function useTabletEvents(childId: number | null) {
     }
   };
 
-  const recordFailed = (added: { event: PendingTabletEvent; status: number | "overflow" }[]) => {
+  const recordFailed = (added: { event: PendingTabletEvent; status: FailedStatus }[]) => {
     if (added.length === 0 || typeof window === "undefined") return;
     const next = appendFailed(readFailed(), added, MAX_FAILED_KEPT, new Date().toISOString());
     try {
@@ -95,11 +99,11 @@ export function useTabletEvents(childId: number | null) {
   };
 
   const writeQueue = (next: PendingTabletEvent[]) => {
-    if (typeof window === "undefined") return;
+    if (typeof window === "undefined" || childId == null) return;
     const { queue, overflow } = enforceCapacity(next, MAX_QUEUE);
     recordFailed(overflow.map((event) => ({ event, status: "overflow" as const })));
     try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(queue));
+      window.localStorage.setItem(queueKey(childId), JSON.stringify(queue));
       setQueuedCount(queue.length);
     } catch {
       // localStorage unavailable in restricted browsers (e.g. Safari private mode)
@@ -111,11 +115,24 @@ export function useTabletEvents(childId: number | null) {
     setPausedForAuth(paused);
   };
 
+  /** Moves the old device-wide queue to the failed store: its taps can't be tied to a child. */
+  const retireLegacyQueue = () => {
+    try {
+      const legacy = safeParseQueue(window.localStorage.getItem(LEGACY_STORAGE_KEY));
+      recordFailed(legacy.map((event) => ({ event, status: "unattributed" as const })));
+      window.localStorage.removeItem(LEGACY_STORAGE_KEY);
+    } catch {
+      // storage unavailable: nothing to retire
+    }
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
+    retireLegacyQueue();
     setQueuedCount(readQueue().length);
     setFailedCount(readFailed().total);
-  }, []);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [childId]);
 
   const enqueue = useMemo(() => {
     return (eventType: TabletEventType, payload: Record<string, unknown> = {}) => {
@@ -131,7 +148,7 @@ export function useTabletEvents(childId: number | null) {
       writeQueue(q);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [enabled]);
+  }, [enabled, childId]);
 
   /** One request to the ingest endpoint; its status, or null when there was no answer. */
   async function send(events: PendingTabletEvent[]): Promise<IngestStatus> {
