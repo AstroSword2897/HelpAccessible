@@ -299,3 +299,36 @@ reaches a newer one (memory storage, and Postgres in the system test).
   | S3 | Memory storage ordered by request time only | 1 |
   | S4 | A failure doesn't record when it happened | 1 |
   | S5 | Postgres ordered by request time only | 1 (system test) |
+
+### Review round 4 (2026-10-14): nothing survives the commit, and a deletion leaves a trace
+
+_From the production-readiness audit (F5 sessions, F10). Not in this round: orphan rows from a
+write in flight (F5 rows) and the mail-blob link (F6); see "Open" below._
+
+**Problem.**
+- Sessions are revoked *before* the transaction. A sign-in in that gap creates a session that
+  outlives the account, and `attachSessionUser` (server/routes/httpContext.ts) looks the user up
+  but never checks the result: a session whose user is gone still becomes the request's signed-in
+  user, with the role defaulting to caregiver.
+- A completed deletion leaves nothing: only failures are logged, and `objectsPending` is discarded.
+  Nothing shows later that a request was honoured.
+
+**Intended behaviour.**
+1. Sessions are revoked again after the commit, so a sign-in that landed in the gap is gone too.
+2. On the normal session path, a session whose user no longer exists is treated as signed out.
+   The auth-service path is unchanged: it falls back to the token's claims when the user row is
+   missing, which suggests a case I haven't traced, so it is not touched (VERIFICATION NOT RUN).
+3. Each completed deletion logs one line, `account_deleted`, with the user id and the number of
+   objects left to the sweeper. No child id, name, email or object key.
+
+**Open (owner decision):** a durable record of deleted user ids. A log line can be rotated away; a
+tombstone table would also let a restore from backup re-delete accounts it brings back (a
+restore currently resurrects deleted accounts).
+
+**Open (not in this round):** a write in flight during deletion can leave an orphan row in the 24
+child-keyed tables that have no foreign key (found by the audit, reproduced); closing it needs
+either foreign keys or a deletion lock that writes check.
+
+**Tests (red first):** `deleteAccount.test.ts`: sessions are revoked once before and once after the
+rows go; a request carrying a session for a deleted user is refused (`httpContext` test); the
+route logs `account_deleted` with the pending count (`registerAuthRoutes` test).
