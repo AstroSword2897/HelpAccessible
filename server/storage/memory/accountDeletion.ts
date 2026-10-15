@@ -58,14 +58,17 @@ export async function deleteAccountData(store: Store, userId: number, objectKeys
   deleteRows(store, userId);
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
   for (const objectKey of objectKeys) {
-    if (!pending.has(objectKey)) pending.set(objectKey, { objectKey, requestedAt: new Date(), attempts: 0, lastError: null });
+    if (!pending.has(objectKey)) pending.set(objectKey, { objectKey, requestedAt: new Date(), attempts: 0, lastError: null, lastAttemptAt: null });
   }
 }
 
 export function listPendingObjectDeletions(store: Store, limit: number): PendingObjectDeletion[] {
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
+  // Never tried first, then tried longest ago, then oldest request: a record that keeps failing
+  // moves to the back (as the Postgres query).
+  const tried = (r: PendingObjectDeletion) => (r.lastAttemptAt ? r.lastAttemptAt.getTime() : -Infinity);
   return [...pending.values()]
-    .sort((a, b) => a.requestedAt.getTime() - b.requestedAt.getTime())
+    .sort((a, b) => tried(a) - tried(b) || a.requestedAt.getTime() - b.requestedAt.getTime())
     .slice(0, limit)
     .map((r) => ({ ...r }));
 }
@@ -77,7 +80,7 @@ export function clearPendingObjectDeletion(store: Store, objectKey: string): voi
 export function recordPendingObjectDeletionFailure(store: Store, objectKey: string, error: string): void {
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
   const row = pending.get(objectKey);
-  if (row) pending.set(objectKey, { ...row, attempts: row.attempts + 1, lastError: error.slice(0, 500) });
+  if (row) pending.set(objectKey, { ...row, attempts: row.attempts + 1, lastError: error.slice(0, 500), lastAttemptAt: new Date() });
 }
 
 function deleteRows(store: Store, userId: number): void {
