@@ -74,13 +74,15 @@ export function enforceCapacity(
   return { queue: queue.slice(0, max), overflow: queue.slice(max) };
 }
 
-export type FailedTabletEvent = { event: PendingTabletEvent; status: number | "overflow"; failedAt: string };
+/** An HTTP status the server refused with, "overflow" (capacity), or "unattributed" (no owning child). */
+export type FailedStatus = number | "overflow" | "unattributed";
+export type FailedTabletEvent = { event: PendingTabletEvent; status: FailedStatus; failedAt: string };
 export type FailedStore = { total: number; entries: FailedTabletEvent[] };
 
 /** Counts every failure; keeps the newest `maxKept` entries for diagnostics. */
 export function appendFailed(
   store: FailedStore,
-  added: { event: PendingTabletEvent; status: number | "overflow" }[],
+  added: { event: PendingTabletEvent; status: FailedStatus }[],
   maxKept: number,
   now: string,
 ): FailedStore {
