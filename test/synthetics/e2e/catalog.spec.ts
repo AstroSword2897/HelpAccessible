@@ -7,6 +7,7 @@ import { leaseAccount, releaseAccount } from "../runner/lease";
 import { logSyntheticEvent, recordSyntheticRun, startSyntheticsTelemetry, shutdownSyntheticsTelemetry } from "../runner/telemetry";
 import { foldVerdict, type AssertionFailure } from "../runner/verdict";
 import { attachJourneyWatch } from "../runner/watch";
+import { classifyStepError, judgeConsoleErrors } from "../runner/outcome";
 import { attachSyntheticRequestHeaders } from "../runner/headers";
 
 const env = loadSyntheticsRunnerEnv();
@@ -62,43 +63,35 @@ for (const scenario of catalog) {
         for (const backend of scenario.assertions.backend ?? []) {
           await assertBackend(ctx, backend.kind);
         }
-        if (watch.http5xx.length > (scenario.assertions.http_5xx ?? 0)) {
-          failures.push({
-            layer: "http",
-            expected: `${scenario.assertions.http_5xx} 5xx`,
-            actual: JSON.stringify(watch.http5xx.slice(0, 5)),
-          });
-        }
-        if (watch.consoleErrors.length > (scenario.assertions.console_errors ?? 0)) {
-          failures.push({
-            layer: "console",
-            expected: `${scenario.assertions.console_errors} console errors`,
-            actual: watch.consoleErrors.slice(0, 5).join(" | "),
-          });
-        }
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
-      if (/timeout/i.test(message)) timedOut = true;
-      if (
-        /reCAPTCHA|synthetics lease failed|no idle synthetic account|429|Too many authentication|rate limit|UNTESTABLE:/i.test(
-          message,
-        )
-      ) {
-        blockedReason = message;
-      }
-      if (!timedOut && !blockedReason && !infraError) {
-        failures.push({ layer: "ui", expected: "step success", actual: message });
-      }
+      const kind = classifyStepError(message);
+      if (kind === "timeout") timedOut = true;
+      else if (kind === "blocked") blockedReason = message;
+      else if (!infraError) failures.push({ layer: "ui", expected: "step success", actual: message });
     } finally {
       if (leasePublicId) await releaseAccount(env, leasePublicId);
     }
 
-    if (
-      !blockedReason
-      && watch.consoleErrors.some((text) => /429|Too many authentication|rate limit/i.test(text))
-    ) {
-      blockedReason = "authentication blocked (429 / rate limit)";
+    // Evaluated whether or not a step failed, so a 5xx that broke a step is reported with it.
+    if (!infraError) {
+      if (watch.http5xx.length > (scenario.assertions.http_5xx ?? 0)) {
+        failures.push({
+          layer: "http",
+          expected: `${scenario.assertions.http_5xx ?? 0} 5xx`,
+          actual: JSON.stringify(watch.http5xx.slice(0, 5)),
+        });
+      }
+      // Non-rate-limit errors are judged first; a 429 means BLOCKED only when nothing else failed.
+      const judged = judgeConsoleErrors({
+        consoleErrors: watch.consoleErrors,
+        allowed: scenario.assertions.console_errors ?? 0,
+        otherFailures: failures.length,
+        blockedReason: blockedReason ?? null,
+      });
+      blockedReason = judged.blockedReason ?? undefined;
+      if (judged.failure) failures.push(judged.failure);
     }
 
     const durationMs = Date.now() - started;
