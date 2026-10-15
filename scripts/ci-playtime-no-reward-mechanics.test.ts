@@ -95,6 +95,12 @@ describe("template literals: ${...} is code, so comments inside it are comments"
     "const text = `a ${ `b ${ /* streak */ 2 }` } c`;",
     "const text = `${ { a: 1 }.a /* streak */ }`;",
     "const text = `${ 1 // streak\n}`;",
+    // After the expression ends, the template resumes and then closes: the comment that follows
+    // is a comment. (A scanner that never leaves the expression, or resumes as code, reads the
+    // closing backtick or the apostrophe as a new string and keeps the comment.)
+    "const text = `${1}`; // never a streak",
+    "const text = `${1} it's`; // never a streak",
+    "const text = `a ${ { x: 1 }.x } b`; /* never a streak */",
   ])("ignores a comment inside the expression of %s", (source) => {
     expect(flags(source)).toEqual([]);
   });
