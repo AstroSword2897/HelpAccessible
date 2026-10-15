@@ -46,9 +46,9 @@ export const CHILD_ID_TABLES: readonly KeyedTable[] = [
   { schema: "public", table: "playtime_settings" },
   { schema: "public", table: "playtime_settings_070_audit" },
   { schema: "public", table: "playtime_world_activity_ledger" },
-  { schema: "public", table: "playtime_world_customization" }, // PR #214; optional until it merges
-  { schema: "public", table: "playtime_world_progress" }, // PR #214; optional until it merges
-  { schema: "public", table: "playtime_world_reset_audit" }, // PR #214; optional until it merges
+  { schema: "public", table: "playtime_world_customization" },
+  { schema: "public", table: "playtime_world_progress" },
+  { schema: "public", table: "playtime_world_reset_audit" },
   { schema: "public", table: "playtime_world_visit" },
   { schema: "public", table: "pronunciation_overrides" },
   { schema: "public", table: "repair_events" },
@@ -99,16 +99,10 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
 ] as const;
 
 /**
- * Listed tables that a database may legitimately not have. The playtime_world_* tables come with
- * PR #214 (migration 073); remove them from here once it merges. Deletion skips an optional table
- * only when it doesn't exist.
+ * Listed tables a database may legitimately not have: the migration ledger is created by
+ * scripts/migrate.sh, not by drizzle push. No child-keyed table is optional.
  */
-export const OPTIONAL_TABLES: readonly string[] = [
-  "schema_migrations",
-  "playtime_world_customization",
-  "playtime_world_progress",
-  "playtime_world_reset_audit",
-] as const;
+export const OPTIONAL_TABLES: readonly string[] = ["schema_migrations"] as const;
 
 /**
  * Schemas the app role cannot delete from. aac is written by aac-service (refused while
