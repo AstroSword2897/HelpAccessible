@@ -9,13 +9,15 @@ import { CUSTOMIZATION_OPTION_IDS } from "@shared/learn-and-play/worldCustomizat
  * opens, Tab stays inside, Escape closes it, and focus goes back to what opened it. Every target is
  * at least 64px (docs/PLAYTIME_ART_DIRECTION.md).
  */
-function Harness() {
+function Harness({ scoped = false }: { scoped?: boolean }) {
   const [open, setOpen] = useState(false);
+  const scope = scoped ? { "data-modal-scope": "" } : {};
   return (
     <div data-testid="app">
       <header>
         <button type="button">Header action</button>
       </header>
+      <section {...scope}>
       <main data-testid="scene">
       <button type="button" onClick={() => setOpen(true)}>
         Decorate
@@ -34,6 +36,7 @@ function Harness() {
         />
       ) : null}
       </main>
+      </section>
       <footer>
         <button type="button">Footer action</button>
       </footer>
@@ -41,8 +44,8 @@ function Harness() {
   );
 }
 
-function openPanel() {
-  render(<Harness />);
+function openPanel(scoped = false) {
+  render(<Harness scoped={scoped} />);
   const opener = screen.getByRole("button", { name: "Decorate" });
   opener.focus();
   act(() => {
@@ -110,6 +113,20 @@ describe("CustomizationPanel makes the background inactive while it is open (rev
       fireEvent.click(screen.getByRole("button", { name: "Close Decorate" }));
     });
     expect(inertWhenFocused).toBe(false);
+  });
+
+  it("inside a modal scope, only the scope is made inactive: support controls outside it keep working", () => {
+    // Talk and the support words must stay reachable while Decorate is open (review rule 1).
+    const { dialog } = openPanel(true);
+    const header = screen.getByRole("button", { name: "Header action" });
+    expect(isInert(screen.getByRole("banner"))).toBe(false);
+    expect(isInert(screen.getByRole("contentinfo"))).toBe(false);
+    expect(isInert(screen.getByTestId("hotspot"))).toBe(true);
+    act(() => {
+      header.focus();
+    });
+    expect(document.activeElement).toBe(header);
+    expect(dialog.contains(document.activeElement)).toBe(false);
   });
 
   it("brings focus back into the dialog if it lands outside (a WebView without inert)", () => {
