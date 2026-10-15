@@ -148,3 +148,28 @@ related set.
 
 **Not done here, by design:** the V1 exclusion journey (S3-2); build exclusion of the Learn & Play
 pages from the bundle (§6 decision); the manifest isn't wired into a release workflow yet (Step 9).
+
+## 8. Review round 2 (2026-10-14): every registered flag is read through the registry
+
+_Tier A for this item (child data leaving the system). Found in review of the pushed PRs._
+
+**Problem.** `assessmentAiAnalysis` (`ASSESSMENT_AI_ANALYSIS`) was registered and listed in
+`release/v1.0.features.json`, but no code read it through the registry. On this branch alone the
+OpenAI call in `registerAssessmentRoutes.ts` ran whenever `OPENAI_API_KEY` was set, while
+`release:manifest --expect` reported the feature off. VERIFY-4 adds the gate, but with its own
+parser (`server/assessment/flags.ts`), so the manifest and the code could still disagree.
+
+**Intended behaviour.**
+1. **Merge order: VERIFY-4, then this PR.** This branch includes VERIFY-4, and VERIFY-4's
+   `isAssessmentAiAnalysisEnabled` now asks the registry (`isFeatureEnabled("assessmentAiAnalysis")`).
+   The values mean the same as before (`1`, `true`, `yes` on; unset or anything else off; off by
+   default in development and production).
+2. **A wiring test** (`shared/featureRegistry.wiring.test.ts`) fails when a registered feature is
+   not read through `isFeatureEnabled`/`resolveFeature` anywhere in the app, or when app code reads
+   a registered variable directly. The manifest can then only report what the code does.
+
+**Not in this change (owner decision):** other release-relevant flags are not registered yet:
+`ASSESSMENT_ITEM_CAPTURE`, `ASSESSMENT_RASCH_SHADOW`, `ASSESSMENT_CAT_SHADOW`,
+`ASSESSMENT_ADAPTIVE_SCORING`, `VITE_AAC_VIA_SERVICE`, `VITE_ASSESSMENT_VIA_SERVICE`. Their V1
+values (the assessment ones are off under A-8 and the advanced-pipeline exclusion; the two
+`VIA_SERVICE` ones are an architecture choice) need confirming before they go in the manifest.
