@@ -36,6 +36,7 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
@@ -683,6 +684,34 @@ export default function ChildTablet() {
     }
   }
 
+  /**
+   * V1-3: a Talk support word speaks like a board tile. Support requests (Help, Break, Stop,
+   * More time) are logged through onLearnerSupport exactly as from the header or tray; No and
+   * All done are communication, logged as a Core 40 tap. Never depends on Learn & Play.
+   */
+  async function onTalkSupportWord(word: TalkSupportWord) {
+    if (word.learnerSupportAction) {
+      void speakPhrase(word.label, "talkSupportWord");
+      await onLearnerSupport(word.learnerSupportAction, "talk");
+      return;
+    }
+    tabletEvents.enqueue("communication_tap", {
+      boardId: "core",
+      tileId: word.id,
+      text: word.label,
+      kind: "phrase",
+      catalogVersion: aacBoards.data?.catalogVersion ?? AAC_CATALOG_VERSION,
+    });
+    await createLog("communication", `Talk: ${word.label}`, {
+      payload: { boardId: "core", text: word.label, kind: "phrase", label: "Talk" },
+    });
+    await speakPhrase(word.label, "talkSupportWord");
+    await emitAdaptiveEvent({
+      eventType: "COMMUNICATION_SUCCEEDED",
+      payload: { modality: "aac" },
+    });
+  }
+
   function onNeutralStopChoose(option: NeutralStopOption) {
     const resolved = resolveNeutralStopOption(option);
     setInteractionState(resolved.interactionState);
@@ -1009,6 +1038,7 @@ export default function ChildTablet() {
               onBoardChange={handleBoardChange}
               onPageChange={setBoardPageIndex}
               onTileTap={(tile) => void handleBoardHotspot(tile)}
+              onSupportWord={(word) => void onTalkSupportWord(word)}
               onPainCompose={(statement, parts) => void handlePainCompose(statement, parts)}
               onClearMessage={() => setMessageBuffer("")}
               onSpeakMessage={() => {
@@ -1071,7 +1101,8 @@ export default function ChildTablet() {
           )}
         </AnimatePresence>
       </main>
-      <NeutralStopOptions visible={playtimeUiEnabled && showNeutralStop} onChoose={onNeutralStopChoose} />
+      {/* V1-3: Stop is reachable from Talk with Learn & Play off, so its options are too. */}
+      <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
       {supportOverlayOpen ? (
         <div
           className="play-comm-shell__support-takeover"
