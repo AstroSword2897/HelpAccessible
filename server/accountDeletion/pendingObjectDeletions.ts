@@ -10,6 +10,16 @@ export type DeleteObject = (key: string) => Promise<void>;
 export type PendingDeletionOutcome = { deleted: number; failed: number };
 
 const SWEEP_BATCH = 200;
+/** A stalled object-store call must not hold the caregiver's request or the sweep. */
+export const OBJECT_DELETE_TIMEOUT_MS = 10_000;
+
+function withTimeout(work: Promise<void>, key: string): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timedOut = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`delete of ${key} timed out`)), OBJECT_DELETE_TIMEOUT_MS);
+  });
+  return Promise.race([work, timedOut]).finally(() => clearTimeout(timer));
+}
 
 export async function deletePendingObjects(
   storage: IStorage,
@@ -19,7 +29,7 @@ export async function deletePendingObjects(
   const outcome: PendingDeletionOutcome = { deleted: 0, failed: 0 };
   for (const key of keys) {
     try {
-      await deleteObject(key);
+      await withTimeout(deleteObject(key), key);
     } catch (err) {
       outcome.failed += 1;
       await storage
@@ -34,16 +44,22 @@ export async function deletePendingObjects(
   return outcome;
 }
 
-/** Retries the oldest recorded deletions. Run at startup and hourly (server/index.ts). */
-export async function sweepPendingObjectDeletions(
+let sweepInFlight: Promise<PendingDeletionOutcome> | null = null;
+
+/**
+ * Retries recorded deletions, least recently tried first. Run at startup and hourly
+ * (server/index.ts). One sweep at a time: a call while one runs shares it.
+ */
+export function sweepPendingObjectDeletions(
   storage: IStorage,
   deleteObject: DeleteObject,
   limit = SWEEP_BATCH,
 ): Promise<PendingDeletionOutcome> {
-  const pending = await storage.listPendingObjectDeletions(limit);
-  return deletePendingObjects(
-    storage,
-    deleteObject,
-    pending.map((p) => p.objectKey),
-  );
+  sweepInFlight ??= storage
+    .listPendingObjectDeletions(limit)
+    .then((pending) => deletePendingObjects(storage, deleteObject, pending.map((p) => p.objectKey)))
+    .finally(() => {
+      sweepInFlight = null;
+    });
+  return sweepInFlight;
 }
