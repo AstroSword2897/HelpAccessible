@@ -36,6 +36,7 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
@@ -172,6 +173,14 @@ export default function ChildTablet() {
     return () => window.removeEventListener("popstate", onPopState);
   }, [requirePinToLeave]);
   const { data: screenTimeStatus } = useScreenTimeStatus(childId, childId != null);
+  /**
+   * V1-1: why the tablet is screen-time locked right now, or null when it isn't.
+   * Intended function: the single signal the render uses to (a) hide Playtime and (b) show the
+   * lock banner. Overall: a screen-time limit restricts recreational Playtime only. Talk stays
+   * on screen and working, so a child is never left unable to communicate (review rule 1).
+   * A failed status request leaves this null, so a lookup failure can't hide anything either.
+   */
+  const screenTimeLockReason = screenTimeStatus?.locked ? screenTimeStatus.reason : null;
   const { mutate: tickScreenTime } = useScreenTimeTick();
 
   // One tick per minute while the tablet is actually visible — avoids counting time in a
@@ -256,9 +265,15 @@ export default function ChildTablet() {
     if (adaptiveModes.includes("communicate")) modes.push("communicate");
     // Learn + Play are one tab: visible when either underlying mode is allowed.
     const lessonsVisible = adaptiveModes.includes("prompts") && profile?.interfaceType !== "simple";
-    if (lessonsVisible || adaptiveModes.includes("games")) modes.push("world");
+    // V1-1: while locked, only Talk is offered. Dropping "world" here is enough to enforce it
+    // everywhere: the Playtime tab isn't rendered, requestModeSwitch refuses modes that aren't
+    // visible, a ?mode=world link is ignored, and the "active mode must be visible" effect
+    // moves a child who is already in Playtime back to Talk when the lock starts.
+    if (screenTimeLockReason == null && (lessonsVisible || adaptiveModes.includes("games"))) {
+      modes.push("world");
+    }
     return modes;
-  }, [uiContract?.visibleModes, profile?.interfaceType]);
+  }, [uiContract?.visibleModes, profile?.interfaceType, screenTimeLockReason]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -669,6 +684,34 @@ export default function ChildTablet() {
     }
   }
 
+  /**
+   * V1-3: a Talk support word speaks like a board tile. Support requests (Help, Break, Stop,
+   * More time) are logged through onLearnerSupport exactly as from the header or tray; No and
+   * All done are communication, logged as a Core 40 tap. Never depends on Learn & Play.
+   */
+  async function onTalkSupportWord(word: TalkSupportWord) {
+    if (word.learnerSupportAction) {
+      void speakPhrase(word.label, "talkSupportWord");
+      await onLearnerSupport(word.learnerSupportAction, "talk");
+      return;
+    }
+    tabletEvents.enqueue("communication_tap", {
+      boardId: "core",
+      tileId: word.id,
+      text: word.label,
+      kind: "phrase",
+      catalogVersion: aacBoards.data?.catalogVersion ?? AAC_CATALOG_VERSION,
+    });
+    await createLog("communication", `Talk: ${word.label}`, {
+      payload: { boardId: "core", text: word.label, kind: "phrase", label: "Talk" },
+    });
+    await speakPhrase(word.label, "talkSupportWord");
+    await emitAdaptiveEvent({
+      eventType: "COMMUNICATION_SUCCEEDED",
+      payload: { modality: "aac" },
+    });
+  }
+
   function onNeutralStopChoose(option: NeutralStopOption) {
     const resolved = resolveNeutralStopOption(option);
     setInteractionState(resolved.interactionState);
@@ -831,22 +874,6 @@ export default function ChildTablet() {
     );
   }
 
-  if (screenTimeStatus?.locked && screenTimeStatus.reason && childId != null) {
-    return (
-      <ScreenTimeLockedScreen
-        childId={childId}
-        reason={screenTimeStatus.reason}
-        onExit={(pin) => {
-          void exitChildMode(pin)
-            .then(() => setLocation("/"))
-            .catch(() => {
-              setShowExitPin(true);
-            });
-        }}
-      />
-    );
-  }
-
   return (
     <div
       className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
@@ -978,6 +1005,23 @@ export default function ChildTablet() {
         </div>
       </header>
 
+      {/* V1-1: the lock banner sits above <main>, never in place of it, so the Talk board below
+          stays visible and tappable while a caregiver unlocks. Previously a locked tablet
+          returned the lock screen instead of the whole tablet, which removed Talk. */}
+      {screenTimeLockReason != null && childId != null && (
+        <ScreenTimeLockedScreen
+          childId={childId}
+          reason={screenTimeLockReason}
+          onExit={(pin) => {
+            void exitChildMode(pin)
+              .then(() => setLocation("/"))
+              .catch(() => {
+                setShowExitPin(true);
+              });
+          }}
+        />
+      )}
+
       <main className="flex-1 relative p-6">
         <AnimatePresence mode="wait">
           {activeMode === "communicate" && (
@@ -994,6 +1038,7 @@ export default function ChildTablet() {
               onBoardChange={handleBoardChange}
               onPageChange={setBoardPageIndex}
               onTileTap={(tile) => void handleBoardHotspot(tile)}
+              onSupportWord={(word) => void onTalkSupportWord(word)}
               onPainCompose={(statement, parts) => void handlePainCompose(statement, parts)}
               onClearMessage={() => setMessageBuffer("")}
               onSpeakMessage={() => {
@@ -1056,7 +1101,8 @@ export default function ChildTablet() {
           )}
         </AnimatePresence>
       </main>
-      <NeutralStopOptions visible={playtimeUiEnabled && showNeutralStop} onChoose={onNeutralStopChoose} />
+      {/* V1-3: Stop is reachable from Talk with Learn & Play off, so its options are too. */}
+      <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
       {supportOverlayOpen ? (
         <div
           className="play-comm-shell__support-takeover"

@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import { usePlaytimeSettings, useUpdatePlaytimeSettings } from "@/hooks/use-playtime-settings";
+import { useResetWorld } from "@/hooks/learn-and-play/useWorldState";
+import {
+  CUSTOMIZATION_OPTIONS,
+  CUSTOMIZATION_OPTION_IDS,
+} from "@shared/learn-and-play/worldCustomization";
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,6 +61,8 @@ type EditableState = {
   soundEnabled: boolean;
   allowedCommunicationModalities: CommunicationModality[];
   requiredSubdomainIds: SubdomainId[];
+  customizationEnabled: boolean;
+  allowedCustomizationIds: string[];
 };
 
 function toggleInArray<T>(list: T[], value: T): T[] {
@@ -83,8 +90,10 @@ function collapseAllowed<T extends string>(list: T[], all: readonly T[]): T[] | 
 export function PlaytimeSettingsCard({ childId, childName }: { childId: number | null; childName: string }) {
   const { data: settings } = usePlaytimeSettings(childId);
   const { mutate: updateSettings, isPending, error: saveError } = useUpdatePlaytimeSettings(childId);
+  const { mutate: resetWorld, isPending: isResetting, error: resetError } = useResetWorld(childId);
   const [form, setForm] = useState<EditableState | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     if (!settings) return;
@@ -99,6 +108,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
       allowedCommunicationModalities: settings.allowedCommunicationModalities as CommunicationModality[],
       // A required activity can only be done in an allowed activity type; drop any that aren't
       // (e.g. an older row), so a save never sends a combination the server rejects.
+      customizationEnabled: settings.customizationEnabled,
+      allowedCustomizationIds: expandAllowed<string>(
+        settings.allowedCustomizationIds,
+        CUSTOMIZATION_OPTION_IDS,
+      ),
       requiredSubdomainIds: (settings.requiredSubdomainIds as SubdomainId[]).filter((id) =>
         expandAllowed<DomainId>(settings.allowedDomainIds, DOMAIN_IDS).includes(domainForSubdomain(id)),
       ),
@@ -112,6 +126,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
       ...form,
       allowedWorldIds: collapseAllowed(form.allowedWorldIds, LAP_THEME_IDS),
       allowedDomainIds: collapseAllowed(form.allowedDomainIds, DOMAIN_IDS),
+      allowedCustomizationIds: collapseAllowed(form.allowedCustomizationIds, CUSTOMIZATION_OPTION_IDS),
     });
   };
 
@@ -303,6 +318,44 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
           </div>
         </div>
 
+        <div className="space-y-3 border-t pt-5">
+          <label className="flex items-center gap-3">
+            <input
+              type="checkbox"
+              data-testid="customization-enabled"
+              checked={form.customizationEnabled}
+              onChange={(e) => setForm({ ...form, customizationEnabled: e.target.checked })}
+              className="w-5 h-5 rounded"
+            />
+            <span className="text-sm">Let {childName} decorate their world</span>
+          </label>
+          <p className="text-xs text-muted-foreground">
+            Off by default. When on, {childName} can pick from the set colours you allow below.
+            These are decorations only — they never change activities or difficulty.
+          </p>
+          {form.customizationEnabled ? (
+            <div className="grid grid-cols-2 gap-2">
+              {CUSTOMIZATION_OPTIONS.map((option) => (
+                <label key={option.id} className="flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    data-testid={`customization-option-${option.id}`}
+                    checked={form.allowedCustomizationIds.includes(option.id)}
+                    onChange={() =>
+                      setForm({
+                        ...form,
+                        allowedCustomizationIds: toggleInArray(form.allowedCustomizationIds, option.id),
+                      })
+                    }
+                    className="w-4 h-4 rounded"
+                  />
+                  <span className="text-sm">{option.label}</span>
+                </label>
+              ))}
+            </div>
+          ) : null}
+        </div>
+
         <button
           type="button"
           onClick={handleSave}
@@ -316,7 +369,54 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
             {saveErrorMessage(saveError)}
           </p>
         ) : null}
+
+        <div className="border-t pt-5 space-y-2">
+          <p className="text-sm font-medium">Start {childName}&apos;s world over</p>
+          <p className="text-xs text-muted-foreground">
+            Clears what {childName} has collected, built and decorated. Their activity history,
+            stars and progress records are not affected.
+          </p>
+          <button
+            type="button"
+            data-testid="reset-world"
+            onClick={() => setConfirmReset(true)}
+            disabled={isResetting}
+            className="px-4 py-2 rounded-xl border border-destructive/40 text-destructive font-medium text-sm hover:bg-destructive/10 disabled:opacity-50"
+          >
+            {isResetting ? "Resetting…" : "Reset world"}
+          </button>
+          {resetError ? (
+            <p role="alert" className="text-sm text-destructive">
+              {saveErrorMessage(resetError)}
+            </p>
+          ) : null}
+        </div>
       </div>
+
+      <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Start {childName}&apos;s world over?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Everything {childName} has collected, built and decorated will be removed, and this
+              cannot be undone. Their activity history, stars and progress records stay exactly as
+              they are.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep their world</AlertDialogCancel>
+            <AlertDialogAction
+              data-testid="confirm-reset-world"
+              onClick={() => {
+                setConfirmReset(false);
+                resetWorld();
+              }}
+            >
+              Reset world
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <AlertDialog open={confirmEmpty} onOpenChange={setConfirmEmpty}>
         <AlertDialogContent>
           <AlertDialogHeader>

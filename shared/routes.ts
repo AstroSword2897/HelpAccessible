@@ -363,6 +363,9 @@ export const playtimeSettingsResponseSchema = z.object({
   soundEnabled: z.boolean(),
   allowedCommunicationModalities: z.array(z.string()),
   requiredSubdomainIds: z.array(z.string()),
+  customizationEnabled: z.boolean(),
+  /** null = every option allowed, [] = none. */
+  allowedCustomizationIds: z.array(z.string()).nullable(),
 });
 /**
  * What the child's tablet may learn about caregiver Playtime settings (AU-PLAY-02). Strict, so a
@@ -403,6 +406,16 @@ export const playtimeWorldStateResponseSchema = z.object({
     reducedMotion: z.boolean(),
     soundEnabled: z.boolean(),
   }),
+  /** AU-PLAY-05: collectibles this child has earned, by catalog id. */
+  earnedItemIds: z.array(z.string()),
+  /** Resolved option id -> chosen preset value id. Always complete; defaults fill the gaps. */
+  customizationChoices: z.record(z.string(), z.string()),
+  customizationEnabled: z.boolean(),
+  /**
+   * Which options the child may be offered. Resolved server-side from the caregiver's settings so
+   * the tablet never receives the raw allowed-list, matching how sensoryControls is curated.
+   */
+  allowedCustomizationOptionIds: z.array(z.string()),
 });
 
 export const api = {
@@ -554,6 +567,40 @@ export const api = {
       method: 'POST' as const,
       path: '/api/learn-and-play/world-state/visit' as const,
       input: z.object({ childId: z.number().int().positive(), locationId: lapThemeIdSchema.nullable() }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
+    /** AU-PLAY-05: the child earned a specific catalog item by finishing a specific interaction. */
+    progress: {
+      method: 'POST' as const,
+      path: '/api/learn-and-play/world-state/progress' as const,
+      input: z.object({ childId: z.number().int().positive(), itemId: z.string().min(1).max(128) }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
+    /** AU-PLAY-05: the child picked a cosmetic preset. Refused unless the caregiver allows it. */
+    customization: {
+      method: 'POST' as const,
+      path: '/api/learn-and-play/world-state/customization' as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        optionId: z.string().min(1).max(128),
+        valueId: z.string().min(1).max(64),
+      }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
+    /** AU-PLAY-05: caregiver-only. Deliberately NOT on CHILD_MODE_ALLOWED_ROUTES. */
+    reset: {
+      method: 'POST' as const,
+      path: '/api/playtime/world-state/reset' as const,
+      input: z.object({ childId: z.number().int().positive() }),
       responses: {
         200: playtimeWorldStateResponseSchema,
         403: errorSchemas.forbidden,

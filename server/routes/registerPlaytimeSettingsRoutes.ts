@@ -24,6 +24,8 @@ function serialize(childId: number, playtimeEnabled: boolean, settings: Playtime
     soundEnabled: settings.soundEnabled,
     allowedCommunicationModalities: settings.allowedCommunicationModalities,
     requiredSubdomainIds: settings.requiredSubdomainIds,
+    customizationEnabled: settings.customizationEnabled,
+    allowedCustomizationIds: settings.allowedCustomizationIds,
   };
 }
 
@@ -59,6 +61,9 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
         sensoryIntensity: settings.sensoryIntensity,
         reducedMotion: settings.reducedMotion,
         soundEnabled: settings.soundEnabled,
+        // Customization settings are deliberately absent: the tablet gets the resolved
+        // allowedCustomizationOptionIds from world-state instead, so it never sees the
+        // caregiver's raw allowed-list. The .strict() schema enforces that.
         requiredSubdomainIds: settings.requiredSubdomainIds,
       }),
     );
@@ -117,6 +122,12 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
       allowedCommunicationModalities:
         parsed.allowedCommunicationModalities ?? current.allowedCommunicationModalities,
       requiredSubdomainIds: parsed.requiredSubdomainIds ?? current.requiredSubdomainIds,
+      customizationEnabled: parsed.customizationEnabled ?? current.customizationEnabled,
+      // An allowed-list is nullable, so `undefined` (absent) and `null` (all allowed) differ.
+      allowedCustomizationIds:
+        parsed.allowedCustomizationIds !== undefined
+          ? parsed.allowedCustomizationIds
+          : current.allowedCustomizationIds,
     };
 
     // Validate the merged result before any write: a required activity outside the allowed
