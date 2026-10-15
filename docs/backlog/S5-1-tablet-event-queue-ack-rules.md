@@ -118,3 +118,42 @@ reconnecting, and read back from `/api/tablet/events`.
 **Not in this ticket:** a caregiver-facing view of `failedCount` and `pausedForAuth` (they're
 exposed by the hook; diagnostics UI is a follow-up); the Learn & Play trial outbox (VERIFY-5, its
 own ticket); session-log durability (S5-2 §2).
+
+## 7. Review round 2 (2026-10-14): a queued tap belongs to the child it was recorded for
+
+_Tier A (child data integrity). Found by the production-readiness audit (F1) and reproduced there
+with a hook test._
+
+**Problem.** The queue was one `localStorage` list for the whole device, and its events carried no
+child: each batch was sent with the child open *at send time* (`send` used the hook's current
+`childId`). Taps recorded offline for one child were filed under a sibling once the tablet switched
+child, or under another family's child after a different caregiver signed in on a shared iPad (the
+server accepts them, because the new session owns the new child). Separately, `enqueue` was memoised
+on `[enabled]` only, so switching straight from child A to child B kept writing B's taps into A's
+queue.
+
+**Intended behaviour.**
+1. **One queue per child**, stored under `auxel_tablet_event_queue_v2:<childId>`. The hook for a
+   child reads, writes and sends only that child's queue, with that child's id. A tap is never sent
+   under any other child. Another account on the same device can't open the first family's
+   children, so their taps are never sent under the new session either.
+2. **Switching child** re-binds `enqueue`, the counts and the flush to the new child immediately.
+3. **The old device-wide queue** (`auxel_tablet_event_queue_v1`) has no owner, so it is never sent:
+   its events move to the failed store with status `"unattributed"`, counted, and the old key is
+   removed. On a single-child device these are taps the old version hadn't delivered yet (the
+   queue drains every 2 s online), so the loss is small and visible in the failed count.
+4. Unchanged: the acknowledgement rules (§2), oldest first, capacity and the failed store.
+
+**Open (owner decision):** whether signing out should clear the signed-out account's queues. Clearing
+protects the child's words on a shared device; keeping them delivers them when that caregiver signs
+in again. Today they are kept.
+
+**Tests (red first),** `use-tablet-events.owner.test.tsx`:
+- a tap queued offline for child 1 is not sent when the tablet switches to child 2; child 2's taps go
+  with child 2's id; back on child 1, child 1's tap goes with child 1's id;
+- switching straight from child 1 to child 2 queues new taps under child 2;
+- events in the old device-wide queue are never sent; they are counted as failed (`unattributed`)
+  and the old key is removed.
+
+Existing tests in `use-tablet-events.ackRules.test.tsx` read the queue through the new per-child key
+(the storage format changed; their assertions didn't).
