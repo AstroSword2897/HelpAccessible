@@ -616,6 +616,40 @@ export const api = {
         403: worldStateForbiddenSchema,
       },
     },
+    /** AU-PLAY-05: the child earned a specific catalog item by finishing a specific interaction. */
+    progress: {
+      method: 'POST' as const,
+      path: '/api/learn-and-play/world-state/progress' as const,
+      input: z.object({ childId: z.number().int().positive(), itemId: z.string().min(1).max(128) }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
+    /** AU-PLAY-05: the child picked a cosmetic preset. Refused unless the caregiver allows it. */
+    customization: {
+      method: 'POST' as const,
+      path: '/api/learn-and-play/world-state/customization' as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        optionId: z.string().min(1).max(128),
+        valueId: z.string().min(1).max(64),
+      }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
+    /** AU-PLAY-05: caregiver-only. Deliberately NOT on CHILD_MODE_ALLOWED_ROUTES. */
+    reset: {
+      method: 'POST' as const,
+      path: '/api/playtime/world-state/reset' as const,
+      input: z.object({ childId: z.number().int().positive() }),
+      responses: {
+        200: playtimeWorldStateResponseSchema,
+        403: errorSchemas.forbidden,
+      },
+    },
   },
   parentalControls: {
     get: {
