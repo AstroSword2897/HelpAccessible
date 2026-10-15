@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "../storage";
 import { AccountDeletionUnavailableError, deleteAccount, type AccountDeletionDeps } from "./deleteAccount";
-import { sweepPendingObjectDeletions } from "./pendingObjectDeletions";
+import { OBJECT_DELETE_TIMEOUT_MS, sweepPendingObjectDeletions } from "./pendingObjectDeletions";
 
 async function familyWithTwoChildren(storage: MemoryStorage) {
   const user = await storage.createUser({ email: `f-${Math.random()}@example.com`, passwordHash: "h", name: "F", role: "caregiver" });
@@ -95,5 +95,71 @@ describe("deleteAccount (S3-3)", () => {
 
     expect(calls).toEqual([]);
     expect(await storage.getUserById(userId)).toBeDefined();
+  });
+
+  it("an object delete that never answers is counted as failed, stays on record, and does not hold up the rest", async () => {
+    vi.useFakeTimers();
+    try {
+      const storage = new MemoryStorage();
+      const { userId, childIds } = await familyWithTwoChildren(storage);
+      const hung = `voice/${childIds[0]}.webm`;
+      const { deps } = recordingDeps({
+        deleteObject: vi.fn((key: string) => (key === hung ? new Promise<void>(() => undefined) : Promise.resolve())),
+      });
+
+      const done = deleteAccount(storage, userId, deps);
+      await vi.advanceTimersByTimeAsync(OBJECT_DELETE_TIMEOUT_MS + 1);
+
+      await expect(done).resolves.toMatchObject({ objectsPending: 1 });
+      expect(await storage.listPendingObjectDeletions(10)).toEqual([
+        expect.objectContaining({ objectKey: hung, attempts: 1, lastError: expect.stringContaining("timed out") }),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("two sweeps at once delete each recorded object once", async () => {
+    const storage = new MemoryStorage();
+    const { userId } = await familyWithTwoChildren(storage);
+    await storage.deleteAccountData(userId, ["voice/a.webm", "voice/b.webm"]);
+    const deleted: string[] = [];
+    const slowDelete = async (key: string) => {
+      await new Promise((r) => setTimeout(r, 5));
+      deleted.push(key);
+    };
+
+    await Promise.all([sweepPendingObjectDeletions(storage, slowDelete), sweepPendingObjectDeletions(storage, slowDelete)]);
+
+    expect(deleted.sort()).toEqual(["voice/a.webm", "voice/b.webm"]);
+  });
+
+  it("records that keep failing move to the back, so a newer record is reached", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const storage = new MemoryStorage();
+      const { userId } = await familyWithTwoChildren(storage);
+      vi.setSystemTime(new Date("2026-10-14T10:00:00Z"));
+      await storage.deleteAccountData(userId, ["old/1", "old/2"]);
+      vi.setSystemTime(new Date("2026-10-14T11:00:00Z"));
+      const other = await familyWithTwoChildren(storage);
+      await storage.deleteAccountData(other.userId, ["new/1"]);
+
+      const tried: string[] = [];
+      const failOld = async (key: string) => {
+        tried.push(key);
+        if (key.startsWith("old/")) throw new Error("gone for good");
+      };
+      vi.setSystemTime(new Date("2026-10-14T12:00:00Z"));
+      await sweepPendingObjectDeletions(storage, failOld, 2);
+      vi.setSystemTime(new Date("2026-10-14T13:00:00Z"));
+      await sweepPendingObjectDeletions(storage, failOld, 2);
+
+      expect(tried.slice(0, 2).sort()).toEqual(["old/1", "old/2"]);
+      expect(tried).toContain("new/1");
+      expect((await storage.listPendingObjectDeletions(10)).map((r) => r.objectKey).sort()).toEqual(["old/1", "old/2"]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
