@@ -62,6 +62,25 @@ describe("AU-PLAY-05 customization", () => {
       expect(res.status).toBe(403);
       expect((res.json.error as { code: string }).code).toBe("CUSTOMIZATION_DISABLED");
     });
+    // The refusal came before any write: nothing was stored.
+    expect(await storage.getPlaytimeWorldCustomization(child.id)).toBeNull();
+  });
+
+  it("a caregiver turning customization off later does not let a child change what is stored", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await enableCustomization(child.id);
+    await (storage as MemoryStorage).setPlaytimeWorldCustomizationChoice(child.id, "dino_dig.pennant", "red");
+    await (storage as MemoryStorage).upsertPlaytimeSettings(child.id, {
+      ...DEFAULT_PLAYTIME_SETTINGS,
+      customizationEnabled: false,
+      allowedCustomizationIds: null,
+    });
+
+    await withApp(sessionFor(caregiver), async (request) => {
+      const res = await request("POST", CUSTOMIZE, { childId: child.id, optionId: "dino_dig.pennant", valueId: "blue" });
+      expect(res.status).toBe(403);
+    });
+    expect((await storage.getPlaytimeWorldCustomization(child.id))?.choicesJson).toEqual({ "dino_dig.pennant": "red" });
   });
 
   it("a caregiver-enabled option can be chosen and persists", async () => {
@@ -124,6 +143,48 @@ describe("AU-PLAY-05 customization", () => {
       expect(res.status).toBe(400);
     });
     expect(await storage.getPlaytimeWorldCustomization(child.id)).toBeNull();
+  });
+
+  it("an unknown preset value leaves an earlier valid choice exactly as it was (raw stored row)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await enableCustomization(child.id);
+    await (storage as MemoryStorage).setPlaytimeWorldCustomizationChoice(child.id, "dino_dig.pennant", "red");
+
+    await withApp(sessionFor(caregiver), async (request) => {
+      const res = await request("POST", CUSTOMIZE, { childId: child.id, optionId: "dino_dig.pennant", valueId: "not-a-colour" });
+      expect(res.status).toBe(400);
+    });
+    // Read from storage, not from the response: the response fills in defaults and would hide a bad value.
+    expect((await storage.getPlaytimeWorldCustomization(child.id))?.choicesJson).toEqual({ "dino_dig.pennant": "red" });
+  });
+
+  it("is refused without a session, and stores nothing", async () => {
+    const { child } = await seedCaregiverChild();
+    await enableCustomization(child.id);
+
+    await withApp(null, async (request) => {
+      const res = await request("POST", CUSTOMIZE, { childId: child.id, optionId: "dino_dig.pennant", valueId: "blue" });
+      expect(res.status).toBe(401);
+    });
+    expect(await storage.getPlaytimeWorldCustomization(child.id)).toBeNull();
+  });
+
+  it("is refused for another family's caregiver, and changes nothing", async () => {
+    const { child } = await seedCaregiverChild();
+    await enableCustomization(child.id);
+    await (storage as MemoryStorage).setPlaytimeWorldCustomizationChoice(child.id, "dino_dig.pennant", "red");
+    const other = await (storage as MemoryStorage).createUser({
+      email: `other-customize-${Date.now()}@ex.com`,
+      passwordHash: "h",
+      name: "Other",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+
+    await withApp(sessionFor(other), async (request) => {
+      const res = await request("POST", CUSTOMIZE, { childId: child.id, optionId: "dino_dig.pennant", valueId: "blue" });
+      expect(res.status).toBe(403);
+    });
+    expect((await storage.getPlaytimeWorldCustomization(child.id))?.choicesJson).toEqual({ "dino_dig.pennant": "red" });
   });
 
   it("world state always returns a complete choice map, even with nothing stored", async () => {
