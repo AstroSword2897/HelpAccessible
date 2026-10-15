@@ -107,6 +107,15 @@ describe("PlaytimeEnvironmentScene", () => {
     }
   });
 
+  it("is the modal scope: a dialog inside it deadens the scene, not the Talk and support controls around it", () => {
+    const { container } = render(
+      <PlaytimeEnvironmentScene locationId="train_station" unlockedObjectIds={[]} reducedMotion>
+        <div />
+      </PlaytimeEnvironmentScene>,
+    );
+    expect(container.querySelector(".lap-environment-scene")).toHaveAttribute("data-modal-scope");
+  });
+
   it("a new decoration choice shows even if the previous one failed to load", () => {
     const scene = (valueId: string) => (
       <PlaytimeEnvironmentScene

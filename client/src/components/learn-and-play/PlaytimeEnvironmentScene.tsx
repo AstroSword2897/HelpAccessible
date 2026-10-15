@@ -161,6 +161,9 @@ export function PlaytimeEnvironmentScene({
     <div
       className="lap-environment-scene relative overflow-hidden rounded-2xl"
       data-location={locationId}
+      // A dialog opened inside the scene deadens only the scene (useModalBackground): the child's
+      // Talk and support controls sit outside it and stay reachable.
+      data-modal-scope=""
       data-aspect={SCENE_ASPECT_RATIO}
       style={{
         // Same shape as the artwork, so `cover` never crops it and every percentage-placed
