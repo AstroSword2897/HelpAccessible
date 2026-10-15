@@ -16,11 +16,21 @@ tests fail), a write before value validation (2), no child-access check (1), res
 the ledger (1). Removing the session check changes nothing, because `assertChildAccess` also
 returns 401 with no session; that guard is redundant by design.
 
+### Second review of #218 (2026-10-14)
+
+| Comment | Valid? | Status |
+|---|---|---|
+| Editing `073` makes `migrate.sh` reject its changed checksum on a database that already ran main's `073` | **Valid when written; fixed** | `073` is now byte-identical to main's (0 differing lines). The actor foreign key it creates is dropped by a new migration, `076`, which lives in #213 beside the schema change it belongs to. |
+| `MY_XP_VALUE` and `total_xp` pass the XP check | **Valid; fixed** | See #219 below; `MY_XP_VALUE` and `XP_VALUE` are now test cases. |
+| #218 mixes unrelated work (customization UI, screen-time lock, routine completion) | **Valid as a reading of the diff; fixed by branch hygiene** | #218 had been brought up to date with main, but the PRs under it had not, so its diff against its parent was 94 files. Main is now merged through the whole stack in order. Each PR's diff against its parent branch is its own change: #218 2 files, #219 3, #220 3, #221 4, #222 2, #223 7. (Against `main` the diffs still include the PRs beneath them, as they must while those are open.) |
+| Denied-customization tests don't read storage; no test for no session or another family | **Valid; fixed** | See above. |
+
 ## #219: reward-mechanics wall
 
 | Comment | Valid? | What changed |
 |---|---|---|
 | `total_xp` and `MY_XP` pass | **Valid** | An underscore now counts as a word boundary. |
+| A comment inside `${...}` in a template literal is scanned as code (`` `${/* no streak */ 1}` `` is flagged) | **Valid; fixed** | The comment stripper now treats a template's `${...}` as code, with nesting and brace depth, and returns to the template at the matching brace. Regex literals are still not recognised (documented in the script). |
 | Points, currency and reading a trial's result aren't covered | **Valid** | New rules: `points` (as a word or after a camelCase boundary), `currency` (not inside `concurrency`), and a trial's result fields (`.correct`, `.isCorrect`, `finalHelpLevel`, `firstResponseLatencyMs`, `errorCorrectionCount`, `promptStepCount`). |
 
 Also fixed while testing: a plain `exp` (a JWT claim, an exponent) was flagged as XP, because the
@@ -29,7 +39,10 @@ The scan of the ten real files stays clean. Not added: `coins`, `gems`, `tokens`
 be complete; extend it when the product names one.
 
 All six rule mutations are caught (underscore, camelCase, points, currency, the trial-result
-fields, `.correct`).
+fields, `.correct`). For the template change, four mutations: never entering the expression
+(caught), ignoring the closing brace and returning to code instead of the template (both survived
+the first tests; they needed cases where a comment follows the template, or the template text
+holds an apostrophe, and are caught now), and not counting nested braces (caught).
 
 ## #221: Decorate dialog
 
