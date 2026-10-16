@@ -101,7 +101,7 @@ describe("DELETE /api/auth/account (S3-3)", () => {
     await call(user, { password });
 
     const lines = info.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((o) => o?.event_type === "account_deleted");
-    expect(lines).toEqual([{ event_type: "account_deleted", user_id: user.id, objects_pending: 0 }]);
+    expect(lines).toEqual([{ event_type: "account_deleted", user_id: user.id, objects_pending: 0, voice_pending: 0 }]);
     expect(JSON.stringify(info.mock.calls)).not.toContain(user.email);
     expect(JSON.stringify(info.mock.calls)).not.toContain(`"childId":${childId}`);
     info.mockRestore();
