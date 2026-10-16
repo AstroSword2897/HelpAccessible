@@ -17,7 +17,7 @@ stored objects. Four places keep the account's data afterwards:
    `cache/embeddings/enrollments/<id>.pt` and reference latents (keyed by the SHA-256 of the sample sent
    with `/synthesize`) to `cache/embeddings/<hash>.pt` (`voice-service/main.py:286-417`). It has no
    delete endpoint. The same gap applies when a caregiver removes a child's voice
-   (`DELETE /api/communication/voice`).
+   (`DELETE /api/communication/voice-sample`).
 3. **Redis event stream.** `shared/events/publish.ts` uses a plain `XADD`: no cap, no trim. Entries
    carry `childId` and `speakText`, and stay forever.
 4. **Restore.** Restoring a backup taken before a deletion brings the account back. Nothing records
