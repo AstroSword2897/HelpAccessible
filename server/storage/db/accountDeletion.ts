@@ -4,11 +4,19 @@
  * information_schema by a system test.
  */
 import { asc, eq, gte, sql, type SQL } from "drizzle-orm";
-import { accountDeletions, childProfiles, pendingObjectDeletions } from "@shared/schema";
+import { accountDeletions, childProfiles, pendingObjectDeletions, pendingVoiceDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
 import { CHILD_ID_TABLES, type KeyedTable } from "../../accountDeletion/childDataTables";
-import type { AccountDeletionPlan, AccountDeletionReason, AccountDeletionRecord, PendingObjectDeletion } from "../types";
+import type {
+  AccountDeletionOptions,
+  AccountDeletionPlan,
+  AccountDeletionReason,
+  AccountDeletionRecord,
+  PendingObjectDeletion,
+  PendingVoiceDeletion,
+  VoiceEmbeddingItem,
+} from "../types";
 
 function intList(ids: readonly number[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `);
@@ -56,8 +64,9 @@ export async function getAccountDeletionPlan(userId: number): Promise<AccountDel
 export async function deleteAccountData(
   userId: number,
   objectKeys: readonly string[],
-  reason: AccountDeletionReason = "user_request",
+  opts: AccountDeletionOptions = {},
 ): Promise<void> {
+  const reason: AccountDeletionReason = opts.reason ?? "user_request";
   const database = requireDatabase();
   await database.transaction(async (tx) => {
     if (objectKeys.length > 0) {
@@ -65,6 +74,10 @@ export async function deleteAccountData(
         .insert(pendingObjectDeletions)
         .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
         .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
+    }
+    const voiceItems = uniqueVoiceItems(opts.voiceItems ?? []);
+    if (voiceItems.length > 0) {
+      await tx.insert(pendingVoiceDeletions).values(voiceItems).onConflictDoNothing();
     }
 
     const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
@@ -140,6 +153,51 @@ export async function deleteAccountData(
       await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
     });
   });
+}
+
+function uniqueVoiceItems(items: readonly VoiceEmbeddingItem[]): VoiceEmbeddingItem[] {
+  const byKey = new Map(items.map((i) => [`${i.kind}:${i.itemId}`, { kind: i.kind, itemId: i.itemId }]));
+  return [...byKey.values()];
+}
+
+function voiceItemMatch(items: readonly VoiceEmbeddingItem[]): SQL {
+  return sql.join(
+    items.map((i) => sql`(${pendingVoiceDeletions.kind} = ${i.kind} AND ${pendingVoiceDeletions.itemId} = ${i.itemId})`),
+    sql` OR `,
+  );
+}
+
+export async function recordPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+  const unique = uniqueVoiceItems(items);
+  if (unique.length === 0) return;
+  await requireDatabase().insert(pendingVoiceDeletions).values(unique).onConflictDoNothing();
+}
+
+export async function listPendingVoiceDeletions(limit: number): Promise<PendingVoiceDeletion[]> {
+  const rows = await requireDatabase()
+    .select()
+    .from(pendingVoiceDeletions)
+    .orderBy(
+      sql`${pendingVoiceDeletions.lastAttemptAt} ASC NULLS FIRST`,
+      asc(pendingVoiceDeletions.requestedAt),
+      asc(pendingVoiceDeletions.kind),
+      asc(pendingVoiceDeletions.itemId),
+    )
+    .limit(limit);
+  return rows.map((r) => ({ ...r, kind: r.kind as VoiceEmbeddingItem["kind"] }));
+}
+
+export async function clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+  if (items.length === 0) return;
+  await requireDatabase().delete(pendingVoiceDeletions).where(voiceItemMatch(items));
+}
+
+export async function recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void> {
+  if (items.length === 0) return;
+  await requireDatabase()
+    .update(pendingVoiceDeletions)
+    .set({ attempts: sql`${pendingVoiceDeletions.attempts} + 1`, lastError: error.slice(0, 500), lastAttemptAt: new Date() })
+    .where(voiceItemMatch(items));
 }
 
 export async function listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
