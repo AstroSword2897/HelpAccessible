@@ -8,8 +8,13 @@ export type ProgressionItemKind = "structure" | "vehicle" | "destination" | "fos
  * `earnedBy` names the single explicit product interaction that earns it — a specific hotspot
  * and a specific variant of that hotspot. Never a count, a threshold, a score, or whether the
  * child got the activity right: finishing the interaction is what earns the item. That rule is
- * what keeps progression free of clinical data, and it is asserted at the route level rather
- * than only here (see registerPlaytimeWorldStateRoutes.progression.test.ts).
+ * what keeps progression free of clinical data. The progression route added later in this stack
+ * (registerPlaytimeWorldStateRoutes) accepts only an item id, never a result, and its tests assert
+ * that (registerPlaytimeWorldStateRoutes.progression.test.ts).
+ *
+ * The server can't see the interaction itself: the device reports which item it earned, and the
+ * route checks only that the item exists and its location is playable. That's acceptable because
+ * collectibles are cosmetic and decide nothing, but it means `earnedBy` is enforced on the device.
  */
 export type ProgressionItem = {
   id: string;

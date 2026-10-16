@@ -30,6 +30,7 @@ import type {
 } from "./learn-and-play/play-comm/types";
 import { DOMAIN_IDS, SUBDOMAIN_IDS, type DomainId, type SubdomainId } from "./learn-and-play/taxonomy";
 import { LAP_THEME_IDS, type LapThemeId } from "./learn-and-play/themeRegistry";
+import { CUSTOMIZATION_OPTION_IDS } from "./learn-and-play/worldCustomization";
 import { communicationModalitySchema } from "./learn-and-play/play-comm/schemas";
 import type { FunctionalSupportContext } from "./learn-and-play/play-comm/functionalSupport/contexts";
 import type { FunctionalSupportResponse } from "./learn-and-play/play-comm/functionalSupport/planSchema";
@@ -1206,7 +1207,10 @@ export const insertPlaytimeSettingsSchema = createInsertSchema(playtimeSettings,
   allowedWorldIds: z.array(z.enum(LAP_THEME_IDS as unknown as [LapThemeId, ...LapThemeId[]])).nullable(),
   allowedDomainIds: z.array(z.enum(DOMAIN_IDS as unknown as [DomainId, ...DomainId[]])).nullable(),
   requiredSubdomainIds: z.array(z.enum(SUBDOMAIN_IDS as unknown as [SubdomainId, ...SubdomainId[]])),
-  allowedCustomizationIds: z.array(z.string()).nullable(),
+  // Closed set: an id outside the catalog is rejected, never stored (review of PR #214).
+  allowedCustomizationIds: z
+    .array(z.string().refine((id) => CUSTOMIZATION_OPTION_IDS.includes(id), "Unknown customization option"))
+    .nullable(),
 })
   .omit({ id: true, updatedAt: true })
   .extend({
@@ -1790,6 +1794,29 @@ export const playtimeWorldVisit = pgTable("playtime_world_visit", {
 export type PlaytimeWorldVisitRow = typeof playtimeWorldVisit.$inferSelect;
 
 /**
+ * Stored objects still to delete after an account deletion (S3-3, migration 075). Written in the
+ * same transaction that deletes the account's rows; a record goes once its object is gone, and a
+ * sweeper retries the rest. Holds only the object key: no user or child column.
+ */
+export const pendingObjectDeletions = pgTable(
+  "pending_object_deletions",
+  {
+    id: serial("id").primaryKey(),
+    objectKey: text("object_key").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => ({
+    pendingObjectDeletionsKeyUq: uniqueIndex("pending_object_deletions_key_unique").on(t.objectKey),
+    pendingObjectDeletionsRequestedIdx: index("idx_pending_object_deletions_requested").on(t.requestedAt),
+  }),
+);
+
+export type PendingObjectDeletionRow = typeof pendingObjectDeletions.$inferSelect;
+
+/**
  * One row per collectible a child has earned (AU-PLAY-05). Append-only and idempotent: unique on
  * (childId, itemId), so re-playing the same interaction never duplicates a find. What earns an
  * item is a specific product interaction named by shared/learn-and-play/worldProgression.ts —
@@ -1849,9 +1876,8 @@ export const playtimeWorldResetAudit = pgTable(
     childId: integer("child_id")
       .notNull()
       .references(() => childProfiles.id, { onDelete: "cascade" }),
-    actorUserId: integer("actor_user_id")
-      .notNull()
-      .references(() => users.id),
+    // No foreign key (as carePlanReplaceAudit): the record outlives the actor's account.
+    actorUserId: integer("actor_user_id").notNull(),
     priorItemCount: integer("prior_item_count").notNull(),
     priorCustomizationCount: integer("prior_customization_count").notNull(),
     resetAt: timestamp("reset_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),

@@ -4,6 +4,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useToast } from "@/hooks/use-toast";
 import { User, Key, Users, Loader2, LogOut, Mail } from "lucide-react";
 import { useActiveChild } from "@/hooks/use-active-child";
+import { DeleteAccountSection } from "@/components/account/DeleteAccountSection";
 import { passwordMeetsPolicy, PASSWORD_POLICY_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@shared/passwordPolicy";
 
 export default function Account() {
@@ -357,6 +358,8 @@ export default function Account() {
             <p className="text-xs text-muted-foreground mt-2">Select a child on the dashboard first.</p>
           )}
         </section>
+
+        <DeleteAccountSection />
 
         {/* Sign out */}
         <div className="pt-2">

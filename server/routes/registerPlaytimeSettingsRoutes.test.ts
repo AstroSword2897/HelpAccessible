@@ -135,6 +135,32 @@ describe("playtime settings routes", () => {
     });
   });
 
+  it("PATCH rejects an unknown customization option id and stores nothing", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("PATCH", "/api/playtime/settings", {
+        childId: child.id,
+        customizationEnabled: true,
+        allowedCustomizationIds: ["dino_dig.pennant", "not.a.real.option"],
+      });
+      expect(res.status).toBe(400);
+    });
+    expect(await storage.getPlaytimeSettings(child.id)).toBeNull();
+  });
+
+  it("PATCH accepts known customization option ids and returns them", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("PATCH", "/api/playtime/settings", {
+        childId: child.id,
+        customizationEnabled: true,
+        allowedCustomizationIds: ["dino_dig.pennant"],
+      });
+      expect(res.status).toBe(200);
+      expect(res.json).toMatchObject({ customizationEnabled: true, allowedCustomizationIds: ["dino_dig.pennant"] });
+    });
+  });
+
   it("a linked therapist can GET but not PATCH (read-only)", async () => {
     const { user, child } = await makeCaregiverWithChild();
     const therapist = await storage.createUser({

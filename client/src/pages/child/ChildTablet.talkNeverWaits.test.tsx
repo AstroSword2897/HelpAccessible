@@ -1,0 +1,95 @@
+/**
+ * S5-2: Talk never waits on the network. A session-log request that hangs must not disable Talk; a
+ * failed one must not show the child an error. See docs/backlog/S5-2-talk-never-waits-on-network.md §5.
+ */
+import React from "react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { Router } from "wouter";
+import { http, HttpResponse } from "msw";
+import { server } from "../../../../test/setup";
+import ChildTablet from "./ChildTablet";
+
+const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/lib/voiceTts", async () => {
+  const actual = await vi.importActual<typeof import("@/lib/voiceTts")>("@/lib/voiceTts");
+  return { ...actual, speakCommunicationPhrase: (...args: unknown[]) => speakCommunicationPhrase(...args), warmVoiceService: vi.fn() };
+});
+
+const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
+
+const QUEUE = "auxel_tablet_event_queue_v1";
+
+function createWrapper() {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+  return function Wrapper({ children }: { children: React.ReactNode }) {
+    return (
+      <QueryClientProvider client={qc}>
+        <Router>{children}</Router>
+      </QueryClientProvider>
+    );
+  };
+}
+
+async function talkRow() {
+  render(<ChildTablet />, { wrapper: createWrapper() });
+  const row = await screen.findByRole("group", { name: "Say it fast" });
+  await waitFor(() => {
+    expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+  });
+  return row;
+}
+
+const spoken = () => speakCommunicationPhrase.mock.calls.map((c) => c[0]);
+
+describe("Talk never waits on the network (S5-2)", () => {
+  beforeEach(() => {
+    speakCommunicationPhrase.mockClear();
+    toast.mockClear();
+    localStorage.removeItem(QUEUE);
+    window.history.replaceState(null, "", "/child");
+    server.use(
+      http.get("/api/prompts", () => HttpResponse.json([], { status: 200 })),
+      http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+      http.post("/api/tablet/events", () => HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 })),
+    );
+  });
+
+  it("a session-log request that never answers doesn't stop the next words", async () => {
+    server.use(http.post("/api/session-logs", () => new Promise<Response>(() => {})));
+    const row = await talkRow();
+
+    fireEvent.click(within(row).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(spoken()).toContain("No"));
+    fireEvent.click(within(row).getByRole("button", { name: "All done" }));
+    fireEvent.click(within(row).getByRole("button", { name: "Help" }));
+
+    await waitFor(() => expect(spoken()).toEqual(expect.arrayContaining(["No", "All done", "Help"])));
+  });
+
+  it("a failed session-log write shows the child no error, and the tap stays queued", async () => {
+    server.use(http.post("/api/session-logs", () => HttpResponse.error()));
+    const row = await talkRow();
+
+    fireEvent.click(within(row).getByRole("button", { name: "No" }));
+
+    await waitFor(() => expect(spoken()).toContain("No"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(toast.mock.calls.map((c) => (c[0] as { title?: string }).title)).not.toContain("Unable to save progress");
+    const queue = JSON.parse(localStorage.getItem(QUEUE) ?? "[]") as { eventType: string; payload: { tileId?: string } }[];
+    expect(queue.some((e) => e.eventType === "communication_tap" && e.payload.tileId === "no")).toBe(true);
+  });
+
+  it("the same word twice within the cooldown is spoken once", async () => {
+    server.use(http.post("/api/session-logs", () => new Promise<Response>(() => {})));
+    const row = await talkRow();
+
+    fireEvent.click(within(row).getByRole("button", { name: "All done" }));
+    fireEvent.click(within(row).getByRole("button", { name: "All done" }));
+    await new Promise((r) => setTimeout(r, 100));
+
+    expect(spoken().filter((w) => w === "All done")).toHaveLength(1);
+  });
+});
