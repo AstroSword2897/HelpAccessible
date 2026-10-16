@@ -1,0 +1,17 @@
+# S5-2 / plan Step 5: Talk works with the network off, and the taps reach the server afterwards.
+# While offline the browser logs "Failed to load resource: net::ERR_INTERNET_DISCONNECTED" for the
+# requests it can't make; those are expected, so this journey allows a few console errors.
+id: caregiver.tablet_talk_offline
+name: Tablet Talk offline, then sync
+persona: power_user
+goal: With the network off, Talk words stay usable with no error shown; queued taps reach the server when the network returns.
+severity: critical
+timeout_ms: 150000
+schedule: every_15m
+steps:
+  - action: login
+  - action: use_talk_offline_then_sync
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 12

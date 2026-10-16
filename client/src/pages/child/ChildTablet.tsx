@@ -36,6 +36,7 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import { ProfileLoadNotice } from "./tablet/ProfileLoadNotice";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
@@ -120,7 +121,13 @@ export default function ChildTablet() {
   const [messageBuffer, setMessageBuffer] = useState("");
   const { activeChildId } = useActiveChild();
   const { mutateAsync: logSession, isPending: isLogging } = useCreateSessionLog();
-  const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
+  const {
+    data: profile,
+    isLoading: profileLoading,
+    isError: profileLoadFailed,
+    isFetching: profileRefetching,
+    refetch: refetchProfile,
+  } = useChildProfile(activeChildId);
   const { mutateAsync: updateChildProfile, isPending: isUpdatingProfile } = useUpdateChildProfile();
   const { data: assessment } = useSkillAssessment(activeChildId);
   const { data: prompts = [] } = usePrompts();
@@ -202,7 +209,8 @@ export default function ChildTablet() {
   // no flag check anywhere in the path. Layers both the existing UI kill switch and the new
   // server-authoritative per-child flag (read off the already-fetched profile, which the
   // tablet cannot itself write — see shared/routes.ts's childProfile.update.input).
-  const playtimeUiEnabled = isLearnAndPlayUiEnabled() && profile?.playtimeEnabled !== false;
+  // V1-4: Playtime fails closed. Without the profile the caregiver's Playtime setting is unknown.
+  const playtimeUiEnabled = isLearnAndPlayUiEnabled() && profile != null && profile.playtimeEnabled !== false;
 
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
@@ -255,6 +263,7 @@ export default function ChildTablet() {
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
   /** Simple profiles never saw the Learn tab; they now see My World without lessons. */
   const showLessons = profile?.interfaceType !== "simple";
+  const learnAndPlayReleased = isLearnAndPlayUiEnabled();
   const effectiveVisibleModes = useMemo<TabletMode[]>(() => {
     const adaptiveModes =
       uiContract?.visibleModes ??
@@ -269,11 +278,18 @@ export default function ChildTablet() {
     // everywhere: the Playtime tab isn't rendered, requestModeSwitch refuses modes that aren't
     // visible, a ?mode=world link is ignored, and the "active mode must be visible" effect
     // moves a child who is already in Playtime back to Talk when the lock starts.
-    if (screenTimeLockReason == null && (lessonsVisible || adaptiveModes.includes("games"))) {
+    // V1-4: the same path keeps Playtime out while the child's settings haven't loaded.
+    // S3-2: and when Learn & Play isn't released (V1.0 ships with it off), the tablet offers Talk only.
+    if (
+      learnAndPlayReleased &&
+      screenTimeLockReason == null &&
+      profile != null &&
+      (lessonsVisible || adaptiveModes.includes("games"))
+    ) {
       modes.push("world");
     }
     return modes;
-  }, [uiContract?.visibleModes, profile?.interfaceType, screenTimeLockReason]);
+  }, [uiContract?.visibleModes, profile, screenTimeLockReason, learnAndPlayReleased]);
 
   const lessonPrompts = useMemo(() => {
     const filtered = prompts.filter((prompt) => {
@@ -345,6 +361,9 @@ export default function ChildTablet() {
     }
   }
 
+  /** S5-2: Talk session-log writes that failed this session (diagnostics; never shown to the child). */
+  const talkLogFailures = useRef(0);
+
   async function createLog(
     eventType: string,
     details: string,
@@ -352,6 +371,8 @@ export default function ChildTablet() {
       isCorrect?: boolean;
       responseTimeMs?: number;
       payload?: Record<string, unknown>;
+      /** S5-2: a Talk log failure isn't shown to the child; the tap is spoken and queued (S5-1). */
+      quiet?: boolean;
     },
   ) {
     if (childId == null) {
@@ -377,6 +398,11 @@ export default function ChildTablet() {
         payloadSchemaVersion: 1,
       });
     } catch {
+      if (options?.quiet) {
+        talkLogFailures.current += 1;
+        if (import.meta.env.DEV) console.warn("[talk] session log not saved; the tap is queued as a tablet event");
+        return;
+      }
       toast({
         title: "Unable to save progress",
         description: "Check the server connection and try again.",
@@ -395,6 +421,10 @@ export default function ChildTablet() {
     toast({ title, description, duration: 2000 });
   }
 
+  // VERIFY-6: the same consent the server checks (canCollectChildVoiceTelemetry). False until the
+  // profile has loaded, so a failed or slow profile load records nothing.
+  const voiceTelemetryConsented = Boolean(profile?.communicationBoard?.voice?.caregiverConsentAt);
+
   async function speakPhrase(text: string, uiActionId: string) {
     if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
     announce(`Speaking: ${text}`);
@@ -402,6 +432,7 @@ export default function ChildTablet() {
       await speakCommunicationPhrase(text, voiceTtsMode, {
         childId: childId ?? undefined,
         uiActionId,
+        telemetryConsented: voiceTelemetryConsented,
         emotion: voiceDefaultTone,
         onPrepared: (info) => {
           if (
@@ -425,7 +456,11 @@ export default function ChildTablet() {
             });
           }
           // Speaks and records fallback_used / tts_failed together (AUX-60); never rejects.
-          void fallbackToBrowserSpeech(text, failure, { childId: childId ?? undefined, uiActionId });
+          void fallbackToBrowserSpeech(text, failure, {
+            childId: childId ?? undefined,
+            uiActionId,
+            telemetryConsented: voiceTelemetryConsented,
+          });
         },
       });
     } catch {
@@ -462,13 +497,15 @@ export default function ChildTablet() {
     };
 
     tabletEvents.enqueue("communication_tap", payload);
-    await createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
+    // S5-2: the session log never delays the child's voice or the next tap.
+    void createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
       payload: {
         boardId: activeBoard.id,
         text: hotspot.speak,
         kind: hotspot.kind,
         label: activeBoard.title,
       },
+      quiet: true,
     });
 
     if (hotspot.kind === "letter") {
@@ -484,6 +521,8 @@ export default function ChildTablet() {
       hotspot.kind === "safety" && hotspot.routeTo === "crisis" && childId != null;
 
     // Crisis escalation must never wait on TTS or adaptive telemetry.
+    // S5-2 deliberately leaves this path as it was (D3: Crisis Engine unchanged): its speech still
+    // follows the crisis request. Whether it should is an open safety decision (S5-2 doc §2).
     if (isCrisisSafety) {
       const now = Date.now();
       if (crisisSignalInFlight.current || now - lastCrisisAtMs.current < CRISIS_SIGNAL_COOLDOWN_MS) {
@@ -519,14 +558,14 @@ export default function ChildTablet() {
       return;
     }
 
-    await speakPhrase(hotspot.speak, "boardTileTap");
-    await emitAdaptiveEvent({
+    void speakPhrase(hotspot.speak, "boardTileTap");
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
 
     if (hotspot.adaptiveSignal === "distress") {
-      await emitAdaptiveEvent({
+      void emitAdaptiveEvent({
         eventType: "SENSORY_OVERLOAD_DETECTED",
         payload: { channel: "visual", intensity: 0.7 },
       });
@@ -549,11 +588,12 @@ export default function ChildTablet() {
       kind: "scale-point",
       painComposition: parts,
     });
-    await createLog("communication", statement, {
+    void speakPhrase(statement, "painScaleCompose");
+    void createLog("communication", statement, {
       payload: { text: statement, kind: "pain_scale" },
+      quiet: true,
     });
-    await speakPhrase(statement, "painScaleCompose");
-    await emitAdaptiveEvent({
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
@@ -622,11 +662,13 @@ export default function ChildTablet() {
 
   async function onLearnerSupport(action: LearnerSupportAction, source: "talk" | "learn" | "play" | "routine") {
     tabletEvents.enqueue(action, { source });
-    await createLog(action, `Learner ${action} from ${source}`, {
+    // S5-2: Break/Stop/Help respond at once; logging and adaptive telemetry run alongside.
+    void createLog(action, `Learner ${action} from ${source}`, {
       payload: { source },
+      quiet: source === "talk",
     });
     if (action === "break_requested" || action === "stop_requested") {
-      await emitAdaptiveEvent({
+      void emitAdaptiveEvent({
         eventType: action === "break_requested" ? "BREAK_REQUESTED" : "STOP_REQUESTED",
         payload: { source },
       });
@@ -690,6 +732,11 @@ export default function ChildTablet() {
    * All done are communication, logged as a Core 40 tap. Never depends on Learn & Play.
    */
   async function onTalkSupportWord(word: TalkSupportWord) {
+    // S5-2: Talk stays enabled during requests, so double taps are paced here, as tiles are.
+    const tapKey = `support:${word.id}`;
+    const nowMs = Date.now();
+    if (nowMs - (lastBoardTapByTileMs.current.get(tapKey) ?? 0) < BOARD_TAP_COOLDOWN_MS) return;
+    lastBoardTapByTileMs.current.set(tapKey, nowMs);
     if (word.learnerSupportAction) {
       void speakPhrase(word.label, "talkSupportWord");
       await onLearnerSupport(word.learnerSupportAction, "talk");
@@ -702,11 +749,12 @@ export default function ChildTablet() {
       kind: "phrase",
       catalogVersion: aacBoards.data?.catalogVersion ?? AAC_CATALOG_VERSION,
     });
-    await createLog("communication", `Talk: ${word.label}`, {
+    void speakPhrase(word.label, "talkSupportWord");
+    void createLog("communication", `Talk: ${word.label}`, {
       payload: { boardId: "core", text: word.label, kind: "phrase", label: "Talk" },
+      quiet: true,
     });
-    await speakPhrase(word.label, "talkSupportWord");
-    await emitAdaptiveEvent({
+    void emitAdaptiveEvent({
       eventType: "COMMUNICATION_SUCCEEDED",
       payload: { modality: "aac" },
     });
@@ -857,7 +905,8 @@ export default function ChildTablet() {
     );
   }
 
-  if (!profile) {
+  // V1-4: a failed load is not a missing profile. Talk opens on the standard board (below).
+  if (!profile && !profileLoadFailed) {
     return (
       <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
         <p className="text-lg font-semibold">Child profile not found</p>
@@ -880,6 +929,9 @@ export default function ChildTablet() {
       data-interaction-state={interactionState}
     >
       <TabletLiveRegion message={liveMessage} />
+      {profileLoadFailed && !profile && (
+        <ProfileLoadNotice retrying={profileRefetching} onRetry={() => void refetchProfile()} />
+      )}
       <PinExitModal
         open={showExitPin}
         onClose={() => setShowExitPin(false)}
@@ -1032,7 +1084,8 @@ export default function ChildTablet() {
               activeBoard={activeBoard}
               boardPageIndex={boardPageIndex}
               messageBuffer={messageBuffer}
-              isBusy={isBusy}
+              // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
+              isBusy={false}
               childId={childId}
               pronunciationReview={pronunciationReview}
               onBoardChange={handleBoardChange}

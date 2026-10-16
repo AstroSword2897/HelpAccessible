@@ -38,6 +38,11 @@ export function humanizeVoiceUiAction(uiActionId: string | null | undefined): st
 export type VoiceTelemetryContext = {
   childId?: number;
   uiActionId?: string;
+  /**
+   * VERIFY-6: true only when the child's caregiver has consented to voice analytics
+   * (communicationBoard.voice.caregiverConsentAt). Without it no voice event is created on the device.
+   */
+  telemetryConsented?: boolean;
 };
 
 /** Passed to onServerUnavailable. requestedAt is Date.now() when the phrase was requested. */
@@ -46,7 +51,9 @@ export type ServerSpeechFailure = { cause: unknown; requestedAt: number };
 function buildVoiceEvent(
   event: Omit<VoiceAnalyticsEventInput, "childId" | "uiActionId">,
   telemetry?: VoiceTelemetryContext,
-): VoiceAnalyticsEventInput {
+): VoiceAnalyticsEventInput | null {
+  // VERIFY-6: no consent, no event. Speech itself never depends on this.
+  if (telemetry?.telemetryConsented !== true) return null;
   return {
     ...event,
     ...(telemetry?.childId != null ? { childId: telemetry.childId } : {}),
@@ -55,7 +62,8 @@ function buildVoiceEvent(
 }
 
 /** Never block speech on telemetry. The queue stores the event and re-sends it until the server answers (AUX-60). */
-function trackVoiceEvent(event: VoiceAnalyticsEventInput): void {
+function trackVoiceEvent(event: VoiceAnalyticsEventInput | null): void {
+  if (!event) return;
   void getVoiceTelemetryQueue().enqueue(event);
 }
 
@@ -424,6 +432,8 @@ export async function speakCommunicationPhrase(
   options?: {
     childId?: number;
     uiActionId?: string;
+    /** VERIFY-6: see VoiceTelemetryContext.telemetryConsented. */
+    telemetryConsented?: boolean;
     emotion?: string;
     /** Server voice failed; pass to fallbackToBrowserSpeech so the fallback is spoken and recorded together. */
     onServerUnavailable?: (failure: ServerSpeechFailure) => void;
@@ -434,7 +444,11 @@ export async function speakCommunicationPhrase(
   const m = mode ?? "off";
   if (m === "off") return;
 
-  const telemetry = { childId: options?.childId, uiActionId: options?.uiActionId };
+  const telemetry = {
+    childId: options?.childId,
+    uiActionId: options?.uiActionId,
+    telemetryConsented: options?.telemetryConsented,
+  };
 
   if (m === "browser") {
     const startedAt = Date.now();
