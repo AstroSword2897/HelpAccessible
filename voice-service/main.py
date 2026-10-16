@@ -29,7 +29,7 @@ from contextlib import suppress
 from functools import partial
 from importlib.metadata import PackageNotFoundError, version
 from pathlib import Path
-from typing import Any, TypeVar
+from typing import Annotated, Any, TypeVar
 
 import numpy as np
 import soundfile as sf
@@ -37,6 +37,7 @@ import torch
 import torchaudio
 from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from pydantic import BaseModel, Field, StringConstraints
 
 from metrics import metrics
 from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
@@ -749,6 +750,48 @@ async def issue_enrollment_handle(enrollment_id: str = Body(..., embed=True)):
     if not _is_valid_enrollment_id(enrollment_id) or not _enrollment_cache_path(enrollment_id).is_file():
         raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
     return {"handle": _issue_handle(enrollment_id), "expires_in": int(HANDLE_TTL_SECONDS)}
+
+
+_SHA256_HEX = r"^[0-9a-f]{64}$"
+_MAX_DELETE_ITEMS = 50
+
+
+class EmbeddingDeleteRequest(BaseModel):
+    """S3-4: what account deletion (or removing a child's voice) asks this service to forget."""
+
+    enrollment_ids: list[Annotated[str, StringConstraints(pattern=_SHA256_HEX)]] = Field(
+        default_factory=list, max_length=_MAX_DELETE_ITEMS
+    )
+    reference_hashes: list[Annotated[str, StringConstraints(pattern=_SHA256_HEX)]] = Field(
+        default_factory=list, max_length=_MAX_DELETE_ITEMS
+    )
+
+
+def _embedding_file(root: Path, key: str) -> Path:
+    """The cache file for a validated key, refusing anything outside `root`. Creates nothing."""
+    root = root.resolve()
+    path = (root / key[:2] / f"{key}.pt").resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("embedding path escapes the cache")
+    return path
+
+
+@app.post("/embeddings/delete", dependencies=[Depends(require_service_token)])
+async def delete_embeddings(body: EmbeddingDeleteRequest):
+    """S3-4: removes enrollment latents and reference latents (keyed by the sample's SHA-256).
+
+    A file that is already gone counts as `missing`, not an error, so the caller can retry safely.
+    """
+    targets = [_embedding_file(_cache_dir() / "enrollments", i) for i in body.enrollment_ids]
+    targets += [_embedding_file(_cache_dir(), h) for h in body.reference_hashes]
+    deleted = missing = 0
+    for path in dict.fromkeys(targets):
+        try:
+            path.unlink()
+            deleted += 1
+        except FileNotFoundError:
+            missing += 1
+    return {"deleted": deleted, "missing": missing}
 
 
 @app.post("/synthesize", dependencies=[Depends(require_service_token)])
