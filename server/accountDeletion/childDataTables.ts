@@ -103,6 +103,7 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "voice_system_events", // system events, no child or user column
   "schema_migrations", // migration ledger (scripts/migrate.sh); absent where migrations ran by hand
   "pending_object_deletions", // object keys awaiting deletion after an account is gone; no account column
+  "account_deletions", // S3-4 tombstone: ids of deleted accounts and their children; must outlive them
 ] as const;
 
 /**
