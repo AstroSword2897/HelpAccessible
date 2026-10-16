@@ -1,35 +1,24 @@
+import { isFeatureEnabled } from "@shared/featureRegistry";
+
 /**
- * Nested under ENABLE_LEARN_AND_PLAY. Kid onboarding stays off until legal gate is signed.
+ * Nested under ENABLE_LEARN_AND_PLAY (enforced by the registry, S3-1). Kid onboarding stays off until
+ * the legal gate is signed. Rules and defaults live in shared/featureRegistry.ts.
  */
 export function isLapThemeResolverEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.NODE_ENV === "production") {
-    const raw = env.LAP_THEME_RESOLVER?.trim().toLowerCase();
-    return raw === "1" || raw === "true" || raw === "yes";
-  }
-  const raw = env.LAP_THEME_RESOLVER?.trim().toLowerCase();
-  if (raw === "0" || raw === "false" || raw === "no") return false;
-  return true;
+  return isFeatureEnabled("lapThemeResolver", env, "server");
 }
 
 export function isLapCaregiverOverrideEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env.NODE_ENV === "production") {
-    const raw = env.LAP_CAREGIVER_OVERRIDE?.trim().toLowerCase();
-    return raw === "1" || raw === "true" || raw === "yes";
-  }
-  const raw = env.LAP_CAREGIVER_OVERRIDE?.trim().toLowerCase();
-  if (raw === "0" || raw === "false" || raw === "no") return false;
-  return true;
+  return isFeatureEnabled("lapCaregiverOverride", env, "server");
 }
 
 /** Always off until legal gate signs — CI enforces. */
 export function isLapKidOnboardingEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.LAP_KID_ONBOARDING?.trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "yes";
+  return isFeatureEnabled("lapKidOnboarding", env, "server");
 }
 
 export function isLapIllustratedWorldEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.LAP_ILLUSTRATED_WORLD?.trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "yes";
+  return isFeatureEnabled("lapIllustratedWorld", env, "server");
 }
 
 export function lapIllustratedWorldPercent(env: NodeJS.ProcessEnv = process.env): number {
@@ -51,6 +40,5 @@ export function isIllustratedWorldForChild(
 }
 
 export function isLapGameFeelEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
-  const raw = env.LAP_GAME_FEEL?.trim().toLowerCase();
-  return raw === "1" || raw === "true" || raw === "yes";
+  return isFeatureEnabled("lapGameFeel", env, "server");
 }

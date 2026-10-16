@@ -25,4 +25,8 @@ describe("isLearnAndPlayUiEnabled", () => {
       false,
     );
   });
+
+  it("treats an invalid value as off outside production (S3-1)", () => {
+    expect(isLearnAndPlayUiEnabled({ PROD: false, VITE_ENABLE_LEARN_AND_PLAY: "maybe" })).toBe(false);
+  });
 });

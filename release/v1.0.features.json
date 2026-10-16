@@ -1,0 +1,10 @@
+{
+  "$comment": "Approved V1.0 runtime decisions for release-controlled features (docs/v1_intel §13, amendment A-2). Talk, crisis (A-1), caregiver and therapist tools, BLM and the safety gate are always on and not listed. Check a build with: npm run release:manifest -- --expect release/v1.0.features.json",
+  "learnAndPlay": false,
+  "lapThemeResolver": false,
+  "lapCaregiverOverride": false,
+  "lapKidOnboarding": false,
+  "lapIllustratedWorld": false,
+  "lapGameFeel": false,
+  "assessmentAiAnalysis": false
+}

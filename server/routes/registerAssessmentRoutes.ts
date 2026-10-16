@@ -19,6 +19,7 @@ import {
 import { authRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess } from "../security/childAccess";
+import { isAssessmentAiAnalysisEnabled } from "../assessment/flags";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import { validateTabletEventPayload } from "@shared/communicationBoards";
 import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
@@ -288,7 +289,9 @@ export function registerAssessmentRoutes(app: Express): void {
         return;
       }
 
-      const apiKey = process.env.OPENAI_API_KEY;
+      // Caregiver free text often names the child and their health; it leaves the server only when
+      // ASSESSMENT_AI_ANALYSIS is explicitly on, never merely because a key exists (VERIFY-4).
+      const apiKey = isAssessmentAiAnalysisEnabled() ? process.env.OPENAI_API_KEY?.trim() : undefined;
       let summary: string;
       let suggestedDomainScores: Record<string, number> | undefined;
       let suggestedSupportLevel: number | undefined;
@@ -333,7 +336,7 @@ export function registerAssessmentRoutes(app: Express): void {
           .filter(([, v]) => v?.trim())
           .map(([k, v]) => `${k}: ${(v as string).slice(0, 80)}...`)
           .join("; ");
-        summary = `Based on the scale answers (average ${avg.toFixed(1)}), support needs align with tier ${tier}. ${freeText ? `Caregiver notes: ${freeText}` : "No free-text notes provided."} Set OPENAI_API_KEY for an AI-generated summary.`;
+        summary = `Based on the scale answers (average ${avg.toFixed(1)}), support needs align with tier ${tier}. ${freeText ? `Caregiver notes: ${freeText}` : "No free-text notes provided."}`;
         suggestedSupportLevel = tier;
       }
 
