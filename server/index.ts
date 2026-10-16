@@ -31,6 +31,8 @@ import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
 import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
 import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
+import { getOutboxRelayRedis } from "./events/redisClient";
+import { runStreamRetention } from "./events/streamRetention";
 
 export { log };
 
@@ -312,6 +314,22 @@ app.get("/ready", readinessHandler);
           .catch(() => undefined);
       void sweepDeletedVoice();
       recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
+
+      // S3-4: the events stream keeps 30 days, and deleted accounts' entries go within a day.
+      const streamRedis = getOutboxRelayRedis();
+      if (streamRedis) {
+        const retainStream = async () => {
+          try {
+            if (streamRedis.status === "wait") await streamRedis.connect();
+            const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
+            if (ran && (trimmed > 0 || removed > 0)) log(`events stream: ${trimmed} trimmed, ${removed} deleted-account entries removed`, "cleanup");
+          } catch (err) {
+            log(`events stream retention failed: ${err instanceof Error ? err.message : String(err)}`, "cleanup");
+          }
+        };
+        void retainStream();
+        recurringJobs.push(setInterval(() => void retainStream(), 24 * 60 * 60 * 1000));
+      }
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
