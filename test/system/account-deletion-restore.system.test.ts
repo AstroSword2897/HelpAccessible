@@ -96,6 +96,17 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     expect(result.skippedNewer).toContain(innocent.id);
     expect(result.redeleted).not.toContain(innocent.id);
     expect(await storage.getUserById(innocent.id)).toBeDefined();
+
+    // When that account is really deleted later, its tombstone replaces the stale one; otherwise a
+    // later restore would skip it as "created after its deletion" and bring it back.
+    const kid = await storage.createChildProfile({ userId: innocent.id, name: "k", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    await deleteAccount(storage, innocent.id, deps);
+    const { rows } = await pool!.query<{ child_ids: number[]; deleted_at: Date }>(
+      "SELECT child_ids, deleted_at FROM account_deletions WHERE account_id = $1",
+      [innocent.id],
+    );
+    expect(rows[0].child_ids).toEqual([kid.id]);
+    expect(rows[0].deleted_at.getTime()).toBeGreaterThan(stale.deletedAt.getTime());
   });
 
   it("is idempotent: a second re-apply deletes nothing more", async () => {
