@@ -15,7 +15,9 @@ text was left as written. Where they disagree, the amendment wins:
 - §4 doesn't require offline Talk: **A-4 requires it**, including cold start;
 - §12 and §13: A-5 (Capacitor first), A-6 (branching), A-7 (RAG may ship off).
 
-## 0. Status (2026-10-13)
+## 0. Status (2026-10-15)
+
+Since the 2026-10-13 table below: #224, #225, #226, #227, #228, #229, #231, #234, #235 and #230 (the AUX-95 preview branch) are merged to `main`, with the first Playtime PRs (#196, #210, #214–#218, #221, #236, #237, #242, #243). Audit findings fixed in those PRs: Talk taps are queued per child; the assessment AI flag is read through the registry; account deletion has time limits, a fair sweeper, a second session revoke and a log line; the local object store is owner-only. **Not fixed:** account deletion does not remove a child's words from the Redis event stream or voice embeddings from voice-service; the container image cannot apply migrations; `main` was not re-verified as a whole after these merges. The table below is the 2026-10-13 state.
 
 "Branch" means pushed with local CI green but no PR yet: opening those PRs is waiting on the owner
 (`gh` isn't signed in here). Hosted CI still fails on every PR while the same jobs pass locally;
@@ -42,7 +44,7 @@ logs (branch `feat/dashboard-analytics-recommendations`).
 | Scope | `docs/v1_intel` + amendments A-1…A-8 |
 | In V1 | Talk (always available, **offline including cold start**); the caregiver/therapist workflow (ABC logs, care plans, outcomes, journey, recommendations); the deterministic BLM; the heuristic support model; the instructional safety gate; the **Crisis Engine and banner**; native iOS via **Capacitor**; RAG once validated (may ship off) |
 | Out of V1 (flag off, code kept) | Playtime **including Learn**; routines (one persisted model later; `/play/routine` frozen); sequential RL; the advanced data pipeline; assessment OpenAI analysis |
-| Releases | Merge to `main` behind flags (production defaults off) → `release/v1.0` + tag at release candidate |
+| Releases | Merge to `dev` behind flags (production defaults off); `dev` is promoted to `main`; at release candidate cut `release/v1.0` and tag it. Amends A-6: see `v1_intel` §18, A-9 |
 | Process | **Tier A** (security, authorization, child data, record integrity): doc first, red test, mutation check in an isolated worktree, one file per commit. **Tier B**: small PR, red test where behaviour changes |
 | Historical data | Untouched. Any production or staging inspection needs explicit authorization |
 | Still open | **D6:** Autism Speaks content permission (blocks RAG ingestion only) |

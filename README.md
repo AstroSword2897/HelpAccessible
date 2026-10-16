@@ -6,7 +6,7 @@ The mission is to keep **Talk / AAC always reachable**, make practice **predicta
 
 This repo is the full-stack product: **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** (in-memory fallback for local/tests), optional sidecars (**voice**, **aac**, **auth**, **inference**), and a **Vitest** suite.
 
-**Contributors:** clone → [Quickstart](#quickstart) → [Mission](#mission) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the caregiver closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md).
+**Contributors:** clone → [Quickstart](#quickstart) → [Mission](#mission) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the caregiver closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md). **V1 release scope and order of work:** [docs/v1_intel](docs/v1_intel) (with the owner amendments in its §18) and [docs/V1_REMAINING_WORK.md](docs/V1_REMAINING_WORK.md). **Branching and review process:** [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ---
 
@@ -86,12 +86,22 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 | **Home** | `/` | Marketing/entry, branding, auth CTAs |
 | **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` | Account + password recovery |
 | **Onboarding** | `/welcome` | First-run child profile + consent |
-| **Child tablet** | `/child` | AAC Talk / Playtime; events + optional cloned TTS; when Learn & Play UI is on: Fast Support + Neutral Stop (play-comm) |
+| **Child tablet** | `/child` | AAC Talk, always available, including when Learn & Play is off and while offline. The six core support words (Help, Break, Stop, No, More time, All done) sit on Talk. Taps queue on the device per child and sync when the network is back. Playtime tab and, when the Learn & Play UI is on, Fast Support + Neutral Stop (play-comm) |
 | **Skill assessment** | `/assessment` | Six-domain ABA questionnaire → support tier + complexity |
 | **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
-| **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true` |
+| **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. Includes **My World** (collections, caregiver-allowed decorations, caregiver-only world reset). **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`; **off in V1** (see below) |
 | **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child summary |
 | **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
+
+### V1 release scope
+
+The V1 release is defined by [docs/v1_intel](docs/v1_intel) and its §18 amendments; [docs/V1_REMAINING_WORK.md](docs/V1_REMAINING_WORK.md) holds the order of work and the evidence each step needs.
+
+| In V1 | Out of V1 (code kept, flag off) |
+|-------|---------------------------------|
+| Talk, always available and **offline including cold start**; the caregiver/therapist workflow (ABC, care plans, outcomes, recommendations); deterministic behavioral learning; the instructional safety gate; the **Crisis Engine and banner**; in-app account deletion | Playtime **including Learn**; routines (`/play/routine` is frozen); sequential RL; the advanced data pipeline; assessment OpenAI analysis |
+
+Release-controlled features are declared once in [`shared/featureRegistry.ts`](shared/featureRegistry.ts); every one defaults **off in production**, and an unreadable value is off. The approved V1 values are in [`release/v1.0.features.json`](release/v1.0.features.json). Check a build against them with `npm run release:manifest -- --expect release/v1.0.features.json`. Merged PRs and green tests are not release readiness: each V1 step needs recorded evidence (see V1_REMAINING_WORK).
 
 Protected routes use **`ProtectedRoute`**: unauthenticated → `/login`; caregiver onboarding incomplete or no child → `/welcome`; therapists → `/dashboard/therapist`.
 
@@ -155,7 +165,7 @@ Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and
 
 ## Prerequisites
 
-- **Node.js** 20+
+- **Node.js** 20+ (`.nvmrc` pins 20; the Docker image builds on 22)
 - **npm**
 - **PostgreSQL** for durable data (Neon, Supabase, or local). Without `DATABASE_URL`, the app runs with **in-memory** storage (lost on restart).
 - **Optional voice:** Python 3.11 + venv (`scripts/start-voice-service.sh`); Apple Silicon uses Metal (MPS).
@@ -207,8 +217,14 @@ npm run dev                 # Dev server + Vite
 npm run check               # TypeScript
 npm test                    # Fast Vitest suite
 npm run verify:routes       # /health, /ready, and /api never return SPA HTML
-npm run test:system         # System / closed-loop suite
-npm run db:push             # Push Drizzle schema
+npm run test:system         # System / closed-loop suite (needs Postgres)
+npm run test:synthetics     # Synthetic users in a real browser (see docs/MAPS_SYNTHETIC_TESTING.md)
+npm run db:push             # Push Drizzle schema (new database)
+npm run db:migrate          # Apply pending SQL migrations and record them (needs DATABASE_URL exported)
+npm run db:migrate:status   # Deployed schema version and pending files
+npm run check:migration-numbers  # Next free migration number; fails on reuse
+npm run release:manifest -- --expect release/v1.0.features.json  # Release-controlled features vs V1 decisions
+npm run lint:changed        # ESLint on changed files only
 npm run build && npm start  # Production bundle + run
 ```
 
@@ -229,9 +245,15 @@ Copy **`.env.example`** → **`.env`**. Full list and comments live there; highl
 | **`AUTH_VERIFY_VIA_SERVICE`** | Default `false`. When `true`, `sessionMiddleware` verifies sessions via auth-service (`POST /v1/session/verify`) instead of local Redis/`public.sessions`. Requires **`AUTH_SERVICE_URL`**. No silent fallback. See [ADR 003](docs/adr/003-auth-service-verify-reader.md). |
 | **`AUTH_SERVICE_URL`** | Auth-service base URL (no trailing slash), e.g. `http://127.0.0.1:4001`. Required only when `AUTH_VERIFY_VIA_SERVICE=true`. |
 | **`OTEL_EXPORTER_OTLP_ENDPOINT`** | Enables OpenTelemetry preload. |
-| **`OPENAI_API_KEY`** | Optional assessment narrative (else deterministic). |
-| **`ENABLE_LEARN_AND_PLAY`** / **`VITE_ENABLE_LEARN_AND_PLAY`** | Opt-in Learn & Play APIs + UI (incl. play-comm). Production default: off. |
+| **`ASSESSMENT_AI_ANALYSIS`** | Default off. An `OPENAI_API_KEY` alone does **not** send anything: the assessment narrative (which includes caregiver free text) goes to OpenAI only when this is on **and** a key is set. Off in V1. |
+| **`OPENAI_API_KEY`** | Optional assessment narrative; used only with `ASSESSMENT_AI_ANALYSIS` on (else deterministic). |
+| **`ENABLE_LEARN_AND_PLAY`** / **`VITE_ENABLE_LEARN_AND_PLAY`** | Opt-in Learn & Play APIs + UI (incl. play-comm, My World). Production default: off. |
+| **`LAP_THEME_RESOLVER`**, **`LAP_CAREGIVER_OVERRIDE`**, **`LAP_KID_ONBOARDING`**, **`LAP_ILLUSTRATED_WORLD`**, **`LAP_GAME_FEEL`** | Playtime sub-flags, nested under `ENABLE_LEARN_AND_PLAY` (they are off whenever it is). Defined in `shared/featureRegistry.ts`. |
+| **`OBJECT_STORE_BUCKET`** (+ `_REGION`, `_ENDPOINT`, `_ACCESS_KEY_ID`, `_SECRET_ACCESS_KEY`, `_FORCE_PATH_STYLE`) | S3/R2-style object storage for voice samples and mail blobs. **Required in production** (the server refuses to start without it). In development, unset means local files under `uploads/object-store/`, readable only by the app's user. |
+| **`SHUTDOWN_DRAIN_TIMEOUT_MS`** | How long SIGTERM/SIGINT lets in-flight requests finish before cutting them off (default 10000, 0–60000). The platform's stop grace period must be longer. |
 | **`PORT`** | HTTP port (see `package.json` `dev` script). |
+
+A flag accepts `1`/`true`/`yes` for on and `0`/`false`/`no` for off. Anything else is off, in every environment.
 
 reCAPTCHA vars are optional; signup/login work without them in development.
 
@@ -239,7 +261,9 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 ## Database & auth
 
-- **With `DATABASE_URL`:** `npm run db:push` applies Drizzle schema (users, sessions, children, tablet/behavior events, care plan, crisis, mail, etc.).
+- **With `DATABASE_URL`:** `npm run db:push` applies Drizzle schema (users, sessions, children, tablet/behavior events, care plan, crisis, mail, etc.). Then `npm run db:migrate` applies the SQL migrations through a ledger (`public.schema_migrations`): it records each file with its checksum, takes an advisory lock so two deploys cannot both run, and refuses an applied file whose contents changed. **Applied migrations are immutable: fix forward with a new numbered migration.** Details and how to adopt an existing database: [migrations/README.md](migrations/README.md). Latest: `073` Playtime world progression, `074` voice enrollments, `075` pending object deletions, `076` reset-audit actor.
+- **Managed Postgres:** the app reads only `DATABASE_URL` (pool of 20). Put `sslmode=require` in the URL if the host requires TLS; the app does not enforce it.
+- **Account deletion** (`DELETE /api/auth/account`): needs a session and the password again, and is refused in child mode and while aac-service also stores tablet events. One transaction deletes the account's rows and records every stored object (voice samples, mail blobs) to remove, so no object is orphaned; sessions are revoked before and after; objects are then deleted with a 10 s limit each, and any that fail are retried hourly by a sweeper. Each completed deletion logs one `account_deleted` line (user id and pending count only). The child-keyed table list lives in `server/accountDeletion/childDataTables.ts`, and a system test fails if a new table is not classified there. Design: [docs/backlog/S3-3-account-deletion.md](docs/backlog/S3-3-account-deletion.md). Not covered yet: the Redis event stream and voice-service embeddings.
 - **Auth dual-write:** after `035`, apply `migrations/039_auth_schema_dual_write.sql`, set `AUTH_SCHEMA_DUAL_WRITE=true`, verify with `npm run check:auth-dual-write-consistency`.
 - **Without `DATABASE_URL`:** `MemoryStorage` — fine for CI/UI; no durability.
 - **Sessions:** signup/login set `auxel_session`; logout clears server-side. Password policy: 12–128 chars, ≥3 of 4 character classes (`shared/passwordPolicy.ts`). Reset invalidates all sessions.
@@ -249,7 +273,8 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 ## API, security & ops
 
-- **Health:** `GET /health` → JSON `{"status":"ok"}` (use for load balancers — not `/`).
+- **Health:** `GET /health` → JSON `{"status":"ok"}` (liveness; does no I/O, so a database blip cannot mark the container unhealthy). `GET /ready` is the dependency probe (Postgres / Redis) and answers 503 `{"status":"draining"}` once shutdown starts; the Caddy edge probes `/ready`.
+- **Shutdown:** on SIGTERM/SIGINT the server stops its recurring jobs, reports not ready, stops accepting connections, lets in-flight requests finish (`SHUTDOWN_DRAIN_TIMEOUT_MS`), then stops the outbox relay, OpenTelemetry and the Postgres pool. Design: [docs/backlog/MI-4-sigterm-drain.md](docs/backlog/MI-4-sigterm-drain.md).
 - **API namespace:** `/api/*`; unmatched API paths return JSON 404, never SPA HTML.
 - **Rate limits:** global API + stricter auth POSTs — see `server/security/rateLimit.ts` and [docs/SECURITY.md](docs/SECURITY.md).
 - **Security levels L1–L4:** [docs/SECURITY.md](docs/SECURITY.md). Host/pen-test ops: [docs/OPERATIONS.md](docs/OPERATIONS.md).
@@ -280,7 +305,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 | **Diagnose** | `/dashboard/diagnose` | Visit prep (not a diagnostic tool) |
 | **Adaptive** | `/dashboard/adaptive` | Adaptive state / UI contract explainability |
 | **Voice Analytics** | `/dashboard/voice-analytics` | Privacy-safe TTS telemetry |
-| **Account** | `/dashboard/account` | Profile, children, therapist invite |
+| **Account** | `/dashboard/account` | Profile, children, therapist invite, **delete account** (asks for the password again, never available in child mode; removes the account, its children's data and stored objects; see Database & auth) |
 | **Learn & Play** | `/dashboard/learn-and-play` | Playtime caregiver companion: missions, Partner Mirror, Said What They Meant (hidden unless UI flag) |
 
 ### Assessment, therapist, voice
@@ -307,6 +332,10 @@ npm run check:instructional-all
 ```
 
 Production-gate map (flag, probes, Talk under overload): [docs/TESTING.md](docs/TESTING.md#production-gate-tests-contract--functional).
+
+**Before you push:** the local checks that mirror CI are `npm run check`, `npm test`, `npm run lint:changed`, `npm run check:migration-numbers` and the guard scripts in `.github/workflows/ci.yml` (job `behavior-gates`: Playtime and assessment BLM walls, the reward-mechanics wall, the release-manifest check). CI fails on *new* ESLint errors in changed files, not on existing ones. Changes that touch Postgres also need `npm run test:system` against a database with the migrations applied. The wall guards fail any change to the Behavioral Learning Module files they list (for example `server/crisisEngine.ts`); those need the code owner.
+
+**Synthetic users** (`npm run test:synthetics`) drive the real app in a browser: caregiver journeys, Talk including offline, screen-time lock, security checks. They run against a throwaway server and database, with Learn & Play both off (as V1 ships) and on; journeys for an excluded feature report BLOCKED, not passed, when it is off. See [docs/MAPS_SYNTHETIC_TESTING.md](docs/MAPS_SYNTHETIC_TESTING.md).
 
 Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTING.md](docs/BETA_TESTING.md). Visual: [docs/VISUAL_QA.md](docs/VISUAL_QA.md).
 
@@ -339,6 +368,15 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | **[docs/SECURITY.md](docs/SECURITY.md)** / **[docs/OPERATIONS.md](docs/OPERATIONS.md)** | Security levels, host ops |
 | **[docs/INTEGRATION.md](docs/INTEGRATION.md)** / **[docs/BETA_TESTING.md](docs/BETA_TESTING.md)** / **[docs/VISUAL_QA.md](docs/VISUAL_QA.md)** | QA checklists |
 | **[docs/BACKLOG.md](docs/BACKLOG.md)** / **[docs/RESEARCH_ROADMAP.md](docs/RESEARCH_ROADMAP.md)** | Backlog & research |
+| **[docs/v1_intel](docs/v1_intel)** | V1 product architecture and release control; §18 holds the owner amendments (these win over earlier text) |
+| **[docs/V1_REMAINING_WORK.md](docs/V1_REMAINING_WORK.md)** | V1 work in order, status, verified defects, evidence each step needs |
+| **[docs/backlog/](docs/backlog/)** | One document per ticket: problem, intended behaviour, governance, tests, evidence (S3-1 feature registry, S3-3 account deletion, S5-1 tablet queue, MI-4 shutdown, SEC-1 object store, and others) |
+| **[migrations/README.md](migrations/README.md)** | Migration runner, ledger, numbering rules, per-migration notes |
+| **[deploy/runbooks/](deploy/runbooks/)** | Deploy/rollback, backup/restore, retention purge, household beta |
+| **[release/v1.0.features.json](release/v1.0.features.json)** | Approved V1 values for release-controlled features |
+| **[docs/DATA_RETENTION.md](docs/DATA_RETENTION.md)** / **[docs/BEHAVIOR_DATA_RETENTION_GATE.md](docs/BEHAVIOR_DATA_RETENTION_GATE.md)** | Retention policy and its sign-off gate |
+| **[docs/PLAYTIME_STATUS.md](docs/PLAYTIME_STATUS.md)** / **[docs/MY_WORLD_PHASE_STATUS.md](docs/MY_WORLD_PHASE_STATUS.md)** / **[docs/PLAYTIME_KID_PREFERENCE_LEGAL_GATE.md](docs/PLAYTIME_KID_PREFERENCE_LEGAL_GATE.md)** | Playtime / My World status and the legal gate |
+| **[docs/INSTRUCTIONAL_SAFETY_LAYER.md](docs/INSTRUCTIONAL_SAFETY_LAYER.md)** / **[docs/BLM_VERIFICATION.md](docs/BLM_VERIFICATION.md)** | Instructional safety gate and BLM verification |
 
 ---
 
@@ -357,9 +395,11 @@ HelpAccessible/
 ├── voice-service/          # FastAPI + Coqui XTTS
 ├── mlplatform/             # Offline ML warehouse scaffold
 ├── scripts/                # Operator + CI scripts (incl. play-comm banned-field checks)
-├── migrations/             # SQL migrations
-├── test/                   # Vitest setup, stress, system, load
-├── docs/
+├── migrations/             # SQL migrations + README (runner, ledger, numbering)
+├── release/                # Approved feature values per release (v1.0.features.json)
+├── deploy/                 # Caddy edge config, observability, runbooks
+├── test/                   # Vitest setup, stress, system, load, synthetics (browser users)
+├── docs/                   # incl. backlog/ (one doc per ticket) and v1_intel (V1 scope)
 ├── ARCHITECTURE.md
 ├── ARCHITECTURE_NOTES.md
 ├── drizzle.config.ts
@@ -410,7 +450,9 @@ curl -i http://localhost:3000/api       # 404 application/json
 curl -i http://localhost:3000/          # 200 text/html (SPA)
 ```
 
-Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](server/security/transportPolicy.ts)). Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override; Compose app sets `0.0.0.0` + `ALLOW_PUBLIC_BIND=1`). Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Terminate TLS at the reverse proxy (local: Caddy — [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)).
+**The image does not apply migrations.** It holds only the built app (`dist/`), `node_modules` and `package.json`: no `migrations/`, no `scripts/`, no `psql`. Run `npm run db:migrate` from a checkout of the same commit, with `DATABASE_URL` pointing at the target database, before starting a new version (`npm run db:migrate:status` shows what is pending). On a new database run `npm run db:push` first. `/health` stamps the build commit (`AUXEL_BUILD_SHA`) so a deploy or rollback can be verified. Rollback rules: [deploy/runbooks/behavior-deploy-rollback.md](deploy/runbooks/behavior-deploy-rollback.md). The compose app container needs a stop grace period longer than `SHUTDOWN_DRAIN_TIMEOUT_MS`; Docker's default is 10 s.
+
+Production **refuses to start** without **`PUBLIC_APP_URL=https://…`** and Secure cookies ([`server/security/transportPolicy.ts`](server/security/transportPolicy.ts)). Node binds **`127.0.0.1`** by default (`LISTEN_HOST` to override; Compose app sets `0.0.0.0` + `ALLOW_PUBLIC_BIND=1`). Production also refuses to start without **`OBJECT_STORE_BUCKET`**. Also set **`NODE_ENV=production`**, **`DATABASE_URL`**, and secrets. Terminate TLS at the reverse proxy (local: Caddy — [docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)).
 
 **Mission-aligned ops note:** Treat production enablement of AAC cutover flags, auth-verify-via-service, Learn & Play, and assessment psychometrics as **separate ops gates**—not implied by a green CI build. Prefer closed household beta until retention, backups, and legal reviews recorded in ops/instructional-safety docs are complete.
 

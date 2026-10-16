@@ -58,7 +58,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Child Tablet
 - **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (`LearnModePanel`: assessment prompts + instructional learn-ladder candidates), and Play (`PlayModePanel`: recognition game from **skill-assessment** scores) modes; the primary producer of the tablet/session event stream. Distinct from the Learn & Play skill-tree product below. When Learn & Play UI is enabled, header Break/Stop and the Play-mode tray share the play-comm **Fast Support** path (Stop → neutral options only).
 - **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, the adaptive UI contract, and instructional-safety decisions (Talk must remain available).
-- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, offline-queued; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events (`BREAK_REQUESTED` / `STOP_REQUESTED` as before); optional NeutralStopOptions overlay; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
+- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, queued on the device **per child** in `localStorage` under `auxel_tablet_event_queue_v2:<childId>`, delivered oldest first and kept until the server acknowledges them: 2xx deletes, 400/404/409/413/422 move to a counted failed store, 401/403/408/410/429/5xx/network keep and retry; an expired session pauses delivery and never leaves Talk — rules in `client/src/lib/tabletEventDelivery.ts`; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events (`BREAK_REQUESTED` / `STOP_REQUESTED` as before); optional NeutralStopOptions overlay; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
 - **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, Stop → resting + draft flush + neutral options (never `setLocation("/support")` / forced `supportMode`), and the file-local `TabButton` sub-component.
 - **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage, play-comm draft IndexedDB schema (see Play-comm).
 - **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`; when L&P UI on: `dispatchFastSupport`, `stopWorkflow`, `NeutralStopOptions`, `FastSupportTray` (via `PlayModePanel`).
@@ -199,7 +199,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/VoiceAnalytics.tsx`
 
 #### Component: Account Page
-- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email (with expiry), list/revoke invites, sign out.
+- **Purpose:** Account management — display name, password change, add child profiles, invite therapist by email (with expiry), list/revoke invites, sign out, and **delete the account** (password re-entered; see Account Deletion under L3).
 - **Inputs:** `user`, `children`, active `childId`.
 - **Outputs:** Profile/password/children mutations; therapist invite create (`expiresInDays` 1–30, default 3); invite revoke.
 - **Owns:** Section form state.
@@ -557,6 +557,38 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Dependencies:** `storage` (`processUnpublishedOutboxBatch`, outbox insert helpers), `ioredis`, `@shared/events/*`.
 - **Files:** `server/events/outboxRelay.ts`, `outboxEnvelopes.ts`, `redisClient.ts`; `shared/events/{schemas,publish,consume,keys,index}.ts`; [`docs/EVENTS.md`](docs/EVENTS.md)
 - **Consumer contract:** At-least-once — dedupe on `envelope.eventId` before side effects.
+
+#### Component: Feature Registry & Release Manifest
+- **Purpose:** One declaration of every release-controlled feature (Learn & Play and its Playtime sub-flags, assessment AI analysis) and how its flag is read, so what the release manifest reports is what the code does.
+- **Inputs:** Environment values (`1`/`true`/`yes` on, `0`/`false`/`no` off, anything else off), the production/development distinction, the approved values in `release/v1.0.features.json`.
+- **Outputs:** `isFeatureEnabled(id, env, side)` / `resolveFeature` (server and client); `npm run release:manifest [-- --expect <file>]`, which fails when the build's defaults differ from the approved values.
+- **Owns:** The list of release-controlled features, parsing, parent/child nesting (a sub-flag is off when its parent is), production defaults (all off).
+- **Does not own:** Feature behaviour, per-child settings, assessment gates (`GATE_VERDICT`).
+- **Dependencies:** none beyond `process.env` / `import.meta.env`.
+- **Files:** `shared/featureRegistry.ts`, `shared/releaseManifest.ts`, `scripts/release-manifest.ts`, `release/v1.0.features.json`
+- **Tests:** `shared/featureRegistry.test.ts`; `shared/featureRegistry.wiring.test.ts` (fails when a registered feature is read around the registry, or never read through it).
+
+#### Component: Account Deletion
+- **Purpose:** In-app deletion of a caregiver's account, their children's data and every stored object, so nothing child-linked remains.
+- **Inputs:** `DELETE /api/auth/account` with the password again; the table list in `server/accountDeletion/childDataTables.ts`.
+- **Outputs:** One transaction that deletes the account's rows and records each stored object (voice samples, mail blobs) in `pending_object_deletions`; sessions revoked before and after; objects then deleted (10 s limit each), failures left for the hourly sweeper (never-tried and least-recently-tried first, one sweep at a time); one `account_deleted` log line (user id, pending count).
+- **Owns:** Deletion order and the failure rules.
+- **Does not own:** Backups, logs, the email provider's records, the Redis event stream and voice-service embeddings (not covered yet).
+- **Dependencies:** `storage` (`getAccountDeletionPlan`, `deleteAccountData`, pending-deletion methods), the session store, the object store.
+- **Files:** `server/accountDeletion/deleteAccount.ts`, `server/accountDeletion/pendingObjectDeletions.ts`, `server/accountDeletion/childDataTables.ts`, `server/storage/db/accountDeletion.ts`, `server/storage/memory/accountDeletion.ts`
+- **Tests:** `server/accountDeletion/*.test.ts`; `test/system/account-deletion.system.test.ts` (Postgres: one family removed and another intact, atomicity, and a drift guard that fails when a table is not classified).
+
+#### Component: Object Store
+- **Purpose:** Blob storage for voice samples and mail (`getObjectStore()`): S3-compatible when `OBJECT_STORE_BUCKET` is set, local files otherwise.
+- **Inputs:** Object keys and bodies. **Outputs:** put/get/delete/metadata.
+- **Owns:** Key containment (a key must resolve inside the local root; a path-escaping key is refused), local files `0600` in a `0700` root, S3 timeouts (5 s connect, 10 s request, thrown rather than logged).
+- **Does not own:** Encryption at rest (host or bucket), which objects exist (callers; account deletion records them).
+- **Files:** `server/objectStore.ts`, `server/security/objectStorePolicy.ts` (production refuses to start without a bucket)
+
+#### Component: Graceful Shutdown & Readiness
+- **Purpose:** SIGTERM/SIGINT stop the process in order without cutting requests: stop recurring jobs, report not ready, stop accepting, let in-flight requests finish (`SHUTDOWN_DRAIN_TIMEOUT_MS`), then stop the outbox relay, OpenTelemetry and the Postgres pool.
+- **Owns:** The ordered steps, the drain bound, the draining state behind `/ready` (503 `{status:"draining"}`). `/health` is liveness only.
+- **Files:** `server/gracefulShutdown.ts`, `server/readiness.ts`, `server/index.ts`
 
 #### Component: Not-yet-wired Infrastructure
 - **Purpose:** Implemented but currently bypassed helpers — prompt cache and session-log write-behind batcher.

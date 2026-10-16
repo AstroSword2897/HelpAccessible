@@ -51,6 +51,14 @@ export SYNTHETICS_SCHEDULE=nightly
 npm run test:synthetics
 ```
 
+### Two modes: Learn & Play off (as V1 ships) and on
+
+Run the catalog twice against a throwaway server and database: once with `ENABLE_LEARN_AND_PLAY=0 VITE_ENABLE_LEARN_AND_PLAY=0`, once with both `1`. The server needs `SYNTHETICS_ENABLED=1`, `SYNTHETICS_SHARED_SECRET` and `SYNTHETICS_CAREGIVER_PIN`; the client side needs the base URL, the secret, the password and the same PIN (above).
+
+- With Learn & Play **off**, the Playtime-only journeys (`learn_and_play`, `play_comm`, `tablet_playtime`) cannot run: the Playtime tab is hidden. Their steps throw `UNTESTABLE:`, which the runner reports as **blocked**, not passed. `release.v1_exclusions` is the one that must pass here: it checks the APIs answer 404 `FEATURE_DISABLED`, the deep link shows the unavailable page, the tablet has no Playtime tab, and a Talk tap is still saved.
+- With it **on**, `release.v1_exclusions` is blocked (it cannot check exclusion), and the Playtime journeys run.
+- Talk journeys (`tablet_talk`, `tablet_talk_offline`, `tablet_talk_support_words`, `screen_time`) must pass in both modes. The offline journey counts taps queued on the device across every child's queue (`auxel_tablet_event_queue_v2:<childId>`).
+
 ## Regression registry
 
 Known defects: [`test/synthetics/regression-registry.json`](../test/synthetics/regression-registry.json)
