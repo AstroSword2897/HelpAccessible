@@ -204,6 +204,14 @@ export async function recordPendingVoiceDeletionFailure(items: readonly VoiceEmb
     .where(voiceItemMatch(items));
 }
 
+export async function oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }> {
+  const database = requireDatabase();
+  const [o] = await database.select({ at: sql<Date | null>`MIN(${pendingObjectDeletions.requestedAt})` }).from(pendingObjectDeletions);
+  const [v] = await database.select({ at: sql<Date | null>`MIN(${pendingVoiceDeletions.requestedAt})` }).from(pendingVoiceDeletions);
+  const asDate = (x: Date | string | null | undefined) => (x ? new Date(x) : null);
+  return { objects: asDate(o?.at), voice: asDate(v?.at) };
+}
+
 export async function listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
   const database = requireDatabase();
   const rows = await database
