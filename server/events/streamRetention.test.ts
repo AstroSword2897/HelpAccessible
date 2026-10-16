@@ -21,8 +21,9 @@ class FakeStreamRedis {
     this.entries.sort((a, b) => cmp(a.id, b.id));
   }
 
-  async xtrim(key: string, strategy: string, approx: string, minId: string) {
-    expect([key, strategy, approx]).toEqual([KEY, "MINID", "~"]);
+  async xtrim(key: string, strategy: string, minId: string) {
+    // Exact MINID: `~` would let old entries outlive the window (S3-4, seen on a real Redis).
+    expect([key, strategy]).toEqual([KEY, "MINID"]);
     const before = this.entries.length;
     this.entries = this.entries.filter((e) => cmp(e.id, minId) >= 0);
     return before - this.entries.length;
