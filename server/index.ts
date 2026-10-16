@@ -30,6 +30,7 @@ import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
 import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
+import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
 
 export { log };
 
@@ -299,7 +300,18 @@ app.get("/ready", readinessHandler);
           })
           .catch(() => undefined);
       void sweepDeletedObjects();
-      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
+      // In recurringJobs so shutdown stops it (it was missing before S3-4).
+      recurringJobs.push(setInterval(sweepDeletedObjects, 60 * 60 * 1000));
+
+      // S3-4: voice embeddings left after an account deletion or a voice removal, retried the same way.
+      const sweepDeletedVoice = () =>
+        sweepPendingVoiceDeletions(storage, defaultAccountDeletionDeps.deleteVoiceEmbeddings)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) log(`pending voice deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+          })
+          .catch(() => undefined);
+      void sweepDeletedVoice();
+      recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
