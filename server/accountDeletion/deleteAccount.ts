@@ -2,7 +2,8 @@
  * Orchestrates account deletion (S3-3; docs/backlog/S3-3-account-deletion.md §2).
  * Order: refuse when a service holds data we can't erase; revoke sessions (safe to do first); delete
  * every row and record every stored object the account owned, in one transaction; revoke sessions
- * again (a sign-in can land between the first revoke and the commit); then delete the objects. An object that fails stays on record for the sweeper, so the deletion the caregiver asked
+ * again (a sign-in can land between the first revoke and the commit); then delete the objects and the
+ * voice embeddings (S3-4). An object that fails stays on record for the sweeper, so the deletion the caregiver asked
  * for always completes and no object is orphaned.
  */
 import type { IStorage } from "../storage/types";
@@ -12,6 +13,9 @@ import { isAacViaService } from "../aacServiceClient";
 import { getRuntimeSessionStore } from "../sessionStore";
 import { logger } from "../log";
 import { deletePendingObjects } from "./pendingObjectDeletions";
+import { deletePendingVoiceItems } from "./pendingVoiceDeletions";
+import { deleteVoiceEmbeddings, voiceEmbeddingItemsForChild } from "../voiceTtsProxy";
+import type { VoiceEmbeddingItem } from "../storage/types";
 
 export class AccountDeletionUnavailableError extends Error {
   readonly code = "ACCOUNT_DELETION_UNAVAILABLE";
@@ -27,6 +31,9 @@ export interface AccountDeletionDeps {
   voiceSampleKeys: (childId: number) => string[];
   forgetVoiceSample: (childId: number) => void;
   deleteObject: (key: string) => Promise<void>;
+  /** S3-4: the embeddings voice-service holds for a child (enrollment, sample reference). */
+  voiceEmbeddingItems: (childId: number) => Promise<VoiceEmbeddingItem[]>;
+  deleteVoiceEmbeddings: (items: VoiceEmbeddingItem[]) => Promise<void>;
 }
 
 export const defaultAccountDeletionDeps: AccountDeletionDeps = {
@@ -35,14 +42,19 @@ export const defaultAccountDeletionDeps: AccountDeletionDeps = {
   voiceSampleKeys: voiceSampleObjectKeys,
   forgetVoiceSample: forgetVoiceSampleMemory,
   deleteObject: (key) => getObjectStore().deleteObject(key),
+  voiceEmbeddingItems: voiceEmbeddingItemsForChild,
+  deleteVoiceEmbeddings,
 };
 
-/** `objectsPending`: objects whose delete failed and are left to the sweeper. */
+/**
+ * `objectsPending` / `voicePending`: stored objects and voice embeddings whose delete failed and are left
+ * to their sweepers.
+ */
 export async function deleteAccount(
   storage: IStorage,
   userId: number,
   deps: AccountDeletionDeps = defaultAccountDeletionDeps,
-): Promise<{ objectsPending: number }> {
+): Promise<{ objectsPending: number; voicePending: number }> {
   if (deps.aacViaService()) {
     throw new AccountDeletionUnavailableError(
       "Account deletion is unavailable while tablet events are also stored in aac-service.",
@@ -51,8 +63,11 @@ export async function deleteAccount(
   await deps.revokeSessions(userId);
   const plan = await storage.getAccountDeletionPlan(userId);
   const objectKeys = [...new Set([...plan.childIds.flatMap((id) => deps.voiceSampleKeys(id)), ...plan.blobKeys])];
+  // Read before the rows go: the enrollment id lives in voice_enrollments and the sample in the object store.
+  const voiceItems: VoiceEmbeddingItem[] = [];
+  for (const childId of plan.childIds) voiceItems.push(...(await deps.voiceEmbeddingItems(childId)));
 
-  await storage.deleteAccountData(userId, objectKeys);
+  await storage.deleteAccountData(userId, objectKeys, { voiceItems });
   // The account is gone, so this can't fail the deletion; a session left behind is ignored anyway
   // (httpContext treats a session whose user no longer exists as signed out).
   await deps.revokeSessions(userId).catch((err) => {
@@ -61,5 +76,6 @@ export async function deleteAccount(
 
   for (const childId of plan.childIds) deps.forgetVoiceSample(childId);
   const outcome = await deletePendingObjects(storage, deps.deleteObject, objectKeys);
-  return { objectsPending: outcome.failed };
+  const voice = await deletePendingVoiceItems(storage, deps.deleteVoiceEmbeddings, voiceItems);
+  return { objectsPending: outcome.failed, voicePending: voice.failed };
 }
