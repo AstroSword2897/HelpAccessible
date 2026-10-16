@@ -91,6 +91,11 @@ describeSystem("account deletion removes one family completely and leaves anothe
     seedGenericRow(client, schema, table, { ...(OVERRIDES[table]?.() ?? {}), ...values });
   const childTables = () => CHILD_ID_TABLES;
   const objectKeysA = [`voice-samples/a1-${randomUUID()}.webm`, `mail/a-${randomUUID()}`];
+  const hex64 = () => randomUUID().replace(/-/g, "").padEnd(64, "0");
+  const voiceItemsA = [
+    { kind: "enrollment" as const, itemId: hex64() },
+    { kind: "reference" as const, itemId: hex64() },
+  ];
   const count = async (sql: string, params: unknown[]) =>
     Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
 
@@ -160,7 +165,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       await client.query("RESET session_replication_role");
     }
 
-    await storage.deleteAccountData(ids.userA, objectKeysA);
+    await storage.deleteAccountData(ids.userA, objectKeysA, { voiceItems: voiceItemsA });
   });
 
   afterAll(async () => {
@@ -223,6 +228,14 @@ describeSystem("account deletion removes one family completely and leaves anothe
     const { rows } = await pool!.query("SELECT actor_user_id FROM lap_theme_pref_audit WHERE child_id = $1 AND actor_user_id IS NULL", [ids.b1]);
     expect(rows.length).toBeGreaterThanOrEqual(1);
     expect(await count("lap_theme_pref_audit WHERE actor_user_id = $1", [ids.userA])).toBe(0);
+  });
+
+  it("every voice embedding family A had is on record for deletion, in the same transaction (S3-4)", async () => {
+    const { rows } = await pool!.query<{ kind: string; item_id: string }>(
+      "SELECT kind, item_id FROM pending_voice_deletions WHERE item_id = ANY($1) ORDER BY kind",
+      [voiceItemsA.map((i) => i.itemId)],
+    );
+    expect(rows.map((r) => ({ kind: r.kind, itemId: r.item_id }))).toEqual(voiceItemsA);
   });
 
   it("records a tombstone naming the account and its children, and none for family B (S3-4)", async () => {
