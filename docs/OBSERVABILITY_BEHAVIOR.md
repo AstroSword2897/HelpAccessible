@@ -69,4 +69,4 @@ Manual span: `behavior.pipeline.run` (attributes `child.id`, `window_days`, `cac
 2. Pattern confidence histogram  
 3. Clinical-effectiveness dashboard `auxel-behavior-learning.json` (not ops pipeline)
 
-Alertmanager default receiver may still be a placeholder — do not assume production paging. See [runbooks/behavior-pipeline-alerts.md](./runbooks/behavior-pipeline-alerts.md).
+Production paging is configured in `deploy/observability/alertmanager.prod.yml` (PagerDuty for `critical`, Slack for `warning`, secrets read from files), and `npm run check:alertmanager-receiver` fails CI if it regresses to a placeholder. `alertmanager.yml` is the local file and does not page. No deployment is known to mount the production file yet, so do not assume paging works until an alert has been fired in staging and reached its owner. See [runbooks/behavior-pipeline-alerts.md](./runbooks/behavior-pipeline-alerts.md).
