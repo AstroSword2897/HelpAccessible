@@ -4,7 +4,15 @@
  * themselves (childId, userId, ...) instead of keeping a second hand-written list that could drift
  * from the real schema. A test deep-scans the store afterwards to prove nothing is left.
  */
-import type { AccountDeletionPlan, AccountDeletionReason, AccountDeletionRecord, PendingObjectDeletion } from "../types";
+import type {
+  AccountDeletionOptions,
+  AccountDeletionPlan,
+  AccountDeletionReason,
+  AccountDeletionRecord,
+  PendingObjectDeletion,
+  PendingVoiceDeletion,
+  VoiceEmbeddingItem,
+} from "../types";
 
 type Row = Record<string, unknown>;
 type Store = Record<string, unknown> & { childProfiles: Map<number, { id: number; userId: number }> };
@@ -58,8 +66,9 @@ export async function deleteAccountData(
   store: Store,
   userId: number,
   objectKeys: readonly string[],
-  reason: AccountDeletionReason = "user_request",
+  opts: AccountDeletionOptions = {},
 ): Promise<void> {
+  const reason: AccountDeletionReason = opts.reason ?? "user_request";
   // S3-4: the tombstone exists only for a real account, and a repeat keeps the first one.
   const existed = (store.users as Map<number, unknown>).has(userId);
   const childIds = [...ownedChildIds(store, userId)].sort((a, b) => a - b);
@@ -71,6 +80,44 @@ export async function deleteAccountData(
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
   for (const objectKey of objectKeys) {
     if (!pending.has(objectKey)) pending.set(objectKey, { objectKey, requestedAt: new Date(), attempts: 0, lastError: null, lastAttemptAt: null });
+  }
+  recordPendingVoiceDeletions(store, opts.voiceItems ?? []);
+}
+
+const voiceKey = (i: VoiceEmbeddingItem) => `${i.kind}:${i.itemId}`;
+const pendingVoice = (store: Store) => store.pendingVoiceDeletions as Map<string, PendingVoiceDeletion>;
+
+export function recordPendingVoiceDeletions(store: Store, items: readonly VoiceEmbeddingItem[]): void {
+  const pending = pendingVoice(store);
+  for (const { kind, itemId } of items) {
+    const key = voiceKey({ kind, itemId });
+    if (!pending.has(key)) pending.set(key, { kind, itemId, requestedAt: new Date(), attempts: 0, lastError: null, lastAttemptAt: null });
+  }
+}
+
+export function listPendingVoiceDeletions(store: Store, limit: number): PendingVoiceDeletion[] {
+  const tried = (r: PendingVoiceDeletion) => (r.lastAttemptAt ? r.lastAttemptAt.getTime() : -Infinity);
+  return [...pendingVoice(store).values()]
+    .sort(
+      (a, b) =>
+        tried(a) - tried(b) ||
+        a.requestedAt.getTime() - b.requestedAt.getTime() ||
+        a.kind.localeCompare(b.kind) ||
+        a.itemId.localeCompare(b.itemId),
+    )
+    .slice(0, limit)
+    .map((r) => ({ ...r }));
+}
+
+export function clearPendingVoiceDeletions(store: Store, items: readonly VoiceEmbeddingItem[]): void {
+  for (const i of items) pendingVoice(store).delete(voiceKey(i));
+}
+
+export function recordPendingVoiceDeletionFailure(store: Store, items: readonly VoiceEmbeddingItem[], error: string): void {
+  const pending = pendingVoice(store);
+  for (const i of items) {
+    const row = pending.get(voiceKey(i));
+    if (row) pending.set(voiceKey(i), { ...row, attempts: row.attempts + 1, lastError: error.slice(0, 500), lastAttemptAt: new Date() });
   }
 }
 
