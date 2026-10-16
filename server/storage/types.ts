@@ -183,6 +183,8 @@ export interface IStorage {
   clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void>;
   /** S3-4: a delete attempt failed; count it on each item. */
   recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void>;
+  /** S3-4 (metrics): when the oldest still-pending object and voice item were requested; null when none. */
+  oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }>;
   /** S3-4: tombstones of deleted accounts, oldest first; `since` limits to deletions at or after it. */
   listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]>;
   /** S3-3: pending object deletions, oldest first. */
