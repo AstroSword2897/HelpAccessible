@@ -689,6 +689,6 @@ These amend the sections above. Where they conflict, this section wins.
 | A-7 | **V1.0 may ship with the RAG layer off** if its §7.7 criteria are not yet met; the heuristic model falls back deterministically | §13 manifest |
 | A-8 | **Assessment AI analysis (OpenAI) is off in production** until data governance approves an explicit, protected data flow (§7.6) | Adds to §10 |
 
-| A-9 | **Branching (2026-10-14):** feature branches and PRs go into a long-lived `dev` branch, not `main`; `dev` is promoted to `main` as a separate reviewed step; prefer a few whole PRs per area over stacks | A-6 ("all work merges to `main`") |
+| A-9 | **Branching (2026-10-14):** feature branches and PRs go into a long-lived `dev` branch, not `main`; `dev` is promoted to `main` as a separate reviewed step; prefer a few whole PRs per area over stacks; `release/v1.0` is cut from `main`, release fixes are made on `dev` and cherry-picked, and there is no `v1` branch (ADR-014) | A-6 ("all work merges to `main`") |
 
 Execution order and evidence requirements: `docs/V1_REMAINING_WORK.md`.
