@@ -48,4 +48,14 @@ curl -sS http://127.0.0.1:3000/health   # {"status":"ok"} — liveness, no check
 
 Do not bake secrets into the image; pass them via Compose/`env_file`. See [REDIS.md](./REDIS.md) for Redis and [.env.example](../.env.example).
 
+### Migrations, shutdown and storage on a deploy
+
+- **Migrations are not in the image.** It holds only `dist/`, `node_modules` and `package.json`. From a checkout of the same commit, with `DATABASE_URL` set to the target, run `npm run db:migrate:status` then `npm run db:migrate` before starting the new version (new database: `npm run db:push` first). The runner takes a lock, records each file with its checksum, and refuses a changed applied file. See [../migrations/README.md](../migrations/README.md). No pipeline step runs this today.
+- **Postgres TLS:** the app reads only `DATABASE_URL`; add `sslmode=require` if the host requires TLS. It does not enforce it.
+- **Stopping:** the app drains in-flight requests for up to `SHUTDOWN_DRAIN_TIMEOUT_MS` (default 10 s) after SIGTERM, then closes its relay, telemetry and pool. Give the container a stop grace period longer than that; Docker's default is 10 s.
+- **Readiness:** the Caddy edge probes `GET /ready` every 10 s. Once shutdown starts it answers 503, but the server also stops accepting at that moment, so a request routed in the gap before the next probe is refused.
+- **Object storage:** production refuses to start without `OBJECT_STORE_BUCKET`. Bucket privacy and server-side encryption are set on the bucket; the app requests neither.
+- **Release features:** check the build against the approved values with `npm run release:manifest -- --expect release/v1.0.features.json`.
+- **Not built:** Redis event-stream retention and deletion, voice-service embedding deletion, and a record of deleted accounts across a backup restore (a restore brings deleted accounts back).
+
 For **beta testing** logistics, see **[BETA_TESTING.md](./BETA_TESTING.md)**.
