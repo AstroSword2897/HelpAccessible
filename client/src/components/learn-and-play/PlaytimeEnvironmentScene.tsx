@@ -110,7 +110,9 @@ const AMBIENT: Record<LapThemeId, AmbientSpec[]> = {
 /** Where each customizable decoration hangs in the scene. */
 const DECOR_POSITIONS: Record<string, ObjectPlacement> = {
   "train_station.banner": { left: "32%", top: "52%", width: "22%" },
-  "train_station.planter": { left: "5%", top: "74%", width: "11%" },
+  // Flowers rising out of the pot fg.svg paints at x 10-82 (leaves from y 310, rim y 344): the
+  // stems end behind the painted leaves (fg is drawn above decorations) and the heads clear them.
+  "train_station.planter": { left: "0.25%", top: "56%", width: "11%" },
   "dino_dig.pennant": { left: "22%", top: "40%", width: "8%" },
   "dino_dig.crate_tag": { left: "42%", top: "60%", width: "9%" },
 };
@@ -159,6 +161,9 @@ export function PlaytimeEnvironmentScene({
     <div
       className="lap-environment-scene relative overflow-hidden rounded-2xl"
       data-location={locationId}
+      // A dialog opened inside the scene deadens only the scene (useModalBackground): the child's
+      // Talk and support controls sit outside it and stay reachable.
+      data-modal-scope=""
       data-aspect={SCENE_ASPECT_RATIO}
       style={{
         // Same shape as the artwork, so `cover` never crops it and every percentage-placed
@@ -234,7 +239,9 @@ export function PlaytimeEnvironmentScene({
             if (!pos) return null;
             return (
               <img
-                key={option.id}
+                // Keyed by the value too: a new choice gets a fresh <img>, so a display:none left by
+                // an earlier failed load can't hide it.
+                key={`${option.id}:${valueId}`}
                 src={environmentDecorAssetPath(locationId, option.slot, valueId)}
                 alt=""
                 aria-hidden

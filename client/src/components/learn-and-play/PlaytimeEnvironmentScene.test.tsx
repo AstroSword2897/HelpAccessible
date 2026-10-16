@@ -106,4 +106,61 @@ describe("PlaytimeEnvironmentScene", () => {
       }
     }
   });
+
+  it("is the modal scope: a dialog inside it deadens the scene, not the Talk and support controls around it", () => {
+    const { container } = render(
+      <PlaytimeEnvironmentScene locationId="train_station" unlockedObjectIds={[]} reducedMotion>
+        <div />
+      </PlaytimeEnvironmentScene>,
+    );
+    expect(container.querySelector(".lap-environment-scene")).toHaveAttribute("data-modal-scope");
+  });
+
+  it("a new decoration choice shows even if the previous one failed to load", () => {
+    const scene = (valueId: string) => (
+      <PlaytimeEnvironmentScene
+        locationId="train_station"
+        unlockedObjectIds={[]}
+        reducedMotion
+        customizationChoices={{ "train_station.banner": valueId }}
+      >
+        <div />
+      </PlaytimeEnvironmentScene>
+    );
+    const { rerender } = render(scene("teal"));
+    fireEvent.error(screen.getByTestId("world-decor-train_station.banner"));
+    expect(screen.getByTestId("world-decor-train_station.banner").style.display).toBe("none");
+
+    rerender(scene("rose"));
+    const next = screen.getByTestId("world-decor-train_station.banner");
+    expect(next).toHaveAttribute("data-decor-value", "rose");
+    expect(next.style.display).not.toBe("none");
+  });
+
+  it("the planter's flowers rise above the painted pot rather than hiding inside it", () => {
+    // Geometry from the art: train_station fg.svg paints the pot's leaves from y 310, its rim at
+    // y 344 and its body down to y 395 (800x450 scene); decor/planter-*.svg (90x90) has flower
+    // heads down to y 57 and stems ending near y 82. The decoration sits behind fg, so the heads
+    // must clear the painted leaves and the stems must end behind the leaves or the pot.
+    render(
+      <PlaytimeEnvironmentScene
+        locationId="train_station"
+        unlockedObjectIds={[]}
+        reducedMotion
+        customizationChoices={{ "train_station.planter": "red" }}
+      >
+        <div />
+      </PlaytimeEnvironmentScene>,
+    );
+    const img = screen.getByTestId("world-decor-train_station.planter");
+    const top = (parseFloat(img.style.top) / 100) * SCENE_ART_HEIGHT;
+    const size = (parseFloat(img.style.width) / 100) * SCENE_ART_WIDTH;
+    const left = (parseFloat(img.style.left) / 100) * SCENE_ART_WIDTH;
+    expect(top + (57 / 90) * size).toBeLessThan(310);
+    const stemEnd = top + (82 / 90) * size;
+    expect(stemEnd).toBeGreaterThanOrEqual(310);
+    expect(stemEnd).toBeLessThanOrEqual(395);
+    // Centred over the pot (x 10-82, centre 46); the bouquet is centred in its 90-wide box.
+    expect(Math.abs(left + size / 2 - 46)).toBeLessThan(8);
+  });
 });
