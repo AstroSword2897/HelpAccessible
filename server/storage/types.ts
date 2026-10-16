@@ -96,6 +96,17 @@ export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash"
 /** What account deletion must remove outside the database, besides the rows (S3-3). */
 export type AccountDeletionPlan = { childIds: number[]; blobKeys: string[] };
 
+/** Why an account was deleted (S3-4): asked for in the app, or by an operator (e.g. a restore re-apply). */
+export type AccountDeletionReason = "user_request" | "operator";
+
+/** Tombstone of a deleted account (S3-4, migration 078). */
+export type AccountDeletionRecord = {
+  accountId: number;
+  childIds: number[];
+  deletedAt: Date;
+  reason: AccountDeletionReason;
+};
+
 /** A stored object still to delete after an account deletion (S3-3, migration 075). */
 export type PendingObjectDeletion = {
   objectKey: string;
@@ -139,9 +150,12 @@ export interface IStorage {
   getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan>;
   /**
    * S3-3: deletes the account, its children and everything keyed to them, and records every key in
-   * `objectKeys` as pending deletion, in one transaction.
+   * `objectKeys` as pending deletion, in one transaction. S3-4: also records the tombstone, once,
+   * and only for an account that existed.
    */
-  deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void>;
+  deleteAccountData(userId: number, objectKeys: readonly string[], reason?: AccountDeletionReason): Promise<void>;
+  /** S3-4: tombstones of deleted accounts, oldest first; `since` limits to deletions at or after it. */
+  listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]>;
   /** S3-3: pending object deletions, oldest first. */
   listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]>;
   /** S3-3: the object is gone; forget its record. */
