@@ -34,6 +34,8 @@ export async function upsertPlaytimeSettings(
     soundEnabled: settings.soundEnabled,
     allowedCommunicationModalities: settings.allowedCommunicationModalities,
     requiredSubdomainIds: settings.requiredSubdomainIds,
+    customizationEnabled: settings.customizationEnabled,
+    allowedCustomizationIds: settings.allowedCustomizationIds,
     updatedAt: now,
   };
   const [row] = await database
@@ -50,6 +52,8 @@ export async function upsertPlaytimeSettings(
         soundEnabled: values.soundEnabled,
         allowedCommunicationModalities: values.allowedCommunicationModalities,
         requiredSubdomainIds: values.requiredSubdomainIds,
+        customizationEnabled: values.customizationEnabled,
+        allowedCustomizationIds: values.allowedCustomizationIds,
         updatedAt: now,
       },
     })
