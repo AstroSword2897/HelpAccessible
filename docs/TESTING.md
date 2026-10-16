@@ -50,7 +50,11 @@ npm test        # Unit, security, property, functional UI — excludes test/stre
 
 CI also runs `drizzle-kit push`, applies SQL migrations, and **`server/storageParity.test.ts`** against the job Postgres (`DATABASE_URL`). Locally, parity tests skip without `DATABASE_URL` unless `CI=true` (then they fail fast).
 
+CI also runs `scripts/ci-eslint-new.mjs` (fails on **new** ESLint errors in changed files only), `npm run check:migration-numbers`, the migration runner on a fresh database (a second run must apply nothing), and the guard scripts in the `behavior-gates` job: Playtime and assessment BLM walls, the Playtime reward-mechanics wall, and `npm run release:manifest -- --expect release/v1.0.features.json`.
+
 Synthetics catalog: see [MAPS_SYNTHETIC_TESTING.md](./MAPS_SYNTHETIC_TESTING.md).
+
+**Test the combination.** A passing branch is not proof the branches pass together. When several PRs are open, merge them into a throwaway branch and run Tier 1, Tier 1b and the synthetics there; this is how a table added by one PR that another PR's account-deletion list did not know, and a storage key renamed in one PR and still read by another's tests, were found.
 
 ### Tier 1b — **system** (CI with Postgres; skip locally without `DATABASE_URL`)
 
@@ -152,7 +156,9 @@ Artifacts (gitignored):
 
 - **`scripts/ci-no-lap-mock-imports.sh`** — CI guard: `mockSnapshotsForChild` only from allowlisted runtime files (`scripts/mock-import-allowlist.json`).
 
-### Learn & Play E2E backlog (Playwright/Cypress — not implemented yet)
+### Learn & Play E2E backlog
+
+Playwright synthetic journeys now cover the dashboard Learn & Play page, the tablet Playtime tab and play-comm Fast Support (`test/synthetics/catalog/`). These end-to-end flows are still not covered:
 
 1. Caregiver login → Learn & Play → consent → Why This  
 2. Tablet Play → domain → activity → stars / level-up  
