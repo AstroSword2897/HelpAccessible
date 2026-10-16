@@ -1011,7 +1011,7 @@ export const api = {
     path: '/api/communication/voice-enroll' as const,
     input: voiceEnrollBodySchema,
     responses: {
-      200: z.object({ enrollmentId: z.string(), clipCount: z.number() }),
+      200: z.object({ clipCount: z.number(), enrollmentStatus: z.literal("uploaded") }),
       400: z.object({ message: z.string() }),
       403: z.object({ message: z.string() }),
     },

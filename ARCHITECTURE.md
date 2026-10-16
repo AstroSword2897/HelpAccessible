@@ -483,12 +483,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Voice TTS Proxy & Telemetry
 - **Purpose:** Proxies **multi-clip** enrollment and TTS synthesis (buffered + streaming) to the Coqui XTTS microservice; persists at most **one object-store reference sample per child** (fallback `speaker_wav`); warms the model; records privacy-safe voice telemetry.
 - **Inputs:** Enroll clip buffers (wizard multi-clip), TTS request bodies, voice sample buffers, telemetry events, warmup requests.
-- **Outputs:** `proxyVoiceEnroll` → averaged `enrollmentId` on the voice-service; `proxyVoiceSynthesis(Stream)`; `warmVoiceService`; `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`; telemetry recorders + serializers; health probe.
-- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentId`, `ttsMode: server`, optional `defaultTone`, `enrollmentClipCount`).
+- **Outputs:** `proxyVoiceEnroll` → averaged enrollment id on the voice-service (stored server-only in `voice_enrollments`; VERIFY-2); `proxyVoiceSynthesis(Stream)`; `warmVoiceService`; `storeVoiceSample`/`getVoiceSample`/`deleteVoiceSample`; telemetry recorders + serializers; health probe.
+- **Owns:** Proxy multipart framing, sample object-store keys (`voice-samples/{childId}.*`), telemetry consent gating (`canCollectChildVoiceTelemetry`), enrollment → profile voice fields (`enrollmentStatus`, `ttsMode: server`, optional `defaultTone`, `enrollmentClipCount`).
 - **Does not own:** Actual synthesis / latent math (voice-service), UI.
 - **Dependencies:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
 - **Files:** `server/voiceTtsProxy.ts`, `server/voiceSamples.ts`, `server/voiceTelemetry.ts`
-- **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (`enrollmentId`) — see [`docs/VOICE.md`](docs/VOICE.md).
+- **Clarify:** “One reference clip” means the object-store sample, **not** single-phrase enrollment. Enrollment is multi-clip → one averaged latent (server-only enrollment id, exchanged per speak request for a single-use handle) — see [`docs/VOICE.md`](docs/VOICE.md).
 
 #### Component: AAC Service Proxy (monolith cutover adapter)
 - **Purpose:** When `AAC_VIA_SERVICE=1`, forwards board fetch and tablet-event ingest to the aac-service sidecar while preserving monolith auth (`assertOwnsChild`, session cookie). Lets the client use either direct aac-service URLs (`VITE_AAC_VIA_SERVICE`) or same-origin proxy paths during staged cutover.
@@ -755,8 +755,8 @@ No internal service that handles child-scoped data is reachable without an authe
 
 #### Component: Voice Service (Coqui XTTS microservice)
 - **Purpose:** External Python/FastAPI microservice performing neural voice cloning and TTS — multi-clip enroll (average speaker latents → `.pt`), buffered `/synthesize`, streamed `/synthesize/stream` (AUX1 frames), `/health`, and `/warmup`.
-- **Inputs:** Multipart speaker clips (enroll); text + `enrollment_id` or `speaker_wav` + optional prosody/emotion (synthesize); env `VOICE_DEVICE` (`auto`|`cuda`|`mps`|`cpu`), `COQUI_TOS_AGREED`, `XTTS_MODEL`, embed cache dirs.
-- **Outputs:** `{ enrollment_id }` JSON; WAV / AUX1-framed WAV chunks; health/warmup JSON (`device`, `model_loaded`, MPS/CUDA flags).
+- **Inputs:** Multipart speaker clips (enroll); text + single-use `enrollment_handle` or `speaker_wav` + optional prosody/emotion (synthesize); `X-Auxel-Service-Token` (`VOICE_SERVICE_TOKEN`) on every route but `/health`/`/metrics`; env `VOICE_DEVICE` (`auto`|`cuda`|`mps`|`cpu`), `COQUI_TOS_AGREED`, `XTTS_MODEL`, embed cache dirs.
+- **Outputs:** `{ enrollment_id }` JSON (enroll), `{ handle, expires_in }` (`/enrollments/handle`); WAV / AUX1-framed WAV chunks; health/warmup JSON (`device`, `model_loaded`, MPS/CUDA flags).
 - **Owns:** XTTS model load (lazy + warmup), latent extraction/averaging, embed disk cache under `cache/embeddings/`, PyTorch device selection (CUDA → MPS → CPU), trusted `torch.load` compat for Coqui checkpoints.
 - **Does not own:** App auth, child profile, telemetry storage, pronunciation exceptions (Node prepares text before proxy).
 - **Dependencies:** Coqui TTS XTTS v2, PyTorch, `transformers==4.40.2` (Coqui import compat), FastAPI/Uvicorn; start via `scripts/start-voice-service.sh`.
@@ -1024,7 +1024,7 @@ The answers below are grouped by the same layers as the Component Registry above
 1. **Why:** Bridge the app to the Coqui XTTS service (multi-clip enroll + speak + warmup), manage one object-store reference sample per child, and record privacy-safe telemetry.
 2. **Called by:** `registerVoiceRoutes.ts` (`/api/voice/*`, `/api/communication/voice-enroll`, sample upload/delete, analytics ingest).
 3. **Calls:** `VOICE_TTS_SERVICE_URL`, `objectStore`, `storage`, `shared/schema`.
-4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy; profile `enrollmentId` after averaged multi-clip enroll.
+4. **Owns:** Proxy framing, sample storage, telemetry consent gate, warmup proxy; server-only enrollment id (`voice_enrollments`) after averaged multi-clip enroll.
 5. **Fails:** Voice service unreachable → error surfaced so the client falls back to browser TTS; telemetry never stores raw audio/text; oversized enroll bodies are rejected by Express before the handler (raised JSON limit **only** on voice enroll/sample paths, not globally).
 
 #### Pronunciation Prepare Service — `server/pronunciation/*`, `shared/pronunciation/*`

@@ -39,4 +39,6 @@ HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=5 \
 
 # Keep one process per model/accelerator. Scale with separate containers so each
 # worker has explicit resource ownership and Prometheus can observe saturation.
+# The token policy (service_auth.py) reads LISTEN_HOST, so it must match the --host below.
+ENV LISTEN_HOST=0.0.0.0
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8080", "--workers", "1"]
