@@ -3,6 +3,7 @@ import { loadCrisisPatternInput, type CrisisPatternInput } from "./crisisBehavio
 import type { IStorage } from "./storage";
 import {
   recordCrisisEvaluation,
+  recordCrisisEvaluationDuration,
   recordCrisisOutcome,
   recordCrisisEvalTruncatedInput,
   withSpan,
@@ -136,7 +137,17 @@ export async function evaluateCrisisTriggers(
     "crisis.evaluate",
     crisisChildSpanAttrs(input.childId),
     async () => {
-      const result = await evaluateCrisisTriggersInner(input, storage);
+      // Wall time of the whole evaluation, failures included: the baseline AUX-95/AUX-118 compare
+      // against, and an "error" outcome that does not depend on span metrics being enabled.
+      const startedAt = performance.now();
+      let result: CrisisEvaluationResult;
+      try {
+        result = await evaluateCrisisTriggersInner(input, storage);
+      } catch (err) {
+        recordCrisisEvaluationDuration(performance.now() - startedAt, "error");
+        throw err;
+      }
+      recordCrisisEvaluationDuration(performance.now() - startedAt, result.triggered.length > 0 ? "fired" : "none");
       recordCrisisEvaluation({
         fired: result.triggered.length,
         suppressed: result.suppressed.length,

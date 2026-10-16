@@ -49,6 +49,102 @@
           "refId": "A"
         }
       ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Evaluation duration p50 / p95 (ms)",
+      "description": "Wall time of crisis.evaluate. The AUX-118 baseline is read from this panel.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "ms" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(auxel_crisis_evaluation_duration_ms_milliseconds_bucket[5m])) by (le))",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(auxel_crisis_evaluation_duration_ms_milliseconds_bucket[5m])) by (le))",
+          "legendFormat": "p95",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Evaluation failures (rate)",
+      "description": "crisis.evaluate threw. Any value here pages via CrisisEvaluationFailing.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome=\"error\"}[5m])) or vector(0)",
+          "legendFormat": "errors/s",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Alert email attempts by outcome (rate)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (outcome) (rate(auxel_crisis_alert_delivery_total{channel=\"email\"}[5m]))",
+          "legendFormat": "{{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Alert email delivery success rate (1h)",
+      "description": "Delivered / (delivered + failed on every retry). A failed attempt that later succeeds is not a failure.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "sum(increase(auxel_crisis_alert_delivery_total{channel=\"email\",outcome=\"delivered\"}[1h])) / (sum(increase(auxel_crisis_alert_delivery_total{channel=\"email\",outcome=\"delivered\"}[1h])) + sum(increase(auxel_crisis_alert_delivery_total{channel=\"email\",outcome=\"failed_permanent\"}[1h]) or vector(0)))",
+          "legendFormat": "success rate",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Crisis fired → alert email delivered p50 / p95 (s)",
+      "description": "From crisis_events.fired_at to a delivered email, retries included.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.50, sum(rate(auxel_crisis_alert_delivery_latency_ms_milliseconds_bucket{channel=\"email\"}[15m])) by (le)) / 1000",
+          "legendFormat": "p50",
+          "refId": "A"
+        },
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(auxel_crisis_alert_delivery_latency_ms_milliseconds_bucket{channel=\"email\"}[15m])) by (le)) / 1000",
+          "legendFormat": "p95",
+          "refId": "B"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Alert emails failed on every retry (24h)",
+      "description": "Each one is a caregiver or therapist who may not know a crisis fired. Pages via CrisisAlertDeliveryFailedPermanent.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        {
+          "expr": "sum(increase(auxel_crisis_alert_delivery_total{channel=\"email\",outcome=\"failed_permanent\"}[24h])) or vector(0)",
+          "legendFormat": "failed permanently",
+          "refId": "A"
+        }
+      ]
     }
   ],
   "schemaVersion": 39,
@@ -58,5 +154,5 @@
   "timezone": "browser",
   "title": "AuXel Crisis",
   "uid": "auxel-crisis",
-  "version": 1
+  "version": 2
 }

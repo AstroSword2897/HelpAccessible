@@ -1,0 +1,91 @@
+# promtool test rules deploy/observability/tests/crisis-rules.test.yml
+# Derived from the requirements (AUX-95): page on any crisis alert email that failed every retry and
+# on any crisis evaluation that threw, including the first one ever (a counter's first appearance,
+# which increase() alone misses); stay quiet on success; stop once failures stop.
+rule_files:
+  - ../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a permanent delivery failure fires
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_alert_delivery_total{channel="email",outcome="failed_permanent"}'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CrisisAlertDeliveryFailedPermanent
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CrisisAlertDeliveryFailedPermanent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: A crisis alert email could not be delivered
+              description: "A crisis alert email failed on every retry, so a caregiver or therapist may not know a crisis fired. Check the email provider and crisis_alert_deliveries rows with status failed_permanent, and reach the recipient another way.\n"
+
+  - name: the first permanent failure ever fires (new series, no earlier sample)
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_alert_delivery_total{channel="email",outcome="failed_permanent"}'
+        values: '_x10 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrisisAlertDeliveryFailedPermanent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: A crisis alert email could not be delivered
+              description: "A crisis alert email failed on every retry, so a caregiver or therapist may not know a crisis fired. Check the email provider and crisis_alert_deliveries rows with status failed_permanent, and reach the recipient another way.\n"
+
+  - name: delivered and retried emails do not fire
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_alert_delivery_total{channel="email",outcome="delivered"}'
+        values: '0+1x40'
+      - series: 'auxel_crisis_alert_delivery_total{channel="email",outcome="failed"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CrisisAlertDeliveryFailedPermanent
+        exp_alerts: []
+
+  - name: an old permanent failure stops firing once no new ones occur
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_alert_delivery_total{channel="email",outcome="failed_permanent"}'
+        values: '0x5 1x50'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CrisisAlertDeliveryFailedPermanent
+        exp_alerts: []
+
+  - name: a failing crisis evaluation fires, including its first appearance
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"}'
+        values: '_x10 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrisisEvaluationFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: Crisis evaluation is failing
+              description: "crisis.evaluate threw, so a crisis may go undetected for that child. Unlike CrisisEvalErrors this does not depend on span metrics. Check the server error logs for the evaluation failure.\n"
+
+  - name: successful evaluations do not fire
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="none"}'
+        values: '0+5x40'
+      - series: 'auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="fired"}'
+        values: '0+1x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: CrisisEvaluationFailing
+        exp_alerts: []
