@@ -33,6 +33,7 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
   crisis_alert_deliveries: () => ({ status: "pending" }),
+  voice_enrollments: () => ({ enrollment_id: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
 };
 
 describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
