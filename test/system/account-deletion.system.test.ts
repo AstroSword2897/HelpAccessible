@@ -37,21 +37,26 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
 };
 
 // S3-4: aac holds the copy of Talk taps (migration 053), so it is scanned too. A partition is covered
-// by deleting from its parent table, so partitions are not listed.
+// by deleting from its parent table, so partitions are not listed. The catalog is read from pg_catalog,
+// not information_schema: information_schema only shows tables the current role has privileges on, so
+// under a less privileged role a table could be missing here and the guard would pass without it.
 const SCANNED_SCHEMAS = "'public', 'assessment', 'aac'";
-const NOT_A_PARTITION = `NOT EXISTS (
-  SELECT 1 FROM pg_catalog.pg_inherits i
-  JOIN pg_catalog.pg_class k ON k.oid = i.inhrelid
-  JOIN pg_catalog.pg_namespace s ON s.oid = k.relnamespace
-  WHERE s.nspname = t.table_schema AND k.relname = t.table_name)`;
+const TABLES = `
+  SELECT n.nspname AS table_schema, c.relname AS table_name, c.oid
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname IN (${SCANNED_SCHEMAS})`;
+const NAME = `CASE WHEN t.table_schema = 'public' THEN t.table_name ELSE t.table_schema || '.' || t.table_name END`;
 
 describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
-  it("lists each base table in public, assessment and aac exactly once, and nothing that doesn't exist", async () => {
-    const { rows } = await pool!.query<{ name: string }>(
-      `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
-       FROM information_schema.tables t WHERE table_type = 'BASE TABLE' AND table_schema IN (${SCANNED_SCHEMAS})
-         AND ${NOT_A_PARTITION}`,
+  it("scans every schema it names (a missing schema is not a pass)", async () => {
+    const { rows } = await pool!.query<{ nspname: string }>(
+      `SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN (${SCANNED_SCHEMAS}) ORDER BY nspname`,
     );
+    expect(rows.map((r) => r.nspname)).toEqual(["aac", "assessment", "public"]);
+  });
+
+  it("lists each base table in public, assessment and aac exactly once, and nothing that doesn't exist", async () => {
+    const { rows } = await pool!.query<{ name: string }>(`SELECT ${NAME} AS name FROM (${TABLES}) t`);
     const actual = new Set(rows.map((r) => r.name));
     const listed = [...CHILD_ID_TABLES.map(qualifiedTableName), ...SPECIAL_RULE_TABLES, ...NON_ACCOUNT_TABLES];
 
@@ -62,10 +67,9 @@ describeSystem("account deletion: every table is classified (S3-3 drift guard)",
 
   it("every table with a child_id column is deleted by child", async () => {
     const { rows } = await pool!.query<{ name: string }>(
-      `SELECT CASE WHEN c.table_schema = 'public' THEN c.table_name ELSE c.table_schema || '.' || c.table_name END AS name
-       FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
-       WHERE t.table_type = 'BASE TABLE' AND c.table_schema IN (${SCANNED_SCHEMAS}) AND c.column_name = 'child_id'
-         AND ${NOT_A_PARTITION}`,
+      `SELECT ${NAME} AS name FROM (${TABLES}) t
+       JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid
+       WHERE a.attname = 'child_id' AND a.attnum > 0 AND NOT a.attisdropped`,
     );
     const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
     expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
