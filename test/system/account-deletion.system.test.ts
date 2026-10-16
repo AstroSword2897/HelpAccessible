@@ -1,0 +1,266 @@
+/** @vitest-environment node */
+/**
+ * S3-3: account deletion on Postgres. See docs/backlog/S3-3-account-deletion.md §6.
+ *
+ * 1. Drift guard: every base table in the app's schemas is classified exactly once in
+ *    server/accountDeletion/childDataTables.ts, and every listed table exists.
+ * 2. Deletion: two families and a therapist, one row per child-keyed table for each child, plus the
+ *    special-rule tables. Deleting family A leaves no row for A anywhere and every row of B intact.
+ * Rows are seeded with session_replication_role = replica (foreign keys off for seeding only).
+ */
+import { randomUUID } from "node:crypto";
+import type { PoolClient } from "pg";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { pool } from "../../server/db";
+import { DatabaseStorage } from "../../server/storage";
+import {
+  CHILD_ID_TABLES,
+  NON_ACCOUNT_TABLES,
+  OPTIONAL_TABLES,
+  SPECIAL_RULE_TABLES,
+  qualifiedTableName,
+} from "../../server/accountDeletion/childDataTables";
+import { seedGenericRow } from "./support/seedGenericRow";
+
+const hasDb = Boolean(process.env.DATABASE_URL?.trim());
+const describeSystem = hasDb ? describe : describe.skip;
+
+/** CHECK constraints a generic value can't meet. */
+const OVERRIDES: Record<string, () => Record<string, unknown>> = {
+  adaptive_audit_events: () => ({ event_id: randomUUID() }),
+  adaptive_events: () => ({ event_id: randomUUID() }),
+  adaptive_state_current: () => ({ last_event_id: randomUUID() }),
+  playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
+  password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
+  crisis_alert_deliveries: () => ({ status: "pending" }),
+};
+
+describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
+  it("lists each base table in public and assessment exactly once, and nothing that doesn't exist", async () => {
+    const { rows } = await pool!.query<{ name: string }>(
+      `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
+       FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'assessment')`,
+    );
+    const actual = new Set(rows.map((r) => r.name));
+    const listed = [...CHILD_ID_TABLES.map(qualifiedTableName), ...SPECIAL_RULE_TABLES, ...NON_ACCOUNT_TABLES];
+
+    expect(listed.length, "a table is listed twice").toBe(new Set(listed).size);
+    expect([...actual].filter((t) => !listed.includes(t)), "unclassified tables").toEqual([]);
+    expect(listed.filter((t) => !actual.has(t) && !OPTIONAL_TABLES.includes(t)), "listed but missing").toEqual([]);
+  });
+
+  it("every table with a child_id column is deleted by child", async () => {
+    const { rows } = await pool!.query<{ name: string }>(
+      `SELECT CASE WHEN c.table_schema = 'public' THEN c.table_name ELSE c.table_schema || '.' || c.table_name END AS name
+       FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
+       WHERE t.table_type = 'BASE TABLE' AND c.table_schema IN ('public', 'assessment') AND c.column_name = 'child_id'`,
+    );
+    const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
+    expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
+  });
+});
+
+describeSystem("account deletion removes one family completely and leaves another intact (S3-3)", () => {
+  const storage = new DatabaseStorage();
+  const ids = {} as {
+    userA: number; userB: number; therapist: number;
+    a1: number; a2: number; b1: number;
+    crisisA: number; crisisB: number;
+  };
+  let client: PoolClient;
+
+  async function newUser(label: string, role: "caregiver" | "therapist" = "caregiver") {
+    return storage.createUser({ email: `${label}-${randomUUID()}@example.com`, passwordHash: "h", name: label, role });
+  }
+  async function newChild(userId: number, name: string) {
+    return storage.createChildProfile({ userId, name, avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+  }
+  const seed = (schema: string, table: string, values: Record<string, unknown>) =>
+    seedGenericRow(client, schema, table, { ...(OVERRIDES[table]?.() ?? {}), ...values });
+  const childTables = () => CHILD_ID_TABLES;
+  const objectKeysA = [`voice-samples/a1-${randomUUID()}.webm`, `mail/a-${randomUUID()}`];
+  const count = async (sql: string, params: unknown[]) =>
+    Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
+
+  beforeAll(async () => {
+    const [a, b, t] = await Promise.all([newUser("famA"), newUser("famB"), newUser("ther", "therapist")]);
+    ids.userA = a.id;
+    ids.userB = b.id;
+    ids.therapist = t.id;
+    ids.a1 = (await newChild(a.id, "A1")).id;
+    ids.a2 = (await newChild(a.id, "A2")).id;
+    ids.b1 = (await newChild(b.id, "B1")).id;
+
+
+    client = await pool!.connect();
+    await client.query("SET session_replication_role = replica");
+    try {
+    // Each family's rows reference only that family. The generic seeder fills other integer
+    // columns with 1, which on a fresh database is family A's caregiver (and A's first skill
+    // target), so family B's rows would otherwise be tied to A and deleted with A.
+    const sameFamily: Record<string, (owner: number, targetId: unknown) => Record<string, unknown>> = {
+      "assessment.skill_session_logs": (_owner, targetId) => ({ skill_target_id: targetId }),
+      child_mode_locks: (owner) => ({ user_id: owner }),
+      care_plan_replace_audit: (owner) => ({ actor_user_id: owner }),
+      lap_theme_pref_audit: (owner) => ({ actor_user_id: owner }),
+      lap_theme_preference: (owner) => ({ updated_by_user_id: owner }),
+    };
+    for (const [childId, owner] of [[ids.a1, ids.userA], [ids.a2, ids.userA], [ids.b1, ids.userB]] as const) {
+      const target = await seed("assessment", "skill_targets", { child_id: childId });
+      for (const t of childTables()) {
+        const name = qualifiedTableName(t);
+        if (name === "assessment.skill_targets") continue;
+        await seed(t.schema, t.table, { child_id: childId, ...(sameFamily[name]?.(owner, target.id) ?? {}) });
+      }
+    }
+    ids.crisisA = Number((await seed("public", "crisis_events", { child_id: ids.a1 })).id);
+    ids.crisisB = Number((await seed("public", "crisis_events", { child_id: ids.b1 })).id);
+    for (const [childId, owner, crisis] of [[ids.a1, ids.userA, ids.crisisA], [ids.b1, ids.userB, ids.crisisB]] as const) {
+      await seed("public", "outbox_events", { payload: { childId, payload: { antecedent: "secret" } } });
+      await seed("public", "crisis_alert_deliveries", { crisis_event_id: crisis, recipient_id: owner });
+      await seed("public", "therapist_child_links", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
+      await seed("public", "therapist_invites", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
+      await seed("public", "therapist_access_log", { child_id: childId, therapist_id: ids.therapist });
+      const fse = await seed("public", "functional_support_events", { child_id: childId });
+      await seed("public", "partner_response_events", { functional_support_event_id: fse.id });
+      const sa = await seed("assessment", "skill_assessments", { child_id: childId });
+      await seed("assessment", "assessment_responses", { skill_assessment_id: sa.id });
+      await seed("assessment", "shadow_scores", { skill_assessment_id: sa.id });
+      // Per-user rows.
+      await seed("public", "sessions", { user_id: owner, token: randomUUID() });
+      await seed("public", "password_reset_tokens", { user_id: owner, token_hash: randomUUID() });
+      await seed("public", "password_reset_otps", { user_id: owner });
+      await seed("public", "parental_controls", { user_id: owner });
+      const delivery = await seed("public", "email_deliveries", { user_id: owner });
+      await seed("public", "email_delivery_events", { delivery_id: delivery.id, provider_event_id: randomUUID() });
+      const conn = await seed("public", "mail_provider_connections", { user_id: owner, external_id: randomUUID() });
+      const box = await seed("public", "mailboxes", { user_id: owner, connection_id: conn.id, provider_mailbox_id: randomUUID() });
+      const msg = await seed("public", "mail_messages", {
+        mailbox_id: box.id, connection_id: conn.id, provider_event_id: randomUUID(), source_message_url: randomUUID(),
+      });
+      await seed("public", "mail_attachments", { message_id: msg.id });
+      await seed("public", "mail_sync_cursors", { mailbox_id: box.id });
+    }
+    // Family A's caregiver once changed family B's child's theme: the row stays, the reference goes.
+    await seed("public", "lap_theme_pref_audit", { child_id: ids.b1, actor_user_id: ids.userA });
+    } finally {
+      // Never hand a replica-mode connection back to the pool: triggers and FKs would be off for later tests.
+      await client.query("RESET session_replication_role");
+    }
+
+    await storage.deleteAccountData(ids.userA, objectKeysA);
+  });
+
+  afterAll(async () => {
+    if (!client) return;
+    client.release();
+  });
+
+  it("every object family A owned is on record for deletion (review of PR #228)", async () => {
+    const { rows } = await pool!.query<{ object_key: string }>(
+      "SELECT object_key FROM pending_object_deletions WHERE object_key = ANY($1) ORDER BY object_key",
+      [objectKeysA],
+    );
+    expect(rows.map((r) => r.object_key)).toEqual([...objectKeysA].sort());
+  });
+
+  it("no child-keyed row of family A remains; family B's rows are all there", async () => {
+    for (const t of childTables()) {
+      const name = `"${t.schema}"."${t.table}"`;
+      expect({ table: name, a: await count(`${name} WHERE child_id = ANY($1)`, [[ids.a1, ids.a2]]) }).toEqual({ table: name, a: 0 });
+      expect({ table: name, b: (await count(`${name} WHERE child_id = $1`, [ids.b1])) >= 1 }).toEqual({ table: name, b: true });
+    }
+  });
+
+  it("the special-rule tables lose family A's rows and keep family B's", async () => {
+    const checks: [string, string, unknown[], unknown[]][] = [
+      ["outbox_events", "payload->>'childId' = $1", [String(ids.a1)], [String(ids.b1)]],
+      ["crisis_alert_deliveries", "crisis_event_id = $1", [ids.crisisA], [ids.crisisB]],
+      ["therapist_child_links", "child_id = $1", [ids.a1], [ids.b1]],
+      ["therapist_invites", "child_id = $1", [ids.a1], [ids.b1]],
+      ["therapist_access_log", "child_id = $1", [ids.a1], [ids.b1]],
+      ["sessions", "user_id = $1", [ids.userA], [ids.userB]],
+      ["password_reset_tokens", "user_id = $1", [ids.userA], [ids.userB]],
+      ["password_reset_otps", "user_id = $1", [ids.userA], [ids.userB]],
+      ["parental_controls", "user_id = $1", [ids.userA], [ids.userB]],
+      ["email_deliveries", "user_id = $1", [ids.userA], [ids.userB]],
+      ["mail_provider_connections", "user_id = $1", [ids.userA], [ids.userB]],
+      ["mailboxes", "user_id = $1", [ids.userA], [ids.userB]],
+      ["child_profiles", "user_id = $1", [ids.userA], [ids.userB]],
+      ["users", "id = $1", [ids.userA], [ids.userB]],
+    ];
+    for (const [table, where, a, b] of checks) {
+      expect({ table, a: await count(`${table} WHERE ${where}`, a) }).toEqual({ table, a: 0 });
+      expect({ table, b: await count(`${table} WHERE ${where}`, b) }).toEqual({ table, b: 1 });
+    }
+  });
+
+  it("rows that hang off deleted rows are gone too (no orphans)", async () => {
+    // Every row whose parent no longer exists would be an orphan left by the deletion.
+    expect(await count("partner_response_events p WHERE NOT EXISTS (SELECT 1 FROM functional_support_events f WHERE f.id = p.functional_support_event_id)", [])).toBe(0);
+    expect(await count("assessment.assessment_responses r WHERE NOT EXISTS (SELECT 1 FROM assessment.skill_assessments s WHERE s.id = r.skill_assessment_id)", [])).toBe(0);
+    expect(await count("assessment.shadow_scores r WHERE NOT EXISTS (SELECT 1 FROM assessment.skill_assessments s WHERE s.id = r.skill_assessment_id)", [])).toBe(0);
+    expect(await count("email_delivery_events WHERE delivery_id IS NULL", [])).toBe(0);
+    expect(await count("mail_messages m WHERE NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.id = m.mailbox_id)", [])).toBe(0);
+    expect(await count("mail_attachments a WHERE NOT EXISTS (SELECT 1 FROM mail_messages m WHERE m.id = a.message_id)", [])).toBe(0);
+    expect(await count("mail_sync_cursors c WHERE NOT EXISTS (SELECT 1 FROM mailboxes b WHERE b.id = c.mailbox_id)", [])).toBe(0);
+  });
+
+  it("the therapist and family B keep their accounts; A's edit on B's child keeps the row without A", async () => {
+    expect(await count("users WHERE id = ANY($1)", [[ids.userB, ids.therapist]])).toBe(2);
+    const { rows } = await pool!.query("SELECT actor_user_id FROM lap_theme_pref_audit WHERE child_id = $1 AND actor_user_id IS NULL", [ids.b1]);
+    expect(rows.length).toBeGreaterThanOrEqual(1);
+    expect(await count("lap_theme_pref_audit WHERE actor_user_id = $1", [ids.userA])).toBe(0);
+  });
+
+  it("deleting again is a no-op (idempotent)", async () => {
+    await expect(storage.deleteAccountData(ids.userA, objectKeysA)).resolves.toBeUndefined();
+    expect(await count("pending_object_deletions WHERE object_key = ANY($1)", [objectKeysA])).toBe(objectKeysA.length);
+  });
+});
+
+describeSystem("account deletion is all or nothing (S3-3)", () => {
+  it("a failure part-way leaves every row in place", async () => {
+    const storage = new DatabaseStorage();
+    const user = await storage.createUser({ email: `atomic-${randomUUID()}@example.com`, passwordHash: "h", name: "A", role: "caregiver" });
+    const child = await storage.createChildProfile({ userId: user.id, name: "C", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    await storage.createSessionLog({ childId: child.id, eventType: "communication", details: "hi" } as never);
+    // A trigger makes the final users delete fail, after the child rows were already deleted in the transaction.
+    const fn = `s33_block_${randomUUID().replace(/-/g, "")}`;
+    await pool!.query(`CREATE FUNCTION ${fn}() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF OLD.id = ${user.id} THEN RAISE EXCEPTION 'blocked for test'; END IF; RETURN OLD; END $$`);
+    await pool!.query(`CREATE TRIGGER ${fn} BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
+    const key = `atomic-${randomUUID()}`;
+    try {
+      await expect(storage.deleteAccountData(user.id, [key])).rejects.toThrow(/blocked for test/);
+    } finally {
+      await pool!.query(`DROP TRIGGER ${fn} ON users`);
+      await pool!.query(`DROP FUNCTION ${fn}()`);
+    }
+    expect(Number((await pool!.query("SELECT count(*) FROM child_profiles WHERE id = $1", [child.id])).rows[0].count)).toBe(1);
+    expect(Number((await pool!.query("SELECT count(*) FROM session_logs WHERE child_id = $1", [child.id])).rows[0].count)).toBe(1);
+    // The pending-deletion record rolls back with the rows: no object is deleted for a live account.
+    expect(Number((await pool!.query("SELECT count(*) FROM pending_object_deletions WHERE object_key = $1", [key])).rows[0].count)).toBe(0);
+  });
+});
+
+describeSystem("the sweep reaches every recorded object (S3-3, review round 3)", () => {
+  it("lists never-tried records first and moves a record that keeps failing to the back", async () => {
+    const storage = new DatabaseStorage();
+    const tag = randomUUID();
+    const [old1, old2, newer] = [`fair/${tag}/old1`, `fair/${tag}/old2`, `fair/${tag}/new`];
+    await pool!.query(
+      `INSERT INTO pending_object_deletions (object_key, requested_at) VALUES
+         ($1, now() - interval '2 hours'), ($2, now() - interval '2 hours'), ($3, now() - interval '1 hour')`,
+      [old1, old2, newer],
+    );
+    await storage.recordPendingObjectDeletionFailure(old1, "gone for good");
+    await storage.recordPendingObjectDeletionFailure(old2, "gone for good");
+
+    const order = (await storage.listPendingObjectDeletions(10_000)).map((r) => r.objectKey).filter((k) => k.startsWith(`fair/${tag}/`));
+    expect(order).toEqual([newer, old1, old2]);
+    const failed = (await storage.listPendingObjectDeletions(10_000)).find((r) => r.objectKey === old1);
+    expect(failed?.lastAttemptAt).toBeInstanceOf(Date);
+
+    await pool!.query("DELETE FROM pending_object_deletions WHERE object_key LIKE $1", [`fair/${tag}/%`]);
+  });
+});

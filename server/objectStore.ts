@@ -1,5 +1,5 @@
-import { mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "fs";
-import { dirname, join } from "path";
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync, existsSync } from "fs";
+import { dirname, join, resolve, sep } from "path";
 import {
   DeleteObjectCommand,
   GetObjectCommand,
@@ -27,7 +27,20 @@ export interface ObjectStore {
   getObjectMetadata(key: string): Promise<{ sizeBytes: number | null; contentType: string | null } | null>;
 }
 
-const LOCAL_ROOT = join(process.cwd(), "uploads", "object-store");
+const DEFAULT_LOCAL_ROOT = join(process.cwd(), "uploads", "object-store");
+// Child voice recordings and caregiver email live here: readable by the app's own user only.
+const PRIVATE_DIR_MODE = 0o700;
+const PRIVATE_FILE_MODE = 0o600;
+const S3_CONNECT_TIMEOUT_MS = 5_000;
+const S3_REQUEST_TIMEOUT_MS = 10_000;
+
+export class InvalidObjectKeyError extends Error {
+  constructor() {
+    super("Object key is not a path inside the object store");
+    this.name = "InvalidObjectKeyError";
+  }
+}
+
 
 function metaPath(filePath: string): string {
   return `${filePath}.meta.json`;
@@ -37,18 +50,39 @@ function normalizeBody(body: Buffer | string): Buffer {
   return Buffer.isBuffer(body) ? body : Buffer.from(body);
 }
 
-class LocalObjectStore implements ObjectStore {
+export class LocalObjectStore implements ObjectStore {
+  private readonly root: string;
+
+  constructor(root: string = DEFAULT_LOCAL_ROOT) {
+    this.root = resolve(root);
+    mkdirSync(this.root, { recursive: true, mode: PRIVATE_DIR_MODE });
+    chmodSync(this.root, PRIVATE_DIR_MODE);
+  }
+
+  private pathFor(key: string): string {
+    if (!key || key.includes("\0")) throw new InvalidObjectKeyError();
+    const filePath = resolve(this.root, key);
+    if (!filePath.startsWith(this.root + sep)) throw new InvalidObjectKeyError();
+    return filePath;
+  }
+
+  private writePrivate(filePath: string, data: Buffer | string): void {
+    writeFileSync(filePath, data, { mode: PRIVATE_FILE_MODE });
+    // `mode` applies only when the file is created; an older file keeps its permissions otherwise.
+    chmodSync(filePath, PRIVATE_FILE_MODE);
+  }
+
   async putObject(args: {
     key: string;
     body: Buffer | string;
     contentType?: string | null;
     metadata?: Record<string, string>;
   }): Promise<{ key: string; sizeBytes: number }> {
-    const filePath = join(LOCAL_ROOT, args.key);
-    mkdirSync(dirname(filePath), { recursive: true });
+    const filePath = this.pathFor(args.key);
+    mkdirSync(dirname(filePath), { recursive: true, mode: PRIVATE_DIR_MODE });
     const body = normalizeBody(args.body);
-    writeFileSync(filePath, body);
-    writeFileSync(
+    this.writePrivate(filePath, body);
+    this.writePrivate(
       metaPath(filePath),
       JSON.stringify(
         {
@@ -63,7 +97,7 @@ class LocalObjectStore implements ObjectStore {
   }
 
   async getObject(key: string): Promise<ObjectStoreObject | null> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = this.pathFor(key);
     if (!existsSync(filePath)) return null;
     const body = readFileSync(filePath);
     let contentType: string | null = null;
@@ -86,14 +120,14 @@ class LocalObjectStore implements ObjectStore {
   }
 
   async deleteObject(key: string): Promise<void> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = this.pathFor(key);
     if (existsSync(filePath)) rmSync(filePath, { force: true });
     const metadataPath = metaPath(filePath);
     if (existsSync(metadataPath)) rmSync(metadataPath, { force: true });
   }
 
   async getObjectMetadata(key: string): Promise<{ sizeBytes: number | null; contentType: string | null } | null> {
-    const filePath = join(LOCAL_ROOT, key);
+    const filePath = this.pathFor(key);
     if (!existsSync(filePath)) return null;
     const stats = statSync(filePath);
     const object = await this.getObject(key);
@@ -123,6 +157,13 @@ class S3CompatibleObjectStore implements ObjectStore {
               secretAccessKey: process.env.OBJECT_STORE_SECRET_ACCESS_KEY,
             }
           : undefined,
+      // The SDK's default request timeout is none, and without throwOnRequestTimeout an exceeded
+      // timeout only logs a warning: a stalled store would hold the request for ever.
+      requestHandler: {
+        connectionTimeout: S3_CONNECT_TIMEOUT_MS,
+        requestTimeout: S3_REQUEST_TIMEOUT_MS,
+        throwOnRequestTimeout: true,
+      },
     });
   }
 

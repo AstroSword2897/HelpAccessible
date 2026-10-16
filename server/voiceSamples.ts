@@ -66,13 +66,23 @@ export async function getVoiceSample(childId: number): Promise<{ buffer: Buffer;
 }
 
 
+const SAMPLE_EXTENSIONS = ["webm", "m4a", "wav", "ogg"] as const;
+
+/** Every object-store key a child's voice sample can occupy (account deletion records them all). */
+export function voiceSampleObjectKeys(childId: number): string[] {
+  return SAMPLE_EXTENSIONS.map((ext) => objectKey(childId, ext));
+}
+
+/** Drops the in-process copy kept when no object store is configured. */
+export function forgetVoiceSampleMemory(childId: number): void {
+  MEMORY.delete(childId);
+}
+
 export async function deleteVoiceSample(childId: number): Promise<void> {
   if (useMemoryFallback()) {
     MEMORY.delete(childId);
     return;
   }
   const objectStore = getObjectStore();
-  await Promise.all(
-    ["webm", "m4a", "wav", "ogg"].map((ext) => objectStore.deleteObject(objectKey(childId, ext))),
-  );
+  await Promise.all(voiceSampleObjectKeys(childId).map((key) => objectStore.deleteObject(key)));
 }
