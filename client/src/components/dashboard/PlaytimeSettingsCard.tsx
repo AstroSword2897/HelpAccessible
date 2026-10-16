@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Gamepad2 } from "lucide-react";
 import { usePlaytimeSettings, useUpdatePlaytimeSettings } from "@/hooks/use-playtime-settings";
 import { useResetWorld } from "@/hooks/learn-and-play/useWorldState";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import {
   CUSTOMIZATION_OPTIONS,
   CUSTOMIZATION_OPTION_IDS,
@@ -94,6 +95,8 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
   const [form, setForm] = useState<EditableState | null>(null);
   const [confirmEmpty, setConfirmEmpty] = useState(false);
   const [confirmReset, setConfirmReset] = useState(false);
+  // World controls (AU-PLAY-05) only when the Learn & Play UI is released; the API is closed otherwise.
+  const worldControlsEnabled = isLearnAndPlayUiEnabled();
 
   useEffect(() => {
     if (!settings) return;
@@ -318,43 +321,45 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
           </div>
         </div>
 
-        <div className="space-y-3 border-t pt-5">
-          <label className="flex items-center gap-3">
-            <input
-              type="checkbox"
-              data-testid="customization-enabled"
-              checked={form.customizationEnabled}
-              onChange={(e) => setForm({ ...form, customizationEnabled: e.target.checked })}
-              className="w-5 h-5 rounded"
-            />
-            <span className="text-sm">Let {childName} decorate their world</span>
-          </label>
-          <p className="text-xs text-muted-foreground">
-            Off by default. When on, {childName} can pick from the set colours you allow below.
-            These are decorations only — they never change activities or difficulty.
-          </p>
-          {form.customizationEnabled ? (
-            <div className="grid grid-cols-2 gap-2">
-              {CUSTOMIZATION_OPTIONS.map((option) => (
-                <label key={option.id} className="flex items-center gap-2">
-                  <input
-                    type="checkbox"
-                    data-testid={`customization-option-${option.id}`}
-                    checked={form.allowedCustomizationIds.includes(option.id)}
-                    onChange={() =>
-                      setForm({
-                        ...form,
-                        allowedCustomizationIds: toggleInArray(form.allowedCustomizationIds, option.id),
-                      })
-                    }
-                    className="w-4 h-4 rounded"
-                  />
-                  <span className="text-sm">{option.label}</span>
-                </label>
-              ))}
-            </div>
-          ) : null}
-        </div>
+        {worldControlsEnabled ? (
+          <div className="space-y-3 border-t pt-5">
+            <label className="flex items-center gap-3">
+              <input
+                type="checkbox"
+                data-testid="customization-enabled"
+                checked={form.customizationEnabled}
+                onChange={(e) => setForm({ ...form, customizationEnabled: e.target.checked })}
+                className="w-5 h-5 rounded"
+              />
+              <span className="text-sm">Let {childName} decorate their world</span>
+            </label>
+            <p className="text-xs text-muted-foreground">
+              Off by default. When on, {childName} can pick from the set colours you allow below.
+              These are decorations only — they never change activities or difficulty.
+            </p>
+            {form.customizationEnabled ? (
+              <div className="grid grid-cols-2 gap-2">
+                {CUSTOMIZATION_OPTIONS.map((option) => (
+                  <label key={option.id} className="flex items-center gap-2">
+                    <input
+                      type="checkbox"
+                      data-testid={`customization-option-${option.id}`}
+                      checked={form.allowedCustomizationIds.includes(option.id)}
+                      onChange={() =>
+                        setForm({
+                          ...form,
+                          allowedCustomizationIds: toggleInArray(form.allowedCustomizationIds, option.id),
+                        })
+                      }
+                      className="w-4 h-4 rounded"
+                    />
+                    <span className="text-sm">{option.label}</span>
+                  </label>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        ) : null}
 
         <button
           type="button"
@@ -370,27 +375,29 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
           </p>
         ) : null}
 
-        <div className="border-t pt-5 space-y-2">
-          <p className="text-sm font-medium">Start {childName}&apos;s world over</p>
-          <p className="text-xs text-muted-foreground">
-            Clears what {childName} has collected, built and decorated. Their activity history,
-            stars and progress records are not affected.
-          </p>
-          <button
-            type="button"
-            data-testid="reset-world"
-            onClick={() => setConfirmReset(true)}
-            disabled={isResetting}
-            className="px-4 py-2 rounded-xl border border-destructive/40 text-destructive font-medium text-sm hover:bg-destructive/10 disabled:opacity-50"
-          >
-            {isResetting ? "Resetting…" : "Reset world"}
-          </button>
-          {resetError ? (
-            <p role="alert" className="text-sm text-destructive">
-              {saveErrorMessage(resetError)}
+        {worldControlsEnabled ? (
+          <div className="border-t pt-5 space-y-2">
+            <p className="text-sm font-medium">Start {childName}&apos;s world over</p>
+            <p className="text-xs text-muted-foreground">
+              Clears what {childName} has collected, built and decorated. Their activity history,
+              stars and progress records are not affected.
             </p>
-          ) : null}
-        </div>
+            <button
+              type="button"
+              data-testid="reset-world"
+              onClick={() => setConfirmReset(true)}
+              disabled={isResetting}
+              className="px-4 py-2 rounded-xl border border-destructive/40 text-destructive font-medium text-sm hover:bg-destructive/10 disabled:opacity-50"
+            >
+              {isResetting ? "Resetting…" : "Reset world"}
+            </button>
+            {resetError ? (
+              <p role="alert" className="text-sm text-destructive">
+                {saveErrorMessage(resetError)}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
       </div>
 
       <AlertDialog open={confirmReset} onOpenChange={setConfirmReset}>

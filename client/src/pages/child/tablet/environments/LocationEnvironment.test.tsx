@@ -156,6 +156,41 @@ describe("LocationEnvironment", () => {
     expect(onActivityCompleted).not.toHaveBeenCalled();
   });
 
+  it("finishing an earning interaction reports the item id, and nothing else, to the caller", () => {
+    const onItemEarned = vi.fn();
+    render(
+      <LocationEnvironment
+        locationId="dino_dig"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+        onItemEarned={onItemEarned}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-dig_site_a"));
+    fireEvent.click(screen.getByRole("button", { name: "Dig here to see what you find." }));
+    expect(onItemEarned).toHaveBeenCalledTimes(1);
+    expect(onItemEarned.mock.calls[0]).toEqual(["dino_dig.ammonite"]);
+  });
+
+  it("an explore hotspot earns nothing", () => {
+    const onItemEarned = vi.fn();
+    render(
+      <LocationEnvironment
+        locationId="train_station"
+        childId={1}
+        unlockedObjectIds={[]}
+        sensoryControls={null}
+        osReducedMotion={false}
+        onItemEarned={onItemEarned}
+      />,
+    );
+    fireEvent.click(screen.getByTestId("hotspot-bench"));
+    fireEvent.click(screen.getByRole("button", { name: "Close Bench" }));
+    expect(onItemEarned).not.toHaveBeenCalled();
+  });
+
   it("a solo ordering task records problem solving, not cooperative play", async () => {
     render(
       <LocationEnvironment
@@ -211,5 +246,32 @@ describe("LocationEnvironment", () => {
     const container = screen.getByTestId("embedded-activity-container");
     expect(container.className).toContain("max-h-[calc(100%-2rem)]");
     expect(container.className).toContain("overflow-y-auto");
+  });
+
+  it("while Decorate is open the scene is inactive, and the controls around the scene are not", async () => {
+    render(
+      <div>
+        <button type="button">Help</button>
+        <LocationEnvironment
+          locationId="train_station"
+          childId={1}
+          unlockedObjectIds={[]}
+          sensoryControls={null}
+          osReducedMotion={false}
+          allowedCustomizationOptionIds={["train_station.banner"]}
+          customizationChoices={{}}
+          onCustomize={vi.fn()}
+        />
+      </div>,
+    );
+    fireEvent.click(screen.getByTestId("open-customization"));
+
+    expect(screen.getByTestId("hotspot-ticket_booth").closest("[inert]")).not.toBeNull();
+    expect(screen.getByRole("button", { name: "Help" }).closest("[inert]")).toBeNull();
+    expect(screen.getByRole("dialog", { name: "Decorate" }).closest("[inert]")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Close Decorate" }));
+    // The dialog leaves after its exit animation; the scene is usable again once it has.
+    await waitFor(() => expect(document.querySelectorAll("[inert]")).toHaveLength(0));
   });
 });
