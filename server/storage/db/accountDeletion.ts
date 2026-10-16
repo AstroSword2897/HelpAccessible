@@ -3,12 +3,12 @@
  * The table list lives in server/accountDeletion/childDataTables.ts and is checked against
  * information_schema by a system test.
  */
-import { asc, eq, sql, type SQL } from "drizzle-orm";
-import { childProfiles, pendingObjectDeletions } from "@shared/schema";
+import { asc, eq, gte, sql, type SQL } from "drizzle-orm";
+import { accountDeletions, childProfiles, pendingObjectDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
 import { CHILD_ID_TABLES, type KeyedTable } from "../../accountDeletion/childDataTables";
-import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
+import type { AccountDeletionPlan, AccountDeletionReason, AccountDeletionRecord, PendingObjectDeletion } from "../types";
 
 function intList(ids: readonly number[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `);
@@ -53,7 +53,11 @@ export async function getAccountDeletionPlan(userId: number): Promise<AccountDel
  * Deletes the account and everything keyed to it, and records `objectKeys` as pending deletion,
  * atomically: the objects are only ever deleted for an account whose rows are gone. Safe to repeat.
  */
-export async function deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
+export async function deleteAccountData(
+  userId: number,
+  objectKeys: readonly string[],
+  reason: AccountDeletionReason = "user_request",
+): Promise<void> {
   const database = requireDatabase();
   await database.transaction(async (tx) => {
     if (objectKeys.length > 0) {
@@ -64,7 +68,17 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
     }
 
     const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
-    const childIds = kids.map((c) => c.id);
+    const childIds = kids.map((c) => c.id).sort((a, b) => a - b);
+
+    // S3-4: the tombstone, written before the users row goes so it exists only for a real account.
+    // A repeat keeps the first record (and its deleted_at).
+    const childArray = childIds.length > 0 ? sql`ARRAY[${intList(childIds)}]::integer[]` : sql`'{}'::integer[]`;
+    await tx.execute(sql`
+      INSERT INTO account_deletions (account_id, child_ids, reason)
+      SELECT ${userId}, ${childArray}, ${reason}
+      WHERE EXISTS (SELECT 1 FROM users WHERE id = ${userId})
+      ON CONFLICT (account_id) DO NOTHING
+    `);
 
     if (childIds.length > 0) {
       const ids = intList(childIds);
@@ -126,6 +140,16 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
       await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
     });
   });
+}
+
+export async function listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
+  const database = requireDatabase();
+  const rows = await database
+    .select()
+    .from(accountDeletions)
+    .where(opts?.since ? gte(accountDeletions.deletedAt, opts.since) : undefined)
+    .orderBy(asc(accountDeletions.deletedAt), asc(accountDeletions.accountId));
+  return rows.map((r) => ({ ...r, reason: r.reason as AccountDeletionReason }));
 }
 
 export async function listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
