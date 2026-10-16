@@ -84,13 +84,17 @@ export async function deleteAccountData(
     const childIds = kids.map((c) => c.id).sort((a, b) => a - b);
 
     // S3-4: the tombstone, written before the users row goes so it exists only for a real account.
-    // A repeat keeps the first record (and its deleted_at).
+    // A re-delete of a restored account keeps the first record. A record older than this account itself
+    // is stale (left by a restore re-apply for an id this account now holds) and is replaced, so a later
+    // restore cannot skip this account as "created after its deletion".
     const childArray = childIds.length > 0 ? sql`ARRAY[${intList(childIds)}]::integer[]` : sql`'{}'::integer[]`;
     await tx.execute(sql`
       INSERT INTO account_deletions (account_id, child_ids, reason)
       SELECT ${userId}, ${childArray}, ${reason}
       WHERE EXISTS (SELECT 1 FROM users WHERE id = ${userId})
-      ON CONFLICT (account_id) DO NOTHING
+      ON CONFLICT (account_id) DO UPDATE
+        SET child_ids = EXCLUDED.child_ids, deleted_at = NOW(), reason = EXCLUDED.reason
+        WHERE account_deletions.deleted_at < (SELECT created_at FROM users WHERE id = ${userId})
     `);
 
     if (childIds.length > 0) {
