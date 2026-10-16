@@ -12,6 +12,7 @@ import {
   index,
   uniqueIndex,
   check,
+  primaryKey,
   uuid,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
@@ -1853,6 +1854,28 @@ export const accountDeletions = pgTable(
 );
 
 export type AccountDeletionRow = typeof accountDeletions.$inferSelect;
+
+/**
+ * Voice embeddings still to delete from voice-service (S3-4, migration 079): enrollment ids and voice
+ * sample hashes. Written in the deletion transaction; a row goes once voice-service confirms.
+ */
+export const pendingVoiceDeletions = pgTable(
+  "pending_voice_deletions",
+  {
+    kind: text("kind").notNull(),
+    itemId: text("item_id").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => ({
+    pendingVoiceDeletionsPk: primaryKey({ name: "pending_voice_deletions_pkey", columns: [t.kind, t.itemId] }),
+    pendingVoiceDeletionsKindChk: check("pending_voice_deletions_kind_check", sql`${t.kind} IN ('enrollment', 'reference')`),
+    pendingVoiceDeletionsItemIdFormat: check("pending_voice_deletions_item_id_format", sql`${t.itemId} ~ '^[0-9a-f]{64}$'`),
+    pendingVoiceDeletionsRequestedIdx: index("idx_pending_voice_deletions_requested").on(t.requestedAt),
+  }),
+);
 
 /**
  * One row per collectible a child has earned (AU-PLAY-05). Append-only and idempotent: unique on
