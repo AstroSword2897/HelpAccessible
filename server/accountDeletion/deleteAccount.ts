@@ -16,6 +16,7 @@ import { deletePendingObjects } from "./pendingObjectDeletions";
 import { deletePendingVoiceItems } from "./pendingVoiceDeletions";
 import { deleteVoiceEmbeddings, voiceEmbeddingItemsForChild } from "../voiceTtsProxy";
 import type { VoiceEmbeddingItem } from "../storage/types";
+import { recordDeletionDuration, recordDeletionJob } from "../observability/deletionMetrics";
 
 export class AccountDeletionUnavailableError extends Error {
   readonly code = "ACCOUNT_DELETION_UNAVAILABLE";
@@ -55,6 +56,31 @@ export async function deleteAccount(
   userId: number,
   deps: AccountDeletionDeps = defaultAccountDeletionDeps,
 ): Promise<{ objectsPending: number; voicePending: number }> {
+  // S3-4 §2.6: every request is counted, then the stage it reached; never an id.
+  const started = performance.now();
+  recordDeletionJob("requested");
+  let rowsDeleted = false;
+  try {
+    const result = await runDeletion(storage, userId, deps, () => {
+      rowsDeleted = true;
+      recordDeletionJob("rows_deleted");
+    });
+    recordDeletionJob(result.objectsPending + result.voicePending > 0 ? "pending" : "complete");
+    return result;
+  } catch (err) {
+    if (!rowsDeleted) recordDeletionJob("failed");
+    throw err;
+  } finally {
+    recordDeletionDuration((performance.now() - started) / 1000);
+  }
+}
+
+async function runDeletion(
+  storage: IStorage,
+  userId: number,
+  deps: AccountDeletionDeps,
+  onRowsDeleted: () => void,
+): Promise<{ objectsPending: number; voicePending: number }> {
   if (deps.aacViaService()) {
     throw new AccountDeletionUnavailableError(
       "Account deletion is unavailable while tablet events are also stored in aac-service.",
@@ -68,6 +94,7 @@ export async function deleteAccount(
   for (const childId of plan.childIds) voiceItems.push(...(await deps.voiceEmbeddingItems(childId)));
 
   await storage.deleteAccountData(userId, objectKeys, { voiceItems });
+  onRowsDeleted();
   // The account is gone, so this can't fail the deletion; a session left behind is ignored anyway
   // (httpContext treats a session whose user no longer exists as signed out).
   await deps.revokeSessions(userId).catch((err) => {
