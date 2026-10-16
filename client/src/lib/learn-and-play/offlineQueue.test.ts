@@ -1,164 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { IDBFactory } from "fake-indexeddb";
 import type { TrialResult } from "@shared/learn-and-play";
 
-/**
- * Minimal IndexedDB stub sufficient for offlineQueue open/get/put/getAll.
- * Vitest jsdom does not provide a durable IDB implementation.
- */
+/** Real IndexedDB semantics (fake-indexeddb), a fresh database per test (S5-3). */
 function installMinimalIndexedDb() {
-  type Row = TrialResult;
-  const dbs = new Map<string, Map<string, Row>>();
-
-  function requestOf<T>(run: (ok: (v: T) => void, fail: (e: Error) => void) => void) {
-    const req: {
-      result?: T;
-      error: Error | null;
-      onsuccess: ((ev: Event) => void) | null;
-      onerror: ((ev: Event) => void) | null;
-      onupgradeneeded: ((ev: Event) => void) | null;
-    } = {
-      error: null,
-      onsuccess: null,
-      onerror: null,
-      onupgradeneeded: null,
-    };
-    queueMicrotask(() => {
-      run(
-        (value) => {
-          req.result = value;
-          req.onsuccess?.(new Event("success"));
-        },
-        (err) => {
-          req.error = err;
-          req.onerror?.(new Event("error"));
-        },
-      );
-    });
-    return req;
-  }
-
-  const indexedDB = {
-    open(name: string) {
-      return requestOf<IDBDatabase>((ok) => {
-        const isNew = !dbs.has(name);
-        if (isNew) dbs.set(name, new Map());
-
-        const db = {
-          objectStoreNames: {
-            contains: (store: string) => (dbs.get(name)?.size ?? 0) > 0 || store === "trials",
-          },
-          createObjectStore(store: string) {
-            if (!dbs.get(name)) dbs.set(name, new Map());
-            void store;
-            return {};
-          },
-          transaction(_store: string, _mode: IDBTransactionMode) {
-            const rows = dbs.get(name)!;
-            const tx = {
-              error: null as Error | null,
-              oncomplete: null as (() => void) | null,
-              onerror: null as (() => void) | null,
-              objectStore() {
-                return {
-                  get(key: string) {
-                    return requestOf<Row | undefined>((resolve) => resolve(rows.get(key)));
-                  },
-                  put(value: Row) {
-                    return requestOf<string>((resolve) => {
-                      rows.set(value.trialId, value);
-                      queueMicrotask(() => tx.oncomplete?.());
-                      resolve(value.trialId);
-                    });
-                  },
-                  getAll() {
-                    return requestOf<Row[]>((resolve) => resolve([...rows.values()]));
-                  },
-                };
-              },
-            };
-            return tx;
-          },
-          close() {},
-        } as unknown as IDBDatabase;
-
-        const req = {
-          result: db,
-          onupgradeneeded: null as ((ev: Event) => void) | null,
-        };
-        // Wire the outer request's onupgradeneeded before success
-        queueMicrotask(() => {
-          /* handled below via returned object */
-        });
-        ok(db);
-      });
-    },
-  };
-
-  // Re-implement open so onupgradeneeded fires on first open before onsuccess
-  indexedDB.open = (name: string) => {
-    const req: {
-      result?: IDBDatabase;
-      error: Error | null;
-      onsuccess: ((ev: Event) => void) | null;
-      onerror: ((ev: Event) => void) | null;
-      onupgradeneeded: ((ev: Event) => void) | null;
-    } = { error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
-
-    queueMicrotask(() => {
-      const isNew = !dbs.has(name);
-      if (isNew) dbs.set(name, new Map());
-      const rows = dbs.get(name)!;
-
-      const db = {
-        objectStoreNames: {
-          contains: (store: string) => store === "trials" && !isNew,
-        },
-        createObjectStore(_store: string) {
-          return {};
-        },
-        transaction(_store: string, _mode: IDBTransactionMode) {
-          const tx = {
-            error: null as Error | null,
-            oncomplete: null as (() => void) | null,
-            onerror: null as (() => void) | null,
-            objectStore() {
-              return {
-                get(key: string) {
-                  return requestOf<Row | undefined>((resolve) => resolve(rows.get(key)));
-                },
-                put(value: Row) {
-                  return requestOf<string>((resolve) => {
-                    rows.set(value.trialId, value);
-                    queueMicrotask(() => tx.oncomplete?.());
-                    resolve(value.trialId);
-                  });
-                },
-                getAll() {
-                  return requestOf<Row[]>((resolve) => resolve([...rows.values()]));
-                },
-              };
-            },
-          };
-          return tx;
-        },
-        close() {},
-      } as unknown as IDBDatabase;
-
-      req.result = db;
-      if (isNew) {
-        req.onupgradeneeded?.(new Event("upgradeneeded"));
-      }
-      req.onsuccess?.(new Event("success"));
-    });
-
-    return req;
-  };
-
-  vi.stubGlobal("indexedDB", indexedDB);
-  return () => {
-    dbs.clear();
-    vi.unstubAllGlobals();
-  };
+  vi.stubGlobal("indexedDB", new IDBFactory());
+  return () => vi.unstubAllGlobals();
 }
 
 function sampleTrial(trialId: string): TrialResult {
@@ -215,7 +62,7 @@ describe("offlineQueue", () => {
 
     fetchMock.mockResolvedValue({ ok: true, status: 201 });
     const replayed = await replayOutbox();
-    expect(replayed).toBe(1);
+    expect(replayed.delivered).toBe(1);
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
@@ -227,7 +74,7 @@ describe("offlineQueue", () => {
     fetchMock.mockClear();
     fetchMock.mockResolvedValue({ ok: true, status: 201 });
     const replayed = await replayOutbox();
-    expect(replayed).toBe(2);
+    expect(replayed.delivered).toBe(2);
   });
 
   it("duplicate trialId does not double-enqueue", async () => {
