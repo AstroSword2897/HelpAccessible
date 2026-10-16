@@ -1,4 +1,5 @@
 """S3-4: account deletion removes a child's voice embeddings (enrollment and reference latents)."""
+
 import tempfile
 import unittest
 from pathlib import Path
@@ -20,7 +21,9 @@ class EmbeddingDeleteTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.cache = Path(self._tmp.name) / "cache"
-        env = patch.dict("os.environ", {"VOICE_SERVICE_TOKEN": TOKEN, "VOICE_EMBED_CACHE_DIR": str(self.cache)})
+        env = patch.dict(
+            "os.environ", {"VOICE_SERVICE_TOKEN": TOKEN, "VOICE_EMBED_CACHE_DIR": str(self.cache)}
+        )
         env.start()
         self.addCleanup(env.stop)
         self.client = TestClient(main.app, raise_server_exceptions=False, headers={HEADER: TOKEN})
@@ -36,7 +39,8 @@ class EmbeddingDeleteTest(unittest.TestCase):
     def test_deletes_the_named_enrollment_and_reference_and_nothing_else(self) -> None:
         enrollment, reference, other = self._write()
         res = self.client.post(
-            "/embeddings/delete", json={"enrollment_ids": [ENROLLMENT], "reference_hashes": [REFERENCE]}
+            "/embeddings/delete",
+            json={"enrollment_ids": [ENROLLMENT], "reference_hashes": [REFERENCE]},
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"deleted": 2, "missing": 0})
@@ -46,7 +50,8 @@ class EmbeddingDeleteTest(unittest.TestCase):
 
     def test_missing_files_are_success_so_a_retry_is_safe(self) -> None:
         res = self.client.post(
-            "/embeddings/delete", json={"enrollment_ids": [ENROLLMENT], "reference_hashes": [REFERENCE]}
+            "/embeddings/delete",
+            json={"enrollment_ids": [ENROLLMENT], "reference_hashes": [REFERENCE]},
         )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json(), {"deleted": 0, "missing": 2})
@@ -60,8 +65,12 @@ class EmbeddingDeleteTest(unittest.TestCase):
 
     def test_rejects_more_than_fifty_of_either(self) -> None:
         ids = [f"{i:064x}" for i in range(51)]
-        self.assertEqual(self.client.post("/embeddings/delete", json={"enrollment_ids": ids}).status_code, 422)
-        self.assertEqual(self.client.post("/embeddings/delete", json={"reference_hashes": ids}).status_code, 422)
+        self.assertEqual(
+            self.client.post("/embeddings/delete", json={"enrollment_ids": ids}).status_code, 422
+        )
+        self.assertEqual(
+            self.client.post("/embeddings/delete", json={"reference_hashes": ids}).status_code, 422
+        )
 
     def test_requires_the_service_token(self) -> None:
         enrollment, _, _ = self._write()
