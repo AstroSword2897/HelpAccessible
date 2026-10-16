@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import type Redis from "ioredis";
 import { eventsStreamKey, redisPrefix } from "@shared/events/keys";
 import type { IStorage } from "../storage/types";
+import { recordDeletionStoreAck } from "../observability/deletionMetrics";
 
 export const STREAM_RETENTION_DAYS = 30;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -73,7 +74,11 @@ export async function runStreamRetention(
     const recent = await storage.listAccountDeletions({ since: new Date(cutoffMs - DAY_MS) });
     const childIds = new Set(recent.flatMap((r) => r.childIds));
     const removed = childIds.size > 0 ? await removeEntriesOf(redis, key, childIds, opts.batch ?? SCAN_BATCH) : 0;
+    recordDeletionStoreAck("redis_stream", "success", removed);
     return { ran: true, trimmed, removed };
+  } catch (err) {
+    recordDeletionStoreAck("redis_stream", "failure");
+    throw err;
   } finally {
     // Release only our own lock (it may have expired and been taken by another instance).
     if ((await redis.get(lockKey)) === token) await redis.del(lockKey);
