@@ -73,12 +73,14 @@ import type {
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
 import type {
+  AccountDeletionOptions,
   AccountDeletionPlan,
-  AccountDeletionReason,
   AccountDeletionRecord,
   BehaviorEventListOptions,
   IStorage,
   PendingObjectDeletion,
+  PendingVoiceDeletion,
+  VoiceEmbeddingItem,
 } from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
@@ -115,6 +117,8 @@ export class MemoryStorage implements IStorage {
   pendingObjectDeletions = new Map<string, PendingObjectDeletion>();
   /** S3-4 tombstones, by account id. Fields are not named like a row's owner, so a later deletion keeps them. */
   accountDeletions = new Map<number, AccountDeletionRecord>();
+  /** S3-4 voice embeddings still to delete, by `kind:itemId`. */
+  pendingVoiceDeletions = new Map<string, PendingVoiceDeletion>();
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
@@ -347,8 +351,24 @@ export class MemoryStorage implements IStorage {
     return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
   }
 
-  async deleteAccountData(userId: number, objectKeys: readonly string[], reason?: AccountDeletionReason): Promise<void> {
-    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys, reason);
+  async deleteAccountData(userId: number, objectKeys: readonly string[], opts?: AccountDeletionOptions): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys, opts);
+  }
+
+  async recordPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+    accountDeletionMem.recordPendingVoiceDeletions(this as never, items);
+  }
+
+  async listPendingVoiceDeletions(limit: number): Promise<PendingVoiceDeletion[]> {
+    return accountDeletionMem.listPendingVoiceDeletions(this as never, limit);
+  }
+
+  async clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+    accountDeletionMem.clearPendingVoiceDeletions(this as never, items);
+  }
+
+  async recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void> {
+    accountDeletionMem.recordPendingVoiceDeletionFailure(this as never, items, error);
   }
 
   async listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
