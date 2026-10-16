@@ -36,11 +36,21 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   voice_enrollments: () => ({ enrollment_id: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
 };
 
+// S3-4: aac holds the copy of Talk taps (migration 053), so it is scanned too. A partition is covered
+// by deleting from its parent table, so partitions are not listed.
+const SCANNED_SCHEMAS = "'public', 'assessment', 'aac'";
+const NOT_A_PARTITION = `NOT EXISTS (
+  SELECT 1 FROM pg_catalog.pg_inherits i
+  JOIN pg_catalog.pg_class k ON k.oid = i.inhrelid
+  JOIN pg_catalog.pg_namespace s ON s.oid = k.relnamespace
+  WHERE s.nspname = t.table_schema AND k.relname = t.table_name)`;
+
 describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
-  it("lists each base table in public and assessment exactly once, and nothing that doesn't exist", async () => {
+  it("lists each base table in public, assessment and aac exactly once, and nothing that doesn't exist", async () => {
     const { rows } = await pool!.query<{ name: string }>(
       `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
-       FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'assessment')`,
+       FROM information_schema.tables t WHERE table_type = 'BASE TABLE' AND table_schema IN (${SCANNED_SCHEMAS})
+         AND ${NOT_A_PARTITION}`,
     );
     const actual = new Set(rows.map((r) => r.name));
     const listed = [...CHILD_ID_TABLES.map(qualifiedTableName), ...SPECIAL_RULE_TABLES, ...NON_ACCOUNT_TABLES];
@@ -54,7 +64,8 @@ describeSystem("account deletion: every table is classified (S3-3 drift guard)",
     const { rows } = await pool!.query<{ name: string }>(
       `SELECT CASE WHEN c.table_schema = 'public' THEN c.table_name ELSE c.table_schema || '.' || c.table_name END AS name
        FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
-       WHERE t.table_type = 'BASE TABLE' AND c.table_schema IN ('public', 'assessment') AND c.column_name = 'child_id'`,
+       WHERE t.table_type = 'BASE TABLE' AND c.table_schema IN (${SCANNED_SCHEMAS}) AND c.column_name = 'child_id'
+         AND ${NOT_A_PARTITION}`,
     );
     const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
     expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
