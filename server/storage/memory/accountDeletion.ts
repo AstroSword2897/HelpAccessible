@@ -124,6 +124,15 @@ export function recordPendingVoiceDeletionFailure(store: Store, items: readonly 
   }
 }
 
+export function oldestPendingDeletionRequests(store: Store): { objects: Date | null; voice: Date | null } {
+  const oldest = (rows: Iterable<{ requestedAt: Date }>) =>
+    [...rows].reduce<Date | null>((min, r) => (!min || r.requestedAt < min ? r.requestedAt : min), null);
+  return {
+    objects: oldest((store.pendingObjectDeletions as Map<string, PendingObjectDeletion>).values()),
+    voice: oldest(pendingVoice(store).values()),
+  };
+}
+
 export function listAccountDeletions(store: Store, opts?: { since?: Date }): AccountDeletionRecord[] {
   const since = opts?.since?.getTime() ?? -Infinity;
   return [...(store.accountDeletions as Map<number, AccountDeletionRecord>).values()]
