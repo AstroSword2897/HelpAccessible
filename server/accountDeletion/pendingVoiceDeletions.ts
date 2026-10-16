@@ -7,6 +7,7 @@
  */
 import type { IStorage, VoiceEmbeddingItem } from "../storage/types";
 import type { PendingDeletionOutcome } from "./pendingObjectDeletions";
+import { recordDeletionStoreAck, setDeletionOldestPending } from "../observability/deletionMetrics";
 
 export type DeleteVoiceEmbeddings = (items: VoiceEmbeddingItem[]) => Promise<void>;
 
@@ -44,6 +45,8 @@ export async function deletePendingVoiceItems(
     await storage.clearPendingVoiceDeletions(batch).catch(() => undefined);
     outcome.deleted += batch.length;
   }
+  recordDeletionStoreAck("voice_embeddings", "success", outcome.deleted);
+  recordDeletionStoreAck("voice_embeddings", "failure", outcome.failed);
   return outcome;
 }
 
@@ -61,6 +64,11 @@ export function sweepPendingVoiceDeletions(
   sweepInFlight ??= storage
     .listPendingVoiceDeletions(limit)
     .then((pending) => deletePendingVoiceItems(storage, deleteEmbeddings, pending))
+    .then(async (outcome) => {
+      const oldest = await storage.oldestPendingDeletionRequests().catch(() => null);
+      if (oldest) setDeletionOldestPending("voice_embeddings", oldest.voice);
+      return outcome;
+    })
     .finally(() => {
       sweepInFlight = null;
     });
