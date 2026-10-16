@@ -5,7 +5,7 @@
  * deciding what deleting an account does to it.
  */
 
-export type DeletableSchema = "public" | "assessment";
+export type DeletableSchema = "public" | "assessment" | "aac";
 
 export interface KeyedTable {
   schema: DeletableSchema;
@@ -14,6 +14,9 @@ export interface KeyedTable {
 
 /** Rows keyed by `child_id`: deleted for every child the account owns. */
 export const CHILD_ID_TABLES: readonly KeyedTable[] = [
+  // S3-4: 053 copies every Talk tap here (dual-write); 077 lets the app role delete them.
+  { schema: "aac", table: "child_board_settings" },
+  { schema: "aac", table: "tablet_events" },
   { schema: "assessment", table: "skill_assessments" },
   { schema: "assessment", table: "skill_session_logs" },
   { schema: "assessment", table: "skill_targets" },
@@ -89,6 +92,9 @@ export const SPECIAL_RULE_TABLES: readonly string[] = [
 
 /** Tables that hold no account or child data: content, configuration, or an operator's inbox. */
 export const NON_ACCOUNT_TABLES: readonly string[] = [
+  "aac.boards", // AAC catalog content
+  "aac.phrases", // AAC catalog content
+  "aac.tiles", // AAC catalog content
   "assessment.item_bank", // assessment content
   "data_migration_markers",
   "data_retention_policies",
@@ -106,10 +112,11 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
 export const OPTIONAL_TABLES: readonly string[] = ["schema_migrations"] as const;
 
 /**
- * Schemas the app role cannot delete from. aac is written by aac-service (refused while
- * AAC_VIA_SERVICE is on); mlplatform is written by the ETL role, and the app doesn't feed it yet.
+ * Schemas the app role cannot delete from. mlplatform is written by the ETL role, and the app doesn't
+ * feed it yet. (aac was here until S3-4: its child rows are now deleted with the account. Deletion is
+ * still refused while AAC_VIA_SERVICE is on, as aac-service then keeps taps in its own store.)
  */
-export const UNREACHABLE_SCHEMAS: readonly string[] = ["aac", "mlplatform"] as const;
+export const UNREACHABLE_SCHEMAS: readonly string[] = ["mlplatform"] as const;
 
 /** Qualified name used by the drift test: "table" in public, "schema.table" elsewhere. */
 export function qualifiedTableName(t: KeyedTable): string {
