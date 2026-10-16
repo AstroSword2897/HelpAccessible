@@ -371,6 +371,10 @@ export class MemoryStorage implements IStorage {
     accountDeletionMem.recordPendingVoiceDeletionFailure(this as never, items, error);
   }
 
+  async oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }> {
+    return accountDeletionMem.oldestPendingDeletionRequests(this as never);
+  }
+
   async listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
     return accountDeletionMem.listAccountDeletions(this as never, opts);
   }
