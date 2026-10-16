@@ -335,18 +335,39 @@ export async function voiceEmbeddingItemsForChild(childId: number): Promise<Voic
   return items;
 }
 
-/** S3-4: asks voice-service to delete these embeddings. Throws unless it confirms (missing counts as done). */
-export async function deleteVoiceEmbeddings(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+/** A stalled delete must not hold account deletion or the sweeper. */
+const EMBEDDING_DELETE_TIMEOUT_MS = 10_000;
+
+/**
+ * S3-4: asks voice-service to delete these embeddings. Throws unless it confirms (missing counts as done).
+ * The request is aborted at its deadline, and a timeout says so, so the pending record shows why.
+ */
+export async function deleteVoiceEmbeddings(
+  items: readonly VoiceEmbeddingItem[],
+  opts: { timeoutMs?: number } = {},
+): Promise<void> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) throw new Error("voice service not configured (VOICE_TTS_SERVICE_URL)");
-  const res = await fetch(`${base.replace(/\/$/, "")}/embeddings/delete`, {
-    method: "POST",
-    headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
-    body: JSON.stringify({
-      enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
-      reference_hashes: items.filter((i) => i.kind === "reference").map((i) => i.itemId),
-    }),
-  });
+  const timeoutMs = opts.timeoutMs ?? EMBEDDING_DELETE_TIMEOUT_MS;
+  let res: Response;
+  try {
+    res = await fetch(`${base.replace(/\/$/, "")}/embeddings/delete`, {
+      method: "POST",
+      headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
+        reference_hashes: items.filter((i) => i.kind === "reference").map((i) => i.itemId),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`);
+    }
+    throw err;
+  }
+  // The body is not needed; release it without reading an unbounded answer.
+  await res.body?.cancel().catch(() => undefined);
   if (!res.ok) throw new Error(`voice-service answered ${res.status} to /embeddings/delete`);
 }
 
