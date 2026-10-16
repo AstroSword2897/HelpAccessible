@@ -72,7 +72,14 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage, PendingObjectDeletion } from "./types";
+import type {
+  AccountDeletionPlan,
+  AccountDeletionReason,
+  AccountDeletionRecord,
+  BehaviorEventListOptions,
+  IStorage,
+  PendingObjectDeletion,
+} from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
 import * as accountDeletionMem from "./memory/accountDeletion";
@@ -106,6 +113,8 @@ export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
   /** S3-3: object keys awaiting deletion after an account deletion, keyed by object key. */
   pendingObjectDeletions = new Map<string, PendingObjectDeletion>();
+  /** S3-4 tombstones, by account id. Fields are not named like a row's owner, so a later deletion keeps them. */
+  accountDeletions = new Map<number, AccountDeletionRecord>();
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
@@ -338,8 +347,12 @@ export class MemoryStorage implements IStorage {
     return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
   }
 
-  async deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
-    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys);
+  async deleteAccountData(userId: number, objectKeys: readonly string[], reason?: AccountDeletionReason): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys, reason);
+  }
+
+  async listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
+    return accountDeletionMem.listAccountDeletions(this as never, opts);
   }
 
   async listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
