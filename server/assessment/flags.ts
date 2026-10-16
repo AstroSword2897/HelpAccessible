@@ -4,6 +4,7 @@
  */
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
+import { isFeatureEnabled } from "@shared/featureRegistry";
 
 function envOn(env: NodeJS.ProcessEnv, name: string): boolean {
   const raw = env[name]?.trim().toLowerCase();
@@ -20,6 +21,16 @@ export function isAssessmentRaschShadowEnabled(env: NodeJS.ProcessEnv = process.
 
 export function isAssessmentCatShadowEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return envOn(env, "ASSESSMENT_CAT_SHADOW");
+}
+
+/**
+ * External AI analysis of a caregiver's assessment answers (free text included). Off unless
+ * explicitly enabled: an API key on its own is not authorization to send child data to an
+ * external model (VERIFY-4; docs/v1_intel §7.6, amendment A-8).
+ */
+export function isAssessmentAiAnalysisEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  // Read through the registry, so the release manifest reports exactly what this gate does (S3-1 §8).
+  return isFeatureEnabled("assessmentAiAnalysis", env, "server");
 }
 
 export function readAssessmentGateVerdict(

@@ -269,7 +269,7 @@ export default function SkillAssessment() {
       .catch((e) => {
         toast({
           title: "Analysis failed",
-          description: e instanceof Error ? e.message : "Set OPENAI_API_KEY for AI analysis.",
+          description: e instanceof Error ? e.message : "Analysis isn't available right now. Please try again.",
           variant: "destructive",
         });
       });

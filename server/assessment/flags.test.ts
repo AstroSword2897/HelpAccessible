@@ -5,6 +5,7 @@ import { join } from "node:path";
 import {
   assessmentAdaptiveCohortUserIds,
   isAssessmentAdaptiveScoringEnabled,
+  isAssessmentAiAnalysisEnabled,
   isAssessmentCatShadowEnabled,
   isAssessmentItemCaptureEnabled,
   isAssessmentRaschShadowEnabled,
@@ -18,6 +19,17 @@ describe("assessment flags", () => {
     expect(isAssessmentRaschShadowEnabled(env)).toBe(false);
     expect(isAssessmentCatShadowEnabled(env)).toBe(false);
     expect(isAssessmentAdaptiveScoringEnabled(env)).toBe(false);
+  });
+
+  it("keeps external AI analysis off unless ASSESSMENT_AI_ANALYSIS is explicitly on (VERIFY-4)", () => {
+    expect(isAssessmentAiAnalysisEnabled({} as NodeJS.ProcessEnv)).toBe(false);
+    expect(isAssessmentAiAnalysisEnabled({ OPENAI_API_KEY: "k" } as NodeJS.ProcessEnv)).toBe(false);
+    for (const off of ["", "0", "false", "no", "on", "enabled"]) {
+      expect(isAssessmentAiAnalysisEnabled({ ASSESSMENT_AI_ANALYSIS: off } as NodeJS.ProcessEnv), off).toBe(false);
+    }
+    for (const on of ["1", "true", "YES"]) {
+      expect(isAssessmentAiAnalysisEnabled({ ASSESSMENT_AI_ANALYSIS: on } as NodeJS.ProcessEnv), on).toBe(true);
+    }
   });
 
   it("enables capture/shadow when env is 1", () => {
