@@ -7,11 +7,19 @@ import { asc, eq, sql, type SQL } from "drizzle-orm";
 import { childProfiles, pendingObjectDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
-import { CHILD_ID_TABLES } from "../../accountDeletion/childDataTables";
+import { CHILD_ID_TABLES, type KeyedTable } from "../../accountDeletion/childDataTables";
 import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
 
 function intList(ids: readonly number[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `);
+}
+
+type Executor = { execute: (query: SQL) => Promise<unknown> };
+
+async function tableExists(tx: Executor, t: KeyedTable): Promise<boolean> {
+  const result = await tx.execute(sql`SELECT to_regclass(${`${t.schema}.${t.table}`}) IS NOT NULL AS present`);
+  const rows = (Array.isArray(result) ? result : (result as { rows?: unknown[] }).rows ?? []) as { present: boolean }[];
+  return rows[0]?.present === true;
 }
 
 /** What must be removed outside the database first: the children, and mail blobs the user's mail holds. */
@@ -64,6 +72,8 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
         sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
       );
       for (const t of CHILD_ID_TABLES) {
+        // aac exists only where migration 052 ran; a database without it holds no aac copies (S3-4).
+        if (t.schema === "aac" && !(await tableExists(tx, t))) continue;
         await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
       }
       // Outbox payloads carry the child's ABC text; the envelope names the child.
