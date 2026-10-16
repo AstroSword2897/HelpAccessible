@@ -69,12 +69,15 @@ export async function deleteAccountData(
   opts: AccountDeletionOptions = {},
 ): Promise<void> {
   const reason: AccountDeletionReason = opts.reason ?? "user_request";
-  // S3-4: the tombstone exists only for a real account, and a repeat keeps the first one.
-  const existed = (store.users as Map<number, unknown>).has(userId);
+  // S3-4: the tombstone exists only for a real account. A repeat keeps the first one, unless that one is
+  // older than the account itself (stale, as in Postgres), which is replaced.
+  const user = (store.users as Map<number, { createdAt?: Date | null }>).get(userId);
   const childIds = [...ownedChildIds(store, userId)].sort((a, b) => a - b);
   deleteRows(store, userId);
   const tombstones = store.accountDeletions as Map<number, AccountDeletionRecord>;
-  if (existed && !tombstones.has(userId)) {
+  const previous = tombstones.get(userId);
+  const stale = previous && user?.createdAt && previous.deletedAt.getTime() < user.createdAt.getTime();
+  if (user && (!previous || stale)) {
     tombstones.set(userId, { accountId: userId, childIds, deletedAt: new Date(), reason });
   }
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
