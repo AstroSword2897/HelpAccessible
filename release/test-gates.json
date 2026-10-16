@@ -14,7 +14,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -29,7 +29,7 @@
       "v1Required": true,
       "owner": "product safety",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -44,7 +44,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -59,7 +59,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 90,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -74,7 +74,7 @@
       "v1Required": true,
       "owner": "privacy owner",
       "maxEvidenceAgeDays": 90,
-      "status": "Blocked",
+      "status": "Blocked-on-code",
       "blockedBy": "restore tombstone (V1_DATA_GOVERNANCE §4.3)",
       "evidence": null
     },
@@ -89,7 +89,7 @@
       "v1Required": true,
       "owner": "release manager",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -119,7 +119,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -149,7 +149,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -164,7 +164,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -179,7 +179,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -209,7 +209,7 @@
       "v1Required": true,
       "owner": "product safety",
       "maxEvidenceAgeDays": 60,
-      "status": "Blocked",
+      "status": "Blocked-on-device",
       "blockedBy": "native iOS build (sudo xcodebuild -runFirstLaunch; ADR-013)",
       "evidence": null
     },
@@ -239,7 +239,7 @@
       "v1Required": true,
       "owner": "owner",
       "maxEvidenceAgeDays": 180,
-      "status": "Blocked",
+      "status": "Blocked-on-owner",
       "blockedBy": "consent, recruitment and support owner (plan §6)",
       "evidence": null
     },
@@ -254,7 +254,7 @@
       "v1Required": true,
       "owner": "security owner",
       "maxEvidenceAgeDays": 60,
-      "status": "Blocked",
+      "status": "Blocked-on-owner",
       "blockedBy": "strix.env provider key",
       "evidence": null
     },
@@ -314,7 +314,7 @@
       "v1Required": true,
       "owner": "privacy owner",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-code",
       "blockedBy": "deletion gaps (V1_DATA_GOVERNANCE §2)",
       "evidence": null
     },
@@ -329,7 +329,7 @@
       "v1Required": true,
       "owner": "privacy owner",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -344,7 +344,7 @@
       "v1Required": true,
       "owner": "security owner",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -359,7 +359,7 @@
       "v1Required": true,
       "owner": "security owner",
       "maxEvidenceAgeDays": 90,
-      "status": "Blocked",
+      "status": "Blocked-on-owner",
       "blockedBy": "cloud provider choice (Block D)",
       "evidence": null
     },
@@ -419,7 +419,7 @@
       "v1Required": true,
       "owner": "release manager",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-code",
       "blockedBy": "docs/FUNCTIONAL_CONFORMANCE.md (Block C)",
       "evidence": null
     },
@@ -434,7 +434,7 @@
       "v1Required": true,
       "owner": "release manager",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-device",
       "blockedBy": "native iOS build (ADR-013)",
       "evidence": null
     },
@@ -449,7 +449,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 90,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment and owner roles",
       "evidence": null
     },
@@ -464,7 +464,7 @@
       "v1Required": true,
       "owner": "on-call",
       "maxEvidenceAgeDays": 30,
-      "status": "Blocked",
+      "status": "Blocked-on-staging",
       "blockedBy": "staging environment (Block D)",
       "evidence": null
     },
@@ -479,7 +479,7 @@
       "v1Required": false,
       "owner": "owner",
       "maxEvidenceAgeDays": 180,
-      "status": "Blocked",
+      "status": "Blocked-on-legal",
       "blockedBy": "F0.4 legal review (V1_DATA_GOVERNANCE §5)",
       "evidence": null
     }

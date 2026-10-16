@@ -1,6 +1,6 @@
 # RAG-1: Evidence annotation on recommendations (E1-E3)
 
-**Status:** Ticket doc for owner approval (2026-10-15). No code until the owner approves section 2.3.
+**Status:** Approved by the owner, including the E1-E3 wording (2026-10-15).
 **Decision record:** ADR-015. **Spec:** `v1_intel` §7.3-§7.7.
 
 ## 1. Problem

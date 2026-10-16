@@ -1,8 +1,8 @@
 # ADR 015: RAG evidence annotates; the BLM heuristic decides
 
-**Status:** Proposed
+**Status:** Accepted (owner, 2026-10-15)
 **Date:** 2026-10-15
-**Deciders:** Owner (pending acceptance); BLM code owner for section 4
+**Deciders:** Owner; BLM code owner for section 4
 
 ## Context
 

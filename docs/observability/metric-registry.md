@@ -1,6 +1,6 @@
 # Metric registry and telemetry policy
 
-**Status:** Draft for owner approval (2026-10-15). The single list of metrics AuXel commits to. "Exists"
+**Status:** Approved by the owner (2026-10-15). The single list of metrics AuXel commits to. "Exists"
 rows were read from `server/observability/metrics.ts` and `test/synthetics/runner/telemetry.ts`;
 "proposed" rows are not implemented. Owner roles are placeholders until the owner maps them to people.
 

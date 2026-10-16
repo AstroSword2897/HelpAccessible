@@ -1,7 +1,10 @@
 # V1 test requirements and release gates
 
-**Status:** Draft for owner approval (2026-10-15). Every threshold is **proposed** until the owner
-confirms it. The gates live in `release/test-gates.json`, and this file defines what the rows mean.
+**Status:** Approved by the owner (2026-10-15). The gates live in `release/test-gates.json`, and this file
+defines what the rows mean.
+
+All thresholds are proposed V1 baselines and will be re-evaluated after the first two weeks of production
+traffic.
 
 ## 1. What counts as evidence
 
@@ -30,7 +33,7 @@ acceptance.
 | Verified | Evidence present, `outcome: pass`, SHA equals the release candidate, and younger than `maxEvidenceAgeDays` |
 | Partially | Some sub-criteria pass with evidence; the row says which are missing |
 | Unverified | No evidence, stale evidence, or evidence from another SHA. The default |
-| Blocked | Cannot run until `blockedBy` is resolved. Never counts as passed |
+| Blocked-on-staging / -code / -device / -owner / -legal | Cannot run until `blockedBy` is resolved. The suffix names what it waits for: the staging environment, code not yet written, a real iOS device build, an owner action, or the legal review. Never counts as passed |
 | Failed | Evidence with `outcome: fail` for the current candidate |
 
 A release candidate is qualified only when every row with `v1Required: true` is Verified and all cite the

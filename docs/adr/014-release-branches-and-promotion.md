@@ -1,8 +1,8 @@
 # ADR 014: Release branches and promotion
 
-**Status:** Proposed
+**Status:** Accepted (owner, 2026-10-15)
 **Date:** 2026-10-15
-**Deciders:** Owner (pending acceptance)
+**Deciders:** Owner
 
 ## Context
 
@@ -34,8 +34,10 @@ unmerged changes cannot reach production.
 6. **Every feature ships behind a registered flag** (`shared/featureRegistry.ts`) with the production
    default off, until its gates pass. The Playtime routine runtime stays behind its flag, and the test that
    proves it never posts trials runs on every line.
-7. **One-time catch-up (needs owner approval):** fast-forward `dev` to `main` (clean, as `dev` has no
-   unique commits), then protect `main` against direct pushes so only promotion PRs reach it.
+7. **One-time catch-up (approved 2026-10-15):** fast-forward `dev` to `main` (clean, as `dev` has no
+   unique commits), then protect **both** `main` and `dev` with the same rules: changes only through a
+   reviewed PR, no direct pushes, no force-pushes. Protecting `dev` keeps the integration branch from
+   drifting again.
 
 ## Consequences
 
@@ -47,7 +49,4 @@ unmerged changes cannot reach production.
 
 ## Open (decisions for owners)
 
-- Approve the fast-forward of `dev` and the branch protection on `main` (step 7). Branch protection needs
-  repository admin access (`gh auth login` or the GitHub settings page).
-- Whether `dev` also gets branch protection (required CI, no force-push).
 - Who may approve a promotion PR into `main`.
