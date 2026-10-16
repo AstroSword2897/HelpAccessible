@@ -228,6 +228,8 @@ jobs:
           PLAYTIME_BASE_REF: origin/${{ github.base_ref || 'main' }}
       - name: No banned play-comm fields (Sev-1 isolation gate)
         run: bash scripts/ci-no-play-comm-banned-fields.sh
+      - name: No reward mechanics in Playtime progression (AU-PLAY-05)
+        run: bash scripts/ci-playtime-no-reward-mechanics.sh
       - name: Release manifest - production defaults match release/v1.0.features.json (S3-1)
         # Checks the code's defaults with no flags set; the deployed environment is checked at
         # release time with the same command (docs/backlog/S3-1-feature-registry-and-release-manifest.md).
@@ -239,6 +241,8 @@ jobs:
           npx vitest run \
             client/src/components/learn-and-play/StorybookFrame.test.tsx \
             client/src/components/learn-and-play/TrialCanvas.a11y.test.tsx \
+            client/src/components/learn-and-play/CollectionsPanel.a11y.test.tsx \
+            client/src/components/learn-and-play/CustomizationPanel.a11y.test.tsx \
             client/src/components/learn-and-play/gameFeel/particles.test.ts \
             client/src/lib/learn-and-play/playtimeRum.test.ts \
             client/src/hooks/learn-and-play/useResolvedLapTheme.test.tsx \

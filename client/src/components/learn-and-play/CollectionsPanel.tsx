@@ -35,6 +35,7 @@ export function CollectionsPanel({ earnedItemIds, playableLocationIds, onClose }
           type="button"
           onClick={onClose}
           data-testid="collections-close"
+          style={{ minWidth: 64, minHeight: 64 }}
           className="rounded-full border-2 border-sky-200 bg-slate-900/70 px-4 py-3 text-base font-semibold text-slate-50 hover:bg-slate-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-400"
         >
           Back
@@ -52,9 +53,12 @@ export function CollectionsPanel({ earnedItemIds, playableLocationIds, onClose }
           <section
             key={collection.id}
             data-testid={`collection-${collection.id}`}
+            aria-labelledby={`collection-heading-${collection.id}`}
             className="rounded-2xl border-2 border-slate-700 bg-slate-900/50 p-4"
           >
-            <h2 className="text-xl font-semibold">{collection.label}</h2>
+            <h2 id={`collection-heading-${collection.id}`} className="text-xl font-semibold">
+              {collection.label}
+            </h2>
             <p className="mb-3 text-sm text-slate-400">{themeLabel(collection.locationId)}</p>
             <ul className="grid grid-cols-1 gap-2">
               {collection.items.map((item) => (
