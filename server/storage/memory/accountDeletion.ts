@@ -4,7 +4,7 @@
  * themselves (childId, userId, ...) instead of keeping a second hand-written list that could drift
  * from the real schema. A test deep-scans the store afterwards to prove nothing is left.
  */
-import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
+import type { AccountDeletionPlan, AccountDeletionReason, AccountDeletionRecord, PendingObjectDeletion } from "../types";
 
 type Row = Record<string, unknown>;
 type Store = Record<string, unknown> & { childProfiles: Map<number, { id: number; userId: number }> };
@@ -54,12 +54,32 @@ export async function getAccountDeletionPlan(store: Store, userId: number): Prom
 }
 
 /** Rows first, then the pending-deletion records, so a failure part-way records nothing. */
-export async function deleteAccountData(store: Store, userId: number, objectKeys: readonly string[]): Promise<void> {
+export async function deleteAccountData(
+  store: Store,
+  userId: number,
+  objectKeys: readonly string[],
+  reason: AccountDeletionReason = "user_request",
+): Promise<void> {
+  // S3-4: the tombstone exists only for a real account, and a repeat keeps the first one.
+  const existed = (store.users as Map<number, unknown>).has(userId);
+  const childIds = [...ownedChildIds(store, userId)].sort((a, b) => a - b);
   deleteRows(store, userId);
+  const tombstones = store.accountDeletions as Map<number, AccountDeletionRecord>;
+  if (existed && !tombstones.has(userId)) {
+    tombstones.set(userId, { accountId: userId, childIds, deletedAt: new Date(), reason });
+  }
   const pending = store.pendingObjectDeletions as Map<string, PendingObjectDeletion>;
   for (const objectKey of objectKeys) {
     if (!pending.has(objectKey)) pending.set(objectKey, { objectKey, requestedAt: new Date(), attempts: 0, lastError: null, lastAttemptAt: null });
   }
+}
+
+export function listAccountDeletions(store: Store, opts?: { since?: Date }): AccountDeletionRecord[] {
+  const since = opts?.since?.getTime() ?? -Infinity;
+  return [...(store.accountDeletions as Map<number, AccountDeletionRecord>).values()]
+    .filter((r) => r.deletedAt.getTime() >= since)
+    .sort((a, b) => a.deletedAt.getTime() - b.deletedAt.getTime() || a.accountId - b.accountId)
+    .map((r) => ({ ...r, childIds: [...r.childIds] }));
 }
 
 export function listPendingObjectDeletions(store: Store, limit: number): PendingObjectDeletion[] {
