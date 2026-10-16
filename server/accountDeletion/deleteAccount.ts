@@ -1,0 +1,65 @@
+/**
+ * Orchestrates account deletion (S3-3; docs/backlog/S3-3-account-deletion.md §2).
+ * Order: refuse when a service holds data we can't erase; revoke sessions (safe to do first); delete
+ * every row and record every stored object the account owned, in one transaction; revoke sessions
+ * again (a sign-in can land between the first revoke and the commit); then delete the objects. An object that fails stays on record for the sweeper, so the deletion the caregiver asked
+ * for always completes and no object is orphaned.
+ */
+import type { IStorage } from "../storage/types";
+import { forgetVoiceSampleMemory, voiceSampleObjectKeys } from "../voiceSamples";
+import { getObjectStore } from "../objectStore";
+import { isAacViaService } from "../aacServiceClient";
+import { getRuntimeSessionStore } from "../sessionStore";
+import { logger } from "../log";
+import { deletePendingObjects } from "./pendingObjectDeletions";
+
+export class AccountDeletionUnavailableError extends Error {
+  readonly code = "ACCOUNT_DELETION_UNAVAILABLE";
+  constructor(reason: string) {
+    super(reason);
+    this.name = "AccountDeletionUnavailableError";
+  }
+}
+
+export interface AccountDeletionDeps {
+  aacViaService: () => boolean;
+  revokeSessions: (userId: number) => Promise<void>;
+  voiceSampleKeys: (childId: number) => string[];
+  forgetVoiceSample: (childId: number) => void;
+  deleteObject: (key: string) => Promise<void>;
+}
+
+export const defaultAccountDeletionDeps: AccountDeletionDeps = {
+  aacViaService: isAacViaService,
+  revokeSessions: (userId) => getRuntimeSessionStore().deleteSessionsForUser(userId),
+  voiceSampleKeys: voiceSampleObjectKeys,
+  forgetVoiceSample: forgetVoiceSampleMemory,
+  deleteObject: (key) => getObjectStore().deleteObject(key),
+};
+
+/** `objectsPending`: objects whose delete failed and are left to the sweeper. */
+export async function deleteAccount(
+  storage: IStorage,
+  userId: number,
+  deps: AccountDeletionDeps = defaultAccountDeletionDeps,
+): Promise<{ objectsPending: number }> {
+  if (deps.aacViaService()) {
+    throw new AccountDeletionUnavailableError(
+      "Account deletion is unavailable while tablet events are also stored in aac-service.",
+    );
+  }
+  await deps.revokeSessions(userId);
+  const plan = await storage.getAccountDeletionPlan(userId);
+  const objectKeys = [...new Set([...plan.childIds.flatMap((id) => deps.voiceSampleKeys(id)), ...plan.blobKeys])];
+
+  await storage.deleteAccountData(userId, objectKeys);
+  // The account is gone, so this can't fail the deletion; a session left behind is ignored anyway
+  // (httpContext treats a session whose user no longer exists as signed out).
+  await deps.revokeSessions(userId).catch((err) => {
+    logger.warn({ event_type: "account_deletion_late_revoke_failed", err: err instanceof Error ? err.message : String(err) }, "revoking sessions after account deletion failed");
+  });
+
+  for (const childId of plan.childIds) deps.forgetVoiceSample(childId);
+  const outcome = await deletePendingObjects(storage, deps.deleteObject, objectKeys);
+  return { objectsPending: outcome.failed };
+}

@@ -9,8 +9,83 @@ import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
 import { recordVoiceEnrollmentRequest } from "./observability/metrics";
+import { isVoiceEnrollmentId } from "./voiceEnrollmentId";
+import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 
 const MAX_TEXT = 500;
+
+const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
+
+/** The voice service rejects calls without the shared service token (VERIFY-2). */
+function voiceServiceHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = process.env.VOICE_SERVICE_TOKEN?.trim();
+  return { ...(token ? { [SERVICE_TOKEN_HEADER]: token } : {}), ...extra };
+}
+
+/**
+ * Exchanges the child's stored enrollment id for a single-use handle (VERIFY-2). The id is read,
+ * sent only on this internal call, and dropped when the function returns; it is never logged,
+ * cached or returned. When the voice service doesn't know the id (404), the id is discarded and the
+ * board shows that re-enrollment is needed. Returns null when there is no usable enrollment.
+ */
+async function enrollmentHandleForChild(childId: number, base: string): Promise<string | null> {
+  const enrollmentId = await storage.getVoiceEnrollmentId(childId);
+  if (!enrollmentId) return null;
+  let upstream: Response;
+  try {
+    upstream = await fetch(`${base.replace(/\/$/, "")}/enrollments/handle`, {
+      method: "POST",
+      headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({ enrollment_id: enrollmentId }),
+    });
+  } catch {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      failureCode: "enrollment_handle_fetch_failed",
+    });
+    return null;
+  }
+  if (upstream.status === 404) {
+    await discardEnrollment(childId);
+    return null;
+  }
+  const body: unknown = await upstream.json().catch(() => undefined);
+  const parsed = z.object({ handle: z.string().min(16).max(256) }).safeParse(body);
+  if (!upstream.ok || !parsed.success) {
+    await recordSystemVoiceEvent(storage, {
+      component: "node_proxy",
+      eventType: "upstream_failed",
+      provider: "server",
+      statusCode: upstream.status,
+      failureCode: "enrollment_handle_unavailable",
+    });
+    return null;
+  }
+  return parsed.data.handle;
+}
+
+/** Owner decision: an id the voice service doesn't recognise is discarded, and the caregiver re-enrolls. */
+async function discardEnrollment(childId: number): Promise<void> {
+  await storage.clearVoiceEnrollmentId(childId);
+  const profile = await storage.getChildProfile(childId);
+  if (profile) {
+    const board = normalizeCommunicationBoard(profile.communicationBoard);
+    await storage.updateChildProfile(childId, {
+      communicationBoard: normalizeCommunicationBoard({
+        ...board,
+        voice: { ...board.voice, enrollmentStatus: "none" },
+      }),
+    });
+  }
+  await recordSystemVoiceEvent(storage, {
+    component: "node_proxy",
+    eventType: "service_error",
+    provider: "server",
+    failureCode: "enrollment_discarded",
+  });
+}
 
 function appendProsodyFields(form: FormData, input: VoiceSpeakInput): void {
   if (input.speed != null) form.append("speed", String(input.speed));
@@ -25,7 +100,7 @@ function appendProsodyFields(form: FormData, input: VoiceSpeakInput): void {
 async function buildSynthesisForm(
   childId: number,
   input: VoiceSpeakInput,
-  enrollmentId?: string | null,
+  base: string,
 ): Promise<FormData | { error: string; status: number }> {
   const text = input.text.trim();
   if (!text || text.length > MAX_TEXT) {
@@ -36,8 +111,10 @@ async function buildSynthesisForm(
   form.append("text", text);
   appendProsodyFields(form, input);
 
-  if (enrollmentId) {
-    form.append("enrollment_id", enrollmentId);
+  // Single-use handle per request: the enrollment id itself never travels with a speak request.
+  const handle = await enrollmentHandleForChild(childId, base);
+  if (handle) {
+    form.append("enrollment_handle", handle);
     return form;
   }
 
@@ -73,7 +150,7 @@ export async function proxyVoiceEnroll(
   const url = `${base.replace(/\/$/, "")}/enroll`;
   let upstream: Response;
   try {
-    upstream = await fetch(url, { method: "POST", body: form });
+    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -96,7 +173,8 @@ export async function proxyVoiceEnroll(
 
   // A body that is not JSON (or is truncated) is a bad response too, not an unhandled 500.
   const body: unknown = await upstream.json().catch(() => undefined);
-  const parsed = z.object({ enrollment_id: z.string().min(1) }).safeParse(body);
+  // The service issues sha256 hex digests; anything else is never stored (VERIFY-2).
+  const parsed = z.object({ enrollment_id: z.string().refine(isVoiceEnrollmentId) }).safeParse(body);
   if (!parsed.success) {
     recordVoiceEnrollmentRequest("bad_response");
     return { error: "Voice service returned an unexpected enrollment response.", status: 502 };
@@ -106,7 +184,7 @@ export async function proxyVoiceEnroll(
 }
 
 export async function proxyVoiceSynthesis(
-  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
+  args: { childId: number } & VoiceSpeakInput,
 ): Promise<{ buffer: Buffer; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
@@ -119,7 +197,7 @@ export async function proxyVoiceSynthesis(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
+  const built = await buildSynthesisForm(args.childId, args, base);
   if ("error" in built) return built;
   const form = built;
 
@@ -127,7 +205,7 @@ export async function proxyVoiceSynthesis(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form });
+    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -168,7 +246,7 @@ export async function proxyVoiceSynthesis(
 
 /** Pipe-through stream from `POST /synthesize/stream` (AUX1-framed WAV chunks). */
 export async function proxyVoiceSynthesisStream(
-  args: { childId: number; enrollmentId?: string | null } & VoiceSpeakInput,
+  args: { childId: number } & VoiceSpeakInput,
 ): Promise<{ stream: Readable; contentType: string } | { error: string; status: number }> {
   const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
   if (!base) {
@@ -181,7 +259,7 @@ export async function proxyVoiceSynthesisStream(
     return { error: "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).", status: 503 };
   }
 
-  const built = await buildSynthesisForm(args.childId, args, args.enrollmentId);
+  const built = await buildSynthesisForm(args.childId, args, base);
   if ("error" in built) return built;
   const form = built;
 
@@ -189,7 +267,7 @@ export async function proxyVoiceSynthesisStream(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form });
+    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -306,6 +384,7 @@ export async function warmVoiceService(): Promise<{
   try {
     const upstream = await fetch(`${base.replace(/\/$/, "")}/warmup`, {
       method: "POST",
+      headers: voiceServiceHeaders(),
       signal: AbortSignal.timeout(180_000),
     });
     if (!upstream.ok) {

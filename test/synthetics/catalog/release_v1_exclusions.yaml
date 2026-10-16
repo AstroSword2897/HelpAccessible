@@ -1,0 +1,16 @@
+# S3-1: V1.0 ships with Learn & Play off (docs/v1_intel §13, A-2). Proves the exclusion holds at the
+# API, deep link and tablet UI, and that Talk still works. Blocked (not failed) where Learn & Play is on.
+id: release.v1_exclusions
+name: V1 release exclusions
+persona: returning
+goal: Learn & Play APIs answer 404 FEATURE_DISABLED, /play shows the unavailable page, the tablet has no Playtime tab, and a Talk tap is saved.
+severity: critical
+timeout_ms: 120000
+schedule: every_15m
+steps:
+  - action: login
+  - action: assert_v1_exclusions
+  - action: exit_child_mode
+assertions:
+  http_5xx: 0
+  console_errors: 0

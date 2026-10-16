@@ -17,7 +17,9 @@ import { assertTransportPolicy, getListenHost } from "./security/transportPolicy
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 import { clientErrorMessage } from "./security/clientErrorMessage";
-import { readinessHandler } from "./readiness";
+import { markDraining, readinessHandler } from "./readiness";
+import { createGracefulShutdown, drainTimeoutFromEnv } from "./gracefulShutdown";
+import { pool } from "./db";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 import { assertAacViaServicePolicy } from "./aacServiceClient";
@@ -26,6 +28,8 @@ import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
+import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
+import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
 
 export { log };
 
@@ -253,8 +257,10 @@ app.get("/ready", readinessHandler);
   const sessionStore = getRuntimeSessionStore();
   if (!globalThis.__auxelCronsStarted) {
     globalThis.__auxelCronsStarted = true;
+    // Kept so shutdown can stop them before draining (MI-4).
+    const recurringJobs: Array<ReturnType<typeof setInterval>> = [];
 
-    setInterval(() => {
+    recurringJobs.push(setInterval(() => {
       sessionStore
         .deleteExpiredSessions()
         .then((n) => {
@@ -263,12 +269,12 @@ app.get("/ready", readinessHandler);
         .catch(() => {
           // ignore cleanup errors
         });
-    }, 60 * 60 * 1000);
+    }, 60 * 60 * 1000));
 
-    setInterval(() => {
+    recurringJobs.push(setInterval(() => {
       const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
       storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
-    }, 60 * 60 * 1000);
+    }, 60 * 60 * 1000));
 
     if (process.env.NODE_ENV !== "test") {
       const runStartupSweep =
@@ -277,32 +283,54 @@ app.get("/ready", readinessHandler);
         runCrisisSweep(storage);
       }
 
-      setInterval(() => {
+      recurringJobs.push(setInterval(() => {
         runCrisisSweep(storage).catch(() => {});
-      }, 6 * 60 * 60 * 1000);
+      }, 6 * 60 * 60 * 1000));
 
-      setInterval(() => {
+      recurringJobs.push(setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
-      }, 5 * 60 * 1000);
+      }, 5 * 60 * 1000));
+
+      // S3-3: stored objects left after an account deletion are retried until each is gone.
+      const sweepDeletedObjects = () =>
+        sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) log(`pending object deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+          })
+          .catch(() => undefined);
+      void sweepDeletedObjects();
+      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
         globalThis.__auxelShutdownHandlersRegistered = true;
-        const shutdown = async () => {
-          await relay.stop();
-          try {
-            const { shutdownOpenTelemetry } = await import("./instrumentation");
-            await shutdownOpenTelemetry();
-          } catch {
-            // Instrumentation may be absent if preload was skipped.
-          }
+        // MI-4: drain in-flight requests before background work stops and the process exits.
+        const shutdown = createGracefulShutdown({
+          server: httpServer,
+          drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          intervals: recurringJobs,
+          log: (message) => log(message, "shutdown"),
+          steps: [
+            { name: "outbox relay", run: () => relay.stop() },
+            {
+              name: "opentelemetry",
+              run: async () => {
+                // Instrumentation may be absent if preload was skipped.
+                const { shutdownOpenTelemetry } = await import("./instrumentation").catch(() => ({
+                  shutdownOpenTelemetry: async () => undefined,
+                }));
+                await shutdownOpenTelemetry();
+              },
+            },
+            { name: "postgres pool", run: async () => void (await pool?.end()) },
+          ],
+        });
+        const onSignal = () => {
+          markDraining();
+          void shutdown().finally(() => process.exit(0));
         };
-        process.once("SIGTERM", () => {
-          void shutdown().finally(() => process.exit(0));
-        });
-        process.once("SIGINT", () => {
-          void shutdown().finally(() => process.exit(0));
-        });
+        process.once("SIGTERM", onSignal);
+        process.once("SIGINT", onSignal);
       }
     }
   }

@@ -1,5 +1,6 @@
 import type { CrisisEvent } from "@shared/schema";
 import { sendCrisisAlertEmail } from "./crisisEmail";
+import { recordCrisisAlertDelivery } from "./observability/metrics";
 import type { IStorage } from "./storage";
 
 export const EMAIL_RETRY_ATTEMPTS = 4;
@@ -37,9 +38,17 @@ export async function sendEmailAttempt(ctx: EmailAttemptContext, attempt: number
       attempt,
       now,
     );
+    // Delivery success and fired → delivered latency: what the Phase 0 baseline is measured on.
+    recordCrisisAlertDelivery({
+      channel: "email",
+      outcome: "delivered",
+      attempt,
+      latencyMs: now.getTime() - new Date(crisisEvent.firedAt).getTime(),
+    });
   } catch (e) {
     const lastError = String(e);
     const isFinal = attempt >= EMAIL_RETRY_ATTEMPTS;
+    recordCrisisAlertDelivery({ channel: "email", outcome: isFinal ? "failed_permanent" : "failed", attempt });
     await storage.updateCrisisAlertDelivery(
       crisisEvent.id,
       recipientId,

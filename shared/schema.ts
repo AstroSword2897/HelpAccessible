@@ -94,8 +94,6 @@ export type CommunicationBoardVoiceSettings = {
   ttsMode?: VoiceCloneTtsMode;
   /** Spoken line when child uses “Speak” (defaults to card message) */
   speakPhraseByIntent?: Partial<Record<CommunicationIntentKey, string>>;
-  /** Averaged multi-clip enrollment ID from the Python voice service cache */
-  enrollmentId?: string | null;
   /** Number of phrases recorded during guided enrollment */
   enrollmentClipCount?: number;
   /** Active tone preset for server TTS */
@@ -469,6 +467,25 @@ export const pronunciationOverrides = pgTable(
   (t) => ({
     pronunciationOverridesChildIdIdx: index("pronunciation_overrides_child_id_idx").on(t.childId),
     pronunciationOverridesCategoryIdx: index("pronunciation_overrides_category_idx").on(t.category),
+  }),
+);
+
+/**
+ * Server-only key to a child's voice model in the voice service (VERIFY-2). Never returned by or
+ * accepted from any API route; read only to request a single-use handle per speak request.
+ */
+export const voiceEnrollments = pgTable(
+  "voice_enrollments",
+  {
+    childId: integer("child_id")
+      .primaryKey()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    enrollmentId: text("enrollment_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    voiceEnrollmentsIdFormatChk: check("voice_enrollments_enrollment_id_format", sql`${t.enrollmentId} ~ '^[0-9a-f]{64}$'`),
   }),
 );
 
@@ -1792,6 +1809,29 @@ export const playtimeWorldVisit = pgTable("playtime_world_visit", {
 });
 
 export type PlaytimeWorldVisitRow = typeof playtimeWorldVisit.$inferSelect;
+
+/**
+ * Stored objects still to delete after an account deletion (S3-3, migration 075). Written in the
+ * same transaction that deletes the account's rows; a record goes once its object is gone, and a
+ * sweeper retries the rest. Holds only the object key: no user or child column.
+ */
+export const pendingObjectDeletions = pgTable(
+  "pending_object_deletions",
+  {
+    id: serial("id").primaryKey(),
+    objectKey: text("object_key").notNull(),
+    requestedAt: timestamp("requested_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    lastError: text("last_error"),
+    lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
+  },
+  (t) => ({
+    pendingObjectDeletionsKeyUq: uniqueIndex("pending_object_deletions_key_unique").on(t.objectKey),
+    pendingObjectDeletionsRequestedIdx: index("idx_pending_object_deletions_requested").on(t.requestedAt),
+  }),
+);
+
+export type PendingObjectDeletionRow = typeof pendingObjectDeletions.$inferSelect;
 
 /**
  * One row per collectible a child has earned (AU-PLAY-05). Append-only and idempotent: unique on

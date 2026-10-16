@@ -18,6 +18,8 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
+import secrets
 import struct
 import tempfile
 import threading
@@ -33,13 +35,62 @@ import numpy as np
 import soundfile as sf
 import torch
 import torchaudio
-from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 
 from metrics import metrics
+from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
 
 SERVICE_VERSION = "0.3.0"
 app = FastAPI(title="AuXel Voice TTS", version=SERVICE_VERSION)
+
+
+@app.on_event("startup")
+def _startup_service_token_policy() -> None:
+    # Fail closed: the voice service holds children's voice models (VERIFY-2).
+    assert_service_token_policy(configured_token(), listen_host(), os.environ)
+
+
+# Single-use enrollment handles (VERIFY-2): a speak request never carries the enrollment id itself.
+HANDLE_TTL_SECONDS = 60.0
+MAX_LIVE_HANDLES = 1024
+_handles: dict[str, tuple[str, float]] = {}
+_handles_lock = threading.Lock()
+
+
+def _issue_handle(enrollment_id: str) -> str:
+    """A random 256-bit handle bound to one enrollment, valid for HANDLE_TTL_SECONDS, usable once."""
+    now = time.monotonic()
+    handle = secrets.token_urlsafe(32)
+    with _handles_lock:
+        for key in [k for k, (_, exp) in _handles.items() if exp <= now]:
+            del _handles[key]
+        if len(_handles) >= MAX_LIVE_HANDLES:
+            _handles.pop(next(iter(_handles)))
+        _handles[handle] = (enrollment_id, now + HANDLE_TTL_SECONDS)
+    return handle
+
+
+def _consume_handle(handle: str) -> str | None:
+    """Removes the handle (single use) and returns its enrollment id, or None if unknown or expired."""
+    with _handles_lock:
+        entry = _handles.pop(handle, None)
+    if entry is None:
+        return None
+    enrollment_id, expires_at = entry
+    return enrollment_id if expires_at > time.monotonic() else None
+
+
+def _enrollment_from_handle(enrollment_handle: str | None, enrollment_id: str | None) -> str | None:
+    """Resolves a synthesis request's enrollment. Raw ids are refused; bad handles are 404."""
+    if enrollment_id is not None:
+        raise HTTPException(status_code=400, detail="enrollment_id is not accepted; send enrollment_handle.")
+    if not enrollment_handle:
+        return None
+    resolved = _consume_handle(enrollment_handle)
+    if resolved is None:
+        raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
+    return resolved
 
 STREAM_MAGIC = b"AUX1"
 MAX_STREAM_SENTENCES = 24
@@ -327,13 +378,30 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
     return gpt.to(device), spk.to(device)
 
 
+_ENROLLMENT_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _is_valid_enrollment_id(enrollment_id: str) -> bool:
+    """Enrollment ids are the sha256 hex digests this service issues (VERIFY-2)."""
+    return isinstance(enrollment_id, str) and _ENROLLMENT_ID_RE.fullmatch(enrollment_id) is not None
+
+
 def _enrollment_cache_path(enrollment_id: str) -> Path:
-    sub = _cache_dir() / "enrollments" / enrollment_id[:2]
-    sub.mkdir(parents=True, exist_ok=True)
-    return sub / f"{enrollment_id}.pt"
+    # Validate before touching the filesystem: the id comes from a client form field.
+    if not _is_valid_enrollment_id(enrollment_id):
+        raise ValueError("invalid enrollment id")
+    root = (_cache_dir() / "enrollments").resolve()
+    path = (root / enrollment_id[:2] / f"{enrollment_id}.pt").resolve()
+    if not path.is_relative_to(root):
+        raise ValueError("enrollment path escapes the cache")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    return path
 
 
 def _load_enrollment(enrollment_id: str, device):
+    if not _is_valid_enrollment_id(enrollment_id):
+        metrics.embedding_cache_total.labels(cache="enrollment", result="invalid").inc()
+        return None, None
     path = _enrollment_cache_path(enrollment_id)
     if not path.is_file():
         metrics.embedding_cache_total.labels(cache="enrollment", result="miss").inc()
@@ -546,7 +614,7 @@ def health():
     }
 
 
-@app.post("/warmup")
+@app.post("/warmup", dependencies=[Depends(require_service_token)])
 def warmup():
     """Load XTTS into memory (cold start can take tens of seconds on first call)."""
     started_at = _start_request("warmup")
@@ -596,7 +664,7 @@ class EnrollmentModelUnsupported(HTTPException):
         super().__init__(status_code=422, detail="Enrollment requires XTTS model")
 
 
-@app.post("/enroll")
+@app.post("/enroll", dependencies=[Depends(require_service_token)])
 async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
     started_at = _start_request("enroll")
     try:
@@ -672,11 +740,23 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
         raise
 
 
-@app.post("/synthesize")
+@app.post("/enrollments/handle", dependencies=[Depends(require_service_token)])
+async def issue_enrollment_handle(enrollment_id: str = Body(..., embed=True)):
+    """Exchanges a stored enrollment id for a single-use, short-lived handle (VERIFY-2).
+
+    404 when the id is malformed or names no enrollment, so the caller can discard it.
+    """
+    if not _is_valid_enrollment_id(enrollment_id) or not _enrollment_cache_path(enrollment_id).is_file():
+        raise HTTPException(status_code=404, detail="Enrollment not found — re-enroll the voice.")
+    return {"handle": _issue_handle(enrollment_id), "expires_in": int(HANDLE_TTL_SECONDS)}
+
+
+@app.post("/synthesize", dependencies=[Depends(require_service_token)])
 async def synthesize(
     text: str = Form(..., min_length=1, max_length=500),
     speaker_wav: UploadFile | None = File(None),
     enrollment_id: str | None = Form(None),
+    enrollment_handle: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -689,6 +769,7 @@ async def synthesize(
     spk_path: str | None = None
 
     try:
+        enrollment_id = _enrollment_from_handle(enrollment_handle, enrollment_id)
         lang = os.environ.get("TTS_LANGUAGE", "en")
         infer_kw = build_inference_kwargs(
             speed=speed,
@@ -718,7 +799,7 @@ async def synthesize(
                 if speaker_wav is None:
                     raise HTTPException(
                         status_code=400,
-                        detail="Provide enrollment_id or speaker_wav.",
+                        detail="Provide enrollment_handle or speaker_wav.",
                     )
                 _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
 
@@ -848,18 +929,19 @@ async def _resolve_xtts_speaker(tts, enrollment_id: str | None, speaker_wav: Upl
         if speaker_wav is None:
             raise HTTPException(
                 status_code=400,
-                detail="Provide enrollment_id or speaker_wav.",
+                detail="Provide enrollment_handle or speaker_wav.",
             )
         _, spk_path, spk_hash = await _read_speaker_file(speaker_wav)
 
     return gpt_lat, spk_emb, spk_path, spk_hash
 
 
-@app.post("/synthesize/stream")
+@app.post("/synthesize/stream", dependencies=[Depends(require_service_token)])
 async def synthesize_stream(
     text: str = Form(..., min_length=1, max_length=500),
     speaker_wav: UploadFile | None = File(None),
     enrollment_id: str | None = Form(None),
+    enrollment_handle: str | None = Form(None),
     speed: float | None = Form(None),
     temperature: float | None = Form(None),
     length_penalty: float | None = Form(None),
@@ -873,6 +955,7 @@ async def synthesize_stream(
     handed_off = False
 
     try:
+        enrollment_id = _enrollment_from_handle(enrollment_handle, enrollment_id)
         lang = os.environ.get("TTS_LANGUAGE", "en")
         infer_kw = build_inference_kwargs(
             speed=speed,

@@ -27,6 +27,8 @@ vi.mock("../observability/metrics", async (importOriginal) => ({
 import { resetStorageForTests, storage } from "../storage";
 import { registerVoiceRoutes } from "./registerVoiceRoutes";
 
+const ENROLLMENT_ID = "0123456789abcdef".repeat(4);
+
 async function caregiverWithConsentedChild() {
   const stamp = randomUUID();
   const user = await storage.createUser({ email: `${stamp}@example.com`, passwordHash: "h", name: "C", role: "caregiver" });
@@ -43,6 +45,9 @@ async function caregiverWithConsentedChild() {
   });
   return { user, childId: child.id };
 }
+
+/** Body of the most recent enroll response, to check what reaches the browser. */
+let lastEnrollBody = "";
 
 async function postEnroll(sessionUser: { id: number; email: string; name: string }, body: unknown) {
   const app = express();
@@ -63,8 +68,12 @@ async function postEnroll(sessionUser: { id: number; email: string; name: string
         { hostname: "127.0.0.1", port, path: "/api/communication/voice-enroll", method: "POST",
           headers: { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } },
         (res) => {
-          res.resume();
-          res.on("end", () => resolve(res.statusCode ?? 0));
+          let text = "";
+          res.on("data", (chunk) => (text += chunk));
+          res.on("end", () => {
+            lastEnrollBody = text;
+            resolve(res.statusCode ?? 0);
+          });
         },
       );
       req.on("error", reject);
@@ -88,7 +97,8 @@ describe("voice enrollment route records the final enrollment outcome (PR #189 r
     resetStorageForTests();
     vi.restoreAllMocks();
     Object.values(mocks).forEach((fn) => fn.mockReset());
-    mocks.proxyVoiceEnroll.mockResolvedValue({ enrollmentId: randomUUID(), clipCount: 1 });
+    // The voice service names enrollments by sha256 hex digest.
+    mocks.proxyVoiceEnroll.mockResolvedValue({ enrollmentId: ENROLLMENT_ID, clipCount: 1 });
     mocks.storeVoiceSample.mockResolvedValue(undefined);
   });
 
@@ -101,6 +111,17 @@ describe("voice enrollment route records the final enrollment outcome (PR #189 r
     expect(mocks.storeVoiceSample).toHaveBeenCalledTimes(1);
     expect(mocks.recordVoiceEnrollmentRequest.mock.calls).toEqual([["success"]]);
     expect((await storage.getChildProfile(childId))?.communicationBoard?.voice?.enrollmentStatus).toBe("uploaded");
+  });
+
+  it("keeps the enrollment id on the server: stored, but never in the response or the board (VERIFY-2)", async () => {
+    const { user, childId } = await caregiverWithConsentedChild();
+
+    expect(await postEnroll(user, enrollBody(childId))).toBe(200);
+
+    expect(JSON.parse(lastEnrollBody)).toEqual({ clipCount: 1, enrollmentStatus: "uploaded" });
+    expect(lastEnrollBody).not.toContain(ENROLLMENT_ID);
+    expect(await storage.getVoiceEnrollmentId(childId)).toBe(ENROLLMENT_ID);
+    expect(JSON.stringify((await storage.getChildProfile(childId))?.communicationBoard)).not.toContain(ENROLLMENT_ID);
   });
 
   it("records save_failed, not success, when storing the sample fails", async () => {
@@ -117,7 +138,7 @@ describe("voice enrollment route records the final enrollment outcome (PR #189 r
     const { user, childId } = await caregiverWithConsentedChild();
     const realUpdate = storage.updateChildProfile.bind(storage);
     vi.spyOn(storage, "updateChildProfile").mockImplementation(async (id, patch) => {
-      if ((patch as { communicationBoard?: { voice?: { enrollmentId?: string } } }).communicationBoard?.voice?.enrollmentId) {
+      if ((patch as { communicationBoard?: { voice?: { enrollmentStatus?: string } } }).communicationBoard?.voice?.enrollmentStatus === "uploaded") {
         throw new Error("database unavailable");
       }
       return realUpdate(id, patch);

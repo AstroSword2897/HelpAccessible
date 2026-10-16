@@ -72,13 +72,15 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { BehaviorEventListOptions, IStorage } from "./types";
+import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage, PendingObjectDeletion } from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
+import * as accountDeletionMem from "./memory/accountDeletion";
 import * as mail from "./memory/mail";
 import * as sessionLogs from "./memory/sessionLogs";
 import * as voice from "./memory/voice";
 import * as pronunciation from "./memory/pronunciation";
+import * as voiceEnrollments from "./memory/voiceEnrollments";
 import type {
   PronunciationOverride,
   PronunciationOverrideWrite,
@@ -102,6 +104,8 @@ import * as playtimeWorldProgressMem from "./memory/playtimeWorldProgress";
 
 export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
+  /** S3-3: object keys awaiting deletion after an account deletion, keyed by object key. */
+  pendingObjectDeletions = new Map<string, PendingObjectDeletion>();
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
@@ -110,6 +114,8 @@ export class MemoryStorage implements IStorage {
   voiceUsageEvents: VoiceUsageEvent[] = [];
   voiceSystemEvents: VoiceSystemEvent[] = [];
   pronunciationOverrides: PronunciationOverride[] = [];
+  /** Server-only voice enrollment ids by child (VERIFY-2). */
+  voiceEnrollmentIds: Map<number, string> = new Map();
   emailDeliveries = new Map<number, EmailDelivery>();
   emailDeliveryEvents: EmailDeliveryEvent[] = [];
   mailProviderConnections = new Map<number, MailProviderConnection>();
@@ -328,6 +334,26 @@ export class MemoryStorage implements IStorage {
     return auth.deleteSessionsForUser(this, userId);
   }
 
+  async getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan> {
+    return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
+  }
+
+  async deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys);
+  }
+
+  async listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
+    return accountDeletionMem.listPendingObjectDeletions(this as never, limit);
+  }
+
+  async clearPendingObjectDeletion(objectKey: string): Promise<void> {
+    accountDeletionMem.clearPendingObjectDeletion(this as never, objectKey);
+  }
+
+  async recordPendingObjectDeletionFailure(objectKey: string, error: string): Promise<void> {
+    accountDeletionMem.recordPendingObjectDeletionFailure(this as never, objectKey, error);
+  }
+
   async deleteExpiredSessions(now?: Date): Promise<number> {
     return auth.deleteExpiredSessions(this, now);
   }
@@ -540,6 +566,18 @@ export class MemoryStorage implements IStorage {
 
   async deletePronunciationOverride(id: number, childId: number): Promise<boolean> {
     return pronunciation.deletePronunciationOverride(this, id, childId);
+  }
+
+  async getVoiceEnrollmentId(childId: number): Promise<string | null> {
+    return voiceEnrollments.getVoiceEnrollmentId(this, childId);
+  }
+
+  async setVoiceEnrollmentId(childId: number, enrollmentId: string): Promise<void> {
+    return voiceEnrollments.setVoiceEnrollmentId(this, childId, enrollmentId);
+  }
+
+  async clearVoiceEnrollmentId(childId: number): Promise<void> {
+    return voiceEnrollments.clearVoiceEnrollmentId(this, childId);
   }
 
   async createAdaptiveStateSnapshot(

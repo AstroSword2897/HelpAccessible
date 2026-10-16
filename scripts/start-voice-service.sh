@@ -46,6 +46,8 @@ export COQUI_TOS_AGREED="${COQUI_TOS_AGREED:-1}"
 export VOICE_TTS_SERVICE_URL="${VOICE_TTS_SERVICE_URL:-http://127.0.0.1:8080}"
 VOICE_BIND_HOST="${VOICE_BIND_HOST:-127.0.0.1}"
 VOICE_PORT="${VOICE_PORT:-8080}"
+# The service-token policy reads LISTEN_HOST; give it the real bind address.
+export LISTEN_HOST="$VOICE_BIND_HOST"
 echo "Starting voice service on http://$VOICE_BIND_HOST:$VOICE_PORT"
 echo "  VOICE_DEVICE=$VOICE_DEVICE  (M3 Pro → expect device=mps)"
 echo "  Set VOICE_TTS_SERVICE_URL=$VOICE_TTS_SERVICE_URL on the Node app"

@@ -14,7 +14,8 @@ type Utterance = {
 };
 
 const T0 = Date.parse("2026-10-06T12:00:00.000Z");
-const telemetry = { childId: 4, uiActionId: "boardTileTap" };
+// These tests are about what gets recorded, so the caregiver has consented (VERIFY-6).
+const telemetry = { childId: 4, uiActionId: "boardTileTap", telemetryConsented: true };
 const serverFailure = { cause: new Error("Speak failed (503)"), requestedAt: T0 };
 
 /** speechSynthesis whose speak() runs `script` on the utterance, as a real engine would fire events. */

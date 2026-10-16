@@ -1011,7 +1011,7 @@ export const api = {
     path: '/api/communication/voice-enroll' as const,
     input: voiceEnrollBodySchema,
     responses: {
-      200: z.object({ enrollmentId: z.string(), clipCount: z.number() }),
+      200: z.object({ clipCount: z.number(), enrollmentStatus: z.literal("uploaded") }),
       400: z.object({ message: z.string() }),
       403: z.object({ message: z.string() }),
     },
@@ -1427,6 +1427,12 @@ export const authApi = {
   updateProfile: {
     path: '/api/auth/me' as const,
     input: z.object({ name: z.string().min(1).max(200) }),
+  },
+  /** S3-3: deletes the signed-in account and everything keyed to it. Needs the password again. */
+  deleteAccount: {
+    method: 'DELETE' as const,
+    path: '/api/auth/account' as const,
+    input: z.object({ password: z.string().min(1).max(200) }),
   },
   changePassword: {
     path: '/api/auth/change-password' as const,

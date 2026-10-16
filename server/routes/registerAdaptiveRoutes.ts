@@ -296,11 +296,9 @@ export function registerAdaptiveRoutes(app: Express): void {
         });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
-      const enrollmentId = board.voice?.enrollmentId ?? null;
       const prepared = await prepareSpeakableForChild(input.text, childId);
       const result = await proxyVoiceSynthesis({
         childId,
-        enrollmentId,
         ...input,
         text: prepared.speakable || input.text,
       });
@@ -337,11 +335,9 @@ export function registerAdaptiveRoutes(app: Express): void {
         });
         return res.status(403).json({ message: "Caregiver consent required for voice synthesis." });
       }
-      const enrollmentIdStream = board.voice?.enrollmentId ?? null;
       const preparedStream = await prepareSpeakableForChild(input.text, childId);
       const result = await proxyVoiceSynthesisStream({
         childId,
-        enrollmentId: enrollmentIdStream,
         ...input,
         text: preparedStream.speakable || input.text,
       });

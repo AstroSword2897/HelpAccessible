@@ -1,10 +1,12 @@
 import type { IStorage } from "./types";
 import * as children from "./db/children";
 import * as auth from "./db/auth";
+import * as accountDeletion from "./db/accountDeletion";
 import * as mail from "./db/mail";
 import * as sessionLogs from "./db/sessionLogs";
 import * as voice from "./db/voice";
 import * as pronunciation from "./db/pronunciation";
+import * as voiceEnrollments from "./db/voiceEnrollments";
 import * as adaptive from "./db/adaptive";
 import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
@@ -44,6 +46,11 @@ export class DatabaseStorage implements IStorage {
   getSessionByToken = auth.getSessionByToken;
   deleteSession = auth.deleteSession;
   deleteSessionsForUser = auth.deleteSessionsForUser;
+  getAccountDeletionPlan = accountDeletion.getAccountDeletionPlan;
+  deleteAccountData = accountDeletion.deleteAccountData;
+  listPendingObjectDeletions = accountDeletion.listPendingObjectDeletions;
+  clearPendingObjectDeletion = accountDeletion.clearPendingObjectDeletion;
+  recordPendingObjectDeletionFailure = accountDeletion.recordPendingObjectDeletionFailure;
   deleteExpiredSessions = auth.deleteExpiredSessions;
   getFirstUser = auth.getFirstUser;
   deletePasswordResetTokensForUser = auth.deletePasswordResetTokensForUser;
@@ -89,6 +96,9 @@ export class DatabaseStorage implements IStorage {
   listPronunciationOverrides = pronunciation.listPronunciationOverrides;
   upsertPronunciationOverride = pronunciation.upsertPronunciationOverride;
   deletePronunciationOverride = pronunciation.deletePronunciationOverride;
+  getVoiceEnrollmentId = voiceEnrollments.getVoiceEnrollmentId;
+  setVoiceEnrollmentId = voiceEnrollments.setVoiceEnrollmentId;
+  clearVoiceEnrollmentId = voiceEnrollments.clearVoiceEnrollmentId;
   createAdaptiveStateSnapshot = adaptive.createAdaptiveStateSnapshot;
   getLatestAdaptiveStateSnapshot = adaptive.getLatestAdaptiveStateSnapshot;
   listAdaptiveStateSnapshots = adaptive.listAdaptiveStateSnapshots;

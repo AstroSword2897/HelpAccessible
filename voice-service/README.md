@@ -79,6 +79,8 @@ If the Node app also runs in Compose, set `VOICE_TTS_SERVICE_URL=http://voice:80
 | `VOICE_EMBED_CACHE` | `1` | Set `0` to disable on-disk speaker latent cache |
 | `VOICE_EMBED_CACHE_DIR` | `cache/embeddings` | Cache directory (under `voice-service/`) |
 | `VOICE_POSTPROCESS_AUDIO` | `1` | Set `0` to disable output peak normalization and buffered edge-silence trimming |
+| `VOICE_SERVICE_TOKEN` | — | Required. Shared secret the Node app sends as `X-Auxel-Service-Token` on `/enroll`, `/enrollments/handle`, `/synthesize`, `/synthesize/stream` and `/warmup` (min 16 chars). Without it the service refuses to start, except locally with `AUXEL_ALLOW_UNAUTHENTICATED_SERVICES=1` on a loopback `LISTEN_HOST` outside production |
+| `LISTEN_HOST` | `127.0.0.1` | Bind address the token policy checks; the start script sets it from `VOICE_BIND_HOST`, the image sets `0.0.0.0` |
 | `VOICE_BIND_HOST` | `127.0.0.1` | Uvicorn bind address used by the start script |
 | `VOICE_PORT` | `8080` | Uvicorn port used by the start script |
 | `VOICE_SKIP_INSTALL` | `0` | Set `1` only in an immutable image to skip the startup dependency check |

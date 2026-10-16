@@ -1,0 +1,157 @@
+/**
+ * Account deletion in Postgres (S3-3; docs/backlog/S3-3-account-deletion.md §2).
+ * The table list lives in server/accountDeletion/childDataTables.ts and is checked against
+ * information_schema by a system test.
+ */
+import { asc, eq, sql, type SQL } from "drizzle-orm";
+import { childProfiles, pendingObjectDeletions } from "@shared/schema";
+import { requireDatabase } from "../helpers";
+import { withAuthShadow } from "./authDualWrite";
+import { CHILD_ID_TABLES } from "../../accountDeletion/childDataTables";
+import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
+
+function intList(ids: readonly number[]): SQL {
+  return sql.join(ids.map((id) => sql`${id}`), sql`, `);
+}
+
+/** What must be removed outside the database first: the children, and mail blobs the user's mail holds. */
+export async function getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan> {
+  const database = requireDatabase();
+  const children = await database
+    .select({ id: childProfiles.id })
+    .from(childProfiles)
+    .where(eq(childProfiles.userId, userId));
+  const blobs = await database.execute(sql`
+    SELECT DISTINCT k AS key FROM (
+      SELECT m.raw_blob_key AS k FROM mail_messages m
+        WHERE m.mailbox_id IN (SELECT id FROM mailboxes WHERE user_id = ${userId})
+           OR m.connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})
+      UNION ALL
+      SELECT m.normalized_blob_key FROM mail_messages m
+        WHERE m.mailbox_id IN (SELECT id FROM mailboxes WHERE user_id = ${userId})
+           OR m.connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})
+      UNION ALL
+      SELECT a.blob_key FROM mail_attachments a
+        JOIN mail_messages m ON m.id = a.message_id
+        WHERE m.mailbox_id IN (SELECT id FROM mailboxes WHERE user_id = ${userId})
+           OR m.connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})
+    ) t WHERE k IS NOT NULL
+  `);
+  const rows = (Array.isArray(blobs) ? blobs : (blobs as { rows?: unknown[] }).rows ?? []) as { key: string }[];
+  return { childIds: children.map((c) => c.id), blobKeys: rows.map((r) => r.key) };
+}
+
+/**
+ * Deletes the account and everything keyed to it, and records `objectKeys` as pending deletion,
+ * atomically: the objects are only ever deleted for an account whose rows are gone. Safe to repeat.
+ */
+export async function deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
+  const database = requireDatabase();
+  await database.transaction(async (tx) => {
+    if (objectKeys.length > 0) {
+      await tx
+        .insert(pendingObjectDeletions)
+        .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
+        .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
+    }
+
+    const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
+    const childIds = kids.map((c) => c.id);
+
+    if (childIds.length > 0) {
+      const ids = intList(childIds);
+      await tx.execute(
+        sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
+      );
+      for (const t of CHILD_ID_TABLES) {
+        await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
+      }
+      // Outbox payloads carry the child's ABC text; the envelope names the child.
+      await tx.execute(
+        sql`DELETE FROM outbox_events WHERE payload->>'childId' IN (${sql.join(childIds.map((id) => sql`${String(id)}`), sql`, `)})`,
+      );
+      await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
+    }
+
+    // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
+    const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;
+    await tx.execute(sql`DELETE FROM therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+    await withAuthShadow("therapist_child_links", "delete", async () => {
+      await tx.execute(sql`DELETE FROM auth.therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+    });
+    await withAuthShadow("therapist_invites", "delete", async () => {
+      await tx.execute(sql`DELETE FROM auth.therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+    });
+
+    // Rows this user touched on someone else's child keep their place but lose the reference.
+    await tx.execute(sql`UPDATE lap_theme_pref_audit SET actor_user_id = NULL WHERE actor_user_id = ${userId}`);
+    await tx.execute(sql`UPDATE lap_theme_preference SET updated_by_user_id = NULL WHERE updated_by_user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM crisis_alert_deliveries WHERE recipient_id = ${userId}`);
+
+    // Email: deliveries and their events, then mail connections, mailboxes and messages.
+    await tx.execute(
+      sql`DELETE FROM email_delivery_events WHERE delivery_id IN (SELECT id FROM email_deliveries WHERE user_id = ${userId})`,
+    );
+    await tx.execute(sql`DELETE FROM email_deliveries WHERE user_id = ${userId}`);
+    await tx.execute(
+      sql`DELETE FROM mail_messages WHERE connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})`,
+    );
+    await tx.execute(sql`DELETE FROM mailboxes WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM mail_provider_connections WHERE user_id = ${userId}`);
+
+    // Sign-in state, then the children, then the account.
+    await tx.execute(sql`DELETE FROM sessions WHERE user_id = ${userId}`);
+    await withAuthShadow("sessions", "delete", async () => {
+      await tx.execute(sql`DELETE FROM auth.sessions WHERE user_id = ${userId}`);
+    });
+    await tx.execute(sql`DELETE FROM password_reset_tokens WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM password_reset_otps WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM parental_controls WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM child_mode_locks WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM synthetic_accounts WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM child_profiles WHERE user_id = ${userId}`);
+    await tx.execute(sql`DELETE FROM users WHERE id = ${userId}`);
+    await withAuthShadow("users", "delete", async () => {
+      await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
+    });
+  });
+}
+
+export async function listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
+  const database = requireDatabase();
+  const rows = await database
+    .select({
+      objectKey: pendingObjectDeletions.objectKey,
+      requestedAt: pendingObjectDeletions.requestedAt,
+      attempts: pendingObjectDeletions.attempts,
+      lastError: pendingObjectDeletions.lastError,
+      lastAttemptAt: pendingObjectDeletions.lastAttemptAt,
+    })
+    .from(pendingObjectDeletions)
+    // Never tried first, then tried longest ago: a record that keeps failing moves to the back.
+    .orderBy(
+      sql`${pendingObjectDeletions.lastAttemptAt} ASC NULLS FIRST`,
+      asc(pendingObjectDeletions.requestedAt),
+      asc(pendingObjectDeletions.id),
+    )
+    .limit(limit);
+  return rows;
+}
+
+export async function clearPendingObjectDeletion(objectKey: string): Promise<void> {
+  const database = requireDatabase();
+  await database.delete(pendingObjectDeletions).where(eq(pendingObjectDeletions.objectKey, objectKey));
+}
+
+export async function recordPendingObjectDeletionFailure(objectKey: string, error: string): Promise<void> {
+  const database = requireDatabase();
+  await database
+    .update(pendingObjectDeletions)
+    .set({
+      attempts: sql`${pendingObjectDeletions.attempts} + 1`,
+      lastError: error.slice(0, 500),
+      lastAttemptAt: new Date(),
+    })
+    .where(eq(pendingObjectDeletions.objectKey, objectKey));
+}
