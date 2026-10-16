@@ -1834,6 +1834,27 @@ export const pendingObjectDeletions = pgTable(
 export type PendingObjectDeletionRow = typeof pendingObjectDeletions.$inferSelect;
 
 /**
+ * Tombstone of every deleted account (S3-4, migration 078). Written in the deletion transaction and
+ * never deleted by it; a restore re-applies it, and the event-stream job drops the listed children's
+ * entries. Integer ids only.
+ */
+export const accountDeletions = pgTable(
+  "account_deletions",
+  {
+    accountId: integer("account_id").primaryKey(),
+    childIds: integer("child_ids").array().notNull().default(sql`'{}'::integer[]`),
+    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    reason: text("reason").notNull(),
+  },
+  (t) => ({
+    accountDeletionsReasonChk: check("account_deletions_reason_check", sql`${t.reason} IN ('user_request', 'operator')`),
+    accountDeletionsDeletedAtIdx: index("idx_account_deletions_deleted_at").on(t.deletedAt),
+  }),
+);
+
+export type AccountDeletionRow = typeof accountDeletions.$inferSelect;
+
+/**
  * One row per collectible a child has earned (AU-PLAY-05). Append-only and idempotent: unique on
  * (childId, itemId), so re-playing the same interaction never duplicates a find. What earns an
  * item is a specific product interaction named by shared/learn-and-play/worldProgression.ts —
