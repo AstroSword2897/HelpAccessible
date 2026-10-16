@@ -225,9 +225,26 @@ describeSystem("account deletion removes one family completely and leaves anothe
     expect(await count("lap_theme_pref_audit WHERE actor_user_id = $1", [ids.userA])).toBe(0);
   });
 
+  it("records a tombstone naming the account and its children, and none for family B (S3-4)", async () => {
+    const { rows } = await pool!.query<{ account_id: number; child_ids: number[]; reason: string }>(
+      "SELECT account_id, child_ids, reason FROM account_deletions WHERE account_id = ANY($1)",
+      [[ids.userA, ids.userB]],
+    );
+    expect(rows).toEqual([{ account_id: ids.userA, child_ids: [ids.a1, ids.a2].sort((x, y) => x - y), reason: "user_request" }]);
+  });
+
   it("deleting again is a no-op (idempotent)", async () => {
+    const before = await pool!.query("SELECT deleted_at, child_ids FROM account_deletions WHERE account_id = $1", [ids.userA]);
     await expect(storage.deleteAccountData(ids.userA, objectKeysA)).resolves.toBeUndefined();
     expect(await count("pending_object_deletions WHERE object_key = ANY($1)", [objectKeysA])).toBe(objectKeysA.length);
+    const after = await pool!.query("SELECT deleted_at, child_ids FROM account_deletions WHERE account_id = $1", [ids.userA]);
+    expect(after.rows).toEqual(before.rows);
+  });
+
+  it("deleting an account that never existed records no tombstone (S3-4)", async () => {
+    const neverExisted = 2_000_000_000;
+    await storage.deleteAccountData(neverExisted, []);
+    expect(await count("account_deletions WHERE account_id = $1", [neverExisted])).toBe(0);
   });
 });
 
