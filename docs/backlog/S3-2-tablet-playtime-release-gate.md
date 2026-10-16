@@ -6,6 +6,18 @@ change `ChildTablet`'s visible modes. Plan: ACTIVE PLAN, Step 3 ("route, navigat
 exit criterion: "one excluded and one included feature verified end to end (UI, deep link, API)").
 Decisions: D2 and amendment A-2: Playtime and Learn are hidden in V1._
 
+**What PR #227 contains, and the merge order** (review, 2026-10-13). This branch is stacked, so
+#227's diff against `main` includes three earlier tickets:
+1. V1-3, core support words on Talk: PR #224 (`fix/v1-3-talk-core-words`);
+2. VERIFY-6, no voice telemetry without consent: branch `fix/verify-6-voice-telemetry-consent`, no
+   PR yet;
+3. V1-4, Talk survives a failed profile load: branch `fix/v1-4-talk-profile-load-failure`, no PR
+   yet;
+4. this ticket.
+
+Merge in that order. Once each of 1–3 merges, #227's diff shrinks to this ticket alone. Reviewing
+#227 before then means reviewing all four; the per-ticket docs in `docs/backlog/` cover each.
+
 ## 1. Problem (found by running the exclusion journey, 2026-10-10)
 
 With `ENABLE_LEARN_AND_PLAY=0` and `VITE_ENABLE_LEARN_AND_PLAY=0`:
