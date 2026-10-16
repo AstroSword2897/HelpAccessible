@@ -54,6 +54,7 @@ export const CHILD_ID_TABLES: readonly KeyedTable[] = [
   { schema: "public", table: "repair_events" },
   { schema: "public", table: "session_logs" },
   { schema: "public", table: "tablet_events" },
+  { schema: "public", table: "voice_enrollments" },
   { schema: "public", table: "voice_usage_events" },
 ] as const;
 
