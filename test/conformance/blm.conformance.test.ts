@@ -11,10 +11,13 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { runBehaviorPipeline, pipelineResultForGoldenMaster } from "@shared/behavior/engine/pipeline";
-import { scorePatterns } from "@shared/behavior/engine/scorePatterns";
 import { CACHE_IDENTITY_MANIFEST } from "@shared/behavior/engine/pipelineCacheIdentity";
 import { GOLDEN_MASTER_FIXTURES, FIXED_NOW } from "@shared/behavior/engine/fixtures/goldenMaster";
-import { PATTERN_INTERVENTION_MAP, type RecommendationEngineContext } from "@shared/behavior/interventionRules";
+import {
+  evaluateInterventionRecommendations,
+  PATTERN_INTERVENTION_MAP,
+  type RecommendationEngineContext,
+} from "@shared/behavior/interventionRules";
 import type { DetectedPattern } from "@shared/behavior/patternTaxonomy";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -97,7 +100,7 @@ describe("BLM conformance (C-1)", () => {
   });
 });
 
-describe("open findings, stated as intended behaviour (C-1 §3)", () => {
+describe("feedback is per intervention (C-1 F1 / C-2 §3.1): pattern confidence comes from observations only", () => {
   const pattern = (patternId: DetectedPattern["patternId"]): DetectedPattern => ({
     patternId,
     severity: "watch",
@@ -107,27 +110,70 @@ describe("open findings, stated as intended behaviour (C-1 §3)", () => {
     evidence: { windowDays: 28, count: 3 },
   });
 
-  // CELEBRATE_STEADY_COMMUNICATION addresses ENGAGEMENT_STEADY / SEVERITY_EASING, not SEVERITY_RISING.
-  it.fails("F1: completing an unrelated intervention does not raise a pattern's confidence", () => {
-    const { scored } = scorePatterns(
-      [pattern("SEVERITY_RISING")],
-      {
-        now: FIXED_NOW,
-        lastCompletedAtByIntervention: { CELEBRATE_STEADY_COMMUNICATION: new Date(FIXED_NOW.getTime() - DAY).toISOString() },
-      },
-      "registry",
-      true,
+  /** Pattern confidences from the full pipeline as production runs it (outcome feedback on). */
+  const confidences = (engineContext: RecommendationEngineContext) =>
+    productionRun(GOLDEN_MASTER_FIXTURES.find((f) => f.id === "severity_rising")!, engineContext).scoredPatterns.map(
+      (p) => [p.patternId, p.engineConfidence],
     );
-    expect(scored[0].engineConfidence).toBe(0.8);
+
+  it("F1: a completion does not change any pattern's confidence", () => {
+    const quiet = confidences({ now: FIXED_NOW });
+    expect(quiet.length).toBeGreaterThan(0);
+    const afterCompletion = confidences({
+      now: FIXED_NOW,
+      lastCompletedAtByIntervention: { CELEBRATE_STEADY_COMMUNICATION: new Date(FIXED_NOW.getTime() - DAY).toISOString() },
+      completionCountsSince28d: { CELEBRATE_STEADY_COMMUNICATION: 1 },
+    });
+    expect(afterCompletion).toEqual(quiet);
   });
 
-  it.fails("F1: applying an unrelated intervention repeatedly does not cap a pattern's confidence", () => {
-    const { scored } = scorePatterns(
-      [pattern("SEVERITY_RISING")],
-      { now: FIXED_NOW, recommendationCountsSince28d: { CELEBRATE_STEADY_COMMUNICATION: 5 }, completionCountsSince28d: {} },
-      "registry",
-      true,
-    );
-    expect(scored[0].engineConfidence).toBe(0.8);
+  it("F1: repeated applies do not change any pattern's confidence", () => {
+    const quiet = confidences({ now: FIXED_NOW });
+    const afterApplies = confidences({ now: FIXED_NOW, recommendationCountsSince28d: { CELEBRATE_STEADY_COMMUNICATION: 5 }, completionCountsSince28d: {} });
+    expect(afterApplies).toEqual(quiet);
+  });
+
+  const rank = (ctx: RecommendationEngineContext, feedback = true) =>
+    evaluateInterventionRecommendations({
+      patterns: [pattern("SEVERITY_RISING")],
+      context: { now: FIXED_NOW, ...ctx },
+      applyOutcomeFeedback: feedback,
+      maxRecommendations: 10,
+    }).recommendations;
+
+  it("F4: a stalled intervention (applied ≥3× in 28d, never done) steps back and asks what is in the way", () => {
+    const before = rank({});
+    const stalledId = before[0].interventionId;
+    const after = rank({ recommendationCountsSince28d: { [stalledId]: 3 }, completionCountsSince28d: {} });
+
+    const stalled = after.find((r) => r.interventionId === stalledId)!;
+    expect(stalled.effectivePriority).toBe(before[0].effectivePriority + 25);
+    expect(stalled.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers" });
+    expect(after.map((r) => r.interventionId).indexOf(stalledId)).toBeGreaterThan(0);
+  });
+
+  it("F1: each intervention's feedback comes from its own records only", () => {
+    const ids = rank({}).map((r) => r.interventionId);
+    const [done, planned, untouched] = ids;
+    const recs = rank({
+      lastCompletedAtByIntervention: { [done]: new Date(FIXED_NOW.getTime() - 2 * DAY).toISOString() },
+      completionCountsSince28d: { [done]: 1 },
+      recommendationCountsSince28d: { [done]: 1, [planned]: 1 },
+    });
+    const byId = new Map(recs.map((r) => [r.interventionId, r]));
+    expect(byId.get(done)?.feedback?.status).toBe("practising");
+    expect(byId.get(done)?.feedback?.lastCompletedAt).toBeDefined();
+    expect(byId.get(planned)?.feedback?.status).toBe("in_plan");
+    expect(byId.get(untouched)?.feedback?.status).toBe("new");
+    // No feedback for one moves another: only the stalled rule changes a priority.
+    const base = new Map(rank({}).map((r) => [r.interventionId, r.effectivePriority]));
+    for (const r of recs) expect(r.effectivePriority, r.interventionId).toBe(base.get(r.interventionId));
+  });
+
+  it("without outcome feedback (crisis path), nothing is adjusted and no feedback is attached", () => {
+    const stalledId = rank({}, false)[0].interventionId;
+    const recs = rank({ recommendationCountsSince28d: { [stalledId]: 5 }, completionCountsSince28d: {} }, false);
+    expect(recs.find((r) => r.interventionId === stalledId)?.effectivePriority).toBe(rank({}, false)[0].effectivePriority);
+    expect(recs.every((r) => r.feedback === undefined)).toBe(true);
   });
 });
