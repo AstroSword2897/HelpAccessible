@@ -324,7 +324,11 @@ app.get("/ready", readinessHandler);
           try {
             if (streamRedis.status === "wait") await streamRedis.connect();
             const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
-            if (ran && (trimmed > 0 || removed > 0)) log(`events stream: ${trimmed} trimmed, ${removed} deleted-account entries removed`, "cleanup");
+            // Every run is logged, so a quiet day reads as "ran, removed 0", not as "did not run".
+            logger.info(
+              { event_type: "events_stream_retention", ran, trimmed, deleted_account_entries_removed: removed },
+              ran ? "events stream retention ran" : "events stream retention skipped (another instance holds the lock)",
+            );
           } catch (err) {
             log(`events stream retention failed: ${err instanceof Error ? err.message : String(err)}`, "cleanup");
           }
