@@ -106,6 +106,23 @@ describe("GET /api/behavior/export (C-1)", () => {
   });
 });
 
+describe("patterns, outcomes and journey refuse another family's child (C-1)", () => {
+  it("answers the owner and refuses another caregiver (403) on each", async () => {
+    const a = await family("famA");
+    const b = await family("famB");
+    for (const path of ["/api/behavior-events/patterns", "/api/behavior/outcomes", "/api/behavior/journey"]) {
+      expect((await call(a.user, "GET", `${path}?childId=${a.childId}`)).status, `${path} owner`).toBe(200);
+      expect((await call(a.user, "GET", `${path}?childId=${b.childId}`)).status, `${path} other family`).toBe(403);
+    }
+  });
+
+  it("refuses a therapist with no link to the child (journey allows only linked therapists)", async () => {
+    const a = await family("famA");
+    const t = await family("ther", "therapist");
+    expect((await call(t.user, "GET", `/api/behavior/journey?childId=${a.childId}`)).status).toBe(403);
+  });
+});
+
 describe("GET/PUT /api/behavior/learner-profile (C-1)", () => {
   const complete = { reinforcerCategories: ["social:praise", "sensory:movement"], regulationStrategies: ["deep breaths"] };
 
