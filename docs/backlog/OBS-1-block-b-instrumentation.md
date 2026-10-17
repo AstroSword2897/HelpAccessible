@@ -78,5 +78,23 @@ uses it; that counter must stay 0 (startup already refuses to boot without a key
 5. pino `redact`: an `authorization` header and a `password` field are logged as `[Redacted]`.
 6. Hash: with no key at runtime, the placeholder is returned and `telemetry.unkeyed_hash` is 1.
 
-## 6. Evidence
-(Filled when done.)
+## 6. Evidence (2026-10-17)
+
+| § | Test | Red on `dev` | Mutation (fails one test) |
+|---|---|---|---|
+| 2.1 Talk metrics | `server/routes/registerSessionTabletRoutes.talkMetrics.test.ts` (tap, support, log, 400, 500 through the real routes) | no metric | dropping the support classification counts the support request as a tap |
+| 2.2 Outbox age | `server/events/outboxRelay.oldestAge.test.ts`; parity case in `server/storageParity.test.ts` on Postgres | no gauge; no storage method | choosing the newest row, in memory and in Postgres |
+| 2.3 Routine trials | `server/routes/registerLearnAndPlayRoutes.routineTrial.test.ts` (422, nothing in the world ledger or trial store, counter = 1; ordinary-trial control) | **201: stored and credited** | dropping the count; dropping the guard is the red run |
+| 2.4 Response preview | `server/http/responseLogPreview.test.ts` (synthetic name, Talk words, email) | **all three logged** | logging a success's message |
+| 2.4 pino `redact` | `server/log.redact.test.ts` (real options via `createLogger`) | **bearer token logged** | without the one-level-down paths |
+| 2.5 Unkeyed hash | `server/observability/telemetryIds.unkeyed.test.ts` | silent | dropping the count |
+
+**Suites:**
+- **This branch:** unit 4,967 pass; the only failures are the 3 Talk tests already failing on `dev`. ESLint: no new errors. System tests: 70 pass; the only failure is the `voice_enrollments` drift guard, which #246 fixes on `main`.
+- **Combination** with `fix/s3-4-deletion-gaps`, `feat/block-b-deploy`, `fix/voice-1-proxy-hardening` and `feat/blm-governance`: typecheck clean; unit 5,077 pass (the same 3 Talk tests fail); **all 81 system tests pass**; storage parity 11/11 on Postgres.
+
+**Merge note:**
+- `server/index.ts` conflicts between S3-4 (`assertVoiceServicePolicy`) and B4 (`assertDatabaseTlsPolicy`); keep both.
+- VOICE-1 and S3-4 conflict on two import lines and the VOICE-1 doc (see VOICE-1 §6).
+
+**Correction:** commit `d441124`'s message says "indexed-order"; `created_at` is not indexed (comment added in `3c3a2bb`).
