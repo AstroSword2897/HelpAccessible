@@ -40,6 +40,15 @@ the shared code it compiles. assessment-service has none:
 2. The local runner selects the new workflow for a change under `shared/assessment/` and not for an unrelated
    change.
 
-## 5. Evidence
+## 5. Evidence (2026-10-17)
 
-(Filled when done.)
+| Check | Before (`dev`, clean checkout, only `assessment-service/node_modules`) | After |
+|---|---|---|
+| `npm run lint` / `npm run check` | fail: TS2307 `zod` (and, once mapped, `drizzle-orm/pg-core`, `drizzle-zod`, `ioredis`) | 0 errors |
+| `npm test` | 8 pass | 8 pass |
+| Workflow trigger (local runner's path filter) | n/a | runs for `shared/assessment/**`, `shared/service-auth/**`, `assessment-service/**`; not for `client/**` or unrelated server files |
+| Local run of `assessment-service-ci` on `feat/block-b-deploy` | n/a | install, lint, typecheck, tests pass; migration SQL check skipped (no `migrations/`) |
+
+**Changes beyond §2:**
+- `shared/events/**` is dropped from the `tsconfig` include list. The service never imports it, and it pulled in `ioredis` and `shared/adaptive`.
+- `drizzle-orm` and `drizzle-zod` are dev dependencies (types only; the image installs with `--omit=dev`).
