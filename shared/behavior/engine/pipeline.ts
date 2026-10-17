@@ -185,7 +185,6 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     patterns,
     input.engineContext,
     matchKind,
-    applyOutcomeFeedback,
   );
 
   const patternsForRecs = applyOutcomeFeedback
@@ -228,6 +227,8 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     evaluateInterventionRecommendations({
       patterns: patternsForRecs,
       context: { ...input.engineContext, now },
+      // C-2 §3.1: outcome feedback is per intervention, applied in B6 only.
+      applyOutcomeFeedback,
     });
   const t6 = performance.now();
 
