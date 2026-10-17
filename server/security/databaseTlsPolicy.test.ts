@@ -47,15 +47,25 @@ describe("assertDatabaseTlsPolicy (B4)", () => {
     "postgresql://auxel:pw@127.0.0.1:5432/auxel",
     "postgresql://auxel:pw@[::1]:5432/auxel",
     "postgresql:///auxel?host=/var/run/postgresql",
-    "postgresql://auxel:pw@/auxel",
   ])("accepts a database on the same machine without TLS: %s", (url) => {
     inProduction(url);
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
   });
 
-  it("refuses an unparseable URL", () => {
-    inProduction("not a url at all");
-    expect(() => assertDatabaseTlsPolicy()).toThrow(/DATABASE_URL/);
+  it.each(["not a url at all", "postgresql://auxel:pw@/auxel", "mysql://db.example/auxel?sslmode=require"])(
+    "refuses a URL it cannot read as postgres (fails closed): %s",
+    (url) => {
+      inProduction(url);
+      expect(() => assertDatabaseTlsPolicy()).toThrow(/DATABASE_URL/);
+    },
+  );
+
+  it("an explicit local opt-out (DATABASE_TLS_POLICY=allow-plaintext) lets a non-TLS remote start, and only that value does", () => {
+    inProduction("postgresql://auxel:pw@host.docker.internal:5432/auxel");
+    process.env.DATABASE_TLS_POLICY = "allow-plaintext";
+    expect(() => assertDatabaseTlsPolicy()).not.toThrow();
+    process.env.DATABASE_TLS_POLICY = "1";
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode/);
   });
 
   it("never puts the password in the message", () => {
