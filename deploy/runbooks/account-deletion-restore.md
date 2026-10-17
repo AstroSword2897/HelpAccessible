@@ -23,8 +23,9 @@ Ticket: `docs/backlog/S3-4-deletion-gaps.md` §2.5. Gate: REL-5 in `release/test
    yet.
 3. **Apply migrations** to the restored database (release job / `scripts/migrate.sh`), so
    `account_deletions` and `pending_voice_deletions` exist.
-4. **Re-apply the deletions**, with the app's normal environment so every store is reached (object store,
-   voice service, session store):
+4. **Re-apply the deletions**, with the app's normal production environment so every store is reached.
+   **The object store, voice service and session store credentials must work**: the re-apply deletes each
+   account from every store, and a store it cannot reach is left pending for the sweepers, not skipped.
 
    ```bash
    DATABASE_URL=<restored database> npx tsx scripts/account-deletions-reapply.ts --in deletions-<date>.json
