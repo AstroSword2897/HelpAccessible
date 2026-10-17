@@ -4,6 +4,9 @@
  * VOICE_DELETE_BATCH (voice-service accepts up to 50 of each kind per call). A confirmed batch clears its
  * records; a failed one is counted on each record and left for the next sweep. Never throws: the account
  * or the voice is already gone, and a failure here is retried, not reported to the caregiver.
+ *
+ * A row that never succeeds stays and is retried hourly; its age is `deletion.oldest_pending{store=
+ * "voice_embeddings"}`. The alert threshold is an open owner decision (plan 6A.7, metric registry §3).
  */
 import type { IStorage, VoiceEmbeddingItem } from "../storage/types";
 import type { PendingDeletionOutcome } from "./pendingObjectDeletions";
