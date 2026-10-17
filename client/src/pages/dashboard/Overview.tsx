@@ -19,6 +19,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
 import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
+import { RecommendationCard } from "@/components/behavior/RecommendationCard";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
@@ -545,13 +546,15 @@ export default function Overview() {
                       onSuccess: (data) => {
                         const n = data.inserted.length;
                         const skipped = data.skipped.length;
+                        const held = data.skipped.filter((s) => s.reason === "gate_refused").length;
+                        const heldNote = held > 0 ? ` ${held} on hold by the safety check.` : "";
                         toast({
                           title: n > 0 ? "Added to care plan" : "Care plan unchanged",
                           description:
                             n > 0
-                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} skipped (already active or cooldown).` : "."}`
+                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} not added.` : "."}${heldNote}`
                               : skipped > 0
-                                ? "All recommendations were already on the plan or in cooldown."
+                                ? `Nothing new to add: already in your plan, recently done, or on hold.${heldNote}`
                                 : "No new goals to add.",
                         });
                       },
@@ -570,62 +573,37 @@ export default function Overview() {
 
           <ul className="space-y-3">
             {recommendations.recommendations.slice(0, 3).map((rec) => (
-              <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Priority {rec.rank} · triggered by {rec.triggeredByPatterns.join(", ")}
-                    </div>
-                    <div className="font-semibold text-foreground mt-1">{rec.title}</div>
-                    <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={
-                        completeIntervention.isPending ||
-                        completeCooldown.coolingDown ||
-                        activeChildId == null
-                      }
-                      onClick={() => {
-                        completeCooldown.trigger(() => {
-                          if (activeChildId == null) return;
-                          completeIntervention.mutate(
-                            { childId: activeChildId, interventionId: rec.interventionId },
-                            {
-                              onSuccess: (data) => {
-                                toast({
-                                  title: data.isDuplicate ? "Already logged" : "Marked complete",
-                                  description: data.cooldownExpiresAt
-                                    ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
-                                    : "Recommendations will refresh on next load.",
-                                });
-                              },
-                              onError: (e) => {
-                                toast({
-                                  title: "Could not log completion",
-                                  description: e.message,
-                                  variant: "destructive",
-                                });
-                              },
-                            },
-                          );
-                        });
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-4 h-4" aria-hidden />
-                      Done
-                    </button>
-                    <Link
-                      href={rec.href}
-                      className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-                    >
-                      Do this
-                    </Link>
-                  </div>
-                </div>
-              </li>
+              <RecommendationCard
+                key={rec.interventionId}
+                rec={rec}
+                patternTitles={Object.fromEntries(recommendations.patterns.map((p) => [p.patternId, p.title]))}
+                doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
+                onDone={() => {
+                  completeCooldown.trigger(() => {
+                    if (activeChildId == null) return;
+                    completeIntervention.mutate(
+                      { childId: activeChildId, interventionId: rec.interventionId },
+                      {
+                        onSuccess: (data) => {
+                          toast({
+                            title: data.isDuplicate ? "Already logged" : "Marked complete",
+                            description: data.cooldownExpiresAt
+                              ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
+                              : "Recommendations will refresh on next load.",
+                          });
+                        },
+                        onError: (e) => {
+                          toast({
+                            title: "Could not log completion",
+                            description: e.message,
+                            variant: "destructive",
+                          });
+                        },
+                      },
+                    );
+                  });
+                }}
+              />
             ))}
           </ul>
 
