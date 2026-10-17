@@ -10,6 +10,8 @@ import {
   invalidatePipelineCache,
 } from "./behaviorPipelineCache";
 import { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
+import { instructionalContextForChild } from "./instructionalContext";
+import { gateRecommendations } from "./behaviorGate";
 import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
 import type { LearnerProfile } from "@shared/behavior/journey/types";
 import { isLearnerProfileComplete } from "@shared/behavior/learnerProfileSchema";
@@ -264,6 +266,7 @@ export async function loadBehaviorRecommendations(
   const learnerProfile = await loadLearnerProfileForPipeline(storage, childId);
   const snapshots = await storage.listOutcomeSnapshots(childId, 2);
   const mode = getBehaviorWindowLoaderMode();
+  const gateCtx = await instructionalContextForChild(storage, child ?? { id: childId, complexityLevel: 1, instructionalPilotOptIn: false });
   const loadOpts: BehaviorLoadOptions = {
     includeBlmVerification: options?.includeBlmVerification === true,
   };
@@ -292,7 +295,8 @@ export async function loadBehaviorRecommendations(
         currentHighCount: currentHigh,
       },
     });
-    return pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace);
+    // C-2 F2: the gate's decision for this child (live flags, opt-in), not B6's child-free one.
+    return gateRecommendations(pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace), gateCtx);
   };
 
   if (mode === "legacy") {
