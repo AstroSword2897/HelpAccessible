@@ -1,11 +1,26 @@
 import { createApp } from "./app";
 import { logger } from "./log";
+import { assertServiceTokenPolicy, serviceTokenFromEnv } from "./serviceAuth";
+import { resolveListenHost } from "./listenHost";
+
+// B6: refuse to start without a service token, except local development on loopback.
+const serviceToken = serviceTokenFromEnv();
+const host = resolveListenHost();
+try {
+  const mode = assertServiceTokenPolicy(serviceToken, host);
+  if (mode === "unauthenticated-dev") {
+    logger.info({ service: "auth-service", host }, "AUTH_SERVICE_TOKEN unset: /v1 accepts unauthenticated callers (local dev, loopback only)");
+  }
+} catch (err) {
+  logger.error({ service: "auth-service" }, err instanceof Error ? err.message : String(err));
+  process.exit(1);
+}
 
 const port = parseInt(process.env.PORT || "4001", 10);
-const app = createApp();
+const app = createApp({ serviceToken });
 
-const server = app.listen(port, "127.0.0.1", () => {
-  logger.info({ port, service: "auth-service" }, "auth-service listening");
+const server = app.listen(port, host, () => {
+  logger.info({ port, host, service: "auth-service" }, "auth-service listening");
 });
 
 function shutdown(): void {
