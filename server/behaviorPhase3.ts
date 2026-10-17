@@ -13,6 +13,7 @@ import { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
 import { instructionalContextForChild } from "./instructionalContext";
 import { gateRecommendations } from "./behaviorGate";
 import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
+import type { CarePlanEntry } from "@shared/behavior/engine/outcomeCalibration";
 import type { LearnerProfile } from "@shared/behavior/journey/types";
 import { isLearnerProfileComplete } from "@shared/behavior/learnerProfileSchema";
 import type { IStorage } from "./storage";
@@ -70,11 +71,23 @@ export async function buildRecommendationEngineContext(
   now = new Date(),
 ): Promise<RecommendationEngineContext> {
   const since = addDays(now, -windowDays);
-  const [lastCompletions, completionsWindow, snapshots] = await Promise.all([
+  const [lastCompletions, completionsWindow, snapshots, carePlanItems] = await Promise.all([
     storage.getLastCompletionsByChild(childId),
     storage.getCompletionsSince(childId, since),
     storage.listOutcomeSnapshots(childId, 100),
+    storage.listCarePlanItems(childId),
   ]);
+
+  // C-2 §3.1: per-intervention feedback reads each intervention's own active care-plan item.
+  const carePlanByIntervention: Partial<Record<InterventionId, CarePlanEntry>> = {};
+  for (const item of carePlanItems) {
+    if (item.status !== "active" || !item.interventionId) continue;
+    carePlanByIntervention[item.interventionId as InterventionId] = {
+      appliedAt: new Date((item.appliedAt ?? item.createdAt) as Date).toISOString(),
+      reviewDate: new Date(item.reviewDate as Date).toISOString(),
+      goalText: item.goalText,
+    };
+  }
 
   const completionCountsSince28d: Partial<Record<InterventionId, number>> = {};
   for (const row of completionsWindow) {
@@ -98,6 +111,7 @@ export async function buildRecommendationEngineContext(
     ),
     recommendationCountsSince28d,
     completionCountsSince28d,
+    carePlanByIntervention,
     now,
   };
 }
