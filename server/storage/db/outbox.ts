@@ -246,3 +246,14 @@ export async function countPendingOutboxEvents(maxAttempts: number): Promise<num
   return Number(row?.count ?? 0);
 }
 
+export async function oldestPendingOutboxCreatedAt(maxAttempts: number): Promise<Date | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .select({ createdAt: outboxEvents.createdAt })
+    .from(outboxEvents)
+    .where(and(isNull(outboxEvents.publishedAt), lt(outboxEvents.attemptCount, maxAttempts)))
+    .orderBy(asc(outboxEvents.createdAt))
+    .limit(1);
+  return row?.createdAt ?? null;
+}
+
