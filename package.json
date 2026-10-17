@@ -28,6 +28,7 @@
     "contracts:generate": "tsx scripts/generate-contracts.ts",
     "release:manifest": "tsx scripts/release-manifest.ts",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
+    "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",
     "privilege-guard": "bash scripts/ci-privilege-guard.sh",
     "privilege-guard:negative": "bash scripts/ci-privilege-guard-negative.sh",
     "check:lap-mock-imports": "bash scripts/ci-no-lap-mock-imports.sh",
