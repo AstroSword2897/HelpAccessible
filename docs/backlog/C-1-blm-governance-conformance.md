@@ -50,8 +50,13 @@ attaches to it.
 
 ## 3. Findings
 
-**F1. The feedback loop credits and penalises the wrong things.** Medium. It changes caregiver-visible
-ranking for every child with completions or applies.
+**F1. The feedback loop credits and penalises the wrong things.** Low in measured effect, wrong in design.
+- Across the 8 golden fixtures, an unrelated completion or unrelated applies shift priorities by 1 point
+  and never change the order. They can create ties: in `severity_rising`, two interventions tie at 53.
+- The trace, though, tells caregivers and clinicians that confidence went up or was capped for reasons
+  unrelated to the pattern.
+- Confirmed by `test/conformance/blm.conformance.test.ts`: confidence goes 0.80 → 0.85 for an unrelated
+  completion, and is capped to 0.60 for unrelated applies.
 - **Boost:** any completion in the last 7 days raises every detected pattern's confidence by 0.05,
   including patterns the completed intervention has nothing to do with (`scorePatterns.ts:26-36`).
 - **Cap:** the counts are summed over all interventions (`scorePatterns.ts:41-42`). One completion of
@@ -61,7 +66,8 @@ ranking for every child with completions or applies.
   measures engagement and feeds it back into the child's pattern confidence.
 
 **F2. Applying to the care plan does not consult the safety gate.** Medium (governance); no live impact
-today.
+today. Confirmed at the route level: with the first recommendation marked `eligible: false`, apply still
+inserts it (`server/routes/registerBehaviorRoutes.gate.test.ts`).
 - `carePlanPatchFromRecommendations` and the apply route never read `eligible` or call `commit()`.
 - Every current intervention returns `eligible: true`, so nothing ineligible can be applied today.
   However, `LOG_ABC_WITH_CONTEXT_TAGS` comes back `reviewState: draft, reason: not_approved` and is
