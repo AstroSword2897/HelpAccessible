@@ -27,9 +27,13 @@ import { assertAssessmentViaServicePolicy } from "./assessmentServiceClient";
 import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
+import { assertVoiceServicePolicy } from "./security/voiceServicePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
 import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
+import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
+import { getOutboxRelayRedis } from "./events/redisClient";
+import { runStreamRetention } from "./events/streamRetention";
 
 export { log };
 
@@ -212,6 +216,7 @@ app.get("/ready", readinessHandler);
     assertStoragePolicy();
     assertRedisPolicy();
     assertObjectStorePolicy();
+    assertVoiceServicePolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
     assertAacViaServicePolicy();
@@ -299,7 +304,38 @@ app.get("/ready", readinessHandler);
           })
           .catch(() => undefined);
       void sweepDeletedObjects();
-      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
+      // In recurringJobs so shutdown stops it (it was missing before S3-4).
+      recurringJobs.push(setInterval(sweepDeletedObjects, 60 * 60 * 1000));
+
+      // S3-4: voice embeddings left after an account deletion or a voice removal, retried the same way.
+      const sweepDeletedVoice = () =>
+        sweepPendingVoiceDeletions(storage, defaultAccountDeletionDeps.deleteVoiceEmbeddings)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) log(`pending voice deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+          })
+          .catch(() => undefined);
+      void sweepDeletedVoice();
+      recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
+
+      // S3-4: the events stream keeps 30 days, and deleted accounts' entries go within a day.
+      const streamRedis = getOutboxRelayRedis();
+      if (streamRedis) {
+        const retainStream = async () => {
+          try {
+            if (streamRedis.status === "wait") await streamRedis.connect();
+            const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
+            // Every run is logged, so a quiet day reads as "ran, removed 0", not as "did not run".
+            logger.info(
+              { event_type: "events_stream_retention", ran, trimmed, deleted_account_entries_removed: removed },
+              ran ? "events stream retention ran" : "events stream retention skipped (another instance holds the lock)",
+            );
+          } catch (err) {
+            log(`events stream retention failed: ${err instanceof Error ? err.message : String(err)}`, "cleanup");
+          }
+        };
+        void retainStream();
+        recurringJobs.push(setInterval(() => void retainStream(), 24 * 60 * 60 * 1000));
+      }
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
