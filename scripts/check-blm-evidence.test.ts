@@ -1,27 +1,21 @@
 /** @vitest-environment node */
 /**
- * C-2 F3: the release check for the BLM evidence standard (gate BLM-1). The evidence map is the
- * authoritative approval record; Autism Speaks' list is the evidence standard.
+ * C-2 F3: the release check for BLM approval (gate BLM-1). The evidence map is the authoritative approval
+ * record: every live row BCBA-signed and at least Moderate, and the gate registry never ahead of it.
+ * Source evidence (Autism Speaks first) reaches caregivers through RAG, not through this check.
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { INTERVENTION_AUTISM_SPEAKS_PRACTICES } from "@shared/behavior/autismSpeaksPractices";
-import { blmEvidenceProblems, parseEvidenceMap } from "./check-blm-evidence";
+import { blmEvidenceProblems } from "./check-blm-evidence";
 
 const doc = readFileSync(join(__dirname, "../docs/behavior-evidence-map.md"), "utf8");
 
-describe("behaviour evidence map (C-2 F3)", () => {
-  it("shows, for every intervention, the same Autism Speaks practices as the code", () => {
-    const { interventions } = parseEvidenceMap(doc);
-    for (const [id, practices] of Object.entries(INTERVENTION_AUTISM_SPEAKS_PRACTICES)) {
-      expect(interventions.get(id)?.autismSpeaks, id).toBe(practices.length > 0 ? practices.join("; ") : "none");
-    }
-  });
-
+describe("behaviour evidence map release check (C-2 F3)", () => {
   it("today fails the release check: no row is BCBA-signed, and the gate registry claims approvals the map does not have", () => {
     const problems = blmEvidenceProblems(doc);
-    expect(problems.filter((p) => p.kind === "unsigned").length).toBe(11);
+    // 11 rows, of which 9 drive interventions (ENGAGEMENT_GAP and INTERACTION_DATA_GAP drive none).
+    expect(problems.filter((p) => p.kind === "unsigned").length).toBe(9);
     expect(problems.some((p) => p.kind === "below_moderate")).toBe(true);
     expect(problems.some((p) => p.kind === "registry_ahead_of_map")).toBe(true);
   });
