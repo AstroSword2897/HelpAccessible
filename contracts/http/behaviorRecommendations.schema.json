@@ -258,6 +258,38 @@
               },
               "reason": {
                 "type": "string"
+              },
+              "feedback": {
+                "type": "object",
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "new",
+                      "in_plan",
+                      "practising",
+                      "stalled"
+                    ]
+                  },
+                  "lastCompletedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "reviewPrompt": {
+                    "type": "string",
+                    "const": "barriers"
+                  },
+                  "suggestedTarget": {
+                    "type": "string"
+                  },
+                  "nextReviewAt": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "status"
+                ],
+                "additionalProperties": false
               }
             },
             "required": [
