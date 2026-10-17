@@ -37,72 +37,81 @@ type LogContext = {
   synthetic_run_id?: string;
 };
 
-export const logger = pino({
-  level: process.env.LOG_LEVEL?.trim() || "info",
+/** The app logger's options on a given destination (stdout by default); tests pass a capturing stream. */
+export function createLogger(destination?: pino.DestinationStream): pino.Logger {
+  return destination ? pino(loggerOptions(), destination) : pino(loggerOptions());
+}
 
-  base: {
-    service: serviceName,
-  },
+function loggerOptions(): pino.LoggerOptions {
+  return {
+    level: process.env.LOG_LEVEL?.trim() || "info",
 
-  timestamp: pino.stdTimeFunctions.isoTime,
+    base: {
+      service: serviceName,
+    },
 
-  /**
-   * Stable object shape:
-   *
-   * Every log record receives the same fields.
-   * Missing values remain undefined instead of changing
-   * the object structure dynamically.
-   *
-   * This improves V8 hidden-class optimization.
-   */
-  mixin(): LogContext {
-    const reqCtx = getRequestLogContext();
-    const includeSession = shouldIncludeSessionCorrelationInLogs();
+    timestamp: pino.stdTimeFunctions.isoTime,
 
     /**
-     * Normally injected automatically by:
+     * Stable object shape:
      *
-     * @opentelemetry/instrumentation-pino
+     * Every log record receives the same fields.
+     * Missing values remain undefined instead of changing
+     * the object structure dynamically.
      *
-     * This fallback protects against deployments where
-     * instrumentation is unavailable or misconfigured.
+     * This improves V8 hidden-class optimization.
      */
-    const activeSpan = trace.getSpan(context.active());
-    const spanContext = activeSpan?.spanContext();
+    mixin(): LogContext {
+      const reqCtx = getRequestLogContext();
+      const includeSession = shouldIncludeSessionCorrelationInLogs();
 
-    return {
-      request_id: reqCtx.request_id ?? undefined,
-      correlation_id: reqCtx.correlation_id ?? undefined,
-      user_id: includeSession ? (reqCtx.user_id ?? undefined) : undefined,
-      session_id: includeSession ? (reqCtx.session_id ?? undefined) : undefined,
-      event_type: reqCtx.event_type ?? undefined,
-      trace_id: spanContext?.traceId ?? undefined,
-      span_id: spanContext?.spanId ?? undefined,
-      synthetic_run_id: reqCtx.synthetic_run_id ?? undefined,
-    };
-  },
+      /**
+       * Normally injected automatically by:
+       *
+       * @opentelemetry/instrumentation-pino
+       *
+       * This fallback protects against deployments where
+       * instrumentation is unavailable or misconfigured.
+       */
+      const activeSpan = trace.getSpan(context.active());
+      const spanContext = activeSpan?.spanContext();
 
-  formatters: {
-    level(label) {
       return {
-        level: label,
+        request_id: reqCtx.request_id ?? undefined,
+        correlation_id: reqCtx.correlation_id ?? undefined,
+        user_id: includeSession ? (reqCtx.user_id ?? undefined) : undefined,
+        session_id: includeSession ? (reqCtx.session_id ?? undefined) : undefined,
+        event_type: reqCtx.event_type ?? undefined,
+        trace_id: spanContext?.traceId ?? undefined,
+        span_id: spanContext?.spanId ?? undefined,
+        synthetic_run_id: reqCtx.synthetic_run_id ?? undefined,
       };
     },
-  },
 
-  /**
-   * Normalize errors into structured JSON.
-   */
-  serializers: {
-    err(error) {
-      return {
-        type: error.name,
-        message: error.message,
-        stack: error.stack,
-      };
+    formatters: {
+      level(label) {
+        return {
+          level: label,
+        };
+      },
     },
-  },
-});
+
+    /**
+     * Normalize errors into structured JSON.
+     */
+    serializers: {
+      err(error) {
+        return {
+          type: error.name,
+          message: error.message,
+          stack: error.stack,
+        };
+      },
+    },
+  };
+}
+
+export const logger = createLogger();
 
 
 /**
