@@ -109,6 +109,16 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     expect(rows[0].deleted_at.getTime()).toBeGreaterThan(stale.deletedAt.getTime());
   });
 
+  it("never moves a sequence backwards (PR #246 review)", async () => {
+    const storage = new DatabaseStorage();
+    const ahead = (await lastValue("users_id_seq")) + 500;
+    await pool!.query("SELECT setval('users_id_seq', $1)", [ahead]);
+
+    await reapplyAccountDeletions(pool!, storage, [], deps);
+
+    expect(await lastValue("users_id_seq")).toBe(ahead);
+  });
+
   it("is idempotent: a second re-apply deletes nothing more", async () => {
     const storage = new DatabaseStorage();
     const exported = await exportAccountDeletions(pool!);
