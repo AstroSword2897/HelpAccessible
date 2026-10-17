@@ -1,4 +1,4 @@
-import type { BehaviorEvent, TabletEvent } from "@shared/schema";
+import type { BehaviorEvent, CarePlanItem, TabletEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
@@ -78,17 +78,6 @@ export async function buildRecommendationEngineContext(
     storage.listCarePlanItems(childId),
   ]);
 
-  // C-2 §3.1: per-intervention feedback reads each intervention's own active care-plan item.
-  const carePlanByIntervention: Partial<Record<InterventionId, CarePlanEntry>> = {};
-  for (const item of carePlanItems) {
-    if (item.status !== "active" || !item.interventionId) continue;
-    carePlanByIntervention[item.interventionId as InterventionId] = {
-      appliedAt: new Date((item.appliedAt ?? item.createdAt) as Date).toISOString(),
-      reviewDate: new Date(item.reviewDate as Date).toISOString(),
-      goalText: item.goalText,
-    };
-  }
-
   const completionCountsSince28d: Partial<Record<InterventionId, number>> = {};
   for (const row of completionsWindow) {
     const id = row.interventionId as InterventionId;
@@ -111,9 +100,25 @@ export async function buildRecommendationEngineContext(
     ),
     recommendationCountsSince28d,
     completionCountsSince28d,
-    carePlanByIntervention,
+    carePlanByIntervention: carePlanByIntervention(carePlanItems),
     now,
   };
+}
+
+/** C-2 §3.1: per-intervention feedback reads each intervention's own active care-plan item. */
+function carePlanByIntervention(items: readonly CarePlanItem[]): Partial<Record<InterventionId, CarePlanEntry>> {
+  return Object.fromEntries(
+    items
+      .filter((item) => item.status === "active" && item.interventionId)
+      .map((item) => [
+        item.interventionId as InterventionId,
+        {
+          appliedAt: new Date((item.appliedAt ?? item.createdAt) as Date).toISOString(),
+          reviewDate: new Date(item.reviewDate as Date).toISOString(),
+          goalText: item.goalText,
+        },
+      ]),
+  );
 }
 
 async function paginateWindow<T extends { occurredAt: unknown; id: number }>(
