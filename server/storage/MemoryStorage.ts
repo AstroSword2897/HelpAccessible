@@ -1181,4 +1181,8 @@ export class MemoryStorage implements IStorage {
     return outbox.countPendingOutboxEvents(this, maxAttempts);
   }
 
+  async oldestPendingOutboxCreatedAt(maxAttempts: number): Promise<Date | null> {
+    return outbox.oldestPendingOutboxCreatedAt(this, maxAttempts);
+  }
+
 }
