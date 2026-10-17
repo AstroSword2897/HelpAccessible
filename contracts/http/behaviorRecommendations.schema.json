@@ -9,6 +9,9 @@
           "type": "integer",
           "exclusiveMinimum": 0
         },
+        "rulesetVersion": {
+          "type": "string"
+        },
         "computedAt": {
           "type": "string",
           "format": "date-time"
