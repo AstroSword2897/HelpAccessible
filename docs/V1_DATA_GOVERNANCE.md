@@ -27,7 +27,8 @@ is deleted.
 |---|---|---|---|---|---|---|
 | Child profile, ABC/behavior events, care plan, outcomes, completions, crisis events, Talk tablet events, session logs, adaptive state, Playtime state (41 child-keyed tables) | Postgres `public`, `assessment` | Until account deletion. `DATA_RETENTION.md` lists 90-730 day policies, but the purge worker stays off in V1 (no domain has `purge_authorized`) | Yes, in one transaction; drift-guarded system test | Provider backups / PITR | No | none in V1 |
 | Account, sessions, OTPs, invites, therapist links, mail rows, outbox rows | Postgres `public` | Until account deletion | Yes (`SPECIAL_RULE_TABLES`); sessions revoked before and after the transaction | as above | Mail via the mail provider | none |
-| **Copy of Talk tablet events (`aac.tablet_events`), board settings** | Postgres `aac` | Until account deletion | **No.** Migration 053 backfills every `public.tablet_events` row, and `AAC_SCHEMA_DUAL_WRITE` keeps copying | as above | No | **Gap.** aac-service deletes, through an internal service-token endpoint the monolith calls during account deletion; the monolith gets no `DELETE` grant on `aac`. The dual-write path is unchanged until that endpoint is live and tested |
+| Therapist access log (which therapist read which child, when) | Postgres `public` | Until the child's or the therapist's account is deleted | Yes: by child when the family is deleted, and by therapist when the therapist is deleted (owner decision 2026-10-16; S3-4) | as above | No | none |
+| **Copy of Talk tablet events (`aac.tablet_events`), board settings** | Postgres `aac` | Until account deletion | **No.** Migration 053 backfills every `public.tablet_events` row, and `AAC_SCHEMA_DUAL_WRITE` keeps copying | as above | No | **Closing (S3-4).** aac-service has no database: the monolith writes these rows (backfill and dual-write in the same transaction), so the monolith deletes them in the deletion transaction (migration 077 grants `SELECT, DELETE` on these two tables only). The dual-write path is unchanged |
 | ML platform events (`mlplatform`) | Postgres `mlplatform` | Until account deletion | No (schema unreachable) | as above | No | The app does not feed it yet (`childDataTables.ts:108-111`). Unverified that it is empty in any database; must be closed before anything writes to it |
 | Voice samples (enrollment audio) | Object store (S3 or local `uploads/`) | Until account deletion | Yes: durable `pending_object_deletions`, hourly sweeper, 10 s limit per object | Bucket versioning: **unknown** (provider not chosen) | No | Confirm bucket versioning does not keep deleted objects |
 | **Voice embeddings (speaker latents)** | voice-service disk, `cache/embeddings/**.pt` (`voice-service/main.py:286-417`) | Until account deletion | **No.** voice-service has no delete endpoint | Whatever backs the volume | No | **Gap.** A service-token delete endpoint that removes the enrollment and reference latents; deletion calls it and records pending on failure |
@@ -38,7 +39,7 @@ is deleted.
 | Traces, metrics | OTel collector -> Tempo / Prometheus | Tempo 48 h; Prometheus default | n/a | n/a | No | Child ids appear only as an HMAC hash on spans (`telemetryIds.ts`). No metric label may carry an id (plan 6A.3) |
 | Client RUM (Playtime) | Postgres aggregate | n/a (no ids) | holds no ids | n/a | No | The route rejects `childId` |
 | Retention analytics (planned) | Postgres aggregate | DECISION | holds no ids | n/a | No | **Legal review** before building (section 5) |
-| RAG evidence and feedback (planned, off in V1) | Postgres | DECISION | Feedback refers to a recommendation, not a child; the drift test decides | as above | No (V1 RAG makes no external call) | Classify in `childDataTables.ts` when the migration is written |
+| RAG evidence and feedback (planned, off in V1) | Postgres | DECISION | Yes, required: a mark is tied to a recommendation computed for a child, so it is child-linked and joins the deletion list | as above | No (V1 RAG makes no external call) | Classify in `childDataTables.ts` when the migration is written |
 | Routines and photos (post-V1) | Postgres + object store | Until account deletion | Must join the deletion list in the same change (R4) | as above | No | Post-V1 |
 | Operator test inbox (`email_inbox_messages`) | Postgres | DECISION | Not account data | as above | Mail provider | What may land there is a **Legal review** question |
 
@@ -62,7 +63,7 @@ embeddings, Redis stream copies and restore resurrection.
 ### 2.2 Non-goals (V1)
 
 - No automatic 90/365-day row expiry; the purge worker stays off.
-- No cross-schema `DELETE` grants to the monolith.
+- No cross-schema `DELETE` grants to the monolith beyond the two child-keyed `aac` tables (revised 2026-10-15).
 - No change to the `aac` dual-write path until the aac-service deletion endpoint is live and tested.
 
 ## 3. External egress
@@ -83,7 +84,7 @@ Decided (owner, 2026-10-15):
 1. **Retention enforcement:** purge worker off in V1; retention is "until account deletion" (section 2).
 2. **Redis stream:** 30 days, `MAXLEN ~` on write plus a daily trim and deleted-account cleanup.
 3. **Restore:** tombstone table plus a restore hook that re-runs deletion (section 2.1).
-4. **`aac` deletion owner:** aac-service, called by the monolith during account deletion.
+4. **`aac` deletion owner:** the main app, in the deletion transaction (revised 2026-10-15: aac-service has no database access; the main app writes these rows).
 
 Still open:
 
