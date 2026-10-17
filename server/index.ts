@@ -115,7 +115,7 @@ app.use((req, res, next) => {
           status_code: res.statusCode,
           duration_ms: duration,
           response_preview: capturedJsonResponse
-            ? responseLogPreview(capturedJsonResponse)
+            ? responseLogPreview(capturedJsonResponse, res.statusCode)
             : undefined,
         },
         `${req.method} ${path} ${res.statusCode} in ${duration}ms`,
