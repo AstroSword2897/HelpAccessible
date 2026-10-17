@@ -17,7 +17,7 @@
 5. **LOGIN role** `auxel_aac_svc`: USAGE on `aac`; SELECT/INSERT/UPDATE on `aac.*` for the service after write cutover. During dual-write the monolith app role may DML `aac.*` when this ADR is cited (same pattern as ADR 002).
 6. **`catalog_version`** is stored on every board response and every `communication_tap`.
 7. **v1 features:** daily batch rematerialize (ADR 005). No outbox consumer.
-8. **Account deletion** (amended 2026-10-17, migration `077`, ticket `docs/backlog/S3-4-deletion-gaps.md`): the monolith app role (owner of `public.child_profiles`) has USAGE on `aac` and SELECT, DELETE on `aac.tablet_events` and `aac.child_board_settings` only, so account deletion removes a child's rows in the same transaction (owner decision 2026-10-15). This grant outlives the dual-write window. No other `aac` table and no other schema gets a DELETE grant.
+8. **Account deletion** (amended 2026-10-17, migration `migrations/077_aac_child_rows_delete_grant.sql`, ticket `docs/backlog/S3-4-deletion-gaps.md`; 077 was released before it cited this ADR, so the ADR names it and `scripts/ci-privilege-guard.sh` accepts that): the monolith app role (owner of `public.child_profiles`) has USAGE on `aac` and SELECT, DELETE on `aac.tablet_events` and `aac.child_board_settings` only, so account deletion removes a child's rows in the same transaction (owner decision 2026-10-15). This grant outlives the dual-write window. No other `aac` table and no other schema gets a DELETE grant.
 
 G5 gates apply before read-flip.
 
