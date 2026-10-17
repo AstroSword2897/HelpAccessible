@@ -82,7 +82,7 @@ export const SPECIAL_RULE_TABLES: readonly string[] = [
   "partner_response_events", // via functional_support_events
   "sessions", // by user
   "synthetic_accounts", // by user
-  "therapist_access_log", // by child; rows naming a deleted therapist are kept (TO CONFIRM, F0.4)
+  "therapist_access_log", // by child, and by therapist: no row survives the therapist it names (owner, 2026-10-16)
   "therapist_child_links", // by child, caregiver or therapist
   "therapist_invites", // by child, caregiver or therapist
   "users", // the account
