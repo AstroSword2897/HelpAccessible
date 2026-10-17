@@ -265,6 +265,27 @@ describeSystem("account deletion removes one family completely and leaves anothe
   });
 });
 
+describeSystem("a deleted therapist leaves no access-log rows behind (owner decision 2026-10-16)", () => {
+  it("removes every therapist_access_log row naming the therapist, and keeps another therapist's rows", async () => {
+    const storage = new DatabaseStorage();
+    const count = async (sql: string, params: unknown[]) =>
+      Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
+    const caregiver = await storage.createUser({ email: `cg-${randomUUID()}@example.com`, passwordHash: "h", name: "C", role: "caregiver" });
+    const child = await storage.createChildProfile({ userId: caregiver.id, name: "K", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    const leaving = await storage.createUser({ email: `th1-${randomUUID()}@example.com`, passwordHash: "h", name: "T1", role: "therapist" });
+    const staying = await storage.createUser({ email: `th2-${randomUUID()}@example.com`, passwordHash: "h", name: "T2", role: "therapist" });
+    for (const therapistId of [leaving.id, leaving.id, staying.id]) {
+      await storage.logTherapistAccess({ therapistId, childId: child.id, route: "/api/behavior/journey", method: "GET", requestId: randomUUID() });
+    }
+
+    await storage.deleteAccountData(leaving.id, []);
+
+    expect(await count("therapist_access_log WHERE therapist_id = $1", [leaving.id])).toBe(0);
+    expect(await count("therapist_access_log WHERE therapist_id = $1", [staying.id])).toBe(1);
+    expect(await count("child_profiles WHERE id = $1", [child.id])).toBe(1);
+  });
+});
+
 describeSystem("account deletion is all or nothing (S3-3)", () => {
   it("a failure part-way leaves every row in place", async () => {
     const storage = new DatabaseStorage();
