@@ -18,6 +18,19 @@ import { deleteVoiceEmbeddings, voiceEmbeddingItemsForChild } from "../voiceTtsP
 import type { VoiceEmbeddingItem } from "../storage/types";
 import { recordDeletionDuration, recordDeletionJob } from "../observability/deletionMetrics";
 
+/**
+ * A store needed to plan the deletion could not be read (e.g. the object store holding a voice sample,
+ * whose hash names the voice embeddings to delete). Raised before anything changes, so the caregiver can
+ * simply try again; reading it later is impossible once the sample is deleted.
+ */
+export class AccountDeletionRetryableError extends Error {
+  readonly code = "ACCOUNT_DELETION_RETRY";
+  constructor(message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = "AccountDeletionRetryableError";
+  }
+}
+
 export class AccountDeletionUnavailableError extends Error {
   readonly code = "ACCOUNT_DELETION_UNAVAILABLE";
   constructor(reason: string) {
@@ -91,7 +104,14 @@ async function runDeletion(
   const objectKeys = [...new Set([...plan.childIds.flatMap((id) => deps.voiceSampleKeys(id)), ...plan.blobKeys])];
   // Read before the rows go: the enrollment id lives in voice_enrollments and the sample in the object store.
   const voiceItems: VoiceEmbeddingItem[] = [];
-  for (const childId of plan.childIds) voiceItems.push(...(await deps.voiceEmbeddingItems(childId)));
+  try {
+    for (const childId of plan.childIds) voiceItems.push(...(await deps.voiceEmbeddingItems(childId)));
+  } catch (err) {
+    throw new AccountDeletionRetryableError(
+      "We could not reach your child's stored voice recording, so nothing was deleted. Please try again in a few minutes.",
+      err,
+    );
+  }
 
   await storage.deleteAccountData(userId, objectKeys, { voiceItems });
   onRowsDeleted();
