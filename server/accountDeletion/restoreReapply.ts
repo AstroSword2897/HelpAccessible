@@ -11,6 +11,10 @@
  * - the users and child_profiles id sequences are moved past every tombstoned id, so a deleted id is
  *   never handed out again (a restore rolls the sequences back);
  * - an account created after the tombstone's deletion time is never deleted by it.
+ *
+ * Such a skipped tombstone is "stale": it names an id a newer account now holds. If that newer account is
+ * deleted later, deleteAccountData replaces the stale row (its ON CONFLICT updates a row older than the
+ * account itself), so the newer deletion is not lost and a later restore re-applies it.
  */
 import type { Pool } from "pg";
 import type { AccountDeletionRecord, IStorage } from "../storage/types";
@@ -41,12 +45,27 @@ async function mergeTombstones(pool: Pool, records: readonly AccountDeletionReco
   return result.rowCount ?? 0;
 }
 
-/** Moves a sequence to at least `floor`, never backwards. */
-async function advanceSequence(pool: Pool, table: string, floor: number): Promise<void> {
+/** The only tables whose ids a tombstone names. Fixed SQL per table: no identifier is built from input. */
+const MAX_ID_SQL = {
+  users: "SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM users",
+  child_profiles: "SELECT COALESCE(MAX(id), 0)::bigint AS max_id FROM child_profiles",
+} as const;
+
+/**
+ * Moves `table`'s id sequence so the next id is above both the table's highest id and `floor` (the
+ * highest tombstoned id). Never moves it backwards: a sequence already ahead is left alone. A sequence that
+ * has never been used reports no last value (`pg_sequence_last_value` is NULL) and is treated as 0.
+ */
+async function advanceSequence(pool: Pool, table: keyof typeof MAX_ID_SQL, floor: number): Promise<void> {
+  const { rows: seqRows } = await pool.query<{ seq: string | null }>("SELECT pg_get_serial_sequence($1, 'id') AS seq", [table]);
+  const seq = seqRows[0]?.seq;
+  if (!seq) throw new Error(`${table}.id has no sequence to advance`);
+  const { rows } = await pool.query<{ max_id: string }>(MAX_ID_SQL[table]);
+  const target = Math.max(Number(rows[0]?.max_id ?? 0), floor);
+  if (target < 1) return;
   await pool.query(
-    `SELECT setval(pg_get_serial_sequence($1, 'id'),
-                   GREATEST((SELECT last_value FROM ${table}_id_seq), (SELECT COALESCE(MAX(id), 0) FROM ${table}), $2::bigint))`,
-    [table, floor],
+    "SELECT setval($1::regclass, $2::bigint) WHERE COALESCE(pg_sequence_last_value($1::regclass), 0) < $2::bigint",
+    [seq, target],
   );
 }
 
