@@ -19,7 +19,7 @@ import {
 } from "../passwordResetEmail";
 import { authRateLimit } from "../security/rateLimit";
 import { logger } from "../log";
-import { AccountDeletionUnavailableError, deleteAccount } from "../accountDeletion/deleteAccount";
+import { AccountDeletionRetryableError, AccountDeletionUnavailableError, deleteAccount } from "../accountDeletion/deleteAccount";
 import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertNotChildMode } from "../security/childModeGate";
@@ -257,6 +257,13 @@ export function registerAuthRoutes(app: Express): void {
     } catch (err) {
       if (err instanceof AccountDeletionUnavailableError) {
         return res.status(501).json({ error: { code: err.code, message: err.message } });
+      }
+      if (err instanceof AccountDeletionRetryableError) {
+        logger.warn(
+          { event_type: "account_deletion_retry", err: err.cause instanceof Error ? err.cause.message : String(err.cause) },
+          "account deletion stopped before changing anything",
+        );
+        return res.status(503).json({ error: { code: err.code, message: err.message } });
       }
       logger.error(
         { event_type: "account_deletion_failed", err: err instanceof Error ? err.message : String(err) },
