@@ -46,24 +46,35 @@ export function gateRecommendations(recs: BehaviorRecommendations, ctx: Instruct
   };
 }
 
-/**
- * Logs the caregiver's choice of each intervention through commit() and returns which the gate allows.
- * Every choice is logged, allowed or not.
- */
+export type GateSplit<T> = {
+  allowed: T[];
+  refused: { item: T; decision: InstructionalSafetyDecision }[];
+};
+
+/** Splits the caregiver's chosen items by the gate's decision for this child, one evaluation per item. */
+export function splitByGate<T extends { interventionId: InterventionId }>(
+  items: readonly T[],
+  ctx: InstructionalSafetyContext,
+): GateSplit<T> {
+  const decided = items.map((item) => ({ item, decision: gateDecisionFor(item.interventionId, ctx) }));
+  return {
+    allowed: decided.filter((d) => d.decision.eligible).map((d) => d.item),
+    refused: decided.filter((d) => !d.decision.eligible),
+  };
+}
+
+/** Logs the caregiver's choice of each intervention through commit(), allowed or not (ADR-004). */
 export async function commitCarePlanChoices(
   storage: IStorage,
   ctx: InstructionalSafetyContext,
   interventionIds: readonly InterventionId[],
-): Promise<Map<InterventionId, InstructionalSafetyDecision>> {
-  const decided = new Map<InterventionId, InstructionalSafetyDecision>();
+): Promise<void> {
   for (const id of interventionIds) {
-    const committed = await commit(gateDecisionFor(id, ctx), {
+    await commit(gateDecisionFor(id, ctx), {
       childId: ctx.childId,
       storage,
       reviewQueueApproved: true,
       onCommitted: recordInstructionalDecisionMetrics,
     });
-    decided.set(id, committed);
   }
-  return decided;
 }
