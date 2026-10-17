@@ -17,7 +17,12 @@ Session **writes** (login/logout/cookie issuance) stay on the monolith. Do not a
 | Redis-only | `REDIS_URL` set | `{REDIS_PREFIX}:session:{sha256(token)}` — no DB row required |
 | Auth-schema | `REDIS_URL` unset | `auth.sessions` ⋈ `auth.users` (ADR 003) |
 
-Default listen: `127.0.0.1:4001` (`PORT` overrides).
+Default listen: `127.0.0.1:4001` (`PORT` and `LISTEN_HOST` override; the image sets `LISTEN_HOST=0.0.0.0`).
+
+**Service token (B6):** `AUTH_SERVICE_TOKEN` (at least 16 characters) is required to start, and `/v1/*` answers
+only callers sending it as `x-auxel-service-token` (the main app does, from its own `AUTH_SERVICE_TOKEN`).
+For local development on loopback only, `AUXEL_ALLOW_UNAUTHENTICATED_SERVICES=1` lets it start without one.
+Image: `docker build -f auth-service/Dockerfile -t auxel-auth .` from the repo root.
 
 ```bash
 cd auth-service
