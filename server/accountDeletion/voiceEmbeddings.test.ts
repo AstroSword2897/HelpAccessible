@@ -3,7 +3,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "../storage";
 import type { VoiceEmbeddingItem } from "../storage/types";
-import { deleteAccount, type AccountDeletionDeps } from "./deleteAccount";
+import { AccountDeletionRetryableError, deleteAccount, type AccountDeletionDeps } from "./deleteAccount";
 import { sweepPendingVoiceDeletions } from "./pendingVoiceDeletions";
 
 const hex = (c: string) => c.repeat(64);
@@ -84,6 +84,21 @@ describe("account deletion and voice embeddings (S3-4)", () => {
 
     expect(d.deleteVoiceEmbeddings).not.toHaveBeenCalled();
     expect(await storage.listPendingVoiceDeletions(10)).toEqual([]);
+  });
+
+  it("when a voice sample cannot be read, it stops before changing anything and says the caregiver can retry (PR #246 review)", async () => {
+    const storage = new MemoryStorage();
+    const { userId } = await family(storage);
+    const rows = vi.spyOn(storage, "deleteAccountData");
+    const d = deps({ voiceEmbeddingItems: async () => Promise.reject(new Error("object store timeout")) });
+
+    const attempt = deleteAccount(storage, userId, d);
+
+    await expect(attempt).rejects.toBeInstanceOf(AccountDeletionRetryableError);
+    await expect(attempt).rejects.toThrow(/nothing was deleted/i);
+    expect(rows).not.toHaveBeenCalled();
+    expect(await storage.getUserById(userId)).toBeDefined();
+    expect(d.deleteVoiceEmbeddings).not.toHaveBeenCalled();
   });
 
   it("a failure inside the row deletion records no voice item and calls nothing", async () => {
