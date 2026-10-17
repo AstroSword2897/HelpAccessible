@@ -41,6 +41,9 @@ import { applyInterventionAdaptiveEffects } from "@shared/behavior/adaptiveBridg
 import { learnerProfileInputSchema } from "@shared/behavior/learnerProfileSchema";
 import { behaviorEventInScope } from "@shared/behavior/severityScope";
 import { getRuntimeSessionStore } from "../sessionStore";
+import { instructionalContextForChild } from "../instructionalContext";
+import { commitCarePlanChoices, gateDecisionFor } from "../behaviorGate";
+import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
   getThirdPartyMessageDetail,
@@ -391,11 +394,26 @@ export function registerBehaviorRoutes(app: Express): void {
         recs.metricsDigest.severityCounts ??
         ({ low: 0, medium: 0, high: 0 } as const);
 
+      // C-2 F2: the gate decides with this child's live context; the care plan gets only what it allows.
+      const gateCtx = await instructionalContextForChild(storage, childProfile);
+      const chosen = patchResult.value.append;
+      const allowed = chosen.filter((item) => gateDecisionFor(item.interventionId as InterventionId, gateCtx).eligible);
+      const refused = chosen
+        .filter((item) => !allowed.includes(item))
+        .map((item) => {
+          const decision = gateDecisionFor(item.interventionId as InterventionId, gateCtx);
+          return {
+            interventionId: item.interventionId,
+            reason: "gate_refused" as const,
+            message: `Not added: the safety check did not allow it right now (${decision.reason}).`,
+          };
+        });
+
       let inserted: import("@shared/schema").CarePlanItem[] = [];
-      if (patchResult.value.append.length > 0) {
+      if (allowed.length > 0) {
         const auditResult = await applyRecommendationsWithAudit(storage, {
           childId,
-          items: patchResult.value.append,
+          items: allowed,
           snapshot: {
             windowDays,
             patternIds: recs.patterns.map((p) => p.patternId),
@@ -419,6 +437,10 @@ export function registerBehaviorRoutes(app: Express): void {
         }
         inserted = auditResult.inserted;
       }
+      // Every choice is logged through commit(), allowed or refused (ADR-004).
+      if (chosen.length > 0) {
+        await commitCarePlanChoices(storage, gateCtx, chosen.map((item) => item.interventionId as InterventionId));
+      }
 
       return res.json(
         applyRecommendationsResponseSchema.parse({
@@ -432,7 +454,7 @@ export function registerBehaviorRoutes(app: Express): void {
             sourceRuleId: r.sourceRuleId!,
             reviewDate: toISODate(new Date(r.reviewDate as Date)),
           })),
-          skipped: patchResult.value.skip,
+          skipped: [...patchResult.value.skip, ...refused],
           carePlanItemCount: existingItems.length + inserted.length,
         }),
       );
