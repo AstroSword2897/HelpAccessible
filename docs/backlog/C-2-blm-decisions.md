@@ -1,6 +1,6 @@
 # C-2: BLM decisions from C-1 (feedback per intervention, gate at apply, evidence standard, rule-set version)
 
-**Status:** Ticket doc (2026-10-16). Owner decisions given 2026-10-16; §3.1 dashboard shape to confirm.
+**Status:** Implemented on `feat/blm-governance` (2026-10-16): F6, F2, F1+F4 (engine, API, dashboard card), F3 release check. Dashboard shape confirmed by the owner (simpler and more polished for parents).
 **Follows:** `docs/backlog/C-1-blm-governance-conformance.md` (findings F1-F6). Branch `feat/blm-governance`
 (includes C-1). Walled BLM files change here with the owner's explicit decision (owner = code owner).
 
@@ -11,7 +11,7 @@
 | F1 feedback attribution | Feedback is **per intervention**. It appears on the dashboard with the intervention's suggested target and next timeframe, and points the caregiver to help (RAG, Autism Speaks sources) for that intervention |
 | F4 placement of a neglected recommendation | Place it the way a BCBA would handle it (§2) |
 | F2 gate at apply | The care plan does not get the child's data or flags; **the gate does**. The care plan and the gate work together: the gate decides, the care plan records what it allowed |
-| F3 approval standard | Follow what Autism Speaks recommends (§2) |
+| F3 approval standard | Follow what Autism Speaks recommends; the evidence comes through RAG, not hard-coded (§3.3, revised) |
 | F6 | Add a rule-set version |
 
 ## 2. What the sources say (2026-10-16)
@@ -86,32 +86,23 @@ None of it supports repeating the same recommendation more loudly.
   returned in `skipped` with reason `gate_refused` and the gate's reason. The care plan receives only the
   items.
 
-### 3.3 F3: Autism Speaks as the evidence standard
+### 3.3 F3: Autism Speaks evidence through RAG; the map is the approval record
 
-- `docs/behavior-evidence-map.md` becomes the authoritative approval record and gains an
-  **Autism Speaks practice** column, mapping each intervention to one of the 12 practices or to "none".
-  The mapping is **proposed** here and needs BCBA confirmation; it is not a sign-off.
-- Interventions with no matching practice are shown, with the label "Not on Autism Speaks' list of
-  evidence-based practices: talk to your BCBA before using". They are not presented as an evidence-based
-  strategy.
-- A check (`npm run check:blm-evidence`, release gate BLM-1) fails while any live row is unsigned, or
-  while the gate registry claims `approved` for a row the map has not signed. It is a release gate, not a
-  PR check, so development continues.
+Revised 2026-10-16 (owner): **no hard-coded Autism Speaks mapping.** A first version that mapped each
+intervention to Autism Speaks' list of practices in code was removed. Autism Speaks content (the majority
+of behavioural-support evidence) reaches caregivers through the RAG layer, as the plan specifies:
+- RAG-1 rules E1-E3 attach cited passages, cautions, or "no source evidence" to each recommendation.
+- They come from passages a person has tagged to that intervention, from sources whose permission is
+  recorded (ADR-015 §7; plan E.9: nothing from Autism Speaks is ingested before written permission).
+- RAG never changes which intervention is recommended or its order.
+- On the dashboard card this is the "Help from sources" slot, filled when the `ragEvidence` flag is on.
 
-Proposed mapping (BCBA to confirm):
-
-| Intervention | Autism Speaks practice | Note |
-|---|---|---|
-| PRE_TRANSITION_VISUAL_SCHEDULE | Visual Supports; Antecedent Based Interventions | |
-| PAIR_ESCAPE_LOOP_WITH_REQUESTING | Functional Communication Training | |
-| PRACTICE_COMMUNICATION_PHRASES | Functional Communication Training; Prompting | |
-| CELEBRATE_STEADY_COMMUNICATION | Reinforcement; Differential Reinforcement | |
-| REDUCE_TABLET_COMPLEXITY | Antecedent Based Interventions | task/demand modification |
-| START_SHORT_LEARN_LESSON | Prompting | errorless prompting |
-| PREPARE_QUIET_SPACE | Antecedent Based Interventions | environment arrangement; recovery use is not covered |
-| REVIEW_SENSORY_ENVIRONMENT | Antecedent Based Interventions | environmental modification only; no sensory-specific claim |
-| ENABLE_REGULATION_MODE | none (Self-Management only if the child self-initiates) | co-regulation is not on the list |
-| LOG_ABC_WITH_CONTEXT_TAGS | none: data collection, not a treatment | supports the "data showing progress" standard |
+What F3 keeps, independent of RAG:
+- `docs/behavior-evidence-map.md` is the authoritative approval record for BLM rules.
+- `npm run check:blm-evidence` (release gate BLM-1) fails while any live row is unsigned or below
+  Moderate, or while the gate registry marks a strategy `approved` that the map has not signed. It reports
+  20 problems today (9 unsigned live rows, 2 Emerging strengths, 9 registry approvals ahead of the map). It
+  is a release check, not a PR check.
 
 ### 3.4 F6: rule-set version
 
@@ -138,5 +129,5 @@ passing tests as each lands.
     `it.fails` flip);
   - a stalled intervention ranks lower and carries the barriers prompt;
   - feedback fields come from that intervention's own records.
-- **F3:** the map has a practice column for every live intervention; the check fails on unsigned rows and
-  registry/map disagreement.
+- **F3:** the release check fails on unsigned rows, sub-Moderate strength and registry/map disagreement, and
+  passes once every live row is signed. Source evidence is tested in RAG-1.
