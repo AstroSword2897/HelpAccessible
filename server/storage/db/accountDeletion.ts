@@ -114,6 +114,9 @@ export async function deleteAccountData(
       await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
     }
 
+    // Owner decision 2026-10-16: no access-log row survives the therapist it names.
+    await tx.execute(sql`DELETE FROM therapist_access_log WHERE therapist_id = ${userId}`);
+
     // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
     const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;
     await tx.execute(sql`DELETE FROM therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
