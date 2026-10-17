@@ -1,6 +1,7 @@
 -- 077: the monolith app role may DELETE the account's rows in the two child-keyed aac tables (S3-4).
 -- Ticket: docs/backlog/S3-4-deletion-gaps.md §2.1. Owner decision 2026-10-15: the main app deletes them
 -- in the account-deletion transaction; no other aac table and no other schema gets a DELETE grant.
+-- Governance: docs/adr/008-aac-schema-dual-write.md §8 (the privilege guard requires this citation).
 --
 -- 053 copies every Talk tap into aac.tablet_events and grants the role that ran it INSERT/UPDATE only,
 -- so a non-superuser app role cannot delete them and deleted accounts kept their tap text. A DELETE with
