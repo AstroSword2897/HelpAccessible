@@ -153,7 +153,7 @@ dual-write in the same transaction). Owner decision 2026-10-15: the main app del
 
 | Item | Finding | Status |
 |---|---|---|
-| `therapist_access_log` | When a therapist deletes their account, rows recording their reads of other families' children keep `therapist_id` (no FK). Columns: id, therapist_id, child_id, route, method, occurred_at, request_id | **Open, owner/legal decision:** keep as audit history, null the id (pseudonymize), or delete |
+| `therapist_access_log` | When a therapist deletes their account, rows recording their reads of other families' children kept `therapist_id` (no FK) | **Decided and fixed (owner, 2026-10-16):** deleted with the therapist's account; system test `a deleted therapist leaves no access-log rows behind` |
 | `outbox_events` by `payload->>'childId'` | All four event types require a top-level integer `childId` (`envelopeBase`), and no payload nests another child's id. Not enforced at insert: the relay validates only at publish | Confirmed safe for current types; optional hardening: a `CHECK (payload ? 'childId')` |
 | `pending_voice_deletions` | Holds `kind`, a 64-hex content hash, timestamps, attempts, last error (max 500 chars of an HTTP error, no content). Rows go when voice-service confirms; a row that never succeeds is retried hourly forever, visible through `deletion.oldest_pending{store="voice_embeddings"}`. Same database role as the app | Confirmed as designed; alert threshold is an open decision (plan 6A.7) |
 | `email_inbox_messages` | Was fed every stored inbound mail when the recipient was unset (fixed above). Still not deleted by account deletion: mail sent to the test inbox by a real person stays | Fixed (fail-open); what may land in the inbox remains a Legal-review question |
