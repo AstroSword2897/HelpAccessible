@@ -1,103 +1,57 @@
 import { describe, expect, it } from "vitest";
-import {
-  applyOutcomeFeedbackToPattern,
-  detectPossibleAdverse,
-  OutcomeCalibration,
-} from "./outcomeCalibration";
+import { detectPossibleAdverse, interventionFeedback, OutcomeCalibration } from "./outcomeCalibration";
 
-describe("applyOutcomeFeedbackToPattern", () => {
-  it("applies +0.05 completion boost capped at 1.0", () => {
-    const mid = applyOutcomeFeedbackToPattern({
-      patternId: "SEVERITY_RISING",
-      engineConfidence: 0.8,
-      completedWithin7d: true,
-    });
-    expect(mid.engineConfidence).toBeCloseTo(0.85, 10);
-    expect(mid.impacts).toHaveLength(1);
-    expect(mid.impacts[0]).toMatchObject({
-      kind: "completion_boost",
-      patternId: "SEVERITY_RISING",
-      evidenceCitationKey: "reinforcement_differential",
-    });
+const NOW = new Date("2026-05-28T12:00:00.000Z");
+const daysAgo = (n: number) => new Date(NOW.getTime() - n * 24 * 60 * 60 * 1000).toISOString();
 
-    const capped = applyOutcomeFeedbackToPattern({
-      patternId: "SEVERITY_RISING",
-      engineConfidence: 0.98,
-      completedWithin7d: true,
-    });
-    expect(capped.engineConfidence).toBe(1);
-    expect(capped.impacts[0]?.kind).toBe("completion_boost");
-  });
+const plan = (addedDaysAgo: number, reviewInDays: number) => ({
+  appliedAt: daysAgo(addedDaysAgo),
+  reviewDate: daysAgo(-reviewInDays),
+  goalText: "Use the picture schedule at 4 of 5 transitions.",
+});
 
-  it("applies neglect_cap at 0.6 when recommendations ≥3 and completions=0", () => {
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "ENGAGEMENT_GAP",
-      engineConfidence: 0.9,
-      recommendationCountsSince28d: OutcomeCalibration.neglectRecommendationThreshold,
-      completionCountsSince28d: 0,
-    });
-    expect(result.engineConfidence).toBe(OutcomeCalibration.neglectConfidenceCap);
-    expect(result.impacts).toHaveLength(1);
-    expect(result.impacts[0]).toMatchObject({
-      kind: "neglect_cap",
-      patternId: "ENGAGEMENT_GAP",
+describe("interventionFeedback (C-2 §3.1)", () => {
+  it("new: not in the care plan; the template goal is the suggested target", () => {
+    expect(interventionFeedback({ templateGoal: "Template goal", now: NOW })).toEqual({
+      feedback: { status: "new", lastCompletedAt: undefined, suggestedTarget: "Template goal", nextReviewAt: undefined },
+      priorityAdjustment: 0,
     });
   });
 
-  it("does not apply neglect_cap when confidence is already ≤ cap", () => {
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "ENGAGEMENT_GAP",
-      engineConfidence: 0.5,
-      recommendationCountsSince28d: 5,
-      completionCountsSince28d: 0,
+  it("in_plan: in the plan before its review date; target and next check come from the plan item", () => {
+    const p = plan(5, 25);
+    expect(interventionFeedback({ carePlan: p, templateGoal: "Template goal", now: NOW })).toEqual({
+      feedback: { status: "in_plan", lastCompletedAt: undefined, suggestedTarget: p.goalText, nextReviewAt: p.reviewDate.slice(0, 10) },
+      priorityAdjustment: 0,
     });
-    expect(result.engineConfidence).toBe(0.5);
-    expect(result.impacts).toHaveLength(0);
   });
 
-  it("has no impact when neither completion boost nor neglect conditions apply", () => {
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "LOW_RECOVERY_RATE",
-      engineConfidence: 0.7,
-      completedWithin7d: false,
-      recommendationCountsSince28d: 2,
-      completionCountsSince28d: 0,
-    });
-    expect(result.engineConfidence).toBe(0.7);
-    expect(result.impacts).toHaveLength(0);
+  it("in_plan: past its review date but tried since it was added is not stalled", () => {
+    const r = interventionFeedback({ carePlan: plan(40, -10), lastCompletedAt: daysAgo(20), now: NOW });
+    expect(r.feedback.status).toBe("in_plan");
+    expect(r.priorityAdjustment).toBe(0);
   });
 
-  it("treats missing rec/completion counts as zero (no neglect)", () => {
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "LOW_RECOVERY_RATE",
-      engineConfidence: 0.9,
-    });
-    expect(result.engineConfidence).toBe(0.9);
-    expect(result.impacts).toHaveLength(0);
+  it("practising: completed within 7 days keeps its place and reports when", () => {
+    const r = interventionFeedback({ carePlan: plan(40, -10), lastCompletedAt: daysAgo(7), now: NOW });
+    expect(r).toMatchObject({ feedback: { status: "practising", lastCompletedAt: daysAgo(7) }, priorityAdjustment: 0 });
   });
 
-  it("applies boost then neglect_cap when both conditions apply", () => {
-    // 0.58 + 0.05 = 0.63, then capped to 0.6
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "SEVERITY_RISING",
-      engineConfidence: 0.58,
-      completedWithin7d: true,
-      recommendationCountsSince28d: 3,
-      completionCountsSince28d: 0,
+  it("stalled: review date passed with no completion since it was added steps back and asks about barriers", () => {
+    const r = interventionFeedback({ carePlan: plan(40, -10), lastCompletedAt: daysAgo(60), now: NOW });
+    expect(r).toMatchObject({
+      feedback: { status: "stalled", reviewPrompt: "barriers" },
+      priorityAdjustment: OutcomeCalibration.stalledStepBack,
     });
-    expect(result.engineConfidence).toBe(OutcomeCalibration.neglectConfidenceCap);
-    expect(result.impacts.map((i) => i.kind)).toEqual(["completion_boost", "neglect_cap"]);
+    expect(OutcomeCalibration.stalledStepBack).toBeGreaterThan(0);
   });
 
-  it("skips neglect when there is at least one completion", () => {
-    const result = applyOutcomeFeedbackToPattern({
-      patternId: "SEVERITY_RISING",
-      engineConfidence: 0.9,
-      recommendationCountsSince28d: 5,
-      completionCountsSince28d: 1,
+  it("ignores an unparseable or future completion time", () => {
+    expect(interventionFeedback({ lastCompletedAt: "not a date", now: NOW }).feedback.status).toBe("new");
+    expect(interventionFeedback({ carePlan: plan(5, 25), lastCompletedAt: daysAgo(-1), now: NOW }).feedback).toMatchObject({
+      status: "in_plan",
+      lastCompletedAt: undefined,
     });
-    expect(result.engineConfidence).toBe(0.9);
-    expect(result.impacts).toHaveLength(0);
   });
 });
 
