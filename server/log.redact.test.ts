@@ -1,6 +1,6 @@
 /** @vitest-environment node */
 /**
- * OBS-1 §2.5: the app logger's options redact secrets wherever a log call puts them (headers, credentials,
+ * OBS-1 §2.4: the app logger's options redact secrets wherever a log call puts them (headers, credentials,
  * tokens), at the top level and one level down. Uses the real options through createLogger.
  */
 import { Writable } from "node:stream";
@@ -20,7 +20,7 @@ function capture(): { stream: Writable; text: () => string } {
   return { stream, text: () => chunks.join("") };
 }
 
-describe("logger redacts secret paths (OBS-1 §2.5)", () => {
+describe("logger redacts secret paths (OBS-1 §2.4)", () => {
   it("redacts authorization and cookie headers, and password, token and secret fields", () => {
     const out = capture();
     const logger = createLogger(out.stream);
