@@ -141,14 +141,20 @@ describe("feedback is per intervention (C-1 F1 / C-2 §3.1): pattern confidence 
       maxRecommendations: 10,
     }).recommendations;
 
-  it("F4: a stalled intervention (applied ≥3× in 28d, never done) steps back and asks what is in the way", () => {
+  const inPlan = (addedDaysAgo: number, reviewInDays: number) => ({
+    appliedAt: new Date(FIXED_NOW.getTime() - addedDaysAgo * DAY).toISOString(),
+    reviewDate: new Date(FIXED_NOW.getTime() + reviewInDays * DAY).toISOString(),
+    goalText: "A measurable goal",
+  });
+
+  it("F4: a stalled intervention (review date passed, not tried since added) steps back and asks what is in the way", () => {
     const before = rank({});
     const stalledId = before[0].interventionId;
-    const after = rank({ recommendationCountsSince28d: { [stalledId]: 3 }, completionCountsSince28d: {} });
+    const after = rank({ carePlanByIntervention: { [stalledId]: inPlan(40, -10) } });
 
     const stalled = after.find((r) => r.interventionId === stalledId)!;
     expect(stalled.effectivePriority).toBe(before[0].effectivePriority + 25);
-    expect(stalled.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers" });
+    expect(stalled.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers", suggestedTarget: "A measurable goal" });
     expect(after.map((r) => r.interventionId).indexOf(stalledId)).toBeGreaterThan(0);
   });
 
@@ -157,22 +163,22 @@ describe("feedback is per intervention (C-1 F1 / C-2 §3.1): pattern confidence 
     const [done, planned, untouched] = ids;
     const recs = rank({
       lastCompletedAtByIntervention: { [done]: new Date(FIXED_NOW.getTime() - 2 * DAY).toISOString() },
-      completionCountsSince28d: { [done]: 1 },
-      recommendationCountsSince28d: { [done]: 1, [planned]: 1 },
+      carePlanByIntervention: { [done]: inPlan(10, 20), [planned]: inPlan(5, 25) },
     });
     const byId = new Map(recs.map((r) => [r.interventionId, r]));
     expect(byId.get(done)?.feedback?.status).toBe("practising");
     expect(byId.get(done)?.feedback?.lastCompletedAt).toBeDefined();
-    expect(byId.get(planned)?.feedback?.status).toBe("in_plan");
+    expect(byId.get(planned)?.feedback).toMatchObject({ status: "in_plan", nextReviewAt: inPlan(5, 25).reviewDate.slice(0, 10) });
     expect(byId.get(untouched)?.feedback?.status).toBe("new");
-    // No feedback for one moves another: only the stalled rule changes a priority.
+    expect(byId.get(untouched)?.feedback?.nextReviewAt).toBeUndefined();
+    // Nothing in one intervention's records moves another: only the stalled rule changes a priority.
     const base = new Map(rank({}).map((r) => [r.interventionId, r.effectivePriority]));
     for (const r of recs) expect(r.effectivePriority, r.interventionId).toBe(base.get(r.interventionId));
   });
 
   it("without outcome feedback (crisis path), nothing is adjusted and no feedback is attached", () => {
     const stalledId = rank({}, false)[0].interventionId;
-    const recs = rank({ recommendationCountsSince28d: { [stalledId]: 5 }, completionCountsSince28d: {} }, false);
+    const recs = rank({ carePlanByIntervention: { [stalledId]: inPlan(40, -10) } }, false);
     expect(recs.find((r) => r.interventionId === stalledId)?.effectivePriority).toBe(rank({}, false)[0].effectivePriority);
     expect(recs.every((r) => r.feedback === undefined)).toBe(true);
   });
