@@ -246,6 +246,10 @@ export async function countPendingOutboxEvents(maxAttempts: number): Promise<num
   return Number(row?.count ?? 0);
 }
 
+/**
+ * created_at is not indexed: the partial index idx_outbox_events_unpublished narrows to waiting rows (normally
+ * few), which are then sorted. Ordering by id would be index-only but is not guaranteed to follow created_at.
+ */
 export async function oldestPendingOutboxCreatedAt(maxAttempts: number): Promise<Date | null> {
   const database = requireDatabase();
   const [row] = await database
