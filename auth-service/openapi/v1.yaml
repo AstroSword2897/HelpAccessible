@@ -113,7 +113,14 @@ paths:
       tags: [Session]
       operationId: verifySession
       summary: Verify session and return claims
-      description: Validates the session cookie or Bearer token and returns identity claims.
+      description: |
+        Validates the session cookie or Bearer token and returns identity claims. Callable only by the main
+        app: requires the service token (`x-auxel-service-token`, B6) in addition to the session credential.
+      security:
+        - serviceToken: []
+          sessionCookie: []
+        - serviceToken: []
+          bearerAuth: []
       responses:
         "200":
           description: Session valid
@@ -336,6 +343,13 @@ components:
       scheme: bearer
       bearerFormat: opaque
       description: Service-to-service or mobile Bearer token (optional path alongside cookie).
+    serviceToken:
+      type: apiKey
+      in: header
+      name: x-auxel-service-token
+      description: |
+        Shared secret held only by the main app (AUTH_SERVICE_TOKEN, at least 16 characters). Without it,
+        /v1/* answers 401 "service token required" (B6).
 
   parameters:
     IdempotencyKey:
