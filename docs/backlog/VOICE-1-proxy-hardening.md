@@ -52,3 +52,25 @@ what the server holds in memory.
 ## 4. Open
 
 - The deadline and size values, to confirm from a staging measurement.
+
+## 5. Design and responsibilities (2026-10-17, before code)
+
+**Status:** in progress on `fix/voice-1-proxy-hardening` (from `dev`). Rebased onto `dev` once S3-4 (#246) merges,
+since both touch `server/voiceTtsProxy.ts`.
+
+| Unit | Responsibility | Does not |
+|---|---|---|
+| `server/voiceUpstream.ts` (new) | The limits in one place (`VOICE_LIMITS`); reading an answer up to a byte cap; reading an error body up to 4 KiB; telling a deadline from other fetch failures; wrapping a stream with idle and overall limits and reporting how it ended | Know about children, storage, routes or telemetry storage |
+| `server/voiceTtsProxy.ts` | Each voice-service call: builds the request, sets its deadline, maps the outcome to the caller's answer and to telemetry | Read bodies without a cap; time streams itself |
+| `server/observability/voiceStreamMetrics.ts` (new) | Stream metrics: `voice.stream.first_byte` (ms), `voice.stream.duration` (ms), `voice.stream.bytes`, each labelled `outcome` = `completed`, `failed` or `client_closed` | Carry text, audio, child or enrollment ids |
+
+**Telemetry, adjusted from §2.3 to the existing event vocabulary** (no schema change): a stream records
+`request_completed` when it **ends**, with `latencyMs` = the whole delivery, or `stream_failed` with
+`stream_headers_timeout`, `stream_idle_timeout`, `stream_total_timeout` or `stream_upstream_error`. Time to first byte
+and byte counts go to the metrics above. A client that disconnects is not a service failure: metric outcome
+`client_closed`, no system event. Buffered calls record `*_timeout` (`enroll_timeout`, `synthesize_timeout`,
+`enrollment_handle_timeout`) instead of the generic fetch failure, `response_too_large` and `bad_content_type`
+when §2.2 rejects an answer.
+
+**Governance:** Tier B. No child data, schema or migration change; no new external call. The route-level
+authorization (§1 #4) is pinned by route tests that count `fetch` calls.
