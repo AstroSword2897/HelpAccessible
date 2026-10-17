@@ -362,7 +362,7 @@ export async function deleteVoiceEmbeddings(
     });
   } catch (err) {
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`);
+      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`, { cause: err });
     }
     throw err;
   }
