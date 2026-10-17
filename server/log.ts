@@ -37,6 +37,20 @@ type LogContext = {
   synthetic_run_id?: string;
 };
 
+/**
+ * OBS-1 §2.5: secrets a log call might carry, at the top level and one level down (pino wildcards match one
+ * level). Response bodies are kept out of logs separately (server/http/responseLogPreview.ts).
+ */
+const SECRET_FIELDS = ["password", "token", "secret"] as const;
+export const LOG_REDACT_PATHS: readonly string[] = [
+  "req.headers.authorization",
+  "req.headers.cookie",
+  "headers.authorization",
+  "headers.cookie",
+  ...SECRET_FIELDS,
+  ...SECRET_FIELDS.map((field) => `*.${field}`),
+];
+
 /** The app logger's options on a given destination (stdout by default); tests pass a capturing stream. */
 export function createLogger(destination?: pino.DestinationStream): pino.Logger {
   return destination ? pino(loggerOptions(), destination) : pino(loggerOptions());
@@ -51,6 +65,8 @@ function loggerOptions(): pino.LoggerOptions {
     },
 
     timestamp: pino.stdTimeFunctions.isoTime,
+
+    redact: { paths: [...LOG_REDACT_PATHS], censor: "[Redacted]" },
 
     /**
      * Stable object shape:
