@@ -67,98 +67,123 @@ export async function deleteAccountData(
   opts: AccountDeletionOptions = {},
 ): Promise<void> {
   const reason: AccountDeletionReason = opts.reason ?? "user_request";
-  const database = requireDatabase();
-  await database.transaction(async (tx) => {
-    if (objectKeys.length > 0) {
-      await tx
-        .insert(pendingObjectDeletions)
-        .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
-        .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
-    }
-    const voiceItems = uniqueVoiceItems(opts.voiceItems ?? []);
-    if (voiceItems.length > 0) {
-      await tx.insert(pendingVoiceDeletions).values(voiceItems).onConflictDoNothing();
-    }
-
+  await requireDatabase().transaction(async (tx) => {
+    await recordPendingDeletions(tx, objectKeys, opts.voiceItems ?? []);
     const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
     const childIds = kids.map((c) => c.id).sort((a, b) => a - b);
+    await writeTombstone(tx, userId, childIds, reason);
+    await deleteChildRows(tx, childIds);
+    await deleteTherapistRows(tx, userId, childIds);
+    await deleteUserRows(tx, userId);
+  });
+}
 
-    // S3-4: the tombstone, written before the users row goes so it exists only for a real account.
-    // A re-delete of a restored account keeps the first record. A record older than this account itself
-    // is stale (left by a restore re-apply for an id this account now holds) and is replaced, so a later
-    // restore cannot skip this account as "created after its deletion".
-    const childArray = childIds.length > 0 ? sql`ARRAY[${intList(childIds)}]::integer[]` : sql`'{}'::integer[]`;
-    await tx.execute(sql`
-      INSERT INTO account_deletions (account_id, child_ids, reason)
-      SELECT ${userId}, ${childArray}, ${reason}
-      WHERE EXISTS (SELECT 1 FROM users WHERE id = ${userId})
-      ON CONFLICT (account_id) DO UPDATE
-        SET child_ids = EXCLUDED.child_ids, deleted_at = NOW(), reason = EXCLUDED.reason
-        WHERE account_deletions.deleted_at < (SELECT created_at FROM users WHERE id = ${userId})
-    `);
+type Tx = Parameters<Parameters<ReturnType<typeof requireDatabase>["transaction"]>[0]>[0];
 
-    if (childIds.length > 0) {
-      const ids = intList(childIds);
-      await tx.execute(
-        sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
-      );
-      for (const t of CHILD_ID_TABLES) {
-        // aac exists only where migration 052 ran; a database without it holds no aac copies (S3-4).
-        if (t.schema === "aac" && !(await tableExists(tx, t))) continue;
-        await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
-      }
-      // Outbox payloads carry the child's ABC text; the envelope names the child.
-      await tx.execute(
-        sql`DELETE FROM outbox_events WHERE payload->>'childId' IN (${sql.join(childIds.map((id) => sql`${String(id)}`), sql`, `)})`,
-      );
-      await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
-    }
+/** Objects and voice embeddings outside the database, recorded in the same transaction as the rows go. */
+async function recordPendingDeletions(
+  tx: Tx,
+  objectKeys: readonly string[],
+  voiceItemsIn: readonly VoiceEmbeddingItem[],
+): Promise<void> {
+  if (objectKeys.length > 0) {
+    await tx
+      .insert(pendingObjectDeletions)
+      .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
+      .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
+  }
+  const voiceItems = uniqueVoiceItems(voiceItemsIn);
+  if (voiceItems.length > 0) {
+    await tx.insert(pendingVoiceDeletions).values(voiceItems).onConflictDoNothing();
+  }
+}
 
-    // Owner decision 2026-10-16: no access-log row survives the therapist it names.
-    await tx.execute(sql`DELETE FROM therapist_access_log WHERE therapist_id = ${userId}`);
+/**
+ * S3-4: the tombstone, written before the users row goes so it exists only for a real account.
+ * A re-delete of a restored account keeps the first record. A record older than this account itself
+ * is stale (left by a restore re-apply for an id this account now holds) and is replaced, so a later
+ * restore cannot skip this account as "created after its deletion".
+ */
+async function writeTombstone(tx: Tx, userId: number, childIds: readonly number[], reason: AccountDeletionReason): Promise<void> {
+  const childArray = childIds.length > 0 ? sql`ARRAY[${intList(childIds)}]::integer[]` : sql`'{}'::integer[]`;
+  await tx.execute(sql`
+    INSERT INTO account_deletions (account_id, child_ids, reason)
+    SELECT ${userId}, ${childArray}, ${reason}
+    WHERE EXISTS (SELECT 1 FROM users WHERE id = ${userId})
+    ON CONFLICT (account_id) DO UPDATE
+      SET child_ids = EXCLUDED.child_ids, deleted_at = NOW(), reason = EXCLUDED.reason
+      WHERE account_deletions.deleted_at < (SELECT created_at FROM users WHERE id = ${userId})
+  `);
+}
 
-    // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
-    const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;
-    await tx.execute(sql`DELETE FROM therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
-    await withAuthShadow("therapist_child_links", "delete", async () => {
-      await tx.execute(sql`DELETE FROM auth.therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
-    });
-    await withAuthShadow("therapist_invites", "delete", async () => {
-      await tx.execute(sql`DELETE FROM auth.therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
-    });
+/** Every row keyed to one of the children (childDataTables.ts), plus outbox copies and access-log rows. */
+async function deleteChildRows(tx: Tx, childIds: readonly number[]): Promise<void> {
+  if (childIds.length === 0) return;
+  const ids = intList(childIds);
+  await tx.execute(
+    sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
+  );
+  for (const t of CHILD_ID_TABLES) {
+    // aac exists only where migration 052 ran; a database without it holds no aac copies (S3-4).
+    if (t.schema === "aac" && !(await tableExists(tx, t))) continue;
+    await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
+  }
+  // Outbox payloads carry the child's ABC text; the envelope names the child.
+  await tx.execute(
+    sql`DELETE FROM outbox_events WHERE payload->>'childId' IN (${sql.join(childIds.map((id) => sql`${String(id)}`), sql`, `)})`,
+  );
+  await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
+}
 
-    // Rows this user touched on someone else's child keep their place but lose the reference.
-    await tx.execute(sql`UPDATE lap_theme_pref_audit SET actor_user_id = NULL WHERE actor_user_id = ${userId}`);
-    await tx.execute(sql`UPDATE lap_theme_preference SET updated_by_user_id = NULL WHERE updated_by_user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM crisis_alert_deliveries WHERE recipient_id = ${userId}`);
+/** Access-log rows naming the user as therapist, and links and invites for the children or the user. */
+async function deleteTherapistRows(tx: Tx, userId: number, childIds: readonly number[]): Promise<void> {
+  // Owner decision 2026-10-16: no access-log row survives the therapist it names.
+  await tx.execute(sql`DELETE FROM therapist_access_log WHERE therapist_id = ${userId}`);
 
-    // Email: deliveries and their events, then mail connections, mailboxes and messages.
-    await tx.execute(
-      sql`DELETE FROM email_delivery_events WHERE delivery_id IN (SELECT id FROM email_deliveries WHERE user_id = ${userId})`,
-    );
-    await tx.execute(sql`DELETE FROM email_deliveries WHERE user_id = ${userId}`);
-    await tx.execute(
-      sql`DELETE FROM mail_messages WHERE connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})`,
-    );
-    await tx.execute(sql`DELETE FROM mailboxes WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM mail_provider_connections WHERE user_id = ${userId}`);
+  // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
+  const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;
+  await tx.execute(sql`DELETE FROM therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+  await withAuthShadow("therapist_child_links", "delete", async () => {
+    await tx.execute(sql`DELETE FROM auth.therapist_child_links WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+  });
+  await withAuthShadow("therapist_invites", "delete", async () => {
+    await tx.execute(sql`DELETE FROM auth.therapist_invites WHERE ${linkScope}caregiver_id = ${userId} OR therapist_id = ${userId}`);
+  });
+}
 
-    // Sign-in state, then the children, then the account.
-    await tx.execute(sql`DELETE FROM sessions WHERE user_id = ${userId}`);
-    await withAuthShadow("sessions", "delete", async () => {
-      await tx.execute(sql`DELETE FROM auth.sessions WHERE user_id = ${userId}`);
-    });
-    await tx.execute(sql`DELETE FROM password_reset_tokens WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM password_reset_otps WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM parental_controls WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM child_mode_locks WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM synthetic_accounts WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM child_profiles WHERE user_id = ${userId}`);
-    await tx.execute(sql`DELETE FROM users WHERE id = ${userId}`);
-    await withAuthShadow("users", "delete", async () => {
-      await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
-    });
+/** References on others' rows, email and mail, sign-in state, then the children and the account itself. */
+async function deleteUserRows(tx: Tx, userId: number): Promise<void> {
+  // Rows this user touched on someone else's child keep their place but lose the reference.
+  await tx.execute(sql`UPDATE lap_theme_pref_audit SET actor_user_id = NULL WHERE actor_user_id = ${userId}`);
+  await tx.execute(sql`UPDATE lap_theme_preference SET updated_by_user_id = NULL WHERE updated_by_user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM crisis_alert_deliveries WHERE recipient_id = ${userId}`);
+
+  // Email: deliveries and their events, then mail connections, mailboxes and messages.
+  await tx.execute(
+    sql`DELETE FROM email_delivery_events WHERE delivery_id IN (SELECT id FROM email_deliveries WHERE user_id = ${userId})`,
+  );
+  await tx.execute(sql`DELETE FROM email_deliveries WHERE user_id = ${userId}`);
+  await tx.execute(
+    sql`DELETE FROM mail_messages WHERE connection_id IN (SELECT id FROM mail_provider_connections WHERE user_id = ${userId})`,
+  );
+  await tx.execute(sql`DELETE FROM mailboxes WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM mail_provider_connections WHERE user_id = ${userId}`);
+
+  // Sign-in state, then the children, then the account.
+  await tx.execute(sql`DELETE FROM sessions WHERE user_id = ${userId}`);
+  await withAuthShadow("sessions", "delete", async () => {
+    await tx.execute(sql`DELETE FROM auth.sessions WHERE user_id = ${userId}`);
+  });
+  await tx.execute(sql`DELETE FROM password_reset_tokens WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM password_reset_otps WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM parental_controls WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM child_mode_locks WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM synthetic_accounts WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM child_profiles WHERE user_id = ${userId}`);
+  await tx.execute(sql`DELETE FROM users WHERE id = ${userId}`);
+  await withAuthShadow("users", "delete", async () => {
+    await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
   });
 }
 
