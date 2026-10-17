@@ -61,9 +61,6 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
   const why = rec.triggeredByPatterns.map((id) => patternTitles[id]).filter(Boolean);
-  const nextCheck = friendlyDate(feedback?.nextReviewAt);
-  const lastDone = friendlyDate(feedback?.lastCompletedAt);
-  const StatusIcon = status?.icon;
 
   return (
     <li
@@ -72,20 +69,7 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-3">
-          <div className="flex flex-wrap items-center gap-2">
-            {status && StatusIcon ? (
-              <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${status.chip}`}>
-                <StatusIcon className="h-3.5 w-3.5" aria-hidden />
-                {status.label}
-              </span>
-            ) : null}
-            {onHold ? (
-              <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
-                <PauseCircle className="h-3.5 w-3.5" aria-hidden />
-                On hold right now
-              </span>
-            ) : null}
-          </div>
+          <StatusChips status={status} onHold={onHold} />
 
           <div>
             <h3 className="text-base font-semibold leading-snug text-foreground">{rec.title}</h3>
@@ -102,53 +86,86 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
             </p>
           ) : null}
 
-          {nextCheck || lastDone ? (
-            <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
-              {nextCheck ? (
-                <span className="inline-flex items-center gap-1">
-                  <CalendarClock className="h-3.5 w-3.5" aria-hidden />
-                  Next check-in: {nextCheck}
-                </span>
-              ) : null}
-              {lastDone ? (
-                <span className="inline-flex items-center gap-1">
-                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
-                  Last done: {lastDone}
-                </span>
-              ) : null}
-            </div>
-          ) : null}
+          <CheckInDates nextCheck={friendlyDate(feedback?.nextReviewAt)} lastDone={friendlyDate(feedback?.lastCompletedAt)} />
 
-          {feedback?.reviewPrompt === "barriers" ? (
-            <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
-              <p className="font-medium">What's getting in the way?</p>
-              <p className="mt-1">Try a smaller first step this week, or ask your BCBA to help adjust it.</p>
-            </div>
-          ) : null}
+          {feedback?.reviewPrompt === "barriers" ? <BarriersPrompt /> : null}
 
           {why.length > 0 ? <p className="text-xs text-muted-foreground">Why this: {why.join(" · ")}</p> : null}
         </div>
 
-        {!onHold ? (
-          <div className="flex shrink-0 flex-row gap-2 sm:flex-col">
-            <Link
-              href={rec.href}
-              className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-            >
-              Do this
-            </Link>
-            <button
-              type="button"
-              disabled={doneDisabled}
-              onClick={onDone}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
-            >
-              <CheckCircle2 className="h-4 w-4" aria-hidden />
-              Done
-            </button>
-          </div>
-        ) : null}
+        {!onHold ? <CardActions href={rec.href} onDone={onDone} doneDisabled={doneDisabled} /> : null}
       </div>
     </li>
+  );
+}
+
+function StatusChips({ status, onHold }: { status: (typeof STATUS)[FeedbackStatus] | null; onHold: boolean }) {
+  const StatusIcon = status?.icon;
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      {status && StatusIcon ? (
+        <span className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold ${status.chip}`}>
+          <StatusIcon className="h-3.5 w-3.5" aria-hidden />
+          {status.label}
+        </span>
+      ) : null}
+      {onHold ? (
+        <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
+          <PauseCircle className="h-3.5 w-3.5" aria-hidden />
+          On hold right now
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function CheckInDates({ nextCheck, lastDone }: { nextCheck: string | null; lastDone: string | null }) {
+  if (!nextCheck && !lastDone) return null;
+  return (
+    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+      {nextCheck ? (
+        <span className="inline-flex items-center gap-1">
+          <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+          Next check-in: {nextCheck}
+        </span>
+      ) : null}
+      {lastDone ? (
+        <span className="inline-flex items-center gap-1">
+          <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+          Last done: {lastDone}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+function BarriersPrompt() {
+  return (
+    <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+      <p className="font-medium">What's getting in the way?</p>
+      <p className="mt-1">Try a smaller first step this week, or ask your BCBA to help adjust it.</p>
+    </div>
+  );
+}
+
+function CardActions({ href, onDone, doneDisabled }: { href: string; onDone: () => void; doneDisabled: boolean }) {
+  return (
+    <div className="flex shrink-0 flex-row gap-2 sm:flex-col">
+      <Link
+        href={href}
+        className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+      >
+        Do this
+      </Link>
+      <button
+        type="button"
+        disabled={doneDisabled}
+        onClick={onDone}
+        className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+      >
+        <CheckCircle2 className="h-4 w-4" aria-hidden />
+        Done
+      </button>
+    </div>
   );
 }
