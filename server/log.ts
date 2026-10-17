@@ -38,7 +38,7 @@ type LogContext = {
 };
 
 /**
- * OBS-1 §2.5: secrets a log call might carry, at the top level and one level down (pino wildcards match one
+ * OBS-1 §2.4: secrets a log call might carry, at the top level and one level down (pino wildcards match one
  * level). Response bodies are kept out of logs separately (server/http/responseLogPreview.ts).
  */
 const SECRET_FIELDS = ["password", "token", "secret"] as const;
