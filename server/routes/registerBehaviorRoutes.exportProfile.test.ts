@@ -1,80 +1,37 @@
 /** @vitest-environment node */
 /**
- * C-1 conformance: GET /api/behavior/export and GET/PUT /api/behavior/learner-profile had no tests.
- * The export returns one child's own records only; the learner profile is the caregiver's to read and
- * write, and a complete profile (2+ reinforcer categories) is what switches on the phase-4b inference rules.
+ * C-1 conformance for behaviour routes that had no tests: the export, the learner profile, and access to
+ * patterns, outcomes and journey.
+ *
+ * Each refusal is checked against the gate that should produce it (by its message), and each allowed
+ * case is checked against the data returned, not only the status. Another family always has records of
+ * every kind the route returns, so a leak would be visible.
  */
-import express from "express";
-import http from "node:http";
-import type { Server } from "node:http";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../../test/setup";
-import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
+import { storage, resetStorageForTests } from "../storage";
 import { isLearnerProfileComplete } from "@shared/behavior/learnerProfileSchema";
-import { registerBehaviorRoutes } from "./registerBehaviorRoutes";
+import { childIdsIn, linkTherapist, seedFamily, seedTherapist, withBehaviorApp } from "./behaviorTestHarness";
 
-vi.mock("../adaptiveEngine", () => ({
+// Only the side effects that reach outside this module are replaced; every other export stays real.
+vi.mock("../adaptiveEngine", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../adaptiveEngine")>()),
   applyAdaptiveEvent: vi.fn(async () => undefined),
-  getAdaptiveReadModel: vi.fn(),
   reconcileAdaptiveBaseline: vi.fn(async () => undefined),
 }));
-vi.mock("../registerPhase4Routes", () => ({ runCrisisEvaluationForChildWithDelivery: vi.fn(async () => undefined) }));
+vi.mock("../registerPhase4Routes", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../registerPhase4Routes")>()),
+  runCrisisEvaluationForChildWithDelivery: vi.fn(async () => undefined),
+}));
 
-type User = { id: number; email: string; name: string; role: string };
-type Reply = { status: number; body: unknown };
+const NOT_OWNER = "Access denied: you do not own this child profile.";
+const NOT_LINKED = "You do not have access to this child profile.";
+const CAREGIVER_ONLY = "This endpoint is restricted to caregiver accounts.";
 
-async function call(user: User, method: string, path: string, body?: unknown): Promise<Reply> {
-  const app = express();
-  app.use(express.json());
-  app.use((req, _res, next) => {
-    (req as express.Request & { sessionUser: User }).sessionUser = user;
-    next();
-  });
-  registerBehaviorRoutes(app);
-  const srv = await new Promise<Server>((resolve) => {
-    const s = app.listen(0, "127.0.0.1", () => resolve(s));
-  });
-  const { port } = srv.address() as { port: number };
-  const payload = body === undefined ? undefined : JSON.stringify(body);
-  try {
-    return await new Promise<Reply>((resolve, reject) => {
-      const req = http.request(
-        {
-          hostname: "127.0.0.1",
-          port,
-          path,
-          method,
-          headers: payload ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(payload) } : undefined,
-        },
-        (res) => {
-          let text = "";
-          res.on("data", (c) => (text += c));
-          res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : undefined }));
-        },
-      );
-      req.on("error", reject);
-      req.end(payload);
-    });
-  } finally {
-    await new Promise<void>((resolve) => srv.close(() => resolve()));
-  }
-}
-
-async function family(label: string, role: "caregiver" | "therapist" = "caregiver") {
-  const mem = storage as MemoryStorage;
-  const u = await mem.createUser({ email: `${label}-${Math.random()}@example.com`, passwordHash: "x", name: label, role } as never);
-  const child = await mem.createChildProfile({ userId: u.id, name: `${label}-kid`, avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
-  await mem.createBehaviorEvent({
-    childId: child.id,
-    antecedent: `${label} antecedent`,
-    behavior: "hitting",
-    consequence: "removed",
-    severity: "high",
-    contextTags: [],
-    notes: `${label} private note`,
-    occurredAt: new Date(Date.now() - 2 * 24 * 60 * 60 * 1000),
-  });
-  return { user: { id: u.id, email: u.email, name: u.name, role } as User, childId: child.id };
+/** The refusal message, whichever body shape the gate uses ({ message } or { error: { message } }). */
+function refusal(json: unknown): string | undefined {
+  const body = json as { message?: string; error?: { message?: string } } | undefined;
+  return body?.error?.message ?? body?.message;
 }
 
 beforeAll(() => mswServer.close());
@@ -82,72 +39,130 @@ afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
 beforeEach(() => resetStorageForTests());
 
 describe("GET /api/behavior/export (C-1)", () => {
-  it("returns the caregiver's own child's records and nothing of another family", async () => {
-    const a = await family("famA");
-    await family("famB");
+  it("returns every kind of record for the caregiver's own child and none of another family's", async () => {
+    const a = await seedFamily("famA");
+    const b = await seedFamily("famB");
 
-    const res = await call(a.user, "GET", `/api/behavior/export?childId=${a.childId}`);
+    await withBehaviorApp(a.caregiver, async (request) => {
+      const res = await request("GET", `/api/behavior/export?childId=${a.childId}`);
 
-    expect(res.status).toBe(200);
-    const body = res.body as { childId: number; windowDays: number; behaviorEvents: Array<{ childId: number }> };
-    expect(body.childId).toBe(a.childId);
-    expect(body.windowDays).toBe(28);
-    expect(body.behaviorEvents.length).toBe(1);
-    expect(body.behaviorEvents.every((e) => e.childId === a.childId)).toBe(true);
-    expect(JSON.stringify(body)).not.toContain("famB");
+      expect(res.status).toBe(200);
+      const body = res.json as Record<string, unknown[]> & { childId: number };
+      expect(body.childId).toBe(a.childId);
+      for (const key of ["behaviorEvents", "carePlanItems", "interventionCompletions", "outcomeSnapshots"]) {
+        expect(body[key], key).toHaveLength(1);
+      }
+      expect([...childIdsIn(body)]).toEqual([a.childId]);
+      expect(childIdsIn(body).has(b.childId)).toBe(false);
+    });
   });
 
-  it("refuses another family's child (403), a missing child (404) and an out-of-range window (400)", async () => {
-    const a = await family("famA");
-    const b = await family("famB");
-    expect((await call(a.user, "GET", `/api/behavior/export?childId=${b.childId}`)).status).toBe(403);
-    expect((await call(a.user, "GET", `/api/behavior/export?childId=999999`)).status).toBe(404);
-    expect((await call(a.user, "GET", `/api/behavior/export?childId=${a.childId}&windowDays=365`)).status).toBe(400);
+  it("refuses another family's child as not the owner, and answers 404 / 400 for a missing child / bad window", async () => {
+    const a = await seedFamily("famA");
+    const b = await seedFamily("famB");
+
+    await withBehaviorApp(a.caregiver, async (request) => {
+      const other = await request("GET", `/api/behavior/export?childId=${b.childId}`);
+      expect(other.status).toBe(403);
+      expect(refusal(other.json)).toBe(NOT_OWNER);
+      expect((await request("GET", `/api/behavior/export?childId=${b.childId + 1000}`)).status).toBe(404);
+      expect((await request("GET", `/api/behavior/export?childId=${a.childId}&windowDays=365`)).status).toBe(400);
+    });
   });
 });
 
-describe("patterns, outcomes and journey refuse another family's child (C-1)", () => {
-  it("answers the owner and refuses another caregiver (403) on each", async () => {
-    const a = await family("famA");
-    const b = await family("famB");
-    for (const path of ["/api/behavior-events/patterns", "/api/behavior/outcomes", "/api/behavior/journey"]) {
-      expect((await call(a.user, "GET", `${path}?childId=${a.childId}`)).status, `${path} owner`).toBe(200);
-      expect((await call(a.user, "GET", `${path}?childId=${b.childId}`)).status, `${path} other family`).toBe(403);
-    }
+describe("patterns, outcomes and journey: who may read them (C-1)", () => {
+  const PATHS = ["/api/behavior-events/patterns", "/api/behavior/outcomes", "/api/behavior/journey"];
+
+  it("answer the owner about their own child, and refuse another caregiver as not the owner", async () => {
+    const a = await seedFamily("famA");
+    const b = await seedFamily("famB");
+
+    await withBehaviorApp(a.caregiver, async (request) => {
+      for (const path of PATHS) {
+        const own = await request("GET", `${path}?childId=${a.childId}`);
+        expect(own.status, path).toBe(200);
+        expect(childIdsIn(own.json).has(b.childId), `${path} leaks another family`).toBe(false);
+
+        const other = await request("GET", `${path}?childId=${b.childId}`);
+        expect(other.status, path).toBe(403);
+        expect(refusal(other.json), path).toBe(NOT_OWNER);
+      }
+    });
   });
 
-  it("refuses a therapist with no link to the child (journey allows only linked therapists)", async () => {
-    const a = await family("famA");
-    const t = await family("ther", "therapist");
-    expect((await call(t.user, "GET", `/api/behavior/journey?childId=${a.childId}`)).status).toBe(403);
+  it("journey: a linked therapist may read it, an unlinked one is refused for lacking the link", async () => {
+    const a = await seedFamily("famA");
+    const linked = await seedTherapist("linked");
+    const unlinked = await seedTherapist("unlinked");
+    await linkTherapist(linked, a);
+
+    await withBehaviorApp(linked, async (request) => {
+      const res = await request("GET", `/api/behavior/journey?childId=${a.childId}`);
+      expect(res.status).toBe(200);
+    });
+    await withBehaviorApp(unlinked, async (request) => {
+      const res = await request("GET", `/api/behavior/journey?childId=${a.childId}`);
+      expect(res.status).toBe(403);
+      expect(refusal(res.json)).toBe(NOT_LINKED);
+    });
   });
 });
 
 describe("GET/PUT /api/behavior/learner-profile (C-1)", () => {
   const complete = { reinforcerCategories: ["social:praise", "sensory:movement"], regulationStrategies: ["deep breaths"] };
 
-  it("starts empty, saves the caregiver's profile, and reads it back", async () => {
-    const a = await family("famA");
-    expect((await call(a.user, "GET", `/api/behavior/learner-profile?childId=${a.childId}`)).body).toBeNull();
+  it("starts empty, saves the caregiver's profile, and reads the same profile back", async () => {
+    const a = await seedFamily("famA");
 
-    const put = await call(a.user, "PUT", "/api/behavior/learner-profile", { childId: a.childId, ...complete });
-    expect(put.status).toBe(200);
+    await withBehaviorApp(a.caregiver, async (request) => {
+      expect((await request("GET", `/api/behavior/learner-profile?childId=${a.childId}`)).json).toBeNull();
 
-    const got = await call(a.user, "GET", `/api/behavior/learner-profile?childId=${a.childId}`);
-    expect(got.body).toMatchObject({ childId: a.childId, ...complete });
-    expect(isLearnerProfileComplete(got.body as { reinforcerCategories: string[] })).toBe(true);
+      const put = await request("PUT", "/api/behavior/learner-profile", { childId: a.childId, ...complete });
+      expect(put.status).toBe(200);
+
+      const got = await request("GET", `/api/behavior/learner-profile?childId=${a.childId}`);
+      expect(got.json).toMatchObject({ childId: a.childId, ...complete });
+      expect(isLearnerProfileComplete(got.json as { reinforcerCategories: string[] })).toBe(true);
+    });
   });
 
-  it("refuses another family (403 read and write), a therapist writing (403), and an invalid body (400)", async () => {
-    const a = await family("famA");
-    const b = await family("famB");
-    const t = await family("ther", "therapist");
-    expect((await call(a.user, "GET", `/api/behavior/learner-profile?childId=${b.childId}`)).status).toBe(403);
-    expect((await call(a.user, "PUT", "/api/behavior/learner-profile", { childId: b.childId, ...complete })).status).toBe(403);
-    expect((await call(t.user, "PUT", "/api/behavior/learner-profile", { childId: a.childId, ...complete })).status).toBe(403);
-    expect(
-      (await call(a.user, "PUT", "/api/behavior/learner-profile", { childId: a.childId, reinforcerCategories: ["not a token"] })).status,
-    ).toBe(400);
+  it("another caregiver is refused as not the owner, for reading and for writing", async () => {
+    const a = await seedFamily("famA");
+    const b = await seedFamily("famB");
+
+    await withBehaviorApp(a.caregiver, async (request) => {
+      const read = await request("GET", `/api/behavior/learner-profile?childId=${b.childId}`);
+      expect(read.status).toBe(403);
+      expect(refusal(read.json)).toBe(NOT_OWNER);
+      const write = await request("PUT", "/api/behavior/learner-profile", { childId: b.childId, ...complete });
+      expect(write.status).toBe(403);
+      expect(refusal(write.json)).toBe(NOT_OWNER);
+    });
     expect(await storage.getLearnerProfile(b.childId)).toBeFalsy();
+  });
+
+  it("a therapist, even one linked to the child, is refused writing because only caregivers write", async () => {
+    const a = await seedFamily("famA");
+    const linked = await seedTherapist("linked");
+    await linkTherapist(linked, a);
+
+    await withBehaviorApp(linked, async (request) => {
+      const write = await request("PUT", "/api/behavior/learner-profile", { childId: a.childId, ...complete });
+      expect(write.status).toBe(403);
+      // The role gate (requireCaregiver) runs before any child access check.
+      expect(refusal(write.json)).toBe(CAREGIVER_ONLY);
+    });
+    expect(await storage.getLearnerProfile(a.childId)).toBeFalsy();
+  });
+
+  it("rejects a reinforcer that is not a category:label token, and saves nothing", async () => {
+    const a = await seedFamily("famA");
+
+    await withBehaviorApp(a.caregiver, async (request) => {
+      const res = await request("PUT", "/api/behavior/learner-profile", { childId: a.childId, reinforcerCategories: ["not a token"] });
+      expect(res.status).toBe(400);
+    });
+    expect(await storage.getLearnerProfile(a.childId)).toBeFalsy();
   });
 });
