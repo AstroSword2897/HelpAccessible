@@ -5,6 +5,7 @@ import { Gamepad2, MessageSquare, ArrowLeft } from "lucide-react";
 import { useCreateSessionLog } from "@/hooks/use-session-logs";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { usePrompts } from "@/hooks/use-prompts";
+import { useChildModeStatus } from "@/hooks/use-child-mode";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
@@ -138,6 +139,7 @@ export default function ChildTablet() {
   /** boardId:tileId → last accepted tap time (ms). */
   const lastBoardTapByTileMs = useRef(new Map<string, number>());
   const pendingModeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const childModeActive = useChildModeStatus().data?.active === true;
   const [pronunciationReview, setPronunciationReview] = useState<{
     displayText: string;
     g2pTokens: string[];
@@ -435,8 +437,10 @@ export default function ChildTablet() {
         telemetryConsented: voiceTelemetryConsented,
         emotion: voiceDefaultTone,
         onPrepared: (info) => {
+          // AUTHZ-1 F-4: saving a pronunciation is a caregiver setting; a locked tablet never offers it.
           if (
             childId != null &&
+            !childModeActive &&
             (info.g2pTokens.length > 0 ||
               info.displayText.trim().split(/\s+/).some((w) => w.length > 8))
           ) {
