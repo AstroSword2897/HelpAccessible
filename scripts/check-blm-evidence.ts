@@ -32,7 +32,15 @@ export type EvidenceProblem = {
   detail: string;
 };
 
-type PatternRow = { interventions: string; strength: string; signOff: string; lastReviewed: string };
+export type PatternRow = {
+  interventions: string;
+  citationKey: string;
+  citation: string;
+  strength: string;
+  risks: string;
+  signOff: string;
+  lastReviewed: string;
+};
 type InterventionRow = { strength: string };
 
 const BELOW_MODERATE = new Set(["Emerging", "Weak", "Insufficient"]);
@@ -49,9 +57,9 @@ export function parseEvidenceMap(doc: string): { patterns: Map<string, PatternRo
   const [patternPart, rest = ""] = doc.split("## Intervention catalog cross-reference");
   const interventionPart = rest.split("\n## ")[0];
   const patterns = new Map(
-    rows(patternPart).map(([id, interventions, , , strength, , signOff, lastReviewed]) => [
+    rows(patternPart).map(([id, interventions, citationKey, citation, strength, risks, signOff, lastReviewed]) => [
       id,
-      { interventions, strength, signOff, lastReviewed },
+      { interventions, citationKey, citation, strength, risks, signOff, lastReviewed },
     ]),
   );
   const interventions = new Map(
