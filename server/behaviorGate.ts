@@ -16,17 +16,20 @@ import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { IStorage } from "./storage/types";
 import { recordInstructionalDecisionMetrics } from "./observability/metrics";
 import { withSignoff } from "./behavior/signedPairs";
+import { withFeatureAvailable } from "./behavior/featureAvailability";
 
 /**
  * The gate's decision for one intervention and this child. With `ruleId` (the BLM `pattern→intervention` key),
- * clinical sign-off applies too (plan 2.1, A-12): unsigned pairs are refused in production.
+ * clinical sign-off applies too (plan 2.1, A-12): unsigned pairs are refused in production. An intervention
+ * that needs a feature off in this release is refused (A-13).
  */
 export function gateDecisionFor(
   interventionId: InterventionId,
   ctx: InstructionalSafetyContext,
   ruleId?: string,
 ): InstructionalSafetyDecision {
-  return withSignoff(evaluateIntervention(interventionId, ctx), ruleId);
+  // Feature availability last, so an idea nobody could follow in this release says so whatever its sign-off.
+  return withFeatureAvailable(withSignoff(evaluateIntervention(interventionId, ctx), ruleId), interventionId);
 }
 
 function evaluateIntervention(interventionId: InterventionId, ctx: InstructionalSafetyContext): InstructionalSafetyDecision {
