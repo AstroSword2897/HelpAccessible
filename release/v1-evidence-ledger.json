@@ -336,10 +336,30 @@
           "result": "fail",
           "date": "2026-10-16",
           "expires": null
+        },
+        {
+          "ref": "server/behavior/signedPairs.ts withSignoff probe: unsigned pair refused (unsigned_rule) in production, labelled draft elsewhere; old-version sign-off ignored; Strong/Moderate only; malformed file counts nothing signed",
+          "level": "L1",
+          "environment": "local",
+          "commit": "b8018abd76e6b57621867ad5d61ef323f91515c2",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "Probe, not a committed test; unit suite 4987 pass (3 known Talk failures)"
+        },
+        {
+          "ref": "npm run check:blm-evidence (record vs evidence map: not-live, map-unsigned, strength mismatch, map ahead of record)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "b8018abd76e6b57621867ad5d61ef323f91515c2",
+          "result": "fail",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "Fails by design until rows are signed"
         }
       ],
       "reviewer": null,
-      "residualRisk": "No pair signed; per-pair gate not built",
+      "residualRisk": "Gate built (feat/blm-governance, L1); nothing signed yet, so production shows no BLM suggestions until a BCBA signs; no hosted run",
       "planItems": [
         "2.1",
         "2.1a",
@@ -353,9 +373,19 @@
       "proof": "Spec with state machine; copy test; SOS synthetic on staging",
       "requiredLevel": "L3",
       "nonWaivable": false,
-      "evidence": [],
+      "evidence": [
+        {
+          "ref": "server/crisisRoutes.test.ts (18) + shared/behavior/crisisCopy.test.ts (13): SOS and safety tile never suppressed, superseding, engine suppression kept, plain copy; reminder claim probed on MemoryStorage and Postgres",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0eb533dad74f543af35bb38f547e84be16d2ba4c",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
       "reviewer": null,
-      "residualRisk": "No spec, no synthetic",
+      "residualRisk": "Spec and fixes on feat/2-5-crisis-spec (L1); SOS synthetic and synthetic-delivery suppression (1.3c) not built; no hosted run",
       "planItems": [
         "2.5",
         "1.3"
