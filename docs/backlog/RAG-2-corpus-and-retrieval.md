@@ -53,3 +53,18 @@ approved wording). **Spec:** `v1_intel` §7.1–§7.3, §7.6.
 | `server/rag/evidenceIndex.ts` | `EvidenceIndex` interface; Postgres and memory implementations |
 | `server/rag/retrieve.ts` | Query from ids only, ordering, cap, time budget |
 | `server/rag/ingest.ts` | Offline CLI: chunk, propose tags, store; approve tags |
+
+## 4. Evidence-quality feedback (plan 5.F F-3)
+- **Route:** `POST /api/behavior/evidence-feedback` with `{ childId, evidenceId, interventionId, helpful }`.
+  - Only the child's caregiver may call it (403 for others and for therapists; refused in child mode).
+  - Each household counts once per passage per week: a later mark that week replaces the earlier one.
+  - At most 30 marks per household per day (429).
+  - Synthetic accounts are accepted (202) and never recorded.
+- **Storage:** `evidence_feedback` is child-linked and deleted with the account. `evidence_weights` is versioned
+  and aggregate.
+- **Weights** (`shared/rag/evidenceWeights.ts`, daily job):
+  - computed over a 12-week window, with each household's latest mark;
+  - score is (helpful + 1) / (households + 2), emitted only with at least 10 households;
+  - a change of 0.3 or more from the previous version is marked for clinician review.
+- **Shadow:** nothing reads the weights for ordering yet. When the owner switches them on, they may reorder
+  passages within one intervention only, never recommendations.
