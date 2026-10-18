@@ -1,0 +1,44 @@
+# AUTHZ-1 (plan item 1.7a): authorization for indirect identifiers, and child-mode safety routes
+
+**Status:** Ticket doc (2026-10-17). **Tier A** (authorization, child data, crisis).
+**Plan:** V1 plan item 1.7a and remediation register R.11 P0 ("authorization may miss indirect resources"). `v1_intel` §3:
+hiding a feature in the client never substitutes for backend authorization.
+
+## 1. Scope: every V1 route that takes an indirect identifier
+
+| Identifier | Routes | How access is checked today (code reading) |
+|---|---|---|
+| Crisis event id | `POST /api/crisis/events/:id/{acknowledge,escalate,resolve,viewed}` | Event, then child, then `assertOwnsChild` (caregiver) or `assertTherapistAccessToChild` (therapist) |
+| Review-queue item id | `POST /api/instructional/review-queue/:id/decide` | Item, then child, then `assertOwnsChild` |
+| Therapist invite id or token | `DELETE /api/therapist/invites/:inviteId`, `POST /api/therapist/invites/accept` | `invite.caregiverId === session`; accept by token |
+| Pronunciation override id | `DELETE /api/voice/pronunciation-overrides/:id` | Child from the query, `assertOwnsChild`, then delete scoped by id **and** child |
+| Care-plan item id (body) | `POST /api/behavior/interventions/complete` (`carePlanItemId`) | Existing test: another child's item gets 403 |
+| Child id (path) | `GET /api/therapist/children/:childId/{summary,trends,sessions,adherence,export}` | Therapist link check |
+
+Off in V1 and out of scope here: play-comm message ids (Learn & Play off; 3.10 gates them) and the test-inbox id (non-production).
+
+## 2. Findings to confirm by test
+- **F-1 (suspected, high):** the child tablet sends a safety signal (a "not safe" or "help" tile) to `POST /api/crisis/child-signal` (`ChildTablet.tsx`, `use-child-safety-signal.ts`). The route is **not** on the child-mode allowlist (`server/security/childModeGate.ts`). A locked tablet, the tablet's normal state, would then be refused with `CHILD_MODE_LOCKED`, and the child sees "Could not send alert". Crisis alerts are in V1 (A-1).
+- **F-2 (policy, to record):** a linked therapist can acknowledge, escalate and resolve a crisis event (not only view it). The crisis spec (plan 2.5) decides whether that is intended. This ticket pins today's behaviour with a test and flags it.
+
+## 3. Intended behaviour
+1. For every identifier in §1: another family's id → refused with no data and no side effect. A sibling's id from a child-mode session → refused. A therapist write where only reads are allowed → refused. The id of a deleted account's resource → 404.
+2. **Child mode:** the tablet can raise the safety signal for its **pinned child only**. It can never acknowledge, escalate, resolve or mark crisis events viewed: those stay caregiver or therapist actions.
+3. Route checks stay where they are (defence in depth). A shared resolver is added only if the tests show repeated, error-prone code.
+
+## 4. Responsibilities
+
+| Unit | Responsibility |
+|---|---|
+| `server/routes/indirectIdAuthorization.test.ts` (new) | The matrix in §3.1 for each identifier |
+| `server/routes/crisisChildSignal.childMode.test.ts` (new) | §3.2 with a real session and the child-mode gate |
+| `server/security/childModeGate.ts` | Allowlists `POST /api/crisis/child-signal` if F-1 is confirmed; the handler already checks ownership, and the gate's pinned-child check applies |
+
+## 5. Tests (red first)
+1. Child mode, pinned child: safety signal → 201 and a crisis event exists (red if F-1 holds).
+2. Child mode, the sibling's id in the body → refused, and no event.
+3. Child mode → acknowledge, resolve and viewed are refused (`CHILD_MODE_LOCKED`).
+4. The §3.1 matrix per identifier.
+
+## 6. Evidence
+(Filled when done.)
