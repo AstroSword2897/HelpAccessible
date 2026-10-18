@@ -25,3 +25,8 @@ docs/PLAYTIME_VISUAL_CEILING.md @AstroSword2897
 docs/PLAYTIME_DEVICE_CHECKLIST.md @AstroSword2897
 docs/runbooks/playtime-visual-rollback.md @AstroSword2897
 migrations/ @AstroSword2897
+
+# Clinical sign-off of BLM rules (A-12; plan 2.1): only the owner may change what is signed, and the gate
+# code that enforces it.
+release/blm-signoffs.json @AstroSword2897
+server/behavior/signedPairs.ts @AstroSword2897
