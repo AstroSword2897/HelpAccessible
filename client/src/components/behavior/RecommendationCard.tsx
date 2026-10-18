@@ -60,6 +60,8 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
+  // Plan 2.1: outside production an unsigned rule still shows, labelled, so staging is testable.
+  const draft = rec.reason === "unsigned_rule" && !onHold;
   const why = rec.triggeredByPatterns.map((id) => patternTitles[id]).filter(Boolean);
 
   return (
@@ -69,7 +71,7 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
     >
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-3">
-          <StatusChips status={status} onHold={onHold} />
+          <StatusChips status={status} onHold={onHold} draft={draft} />
 
           <div>
             <h3 className="text-base font-semibold leading-snug text-foreground">{rec.title}</h3>
@@ -101,7 +103,15 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
   );
 }
 
-function StatusChips({ status, onHold }: { status: (typeof STATUS)[FeedbackStatus] | null; onHold: boolean }) {
+function StatusChips({
+  status,
+  onHold,
+  draft,
+}: {
+  status: (typeof STATUS)[FeedbackStatus] | null;
+  onHold: boolean;
+  draft: boolean;
+}) {
   const StatusIcon = status?.icon;
   return (
     <div className="flex flex-wrap items-center gap-2">
@@ -115,6 +125,11 @@ function StatusChips({ status, onHold }: { status: (typeof STATUS)[FeedbackStatu
         <span className="inline-flex items-center gap-1 rounded-full bg-muted px-2.5 py-1 text-xs font-semibold text-muted-foreground">
           <PauseCircle className="h-3.5 w-3.5" aria-hidden />
           On hold right now
+        </span>
+      ) : null}
+      {draft ? (
+        <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
+          Draft rule: not reviewed for families yet
         </span>
       ) : null}
     </div>
