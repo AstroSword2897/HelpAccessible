@@ -508,9 +508,8 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
     if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-    if (isSyntheticEmail(req.sessionUser.email) || (await storage.getSyntheticAccountByUserId(req.sessionUser.id))) {
-      return apiErr(res, 403, "FORBIDDEN", "Synthetic accounts cannot fire SOS.");
-    }
+    // 1.3c: a synthetic household's SOS is recorded and shown in app so the journey can run; deliverCrisisAlert
+    // sends it no email.
 
     // 2.5: never suppressed; a repeat press joins only a recent, unacknowledged SOS (crisisHumanSignal.ts).
     const slot = await claimHumanAlertSlot(storage, childId, "caregiver_sos");
