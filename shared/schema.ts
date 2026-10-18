@@ -14,6 +14,8 @@ import {
   check,
   uuid,
   customType,
+  doublePrecision,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -2060,3 +2062,48 @@ export const ragChunkTags = pgTable(
   }),
 );
 export type RagChunkTag = typeof ragChunkTags.$inferSelect;
+
+/** Plan 5.F F-3: a caregiver's mark on a passage. Child-linked; one household counts once per passage per week. */
+export const evidenceFeedback = pgTable(
+  "evidence_feedback",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    householdId: integer("household_id").notNull(),
+    evidenceId: text("evidence_id").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    helpful: boolean("helpful").notNull(),
+    weekStart: date("week_start").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    evidenceFeedbackHouseholdWeek: uniqueIndex("evidence_feedback_household_week").on(
+      t.householdId,
+      t.evidenceId,
+      t.interventionId,
+      t.weekStart,
+    ),
+    evidenceFeedbackHouseholdCreated: index("evidence_feedback_household_created").on(t.householdId, t.createdAt),
+  }),
+);
+export type EvidenceFeedbackRow = typeof evidenceFeedback.$inferSelect;
+
+/** Plan 5.F F-3: versioned, smoothed passage weights (aggregate, no ids); computed in shadow. */
+export const evidenceWeights = pgTable(
+  "evidence_weights",
+  {
+    version: integer("version").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    evidenceId: text("evidence_id").notNull(),
+    score: doublePrecision("score").notNull(),
+    households: integer("households").notNull(),
+    swingReview: boolean("swing_review").notNull().default(false),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    evidenceWeightsPk: primaryKey({ columns: [t.version, t.interventionId, t.evidenceId] }),
+  }),
+);
+export type EvidenceWeightRow = typeof evidenceWeights.$inferSelect;
