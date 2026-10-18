@@ -570,7 +570,7 @@
       "evidenceArtifact": "docs/clinical/signoff-packet-<version>.md",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.signed-pairs-only"
       ]
@@ -712,7 +712,7 @@
       "evidenceArtifact": "rule-effectiveness tests + report",
       "blocking": false,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.no-history-rewrite",
         "V1.feedback-loop"
@@ -774,7 +774,7 @@
       "evidenceArtifact": "shared/rag + migration",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.rag-interface"
       ]
@@ -799,7 +799,7 @@
       "evidenceArtifact": "server/rag tests + docs/rag/content-policy.md",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.rag-ingest-traced",
         "V3.rag-governance"
@@ -825,7 +825,7 @@
       "evidenceArtifact": "rag + phase3 tests",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.rag-rules",
         "V1.rag-not-actionable",
@@ -882,7 +882,7 @@
       "evidenceArtifact": "docs/rag/eval report",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.rag-retrieval",
         "V1.rag-failure-safe"
@@ -908,7 +908,7 @@
       "evidenceArtifact": "weights tests",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.feedback-loop"
       ]
