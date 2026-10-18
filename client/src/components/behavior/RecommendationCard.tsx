@@ -91,6 +91,8 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
           {feedback?.reviewPrompt === "barriers" ? <BarriersPrompt /> : null}
 
           {why.length > 0 ? <p className="text-xs text-muted-foreground">Why this: {why.join(" · ")}</p> : null}
+          {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
+          <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
         </div>
 
         {!onHold ? <CardActions href={rec.href} onDone={onDone} doneDisabled={doneDisabled} /> : null}
