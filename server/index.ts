@@ -8,6 +8,7 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
+import { runEvidenceWeightsJob } from "./rag/evidenceWeightsJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
@@ -290,6 +291,18 @@ app.get("/ready", readinessHandler);
       recurringJobs.push(setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
       }, 5 * 60 * 1000));
+
+      // Plan 5.F F-3: daily passage weights from caregiver marks (shadow; never reorders recommendations).
+      recurringJobs.push(
+        setInterval(() => {
+          runEvidenceWeightsJob(storage).catch((err: unknown) =>
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), event_type: "evidence_weights_job_failed" },
+              "evidence weights job failed",
+            ),
+          );
+        }, 24 * 60 * 60 * 1000),
+      );
 
       // S3-3: stored objects left after an account deletion are retried until each is gone.
       const sweepDeletedObjects = () =>
