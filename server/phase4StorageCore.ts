@@ -25,7 +25,7 @@ import {
   authTherapistChildLinks,
   authTherapistInvites,
 } from "@shared/authSchema";
-import { and, desc, eq, gte, inArray } from "drizzle-orm";
+import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { db as DbInstance } from "./db";
 import { shadowInsert, shadowUpdate } from "./storage/db/authDualWrite";
 
@@ -326,6 +326,35 @@ export async function dbGetOpenCrisisEvent(
     )
     .limit(1);
   return row;
+}
+
+/** 2.5: alerts nobody has acknowledged yet, fired at or before `firedBefore` (the reminder job's candidates). */
+export async function dbListUnacknowledgedCrisisEvents(database: Db, firedBefore: Date): Promise<CrisisEvent[]> {
+  return database
+    .select()
+    .from(crisisEvents)
+    .where(and(eq(crisisEvents.status, "open"), lte(crisisEvents.firedAt, firedBefore)))
+    .orderBy(crisisEvents.firedAt);
+}
+
+/**
+ * 2.5: claims the one reminder for an alert. Atomic: true only for the caller that set `reminderSentAt` while the
+ * alert was still unacknowledged, so a reminder is sent at most once, even across instances, and an
+ * acknowledgement in between is never overwritten.
+ */
+export async function dbClaimCrisisReminder(database: Db, id: number, at: Date): Promise<boolean> {
+  const rows = await database
+    .update(crisisEvents)
+    .set({ triggerPayload: sql`${crisisEvents.triggerPayload} || jsonb_build_object('reminderSentAt', ${at.toISOString()}::text)` })
+    .where(
+      and(
+        eq(crisisEvents.id, id),
+        eq(crisisEvents.status, "open"),
+        sql`NOT (${crisisEvents.triggerPayload} ? 'reminderSentAt')`,
+      ),
+    )
+    .returning({ id: crisisEvents.id });
+  return rows.length > 0;
 }
 
 export async function dbGetCrisisEvent(database: Db, id: number): Promise<CrisisEvent | undefined> {
