@@ -43,6 +43,7 @@ import { behaviorEventInScope } from "@shared/behavior/severityScope";
 import { getRuntimeSessionStore } from "../sessionStore";
 import { instructionalContextForChild } from "../instructionalContext";
 import { commitCarePlanChoices, splitByGate } from "../behaviorGate";
+import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
@@ -416,6 +417,7 @@ export function registerBehaviorRoutes(app: Express): void {
             abcEventCount: recs.metricsDigest.abcEventCount,
             recommendationIds: recs.recommendations.map((r) => r.interventionId),
             adherence7d: null,
+            rulesetVersion: recs.rulesetVersion ?? RULESET_VERSION,
           },
           idempotencyKey: buildRecommendationsIdempotencyKey(
             childId,
