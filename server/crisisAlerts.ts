@@ -2,6 +2,7 @@ import type { CrisisEvent, CrisisSeverity } from "@shared/schema";
 import { sendCrisisAlertEmail } from "./crisisEmail";
 import { recordCrisisAlertDelivery } from "./observability/metrics";
 import { logger } from "./log";
+import { isSyntheticEmail } from "@shared/synthetics/email";
 import type { IStorage } from "./storage";
 
 export const EMAIL_RETRY_ATTEMPTS = 4;
@@ -90,20 +91,34 @@ async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Dat
   }
 }
 
-/** The child's caregiver and linked therapists: everyone an alert for this child goes to. */
+/**
+ * The child's caregiver and linked therapists: everyone an alert for this child goes to. `synthetic` marks a
+ * synthetic-monitoring household (plan 1.3c): its alerts are recorded and shown in app, but no email is sent.
+ */
 async function crisisRecipients(crisisEvent: CrisisEvent, storage: IStorage) {
   const child = await storage.getChildProfile(crisisEvent.childId);
   if (!child || child.userId == null) return null;
   const caregiver = await storage.getUserById(child.userId);
   const therapists = await storage.getLinkedTherapistsForChild(crisisEvent.childId);
-  return { childName: child.name ?? "Child", recipients: [...(caregiver ? [caregiver] : []), ...therapists] };
+  const synthetic =
+    caregiver != null &&
+    (isSyntheticEmail(caregiver.email) || (await storage.getSyntheticAccountByUserId(caregiver.id)) != null);
+  return { childName: child.name ?? "Child", recipients: [...(caregiver ? [caregiver] : []), ...therapists], synthetic };
+}
+
+function logSyntheticSuppressed(crisisEvent: CrisisEvent, kind: "alert" | "reminder"): void {
+  logger.info(
+    { crisisEventId: crisisEvent.id, kind, event_type: "crisis_delivery_suppressed_synthetic" },
+    "crisis email not sent: synthetic household",
+  );
 }
 
 export async function deliverCrisisAlert(crisisEvent: CrisisEvent, storage: IStorage): Promise<void> {
   const found = await crisisRecipients(crisisEvent, storage);
   if (!found) return;
-  const { childName, recipients } = found;
+  const { childName, recipients, synthetic } = found;
   const payload = (crisisEvent.triggerPayload ?? {}) as Record<string, unknown>;
+  if (synthetic) logSyntheticSuppressed(crisisEvent, "alert");
 
   for (const recipient of recipients) {
     await storage.insertCrisisAlertDelivery({
@@ -114,7 +129,7 @@ export async function deliverCrisisAlert(crisisEvent: CrisisEvent, storage: ISto
       attemptCount: 0,
     });
 
-    if (recipient.email) {
+    if (recipient.email && !synthetic) {
       await storage.insertCrisisAlertDelivery({
         crisisEventId: crisisEvent.id,
         recipientId: recipient.id,
@@ -169,6 +184,10 @@ export async function remindUnacknowledgedCrisisAlerts(storage: IStorage, now: D
 async function sendReminderEmails(event: CrisisEvent, storage: IStorage): Promise<void> {
   const found = await crisisRecipients(event, storage);
   if (!found) return;
+  if (found.synthetic) {
+    logSyntheticSuppressed(event, "reminder");
+    return;
+  }
   const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
   for (const recipient of found.recipients) {
     if (!recipient.email) continue;
