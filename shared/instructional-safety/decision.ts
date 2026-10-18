@@ -19,6 +19,8 @@ export const instructionalSafetyReasonSchema = z.enum([
   "choice_limit_violation",
   "communication_safety_violation",
   "banned_ml_target",
+  // Plan 2.1 (A-12): the BLM pattern→intervention pair has no BCBA sign-off for the current rule-set version.
+  "unsigned_rule",
 ]);
 export type InstructionalSafetyReason = z.infer<typeof instructionalSafetyReasonSchema>;
 
