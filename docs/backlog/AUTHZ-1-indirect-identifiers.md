@@ -40,5 +40,17 @@ Off in V1 and out of scope here: play-comm message ids (Learn & Play off; 3.10 g
 3. Child mode → acknowledge, resolve and viewed are refused (`CHILD_MODE_LOCKED`).
 4. The §3.1 matrix per identifier.
 
-## 6. Evidence
-(Filled when done.)
+## 6. Evidence (2026-10-17, L1 local)
+
+| Finding or row | Result | Test | Mutation |
+|---|---|---|---|
+| **F-1 confirmed, fixed:** the child's safety signal was refused on a locked tablet (`CHILD_MODE_LOCKED`) | Allowlisted; the handler defaults to and is limited to the pinned child | `server/routes/crisisChildSignal.childMode.test.ts`, 4 tests (red on `dev`: 403; green after) | Removing `assertChildModeChild` lets the sibling signal through and fails |
+| Child mode cannot acknowledge, escalate, resolve or mark events viewed | Confirmed safe | same file | — |
+| Crisis events, another family | Confirmed safe (403/404, status unchanged) | `server/routes/indirectIdAuthorization.test.ts` | Removing the transition ownership check fails 2 tests |
+| Review-queue items, therapist invites, pronunciation overrides, therapist child routes | Confirmed safe | same file | Removing the invite-owner check or the override child scoping each fails a test |
+| A deleted family's crisis event id | 404 | same file | — |
+| **F-2 (policy):** a linked therapist can acknowledge a crisis event | Pinned as today's behaviour; the crisis spec (plan 2.5) decides | same file | — |
+
+**Suites:** the full unit suite fails only on the 3 Talk tests already failing on `dev`; 166 crisis, child-mode and security tests pass; ESLint reports nothing new.
+
+**Shared resolver:** not added. Every identifier route already resolves to the child and checks ownership, and the tests pin each one. A shared module would only move working code (`v1_intel` §14.2, no unnecessary rewrites).
