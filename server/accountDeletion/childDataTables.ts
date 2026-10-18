@@ -96,6 +96,9 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "voice_system_events", // system events, no child or user column
   "schema_migrations", // migration ledger (scripts/migrate.sh); absent where migrations ran by hand
   "pending_object_deletions", // object keys awaiting deletion after an account is gone; no account column
+  "rag_sources", // RAG-2: evidence sources and their permission; no account data
+  "rag_chunks", // RAG-2: source passages; no account data
+  "rag_chunk_tags", // RAG-2: passage tags and who approved them; no account data
 ] as const;
 
 /**
