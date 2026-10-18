@@ -15,7 +15,7 @@ import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import signoffFile from "../../release/blm-signoffs.json";
 import { logger } from "../log";
 
-const signoffSchema = z.object({
+export const signoffSchema = z.object({
   version: z.literal(1),
   signoffs: z.array(
     z.object({
