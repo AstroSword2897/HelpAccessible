@@ -51,6 +51,23 @@ export const LOG_REDACT_PATHS: readonly string[] = [
   ...SECRET_FIELDS.map((field) => `*.${field}`),
 ];
 
+/**
+ * The `err` field as structured JSON. Most call sites log `err: e instanceof Error ? e.message : String(e)`, a
+ * string: treating every value as an Error turned those into `{}`, and the logs lost the cause of every failure.
+ */
+export function serializeLogError(value: unknown): { type?: string; message: string; stack?: string } {
+  if (value instanceof Error) return { type: value.name, message: value.message, stack: value.stack };
+  if (value && typeof value === "object" && "message" in value) {
+    const v = value as { name?: unknown; message?: unknown; stack?: unknown };
+    return {
+      type: typeof v.name === "string" ? v.name : undefined,
+      message: String(v.message),
+      stack: typeof v.stack === "string" ? v.stack : undefined,
+    };
+  }
+  return { message: typeof value === "string" ? value : JSON.stringify(value) ?? String(value) };
+}
+
 /** The app logger's options on a given destination (stdout by default); tests pass a capturing stream. */
 export function createLogger(destination?: pino.DestinationStream): pino.Logger {
   return destination ? pino(loggerOptions(), destination) : pino(loggerOptions());
@@ -116,13 +133,7 @@ function loggerOptions(): pino.LoggerOptions {
      * Normalize errors into structured JSON.
      */
     serializers: {
-      err(error) {
-        return {
-          type: error.name,
-          message: error.message,
-          stack: error.stack,
-        };
-      },
+      err: serializeLogError,
     },
   };
 }
