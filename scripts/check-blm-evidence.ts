@@ -16,9 +16,18 @@ import { PATTERN_INTERVENTION_MAP } from "../shared/behavior/interventionRules";
 import { INTERVENTION_STRATEGY_MAP } from "../shared/instructional-safety/strategyMaps";
 import { lookupStrategy } from "../shared/instructional-safety/strategyRegistry";
 import type { StrategyId } from "../shared/instructional-safety/strategyIds";
+import { RULESET_VERSION } from "../shared/behavior/rulesetVersion";
+import { signoffSchema, type SignoffFile } from "../server/behavior/signedPairs";
 
 export type EvidenceProblem = {
-  kind: "unsigned" | "below_moderate" | "registry_ahead_of_map";
+  kind:
+    | "unsigned"
+    | "below_moderate"
+    | "registry_ahead_of_map"
+    | "signoff_not_live"
+    | "signoff_not_in_map"
+    | "signoff_strength_mismatch"
+    | "map_ahead_of_signoffs";
   subject: string;
   detail: string;
 };
@@ -88,10 +97,58 @@ export function blmEvidenceProblems(doc: string): EvidenceProblem[] {
   return problems;
 }
 
+/**
+ * Plan 2.1: release/blm-signoffs.json is what the gate enforces; the evidence map is checked against it, never
+ * parsed for it. For the current rule-set version, each signed pair must be live and on a signed map row at the
+ * same strength, and each signed map row must have every live pair in the record.
+ */
+export function signoffRecordProblems(doc: string, file: SignoffFile, rulesetVersion: string): EvidenceProblem[] {
+  const { patterns } = parseEvidenceMap(doc);
+  const current = file.signoffs.filter((s) => s.rulesetVersion === rulesetVersion);
+  const signed = new Set(current.map((s) => `${s.patternId}→${s.interventionId}`));
+  const problems: EvidenceProblem[] = [];
+
+  for (const s of current) {
+    const pair = `${s.patternId}→${s.interventionId}`;
+    const live = (PATTERN_INTERVENTION_MAP[s.patternId as keyof typeof PATTERN_INTERVENTION_MAP] ?? []).some(
+      (r) => r.interventionId === s.interventionId,
+    );
+    if (!live) problems.push({ kind: "signoff_not_live", subject: pair, detail: "signed pair is not a live BLM rule" });
+    const row = patterns.get(s.patternId);
+    if (!row || !isSigned(row)) {
+      problems.push({ kind: "signoff_not_in_map", subject: pair, detail: "signed in the record, unsigned in the evidence map" });
+    } else if (row.strength !== s.strength) {
+      problems.push({
+        kind: "signoff_strength_mismatch",
+        subject: pair,
+        detail: `record says ${s.strength}, evidence map says ${row.strength}`,
+      });
+    }
+  }
+
+  for (const [patternId, rules] of Object.entries(PATTERN_INTERVENTION_MAP)) {
+    const row = patterns.get(patternId);
+    if (!row || !isSigned(row)) continue;
+    for (const rule of rules) {
+      const pair = `${patternId}→${rule.interventionId}`;
+      if (!signed.has(pair)) {
+        problems.push({
+          kind: "map_ahead_of_signoffs",
+          subject: pair,
+          detail: `evidence map row is signed, but release/blm-signoffs.json has no ${rulesetVersion} sign-off for this pair`,
+        });
+      }
+    }
+  }
+  return problems;
+}
+
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const root = join(fileURLToPath(new URL(".", import.meta.url)), "..");
-  const problems = blmEvidenceProblems(readFileSync(join(root, "docs/behavior-evidence-map.md"), "utf8"));
+  const doc = readFileSync(join(root, "docs/behavior-evidence-map.md"), "utf8");
+  const record = signoffSchema.parse(JSON.parse(readFileSync(join(root, "release/blm-signoffs.json"), "utf8")));
+  const problems = [...blmEvidenceProblems(doc), ...signoffRecordProblems(doc, record, RULESET_VERSION)];
   for (const p of problems) console.error(`check:blm-evidence: ${p.kind} ${p.subject}: ${p.detail}`);
   console.log(problems.length === 0 ? "check:blm-evidence: OK" : `check:blm-evidence: ${problems.length} problem(s)`);
   process.exitCode = problems.length === 0 ? 0 : 1;
