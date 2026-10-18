@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { AlertTriangle } from "lucide-react";
 import { crisisDeliveryStatusLine } from "@shared/behavior/crisisDeliveryCopy";
+import { CRISIS_EMERGENCY_LINE } from "@shared/behavior/crisisCopy";
 import { useCrisisEvents, useCrisisTransition } from "@/hooks/use-crisis-events";
 import { useToast } from "@/hooks/use-toast";
 
@@ -96,6 +97,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
         {deliveryLine && (
           <p className="mt-2 text-xs text-muted-foreground ml-8">{deliveryLine}</p>
         )}
+        <p className="mt-2 text-xs font-medium text-foreground ml-8">{CRISIS_EMERGENCY_LINE}</p>
         {resolveId === primary.id && (
           <div className="mt-3 ml-8">
             <input
@@ -163,6 +165,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
           {deliveryLine && (
             <p className="text-xs text-muted-foreground mt-2">{deliveryLine}</p>
           )}
+          <p className="text-sm font-medium text-foreground mt-2">{CRISIS_EMERGENCY_LINE}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"
