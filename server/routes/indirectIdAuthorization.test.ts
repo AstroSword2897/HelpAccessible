@@ -37,6 +37,15 @@ async function family() {
   return { caregiver, childId: child.id };
 }
 
+function parseBody(text: string): Record<string, unknown> {
+  if (!text) return {};
+  try {
+    return JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return { raw: text.slice(0, 80) }; // a non-JSON body is kept short for the assertion message
+  }
+}
+
 async function call(session: SessionUser, method: string, path: string, body?: unknown): Promise<Answer> {
   const app = express();
   app.use(express.json());
@@ -60,15 +69,7 @@ async function call(session: SessionUser, method: string, path: string, body?: u
         (res) => {
           let text = "";
           res.on("data", (c) => (text += c));
-          res.on("end", () => {
-            let json: Record<string, unknown> = {};
-            try {
-              json = text ? (JSON.parse(text) as Record<string, unknown>) : {};
-            } catch {
-              json = { raw: text.slice(0, 80) };
-            }
-            resolve({ status: res.statusCode ?? 0, json });
-          });
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, json: parseBody(text) }));
         },
       );
       req.on("error", reject);
