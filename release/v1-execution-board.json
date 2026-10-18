@@ -60,13 +60,13 @@
         "likely": 1.5,
         "pessimistic": 3
       },
-      "externalLeadTime": "Owner approves the entry",
+      "externalLeadTime": "Owner fills approvedBy in release/blm-wall-exceptions.json",
       "acceptance": "Unlisted path fails; listed path with old version fails; current version passes",
       "requiredLevel": "L2",
-      "evidenceArtifact": "scripts/ci-blm-wall-exceptions.test.sh",
+      "evidenceArtifact": "scripts/blm-wall-exceptions.mjs + both wall guards (unlisted, old-version, malformed fail; approved current passes; local)",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "blocked",
       "criteria": [
         "V1.signed-pairs-only"
       ]
@@ -350,7 +350,7 @@
       "evidenceArtifact": "server/security/resourceAccess.test.ts",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.therapist-authz",
         "V3.backend-authz",
@@ -423,7 +423,7 @@
       "evidenceArtifact": "gating tests + release_v1_exclusions.yaml",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "RC.prod-defaults",
         "V3.playtime-removal-safe",
@@ -593,7 +593,7 @@
       "evidenceArtifact": "gate tests",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.signed-pairs-only",
         "V1.gate-rejects"
@@ -639,7 +639,7 @@
       "evidenceArtifact": "docs/adr/016-heuristic-support-model.md",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.heuristic-reproducible",
         "V3.heuristic-must-nots"
@@ -663,7 +663,7 @@
       "evidenceArtifact": "card tests + ci-banned-copy",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.content-distinguished",
         "V3.no-clinical-claims"
@@ -687,7 +687,7 @@
       "evidenceArtifact": "docs/crisis/CRISIS_BANNER_V1.md + tests",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.crisis-defined"
       ]
