@@ -27,21 +27,21 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | 4.5 | Release evidence: manifest environment, gate-status, RC traceability | T1 | unassigned | RC-1 | 1/2/3 | — | L4 | yes | not_started |
 | V.0 | Record amendments A-10 to A-15 in docs/v1_intel §18 | T2 | unassigned | — | 0.25/0.5/1 | Owner approval | L0 | yes | not_started |
 | 2.1b | Engage primary and backup BCBA | T2 | unassigned | — | — | Weeks; owner | L4 | yes | not_started |
-| 2.1a | Sign-off packet without RAG | T2 | unassigned | — | 1/2/3 | — | L2 | yes | not_started |
+| 2.1a | Sign-off packet without RAG | T2 | unassigned | — | 1/2/3 | — | L2 | yes | in_progress |
 | 2.1 | Per-pair signed-rules gate (production mode), empty state | T2 | unassigned | — | 3/5/8 | — | L2 | yes | in_progress |
 | 2.1s | BCBA signs eligible pairs | T2 | unassigned | 2.1a, 2.1b | — | Reviewer availability | L4 | yes | not_started |
 | 2.3 | Heuristic ADR (016) | T2 | unassigned | — | 1/1.5/3 | — | L0 | yes | in_progress |
 | 2.4 | Recommendation labelling, empty states, clinical-claims copy check | T2 | unassigned | — | 1/2/3 | — | L2 | yes | in_progress |
 | 2.5 | Crisis banner spec and state machine | T2 | unassigned | — | 2/3/5 | — | L3 | yes | in_progress |
-| 2.2 | Rule-effectiveness report (formulas, flags, immutability) | T2 | unassigned | 0.0 | 5/8/12 | — | L2 | no | not_started |
+| 2.2 | Rule-effectiveness report (formulas, flags, immutability) | T2 | unassigned | 0.0 | 5/8/12 | — | L2 | no | in_progress |
 | P5.permission | Autism Speaks written permission | T2 | unassigned | — | — | Unknown; deadline RC − 12 weeks | L4 | yes | not_started |
 | P5.clinician | Clinician for tags, eval spec and scenarios | T2 | unassigned | — | — | Weeks; scenarios signed RC − 8 weeks | L4 | yes | not_started |
-| P5.1 | RAG contract, flag, schema (migration + down; feedback on the deletion list) | T2 | unassigned | — | 2/3/5 | — | L2 | yes | not_started |
-| P5.3 | Source registry and ingestion CLI; content policy | T2 | unassigned | P5.1 | 3/5/8 | — | L2 | yes | not_started |
-| P5.5 | Retrieval, E1–E3 annotation, recommendation join with identity rules | T2 | unassigned | P5.3 | 4/6/10 | — | L2 | yes | not_started |
+| P5.1 | RAG contract, flag, schema (migration + down; feedback on the deletion list) | T2 | unassigned | — | 2/3/5 | — | L2 | yes | in_progress |
+| P5.3 | Source registry and ingestion CLI; content policy | T2 | unassigned | P5.1 | 3/5/8 | — | L2 | yes | in_progress |
+| P5.5 | Retrieval, E1–E3 annotation, recommendation join with identity rules | T2 | unassigned | P5.3 | 4/6/10 | — | L2 | yes | in_progress |
 | P5.8 | EvidencePanel and feedback to help (F-2) | T2 | unassigned | P5.5, 2.4 | 3/5/8 | — | L2 | yes | not_started |
-| P5.9 | Eval spec, harness and run on permitted sources | T2 | unassigned | P5.5, P5.clinician | 3/5/9 | Clinician time | L3 | yes | not_started |
-| P5.10 | Evidence-quality weights (F-3) | T2 | unassigned | P5.8 | 3/5/8 | — | L2 | yes | not_started |
+| P5.9 | Eval spec, harness and run on permitted sources | T2 | unassigned | P5.5, P5.clinician | 3/5/9 | Clinician time | L3 | yes | in_progress |
+| P5.10 | Evidence-quality weights (F-3) | T2 | unassigned | P5.8 | 3/5/8 | — | L2 | yes | in_progress |
 | P5.11 | RAG-4 review packets | T2 | unassigned | P5.5 | 1/2/3 | — | L2 | no | not_started |
 | 3.1 | Cloud provider ADR (017) and accounts | T3 | unassigned | — | 1/2/3 | Owner choice and account access | L0 | yes | not_started |
 | 3.4-8 | Provider-independent ops: runbooks, dashboards, alerts, collector scrubber, egress script | T3 | unassigned | — | 5/8/12 | — | L2 | yes | not_started |
