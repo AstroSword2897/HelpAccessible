@@ -27,6 +27,8 @@
     "db:migrate:status": "bash scripts/migrate.sh --status",
     "contracts:generate": "tsx scripts/generate-contracts.ts",
     "release:manifest": "tsx scripts/release-manifest.ts",
+    "check:evidence-ledger": "tsx scripts/release-control.ts",
+    "render:release-control": "tsx scripts/release-control.ts --render",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "privilege-guard": "bash scripts/ci-privilege-guard.sh",
     "privilege-guard:negative": "bash scripts/ci-privilege-guard-negative.sh",
