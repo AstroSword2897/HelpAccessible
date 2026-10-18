@@ -1,0 +1,82 @@
+/**
+ * Plan 2.1 (A-12): only BCBA-signed pattern→intervention pairs are switched on in production.
+ *
+ * The sign-offs live in release/blm-signoffs.json (owner-only), bundled into the server build. A sign-off counts
+ * only for the rule-set version it names and only at strength Strong or Moderate. The pair key is the BLM rule id,
+ * `${patternId}→${interventionId}` (interventionRules.ts), the same key the trace and care-plan items carry.
+ *
+ * Production: an unsigned pair is refused by the gate (reason `unsigned_rule`), so it is neither shown as
+ * actionable nor applied. Elsewhere it stays eligible with reason `unsigned_rule`, so development and staging keep
+ * working and the card can label it a draft.
+ */
+import { z } from "zod";
+import type { InstructionalSafetyDecision } from "@shared/instructional-safety";
+import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
+import signoffFile from "../../release/blm-signoffs.json";
+import { logger } from "../log";
+
+const signoffSchema = z.object({
+  version: z.literal(1),
+  signoffs: z.array(
+    z.object({
+      patternId: z.string().min(1),
+      interventionId: z.string().min(1),
+      strength: z.enum(["Strong", "Moderate"]),
+      signedBy: z.string().min(1),
+      signedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      rulesetVersion: z.string().min(1),
+    }),
+  ),
+});
+
+export type SignoffFile = z.infer<typeof signoffSchema>;
+
+/** Rule ids signed for `rulesetVersion`. Throws on a malformed file (the loader below decides what that means). */
+export function signedRuleIds(file: unknown, rulesetVersion: string): ReadonlySet<string> {
+  const parsed = signoffSchema.parse(file);
+  return new Set(
+    parsed.signoffs.filter((s) => s.rulesetVersion === rulesetVersion).map((s) => `${s.patternId}→${s.interventionId}`),
+  );
+}
+
+/**
+ * A malformed sign-off file must not take the server (and Talk) down. It fails closed for recommendations only:
+ * nothing counts as signed, so production shows no BLM recommendations, and the error is logged.
+ */
+function loadSignedForCurrentVersion(): ReadonlySet<string> {
+  try {
+    return signedRuleIds(signoffFile, RULESET_VERSION);
+  } catch (err) {
+    logger.error(
+      { err: err instanceof Error ? err.message : String(err), event_type: "blm_signoffs_invalid" },
+      "release/blm-signoffs.json is invalid: no BLM pair counts as signed",
+    );
+    return new Set();
+  }
+}
+
+const SIGNED_FOR_CURRENT_VERSION = loadSignedForCurrentVersion();
+
+/** Production (or AUXEL_ENV=production) enforces sign-off; development, test and staging label instead. */
+export function signoffEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
+  const auxel = env.AUXEL_ENV?.trim().toLowerCase();
+  if (auxel) return auxel === "production";
+  return env.NODE_ENV === "production";
+}
+
+/**
+ * The gate's decision with sign-off applied for `ruleId`. A signed pair (or no rule id: not a BLM recommendation)
+ * passes unchanged.
+ */
+export function withSignoff(
+  decision: InstructionalSafetyDecision,
+  ruleId: string | undefined,
+  options: { signed?: ReadonlySet<string>; enforced?: boolean } = {},
+): InstructionalSafetyDecision {
+  const signed = options.signed ?? SIGNED_FOR_CURRENT_VERSION;
+  if (!ruleId || signed.has(ruleId)) return decision;
+  if (options.enforced ?? signoffEnforced()) {
+    return { ...decision, eligible: false, applied: false, reason: "unsigned_rule" };
+  }
+  return decision.eligible ? { ...decision, reason: "unsigned_rule" } : decision;
+}
