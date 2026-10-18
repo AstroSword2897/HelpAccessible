@@ -8,7 +8,7 @@ import type { InstructionalSafetyDecision } from "@shared/instructional-safety";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 
-const NEEDS_LEARN_AND_PLAY: ReadonlySet<InterventionId> = new Set<InterventionId>(["START_SHORT_LEARN_LESSON"]);
+export const NEEDS_LEARN_AND_PLAY: ReadonlySet<InterventionId> = new Set<InterventionId>(["START_SHORT_LEARN_LESSON"]);
 
 export function withFeatureAvailable(
   decision: InstructionalSafetyDecision,
