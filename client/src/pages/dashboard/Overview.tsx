@@ -60,6 +60,11 @@ export default function Overview() {
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  // Plan 2.1 (A-12): in production an unsigned idea is refused by the gate; parents are not shown it at all.
+  const shownRecommendations = (recommendations?.recommendations ?? []).filter(
+    (rec) => !(rec.reason === "unsigned_rule" && rec.eligible === false),
+  );
+  const awaitingClinicalReview = (recommendations?.recommendations.length ?? 0) > 0 && shownRecommendations.length === 0;
   const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
   const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
   const decideReview = useDecideInstructionalReview(activeChildId);
@@ -507,7 +512,7 @@ export default function Overview() {
         </div>
       )}
 
-      {recommendations && recommendations.recommendations.length > 0 && (
+      {recommendations && shownRecommendations.length > 0 && (
         <div className="mb-8 rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
           <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
             <div>
@@ -572,7 +577,7 @@ export default function Overview() {
           </div>
 
           <ul className="space-y-3">
-            {recommendations.recommendations.slice(0, 3).map((rec) => (
+            {shownRecommendations.slice(0, 3).map((rec) => (
               <RecommendationCard
                 key={rec.interventionId}
                 rec={rec}
@@ -618,9 +623,11 @@ export default function Overview() {
       )}
 
       {/* 2.4: plain-language empty states; no internal ids or jargon shown to parents. */}
-      {recommendations && recommendations.recommendations.length === 0 && (
+      {recommendations && shownRecommendations.length === 0 && (
         <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground" role="status">
-          {recommendations.patterns.length > 0
+          {awaitingClinicalReview
+            ? "Suggestions will appear here once our clinical team has reviewed them. You can still log moments and use your care plan."
+            : recommendations.patterns.length > 0
             ? "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more."
             : "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here."}
         </div>
