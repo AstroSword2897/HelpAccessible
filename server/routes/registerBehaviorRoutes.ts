@@ -434,7 +434,7 @@ export function registerBehaviorRoutes(app: Express): void {
       }
       // Every choice is logged through commit(), allowed or refused (ADR-004).
       if (chosen.length > 0) {
-        await commitCarePlanChoices(storage, gateCtx, chosen.map((item) => item.interventionId));
+        await commitCarePlanChoices(storage, gateCtx, chosen);
       }
 
       return res.json(
