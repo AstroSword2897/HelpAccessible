@@ -475,6 +475,10 @@ export interface IStorage {
   insertCrisisEvent(event: InsertCrisisEvent): Promise<CrisisEvent>;
   getOpenCrisisEvent(childId: number, triggerType: CrisisTriggerType): Promise<CrisisEvent | undefined>;
   getCrisisEvent(id: number): Promise<CrisisEvent | undefined>;
+  /** 2.5: unacknowledged (status open) alerts fired at or before `firedBefore`, oldest first. */
+  listUnacknowledgedCrisisEvents(firedBefore: Date): Promise<CrisisEvent[]>;
+  /** 2.5: atomically marks an alert's one reminder as sent; false if already sent or no longer unacknowledged. */
+  claimCrisisReminder(id: number, at: Date): Promise<boolean>;
   listCrisisEventsForChild(childId: number): Promise<CrisisEvent[]>;
   updateCrisisEventStatus(
     id: number,
