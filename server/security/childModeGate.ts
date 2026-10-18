@@ -67,6 +67,10 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/session-logs" },
   { method: "GET", path: "/api/prompts" },
   { method: "POST", path: "/api/behavior-events" },
+  // AUTHZ-1 F-1: the child's own safety signal ("not safe", "help" tiles) must work on a locked tablet.
+  // The handler limits it to the pinned child (assertChildModeChild). Acknowledge/resolve/escalate/viewed
+  // stay caregiver and therapist actions and are deliberately absent.
+  { method: "POST", path: "/api/crisis/child-signal" },
 
   // Adaptive engine + TTS (drives tablet UI/voice).
   { method: "GET", path: "/api/adaptive/state" },
