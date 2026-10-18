@@ -609,16 +609,20 @@ export default function Overview() {
 
           {recommendations.suppressed.length > 0 && (
             <p className="text-xs text-muted-foreground mt-4">
-              {recommendations.suppressed.length} intervention(s) suppressed (cooldown/contraindication). See API trace for details.
+              {recommendations.suppressed.length === 1
+                ? "One idea is resting for now: it was tried recently, or it isn't a good fit at the moment."
+                : `${recommendations.suppressed.length} ideas are resting for now: they were tried recently, or aren't a good fit at the moment.`}
             </p>
           )}
         </div>
       )}
 
-      {recommendations && recommendations.patterns.length > 0 && recommendations.recommendations.length === 0 && (
-        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground">
-          Patterns detected ({recommendations.patterns.map((p) => p.patternId).join(", ")}) but no interventions are currently
-          eligible — check suppressions or log more ABC/tablet activity.
+      {/* 2.4: plain-language empty states; no internal ids or jargon shown to parents. */}
+      {recommendations && recommendations.recommendations.length === 0 && (
+        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground" role="status">
+          {recommendations.patterns.length > 0
+            ? "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more."
+            : "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here."}
         </div>
       )}
 
