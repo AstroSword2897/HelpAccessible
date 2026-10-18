@@ -25,7 +25,9 @@ disagrees with it is a defect.
   press joins it (no second email burst). The child sees "A grown-up already knows. Help is on the way." In every
   other case (the earlier alert is acknowledged, escalated, or older), the earlier alert is closed with the note
   "Closed by AuXel: a new request for help replaced this alert." and a new alert goes out.
-- Synthetic accounts cannot raise an SOS (refused 403).
+- A synthetic-monitoring household (plan 1.3c) raises alerts like any other, and they show in app. No email is
+  sent, and no reminder (`crisis_delivery_suppressed_synthetic` in the log). This lets the SOS journey run against
+  staging without notifying anyone.
 
 ## Who is told, and how
 - **Recipients:** the child's caregiver and every linked therapist.
