@@ -62,7 +62,8 @@ any open alert + a new press of the same kind (not a recent unacknowledged one) 
 - Only the child's caregiver can acknowledge, escalate or resolve (403 otherwise).
 - A linked therapist receives the alert and can view it and mark it seen, but cannot change it. Their
   acknowledgement would quieten the caregiver's banner, and their resolve would close it, before the caregiver had
-  seen it. (Decision F-2, AUTHZ-1; the owner may revisit.)
+  seen it. (Decision F-2, AUTHZ-1; confirmed by the owner 2026-10-17: the caregiver closes the alert, not the
+  therapist.)
 - An acknowledge note is kept on the event (`triggerPayload.acknowledgeNote`).
 - Delivery is by email and in app only. There is no SMS, push, PagerDuty or emergency-services integration in V1.
 
