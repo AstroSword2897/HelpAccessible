@@ -36,7 +36,7 @@ export function renderReport(
     "",
     `Generated ${now.toISOString().slice(0, 10)}. Latest closed week: ${latestClosedWeek(now)}.`,
     "",
-    "Outcomes below are **associated with** each rule, never caused by it. Weeks with fewer than 10 applied items",
+    "Outcomes below are **associated with** each rule; they do not show that the rule produced them. Weeks with fewer than 10 applied items",
     "or 5 households, and windows with fewer than 20 mature items or 5 households, are withheld. Definitions:",
     "docs/behavior/RULE_EFFECTIVENESS.md. A flag asks for a clinician's review; nothing changes automatically.",
     "",
