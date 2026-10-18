@@ -26,6 +26,7 @@ export const CHILD_ID_TABLES: readonly KeyedTable[] = [
   { schema: "public", table: "behavior_events" },
   { schema: "public", table: "care_plan_items" },
   { schema: "public", table: "care_plan_replace_audit" },
+  { schema: "public", table: "evidence_feedback" }, // plan 5.F F-3: caregiver marks on passages
   { schema: "public", table: "child_mode_locks" },
   { schema: "public", table: "child_screen_time_usage" },
   { schema: "public", table: "communication_messages" },
@@ -99,6 +100,7 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "rag_sources", // RAG-2: evidence sources and their permission; no account data
   "rag_chunks", // RAG-2: source passages; no account data
   "rag_chunk_tags", // RAG-2: passage tags and who approved them; no account data
+  "evidence_weights", // plan 5.F F-3: aggregate passage weights; no ids
 ] as const;
 
 /**
