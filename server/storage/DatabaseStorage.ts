@@ -171,6 +171,8 @@ export class DatabaseStorage implements IStorage {
   getCrisisEvent = behavior.getCrisisEvent;
   listCrisisEventsForChild = behavior.listCrisisEventsForChild;
   updateCrisisEventStatus = behavior.updateCrisisEventStatus;
+  listUnacknowledgedCrisisEvents = behavior.listUnacknowledgedCrisisEvents;
+  claimCrisisReminder = behavior.claimCrisisReminder;
   insertCrisisAlertDelivery = behavior.insertCrisisAlertDelivery;
   updateCrisisAlertDelivery = behavior.updateCrisisAlertDelivery;
   listFailedCrisisEmailDeliveries = behavior.listFailedCrisisEmailDeliveries;
