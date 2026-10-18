@@ -15,8 +15,21 @@ import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { IStorage } from "./storage/types";
 import { recordInstructionalDecisionMetrics } from "./observability/metrics";
+import { withSignoff } from "./behavior/signedPairs";
 
-export function gateDecisionFor(interventionId: InterventionId, ctx: InstructionalSafetyContext): InstructionalSafetyDecision {
+/**
+ * The gate's decision for one intervention and this child. With `ruleId` (the BLM `pattern→intervention` key),
+ * clinical sign-off applies too (plan 2.1, A-12): unsigned pairs are refused in production.
+ */
+export function gateDecisionFor(
+  interventionId: InterventionId,
+  ctx: InstructionalSafetyContext,
+  ruleId?: string,
+): InstructionalSafetyDecision {
+  return withSignoff(evaluateIntervention(interventionId, ctx), ruleId);
+}
+
+function evaluateIntervention(interventionId: InterventionId, ctx: InstructionalSafetyContext): InstructionalSafetyDecision {
   return evaluate(
     {
       source: "behavior_intervention",
@@ -33,7 +46,9 @@ export function gateRecommendations(recs: BehaviorRecommendations, ctx: Instruct
   return {
     ...recs,
     recommendations: recs.recommendations.map((rec) => {
-      const decision = gateDecisionFor(rec.interventionId, ctx);
+      // The same key carePlanPatch.ts stores as sourceRuleId, so the card and apply decide on one pair.
+      const ruleId = rec.trace[0]?.ruleId ?? `${rec.triggeredByPatterns[0] ?? "unknown"}→${rec.interventionId}`;
+      const decision = gateDecisionFor(rec.interventionId, ctx, ruleId);
       return {
         ...rec,
         strategyId: decision.strategyId,
@@ -52,11 +67,11 @@ export type GateSplit<T> = {
 };
 
 /** Splits the caregiver's chosen items by the gate's decision for this child, one evaluation per item. */
-export function splitByGate<T extends { interventionId: InterventionId }>(
+export function splitByGate<T extends { interventionId: InterventionId; sourceRuleId?: string }>(
   items: readonly T[],
   ctx: InstructionalSafetyContext,
 ): GateSplit<T> {
-  const decided = items.map((item) => ({ item, decision: gateDecisionFor(item.interventionId, ctx) }));
+  const decided = items.map((item) => ({ item, decision: gateDecisionFor(item.interventionId, ctx, item.sourceRuleId) }));
   return {
     allowed: decided.filter((d) => d.decision.eligible).map((d) => d.item),
     refused: decided.filter((d) => !d.decision.eligible),
@@ -67,10 +82,10 @@ export function splitByGate<T extends { interventionId: InterventionId }>(
 export async function commitCarePlanChoices(
   storage: IStorage,
   ctx: InstructionalSafetyContext,
-  interventionIds: readonly InterventionId[],
+  choices: readonly { interventionId: InterventionId; sourceRuleId?: string }[],
 ): Promise<void> {
-  for (const id of interventionIds) {
-    await commit(gateDecisionFor(id, ctx), {
+  for (const choice of choices) {
+    await commit(gateDecisionFor(choice.interventionId, ctx, choice.sourceRuleId), {
       childId: ctx.childId,
       storage,
       reviewQueueApproved: true,
