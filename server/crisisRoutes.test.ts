@@ -8,6 +8,7 @@ import { MemoryStorage, resetStorageForTests } from "./storage";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import * as crisisAlerts from "./crisisAlerts";
 import { SUPPRESSION_AFTER_RESOLUTION } from "./crisisEngine";
+import { SUPERSEDED_NOTE } from "./crisisHumanSignal";
 import * as behaviorPhase3 from "./behaviorPhase3";
 import * as crisisEmail from "./crisisEmail";
 
@@ -179,7 +180,7 @@ describe("POST /api/crisis/sos", () => {
     });
   });
 
-  it("returns isDuplicate when an escalated SOS exists", async () => {
+  it("closes an escalated SOS as superseded and sends a new one (2.5: an old alert never swallows a new call)", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
     const event = await storage.insertCrisisEvent({
@@ -200,9 +201,14 @@ describe("POST /api/crisis/sos", () => {
         path: "/api/crisis/sos",
         body: { childId: child.id },
       });
-      expect(res.status).toBe(200);
-      expect(res.json.isDuplicate).toBe(true);
+      expect(res.status).toBe(201);
+      expect(res.json.isDuplicate).toBe(false);
+      expect(res.json.eventId).not.toBe(event.id);
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
     });
+
+    const old = await storage.getCrisisEvent(event.id);
+    expect(old).toMatchObject({ status: "resolved", resolutionNote: SUPERSEDED_NOTE });
   });
 
   it("uses critical severity when action patterns are present", async () => {
@@ -227,14 +233,13 @@ describe("POST /api/crisis/sos", () => {
     });
   });
 
-  it("does not fire SOS when caregiver_sos is suppressed", async () => {
+  it("fires SOS even when a suppression rule exists for caregiver_sos (2.5: a person is never suppressed)", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
-    const suppressedUntil = new Date(Date.now() + 24 * 60 * 60 * 1000);
     await storage.upsertCrisisSuppressionRule({
       childId: child.id,
       triggerType: "caregiver_sos",
-      suppressedUntil,
+      suppressedUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
     });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
@@ -243,13 +248,12 @@ describe("POST /api/crisis/sos", () => {
         path: "/api/crisis/sos",
         body: { childId: child.id },
       });
-      expect(res.status).toBe(200);
-      expect(res.json.isSuppressed).toBe(true);
-      expect(res.json.suppressedUntil).toBe(suppressedUntil.toISOString());
-      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+      expect(res.status).toBe(201);
+      expect(res.json.isSuppressed).toBeUndefined();
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
     });
 
-    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toBeUndefined();
+    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toMatchObject({ status: "open" });
   });
 });
 
@@ -291,14 +295,13 @@ describe("POST /api/crisis/child-signal", () => {
     });
   });
 
-  it("does not fire child-signal when child_safety_signal is suppressed", async () => {
+  it("fires child-signal even when a suppression rule exists (2.5: a child's safety tile is never suppressed)", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
-    const suppressedUntil = new Date(Date.now() + 12 * 60 * 60 * 1000);
     await storage.upsertCrisisSuppressionRule({
       childId: child.id,
       triggerType: "child_safety_signal",
-      suppressedUntil,
+      suppressedUntil: new Date(Date.now() + 12 * 60 * 60 * 1000),
     });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
@@ -307,13 +310,12 @@ describe("POST /api/crisis/child-signal", () => {
         path: "/api/crisis/child-signal",
         body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
       });
-      expect(res.status).toBe(200);
-      expect(res.json.isSuppressed).toBe(true);
-      expect(res.json.suppressedUntil).toBe(suppressedUntil.toISOString());
-      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+      expect(res.status).toBe(201);
+      expect(res.json.isSuppressed).toBeUndefined();
+      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
     });
 
-    expect(await storage.getOpenCrisisEvent(child.id, "child_safety_signal")).toBeUndefined();
+    expect(await storage.getOpenCrisisEvent(child.id, "child_safety_signal")).toMatchObject({ status: "open" });
   });
 });
 
@@ -518,7 +520,7 @@ describe("crisis transitions", () => {
     });
   });
 
-  it("resolves escalated → resolved and creates suppression rule", async () => {
+  it("resolves a caregiver SOS without suppressing the next one", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
     const event = await storage.insertCrisisEvent({
@@ -534,24 +536,48 @@ describe("crisis transitions", () => {
     });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const before = Date.now();
       const res = await request({
         method: "POST",
         path: `/api/crisis/events/${event.id}/resolve`,
         body: { resolutionNote: "All safe" },
       });
-      const after = Date.now();
       expect(res.status).toBe(200);
       expect(res.json.newStatus).toBe("resolved");
+      expect(res.json.suppressedUntil).toBeNull();
+    });
+
+    const rules = await storage.getCrisisSuppressionRules(child.id);
+    expect(rules.some((r) => r.triggerType === "caregiver_sos")).toBe(false);
+  });
+
+  it("resolves an engine pattern alert and suppresses that trigger for its cooldown", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "pattern_threshold",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const before = Date.now();
+      const res = await request({
+        method: "POST",
+        path: `/api/crisis/events/${event.id}/resolve`,
+        body: { resolutionNote: "Reviewed with BCBA" },
+      });
+      const after = Date.now();
+      expect(res.status).toBe(200);
       // Suppression lasts the configured cooldown for this trigger, from the moment of resolving.
-      const windowMs = SUPPRESSION_AFTER_RESOLUTION.caregiver_sos * 60 * 60 * 1000;
+      const windowMs = SUPPRESSION_AFTER_RESOLUTION.pattern_threshold * 60 * 60 * 1000;
       const until = Date.parse(res.json.suppressedUntil as string);
       expect(until).toBeGreaterThanOrEqual(before + windowMs);
       expect(until).toBeLessThanOrEqual(after + windowMs);
     });
 
     const rules = await storage.getCrisisSuppressionRules(child.id);
-    expect(rules.some((r) => r.triggerType === "caregiver_sos")).toBe(true);
+    expect(rules.some((r) => r.triggerType === "pattern_threshold")).toBe(true);
   });
 });
 
