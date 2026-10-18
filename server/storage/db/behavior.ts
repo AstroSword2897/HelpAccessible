@@ -640,6 +640,14 @@ export async function getCrisisEvent(id: number) {
   return phase4Db.dbGetCrisisEvent(requireDatabase(), id);
 }
 
+export async function listUnacknowledgedCrisisEvents(firedBefore: Date) {
+  return phase4Db.dbListUnacknowledgedCrisisEvents(requireDatabase(), firedBefore);
+}
+
+export async function claimCrisisReminder(id: number, at: Date) {
+  return phase4Db.dbClaimCrisisReminder(requireDatabase(), id, at);
+}
+
 export async function listCrisisEventsForChild(childId: number) {
   return phase4Db.dbListCrisisEventsForChild(requireDatabase(), childId);
 }
