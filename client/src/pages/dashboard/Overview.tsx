@@ -61,10 +61,13 @@ export default function Overview() {
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
   // Plan 2.1 (A-12): in production an unsigned idea is refused by the gate; parents are not shown it at all.
-  const shownRecommendations = (recommendations?.recommendations ?? []).filter(
-    (rec) => !(rec.reason === "unsigned_rule" && rec.eligible === false),
-  );
-  const awaitingClinicalReview = (recommendations?.recommendations.length ?? 0) > 0 && shownRecommendations.length === 0;
+  // A-13: nor an idea that needs a feature switched off in this release (it could not be followed).
+  const hiddenReasons: ReadonlySet<string | undefined> = new Set(["unsigned_rule", "feature_off"]);
+  const allRecommendations = recommendations?.recommendations ?? [];
+  const shownRecommendations = allRecommendations.filter((rec) => !(rec.eligible === false && hiddenReasons.has(rec.reason)));
+  const awaitingClinicalReview =
+    shownRecommendations.length === 0 &&
+    allRecommendations.some((rec) => rec.eligible === false && rec.reason === "unsigned_rule");
   const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
   const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
   const decideReview = useDecideInstructionalReview(activeChildId);
