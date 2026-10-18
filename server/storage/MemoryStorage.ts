@@ -915,6 +915,14 @@ export class MemoryStorage implements IStorage {
     return behavior.listCrisisEventsForChild(this, childId);
   }
 
+  async listUnacknowledgedCrisisEvents(firedBefore: Date) {
+    return behavior.listUnacknowledgedCrisisEvents(this, firedBefore);
+  }
+
+  async claimCrisisReminder(id: number, at: Date) {
+    return behavior.claimCrisisReminder(this, id, at);
+  }
+
   async updateCrisisEventStatus(id: number, fields: Parameters<IStorage["updateCrisisEventStatus"]>[1]) {
     return behavior.updateCrisisEventStatus(this, id, fields);
   }
