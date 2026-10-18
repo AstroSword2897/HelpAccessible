@@ -11,6 +11,7 @@ import { loadPlaytimeSettings } from "../playtime/loadPlaytimeSettings";
 import { assertChildAccess } from "../security/childAccess";
 import { assertNotChildMode } from "../security/childModeGate";
 import { requireAuth, resolveRequestedChildId } from "./httpContext";
+import { isLearnAndPlayEnabled } from "../learnAndPlayEnabled";
 
 function serialize(childId: number, playtimeEnabled: boolean, settings: PlaytimeSettings) {
   return {
@@ -30,6 +31,17 @@ function serialize(childId: number, playtimeEnabled: boolean, settings: Playtime
 }
 
 export function registerPlaytimeSettingsRoutes(app: Express): void {
+  // 3.10: Playtime is off in V1; its caregiver settings are gated by the same kill switch as the other
+  // Playtime routes (ENABLE_LEARN_AND_PLAY), so nothing under /api/playtime answers when it is off.
+  if (!isLearnAndPlayEnabled()) {
+    app.use("/api/playtime/settings", (_req, res) => {
+      res.status(404).json({
+        error: { code: "FEATURE_DISABLED", message: "Playtime is not enabled" },
+      });
+    });
+    return;
+  }
+
   // Tablet-facing projection. In child mode the child is always the one pinned to the session;
   // a client-supplied childId is ignored so the tablet can't read a sibling's settings.
   app.get(api.playtimeSettings.childView.path, async (req, res) => {
