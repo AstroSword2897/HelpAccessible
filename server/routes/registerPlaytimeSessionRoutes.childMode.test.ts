@@ -67,9 +67,10 @@ describe("registerPlaytimeSessionRoutes: child mode is bound to the pinned child
         cookie,
       );
       expect(end.status).toBe(403);
+      // AUTHZ-1 F-6: a read naming the sibling is pinned to the locked child; the sibling's session is not read.
       const status = await request("GET", `/api/playtime/session/status?childId=${sibling.id}`, undefined, cookie);
-      expect(status.status).toBe(403);
-      expect(status.json).toEqual(OTHER_CHILD_BODY);
+      expect(status.status).toBe(200);
+      expect(JSON.stringify(status.json)).not.toContain(`"childId":${sibling.id}`);
 
       // The pinned child's own session still works.
       const own = await request("POST", "/api/playtime/session/start", { childId: pinned.id }, cookie);

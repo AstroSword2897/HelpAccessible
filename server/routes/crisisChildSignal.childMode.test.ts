@@ -56,7 +56,7 @@ describe("crisis safety signal from a locked tablet (AUTHZ-1 F-1)", () => {
     });
   });
 
-  it("refuses a safety signal naming the sibling, and creates no event", async () => {
+  it("a sibling's id is pinned to the locked child: the alert is for the child holding the tablet, none for the sibling", async () => {
     const { user, pinned, sibling } = await caregiverWithTwoChildren();
     await withRealSessionApp(register, async ({ request, loginAs }) => {
       const cookie = await loginAs(user);
@@ -64,7 +64,8 @@ describe("crisis safety signal from a locked tablet (AUTHZ-1 F-1)", () => {
 
       const res = await request("POST", "/api/crisis/child-signal", { childId: sibling.id, ...SAFETY_TILE }, cookie);
 
-      expect(res.status).toBe(403);
+      expect(res.status).toBe(201);
+      expect(await storage.getOpenCrisisEvent(pinned.id, "child_safety_signal")).toBeTruthy();
       expect(await storage.getOpenCrisisEvent(sibling.id, "child_safety_signal")).toBeFalsy();
     });
   });
