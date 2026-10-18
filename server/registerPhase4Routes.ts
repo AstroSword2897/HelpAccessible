@@ -13,6 +13,7 @@ import {
 } from "./phase4Middleware";
 import { assertOwnsChild } from "./security/authMiddleware";
 import { assertChildAccess } from "./security/childAccess";
+import { assertChildModeChild } from "./security/childModeGate";
 import { authRateLimit } from "./security/rateLimit";
 import {
   acceptInviteBodySchema,
@@ -601,9 +602,11 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
     }
 
+    // On a locked tablet the signal defaults to the pinned child and may name no other (AUTHZ-1 F-1).
     const childId =
-      parsed.data.childId ?? (req as AuthReq & { defaultChildId?: number }).defaultChildId;
+      parsed.data.childId ?? req.childMode?.childId ?? (req as AuthReq & { defaultChildId?: number }).defaultChildId;
     if (childId == null) return apiErr(res, 400, "VALIDATION_ERROR", "childId required.");
+    if (!assertChildModeChild(req, res, childId)) return;
 
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
