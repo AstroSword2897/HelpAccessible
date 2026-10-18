@@ -50,7 +50,7 @@ export function registerRuleEffectivenessRoutes(app: Express, storage: IStorage 
       schemaVersion: "1.0.0",
       generatedAt: now.toISOString(),
       latestClosedWeek: latestClosedWeek(now),
-      wording: "Outcomes are associated with a rule, never caused by it.",
+      wording: "Outcomes are associated with a rule; they do not show that the rule produced them.",
       denominators: {
         applyRate: "recommended (children shown the rule at an apply, once per week)",
         practisingRate: "applied",
