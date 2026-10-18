@@ -49,5 +49,19 @@ non-waivable invariants are in R.8. Criteria come from `docs/v1_intel` §15 and 
 - A known failure is recorded as `fail`, not left out. BLOCKED stays `blocked`.
 - One test counts for several rows only if it asserts each row's behaviour.
 
-## 5. Evidence
-(Filled when done.)
+## 5. Evidence (2026-10-17, L1 local)
+- **Tests:** `scripts/release-control.test.ts`, 10 tests:
+  - ledger rules;
+  - non-waivable exceptions refused;
+  - release-candidate mode (level, commit, result, expiry, waivable exception);
+  - board rules (unknown dependency or criterion, cycle, estimate order);
+  - the committed files are valid.
+
+  Red without the module; green after.
+- **Mutation:** disabling the non-waivable rule fails one test.
+- **Files:** `release/v1-evidence-ledger.json` holds 48 criteria (V.1, V.2, V.3, the invariants and R.7); `release/v1-execution-board.json` holds 58 tasks across T1–T4. `npm run check:evidence-ledger` reports OK.
+- **Release-candidate dry run** at `dev` (`79e651c`): 48 gaps. That is accurate; no criterion is release-ready yet.
+- **CI:** the new `check-and-test` step validates both files and fails if the rendered views are stale (run locally: OK).
+- **Open:**
+  - owners, backups and estimates on the board need the owner's review;
+  - the ledger moves up the evidence ladder as runs are recorded (hosted runs once 0.0 is done).
