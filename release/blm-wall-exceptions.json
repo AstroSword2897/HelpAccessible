@@ -1,0 +1,21 @@
+{
+  "$comment": "Plan 0.1. Owner-only (CODEOWNERS). A walled BLM path may change only when an entry lists it, its rulesetVersion equals RULESET_VERSION in shared/behavior/rulesetVersion.ts, and the owner has filled in approvedBy. Only the owner fills approvedBy.",
+  "version": 1,
+  "exceptions": [
+    {
+      "ticket": "C-2 (docs/backlog/C-2-blm-decisions.md)",
+      "rulesetVersion": "blm-ruleset-2",
+      "approvedBy": "",
+      "paths": [
+        "shared/behavior/engine/fixtures/clinical/index.ts",
+        "shared/behavior/engine/outcomeCalibration.test.ts",
+        "shared/behavior/engine/outcomeCalibration.ts",
+        "shared/behavior/engine/pipeline.test.ts",
+        "shared/behavior/engine/pipeline.ts",
+        "shared/behavior/engine/scorePatterns.test.ts",
+        "shared/behavior/engine/scorePatterns.ts",
+        "shared/behavior/interventionRules.ts"
+      ]
+    }
+  ]
+}
