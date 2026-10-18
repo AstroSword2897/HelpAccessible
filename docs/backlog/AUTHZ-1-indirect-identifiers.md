@@ -53,4 +53,18 @@ Off in V1 and out of scope here: play-comm message ids (Learn & Play off; 3.10 g
 
 **Suites:** the full unit suite fails only on the 3 Talk tests already failing on `dev`; 166 crisis, child-mode and security tests pass; ESLint reports nothing new.
 
+### Defect sweep of the locked tablet (2026-10-17; implement first, then verify)
+Method:
+- every API call reachable from `ChildTablet.tsx` (literal URLs and `api.*.path`), checked against the child-mode allowlist;
+- then a live probe with a real session locked to child A, calling each allowlisted route with sibling B's id.
+
+| # | Finding | Severity | Fix | Verified |
+|---|---|---|---|---|
+| F-3 | Voice telemetry from a locked tablet was refused (403) and dropped by the queue, so speech failures on locked tablets never reached monitoring | Medium (Talk reliability is unobservable) | `POST /api/voice-analytics/event` allowlisted; consent still checked in the handler | Unit suite |
+| F-4 | The tablet offered the caregiver's "save pronunciation" panel to the child; on a locked tablet it failed with `CHILD_MODE_LOCKED` | Low-Medium (a child sees an adult control that errors) | Not offered while the tablet is locked | Typecheck; Talk tests unchanged |
+| F-5 | Learn-ladder and latency candidates (`POST /api/instructional/candidates`) fail silently on a locked tablet | Low; **Learn is off in V1** (A-2) | Recorded, not changed | — |
+| **F-6** | **A locked tablet could read a sibling's profile, adaptive state, prompts and screen-time status, and write tablet events, session logs and ABC behaviour events into the sibling's record.** Also, a request naming no child resolved to the caregiver's **first** child, which may be the sibling | **High** (sibling isolation, record integrity; same class as VERIFY-1) | One rule in `childModeGate`: reads naming another child are pinned to the locked child (so the tablet's own child id corrects itself and Talk keeps working); writes naming another child are refused; the safety signal is pinned so it always goes through; a sibling id in the path is refused. The default child in child mode is the pinned child | Live probe: sibling reads return child A's data; sibling writes get 403; pinned-child requests work. Unit suite: only the 3 known Talk failures |
+
+**Behaviour change, recorded:** two Playtime tests expected a 403 for a *read* naming a sibling, while the child-view test expected the read pinned. The single rule pins reads. Both tests now assert that no sibling data is returned. Write refusals are unchanged.
+
 **Shared resolver:** not added. Every identifier route already resolves to the child and checks ownership, and the tests pin each one. A shared module would only move working code (`v1_intel` §14.2, no unnecessary rewrites).
