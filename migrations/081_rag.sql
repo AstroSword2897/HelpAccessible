@@ -50,3 +50,32 @@ CREATE TABLE IF NOT EXISTS rag_chunk_tags (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS rag_chunk_tags_unique ON rag_chunk_tags (chunk_id, kind, value);
 CREATE INDEX IF NOT EXISTS rag_chunk_tags_lookup ON rag_chunk_tags (kind, value) WHERE status = 'approved';
+
+-- Plan 5.F F-3: caregiver marks on passages. Child-linked (deleted with the account). One household counts once
+-- per passage per week: a later mark that week replaces the earlier one.
+CREATE TABLE IF NOT EXISTS evidence_feedback (
+  id               SERIAL PRIMARY KEY,
+  child_id         INTEGER NOT NULL REFERENCES child_profiles(id) ON DELETE CASCADE,
+  household_id     INTEGER NOT NULL,
+  evidence_id      TEXT NOT NULL,
+  intervention_id  TEXT NOT NULL,
+  helpful          BOOLEAN NOT NULL,
+  week_start       DATE NOT NULL,
+  created_at       TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX IF NOT EXISTS evidence_feedback_household_week
+  ON evidence_feedback (household_id, evidence_id, intervention_id, week_start);
+CREATE INDEX IF NOT EXISTS evidence_feedback_household_created ON evidence_feedback (household_id, created_at);
+
+-- Plan 5.F F-3: versioned, smoothed passage weights (aggregate, no ids). Computed in shadow: nothing reads them
+-- for ordering until the owner switches them on after review.
+CREATE TABLE IF NOT EXISTS evidence_weights (
+  version          INTEGER NOT NULL,
+  intervention_id  TEXT NOT NULL,
+  evidence_id      TEXT NOT NULL,
+  score            DOUBLE PRECISION NOT NULL,
+  households       INTEGER NOT NULL,
+  swing_review     BOOLEAN NOT NULL DEFAULT FALSE,
+  computed_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  PRIMARY KEY (version, intervention_id, evidence_id)
+);
