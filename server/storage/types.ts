@@ -91,6 +91,16 @@ export type BehaviorEventListOptions = {
   cursorId?: number;
 };
 
+/** Plan 5.F F-3: one caregiver mark on a passage. */
+export type NewEvidenceFeedback = {
+  childId: number;
+  householdId: number;
+  evidenceId: string;
+  interventionId: string;
+  helpful: boolean;
+  weekStart: string;
+};
+
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
 
 /** What account deletion must remove outside the database, besides the rows (S3-3). */
@@ -402,6 +412,13 @@ export interface IStorage {
   getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]>;
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
   listOutcomeSnapshots(childId: number, limit?: number): Promise<OutcomeSnapshot[]>;
+
+  /** Plan 5.F F-3: one mark per household, passage and week (a later mark that week replaces it). */
+  recordEvidenceFeedback(row: NewEvidenceFeedback): Promise<void>;
+  countEvidenceFeedbackSince(householdId: number, since: Date): Promise<number>;
+  listEvidenceMarksSince(weekStart: string): Promise<import("@shared/rag/evidenceWeights").EvidenceMark[]>;
+  latestEvidenceWeights(): Promise<{ version: number; weights: import("@shared/rag/evidenceWeights").EvidenceWeight[] }>;
+  insertEvidenceWeights(version: number, weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[]): Promise<void>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(
