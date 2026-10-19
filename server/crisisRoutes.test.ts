@@ -581,6 +581,46 @@ describe("crisis transitions", () => {
   });
 });
 
+describe("crisis transitions: who may change an alert (2.5, F-2)", () => {
+  it.each(["acknowledge", "escalate", "resolve"])("a linked therapist gets 403 on %s and the alert is unchanged", async (action) => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const therapist = await storage.createUser({ email: "bcba@example.com", passwordHash: "x", name: "BCBA", role: "therapist" } as Parameters<MemoryStorage["createUser"]>[0]);
+    await storage.createTherapistChildLink({ therapistId: therapist.id, childId: child.id, caregiverId: caregiver.id, inviteId: 1 });
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "child_safety_signal", severity: "critical", triggerPayload: {} });
+
+    await withCrisisApp(storage, { ...therapist, role: "therapist" }, async (request) => {
+      const body = action === "escalate" ? { handoffTo: "911" } : {};
+      const res = await request({ method: "POST", path: `/api/crisis/events/${event.id}/${action}`, body });
+      expect(res.status).toBe(403);
+    });
+    expect(await storage.getCrisisEvent(event.id)).toMatchObject({ status: "open", acknowledgedBy: null, resolvedBy: null });
+  });
+
+  it("the caregiver's acknowledge note is kept on the event", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "urgent", triggerPayload: {} });
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: `/api/crisis/events/${event.id}/acknowledge`, body: { note: "On my way home" } });
+      expect(res.status).toBe(200);
+    });
+    expect((await storage.getCrisisEvent(event.id))?.triggerPayload).toMatchObject({ acknowledgeNote: "On my way home" });
+  });
+
+  it("a repeat child safety press within 10 minutes of an unacknowledged alert joins it, with a message for the child", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "child_safety_signal", severity: "critical", triggerPayload: {} });
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId: "suicide" } });
+      expect(res.status).toBe(200);
+      expect(res.json).toMatchObject({ isDuplicate: true, eventId: event.id, message: "A grown-up already knows. Help is on the way." });
+      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+    });
+  });
+});
+
 describe("POST /api/crisis/events/:id/viewed", () => {
   it("marks in_app delivery as delivered for session user", async () => {
     const storage = new MemoryStorage();
