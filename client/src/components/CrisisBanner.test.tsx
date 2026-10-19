@@ -73,6 +73,17 @@ describe("CrisisBanner", () => {
     expect(screen.getByText("Help requested now.")).toBeInTheDocument();
   });
 
+  it("says AuXel is not an emergency service, in the full and the compact banner (2.5)", async () => {
+    crisisState = { ...crisisState, open: [openEvent] };
+    const { unmount } = render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
+    await waitFor(() => expect(screen.getByText(/not an emergency service/)).toBeInTheDocument());
+    expect(screen.getByText(/call 911 or your local emergency number/)).toBeInTheDocument();
+    unmount();
+    crisisState = { ...crisisState, open: [{ ...openEvent, status: "acknowledged" }] };
+    render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
+    await waitFor(() => expect(screen.getByText(/not an emergency service/)).toBeInTheDocument());
+  });
+
   it("calls acknowledge on button click", async () => {
     let acknowledged = false;
     crisisState = { ...crisisState, open: [openEvent] };
