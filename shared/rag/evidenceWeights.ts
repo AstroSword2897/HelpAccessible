@@ -31,6 +31,8 @@ export type EvidenceWeight = {
   swingReview: boolean;
 };
 
+const SWING_EPSILON = 1e-9;
+
 const key = (interventionId: string, evidenceId: string) => `${interventionId}\u0000${evidenceId}`;
 
 export function computeEvidenceWeights(
@@ -62,7 +64,8 @@ export function computeEvidenceWeights(
         evidenceId,
         score,
         households: t.households,
-        swingReview: prev !== undefined && Math.abs(score - prev) >= EvidenceWeighting.swingThreshold,
+        // Tolerance so a swing of exactly the threshold counts despite floating-point rounding.
+        swingReview: prev !== undefined && Math.abs(score - prev) >= EvidenceWeighting.swingThreshold - SWING_EPSILON,
       };
     })
     .sort((a, b) => a.interventionId.localeCompare(b.interventionId) || a.evidenceId.localeCompare(b.evidenceId));
