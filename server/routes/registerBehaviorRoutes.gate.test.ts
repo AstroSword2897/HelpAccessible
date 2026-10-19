@@ -86,6 +86,43 @@ describe("care plan and safety gate (C-2 F2)", () => {
     expect(decisions.every((d) => d.decision.source === "behavior_intervention" && d.decision.applied === false)).toBe(true);
   });
 
+  it("plan 2.1, production: nothing is signed, so every suggestion is refused as unsigned_rule and none is applied", async () => {
+    vi.stubEnv("AUXEL_ENV", "production");
+    const fam = await familyWithRecommendations();
+
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recsRes = await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`);
+      const recs = (recsRes.json as { recommendations: Rec[] }).recommendations;
+      expect(recs.length).toBeGreaterThan(0);
+      expect(recs.every((r) => r.eligible === false && (r.reason === "unsigned_rule" || r.reason === "feature_off"))).toBe(true);
+      expect(recs.some((r) => r.reason === "unsigned_rule")).toBe(true);
+
+      const res = await request("POST", "/api/care-plan/apply-recommendations", { childId: fam.childId, idempotencyKey: `gate-unsigned-${fam.childId}` });
+      expect(res.status).toBe(200);
+      const body = res.json as ApplyBody;
+      expect(body.inserted).toEqual([]);
+      expect(body.skipped.filter((s) => s.reason === "gate_refused").length).toBeGreaterThan(0);
+      expect(body.skipped.some((s) => s.message?.includes("unsigned_rule"))).toBe(true);
+    });
+    expect(await storage.listCarePlanItems(fam.childId)).toEqual([]);
+    const decisions = await storage.listInstructionalDecisions(fam.childId, { limit: 50 });
+    expect(decisions.length).toBeGreaterThan(0);
+    expect(decisions.every((d) => d.decision.applied === false)).toBe(true);
+  });
+
+  it("plan 2.1, staging: unsigned suggestions stay usable and are labelled unsigned_rule (draft)", async () => {
+    vi.stubEnv("AUXEL_ENV", "staging");
+    const fam = await familyWithRecommendations();
+
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] })
+        .recommendations;
+      expect(recs.some((r) => r.eligible === true && r.reason === "unsigned_rule")).toBe(true);
+      const res = await request("POST", "/api/care-plan/apply-recommendations", { childId: fam.childId, idempotencyKey: `gate-staging-${fam.childId}` });
+      expect((res.json as ApplyBody).inserted.length).toBeGreaterThan(0);
+    });
+  });
+
   it("with no halt, adds what the caregiver chose, logged as applied by the gate", async () => {
     const fam = await familyWithRecommendations();
 
