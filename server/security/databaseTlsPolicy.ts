@@ -2,37 +2,62 @@ import { isProductionRuntime } from "../storage";
 import { logger } from "../log";
 
 /**
- * B4 (docs/backlog/B4-db-tls-policy.md): in production the database connection must be TLS with server
- * verification, unless the database is on the same machine (loopback or a unix socket).
+ * B4 (docs/backlog/B4-db-tls-policy.md): in production the database connection must be TLS with full server
+ * verification (certificate chain and hostname), unless the database is on the same machine (loopback or a
+ * unix socket).
  *
- * node-postgres (pg 8.16) treats require / verify-ca / verify-full as TLS with verification; `no-verify`,
- * and `require` under `uselibpqcompat=true` without `sslrootcert`, encrypt without checking the server.
- * `prefer` is refused for clarity (in libpq it silently falls back to clear text).
+ * Only `sslmode=verify-full` qualifies. `verify-ca` checks the chain but not the hostname; `require` (with or
+ * without `sslrootcert`) verifies nothing under libpq semantics, which pg-connection-string already warns it
+ * will adopt in its next major version. `prefer`, `allow`, `disable` and `no-verify` never verify.
+ *
+ * A parameter given twice (`sslmode`, `host`) is refused: this check would read one value while the driver
+ * might use another, so `?sslmode=verify-full&sslmode=disable` could pass here and connect in clear text.
  */
-const VERIFIED_MODES = new Set(["require", "verify-ca", "verify-full"]);
+const FULL_VERIFICATION_MODE = "verify-full";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-const FIX = "Set sslmode=require (or verify-full) on DATABASE_URL, or run the database on the same host.";
+const SINGLE_VALUE_PARAMS = ["sslmode", "host"] as const;
+const FIX = "Set sslmode=verify-full on DATABASE_URL, or run the database on the same host.";
 
-export function assertDatabaseTlsPolicy(): void {
-  if (!isProductionRuntime()) return;
-  const raw = process.env.DATABASE_URL?.trim();
-  if (!raw) return;
+/** A refusal by the policy. Its message names the fix and never includes the URL (it holds a password). */
+export class DatabaseTlsPolicyError extends Error {
+  constructor(message: string) {
+    super(`Production database TLS policy: ${message}`);
+    this.name = "DatabaseTlsPolicyError";
+  }
+}
 
+function parseDatabaseUrl(raw: string): URL {
   let url: URL;
   try {
     url = new URL(raw);
   } catch {
-    throw new Error("Production database TLS policy: DATABASE_URL could not be parsed as a postgres URL.");
+    // The URL's own TypeError carries the input (with its password), so it is not passed on.
+    throw new DatabaseTlsPolicyError("DATABASE_URL could not be parsed as a postgres URL.");
   }
   if (url.protocol !== "postgres:" && url.protocol !== "postgresql:") {
-    throw new Error("Production database TLS policy: DATABASE_URL must be a postgres:// or postgresql:// URL.");
+    throw new DatabaseTlsPolicyError("DATABASE_URL must be a postgres:// or postgresql:// URL.");
   }
+  for (const name of SINGLE_VALUE_PARAMS) {
+    if (url.searchParams.getAll(name).length > 1) {
+      throw new DatabaseTlsPolicyError(`DATABASE_URL gives ${name} more than once; give it once. ${FIX}`);
+    }
+  }
+  return url;
+}
 
+function isSameMachine(url: URL): boolean {
   const hostParam = url.searchParams.get("host") ?? "";
-  const sameMachine = hostParam.startsWith("/") || url.hostname === "" || LOOPBACK_HOSTS.has(url.hostname);
-  if (sameMachine) return;
+  return hostParam.startsWith("/") || url.hostname === "" || LOOPBACK_HOSTS.has(url.hostname);
+}
 
-  const sslmode = url.searchParams.get("sslmode") ?? "";
+function checkDatabaseTlsPolicy(): void {
+  if (!isProductionRuntime()) return;
+  const raw = process.env.DATABASE_URL?.trim();
+  if (!raw) return;
+
+  const url = parseDatabaseUrl(raw);
+  if (isSameMachine(url)) return;
+
   // Local prod-mode runs (Compose app → host.docker.internal) opt out explicitly; never set in a deploy.
   if (process.env.DATABASE_TLS_POLICY === "allow-plaintext") {
     logger.warn(
@@ -41,16 +66,31 @@ export function assertDatabaseTlsPolicy(): void {
     );
     return;
   }
-  if (!VERIFIED_MODES.has(sslmode)) {
-    throw new Error(
-      `Production database TLS policy: the database is remote and sslmode is ${sslmode ? `"${sslmode}"` : "not set"}. ${FIX}`,
+
+  const sslmode = url.searchParams.get("sslmode") ?? "";
+  if (sslmode !== FULL_VERIFICATION_MODE) {
+    throw new DatabaseTlsPolicyError(
+      `the database is remote and sslmode is ${sslmode ? `"${sslmode}"` : "not set"}, which does not fully verify the server. ${FIX}`,
     );
   }
-  const libpqCompat = url.searchParams.get("uselibpqcompat") === "true";
-  if (libpqCompat && sslmode === "require" && !url.searchParams.get("sslrootcert")) {
-    throw new Error(
-      "Production database TLS policy: uselibpqcompat=true with sslmode=require and no sslrootcert does not verify the server. " +
-        "Use sslmode=verify-full, or give sslrootcert.",
+}
+
+/**
+ * Throws DatabaseTlsPolicyError when production would connect to a remote database without full TLS
+ * verification. Fails closed: an unexpected error while checking is also a refusal, logged without the URL.
+ */
+export function assertDatabaseTlsPolicy(): void {
+  try {
+    checkDatabaseTlsPolicy();
+  } catch (err) {
+    if (err instanceof DatabaseTlsPolicyError) {
+      logger.error({ event_type: "database_tls_policy_refused", reason: err.message }, "database TLS policy refused startup");
+      throw err;
+    }
+    logger.error(
+      { event_type: "database_tls_policy_check_failed", errorType: err instanceof Error ? err.name : typeof err },
+      "database TLS policy could not be checked; refusing startup",
     );
+    throw new DatabaseTlsPolicyError("the database URL could not be checked, so startup is refused.");
   }
 }
