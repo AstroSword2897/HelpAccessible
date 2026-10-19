@@ -68,6 +68,23 @@ describe("RecommendationCard (C-2)", () => {
     expect(screen.queryByRole("button", { name: /done/i })).toBeNull();
   });
 
+  it("plan 2.1: outside production an unsigned rule is labelled a draft and stays usable", () => {
+    renderCard({ eligible: true, reason: "unsigned_rule" });
+    expect(screen.getByText(/Draft rule: not reviewed for families yet/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /done/i })).toBeInTheDocument();
+  });
+
+  it("plan 2.1: a signed rule carries no draft label", () => {
+    renderCard({ eligible: true, reason: "approved" });
+    expect(screen.queryByText(/Draft rule/)).toBeNull();
+  });
+
+  it("plan 2.1: a refused unsigned rule shows as on hold, not as a draft", () => {
+    renderCard({ eligible: false, reason: "unsigned_rule" });
+    expect(screen.getByText(/On hold right now/)).toBeInTheDocument();
+    expect(screen.queryByText(/Draft rule/)).toBeNull();
+  });
+
   it("works with no feedback (older server): just the idea and its actions", () => {
     renderCard({});
     expect(screen.getByText(base.title)).toBeInTheDocument();
