@@ -1,6 +1,6 @@
 /** B4: production refuses a database connection that is not TLS with server verification. */
 import { afterEach, describe, expect, it } from "vitest";
-import { assertDatabaseTlsPolicy } from "./databaseTlsPolicy";
+import { assertDatabaseTlsPolicy, DatabaseTlsPolicyError } from "./databaseTlsPolicy";
 
 const remote = (query: string) => `postgresql://auxel:s3cret-pw@db.internal.example:5432/auxel${query}`;
 
@@ -26,21 +26,44 @@ describe("assertDatabaseTlsPolicy (B4)", () => {
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
   });
 
-  it.each(["?sslmode=require", "?sslmode=verify-ca", "?sslmode=verify-full", "?sslmode=require&uselibpqcompat=true&sslrootcert=/ca.pem"])(
-    "accepts a remote database with %s",
+  it.each(["?sslmode=verify-full", "?sslmode=verify-full&sslrootcert=/ca.pem"])(
+    "accepts a remote database with full server verification: %s",
     (query) => {
       inProduction(remote(query));
       expect(() => assertDatabaseTlsPolicy()).not.toThrow();
     },
   );
 
-  it.each(["", "?sslmode=disable", "?sslmode=allow", "?sslmode=prefer", "?sslmode=no-verify", "?sslmode=require&uselibpqcompat=true"])(
-    "refuses a remote database with '%s'",
+  it.each([
+    "",
+    "?sslmode=disable",
+    "?sslmode=allow",
+    "?sslmode=prefer",
+    "?sslmode=no-verify",
+    "?sslmode=require",
+    "?sslmode=require&uselibpqcompat=true",
+  ])("refuses a remote database with '%s'", (query) => {
+    inProduction(remote(query));
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode=verify-full/);
+  });
+
+  it.each(["?sslmode=verify-ca", "?sslmode=require&sslrootcert=/ca.pem"])(
+    "rejects remote databases without full server verification: %s",
     (query) => {
       inProduction(remote(query));
-      expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode=(require|verify-full)/);
+      expect(() => assertDatabaseTlsPolicy()).toThrow();
     },
   );
+
+  it("rejects conflicting duplicate sslmode parameters", () => {
+    inProduction(remote("?sslmode=verify-full&sslmode=disable"));
+    expect(() => assertDatabaseTlsPolicy()).toThrow();
+  });
+
+  it("rejects a duplicate host parameter that could hide a remote host behind a local socket", () => {
+    inProduction(remote("?sslmode=verify-full&host=/var/run/postgresql&host=db.other.example"));
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/host more than once/);
+  });
 
   it.each([
     "postgresql://auxel:pw@localhost:5432/auxel",
@@ -68,13 +91,29 @@ describe("assertDatabaseTlsPolicy (B4)", () => {
     expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode/);
   });
 
-  it("never puts the password in the message", () => {
-    inProduction(remote(""));
+  it.each(["", "?sslmode=verify-full&sslmode=disable"])("never puts the password in the message: '%s'", (query) => {
+    inProduction(remote(query));
     expect(() => assertDatabaseTlsPolicy()).toThrow();
     try {
       assertDatabaseTlsPolicy();
     } catch (err) {
       expect(String(err)).not.toContain("s3cret-pw");
+    }
+  });
+
+  it("fails closed on an unexpected error while checking, without the URL in the message", () => {
+    inProduction(remote("?sslmode=verify-full"));
+    const realURL = globalThis.URL;
+    globalThis.URL = class extends realURL {
+      get searchParams(): URLSearchParams {
+        throw new RangeError("unexpected");
+      }
+    } as typeof URL;
+    try {
+      expect(() => assertDatabaseTlsPolicy()).toThrow(DatabaseTlsPolicyError);
+      expect(() => assertDatabaseTlsPolicy()).toThrow(/could not be checked/);
+    } finally {
+      globalThis.URL = realURL;
     }
   });
 });
