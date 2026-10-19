@@ -21,12 +21,19 @@ How node-postgres reads `sslmode` (pg 8.16, pg-connection-string 2.9, read from
 `assertDatabaseTlsPolicy()` runs at startup with the other production policies (`server/index.ts`). In
 production, with `DATABASE_URL` set:
 
-- **Allowed:** `sslmode` is `require`, `verify-ca` or `verify-full`, and the connection verifies the
-  server (not `uselibpqcompat=true` with `require` and no `sslrootcert`).
+- **Allowed:** `sslmode=verify-full`, the only mode that verifies both the certificate chain and the
+  hostname (amended 2026-10-19, owner). `require` and `verify-ca` are refused: `verify-ca` skips the
+  hostname check, and under libpq semantics `require` verifies nothing (pg-connection-string warns that its
+  next major version adopts them, so today's "require means verify-full" cannot be relied on).
+- **Refused:** `sslmode` or `host` given more than once. The check would read one value while the driver
+  might use another (`?sslmode=verify-full&sslmode=disable`, or a local `host=/socket` followed by a remote
+  host).
+- **Fails closed:** any unexpected error while checking refuses startup (`DatabaseTlsPolicyError`), logged
+  without the URL.
 - **Allowed without TLS:** the database is on the same machine: host `localhost`, `127.0.0.1`, `::1`, or a
   unix socket (`host=/path` or an empty host).
 - **Refused, startup fails with a message naming the fix:**
-  - no `sslmode`;
+  - no `sslmode`, `require` or `verify-ca`;
   - `disable`, `allow`, `prefer` (refused for clarity: it means "fall back" in libpq, even though
     node-postgres verifies it);
   - `no-verify`;
