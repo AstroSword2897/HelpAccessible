@@ -3,15 +3,31 @@
  * The table list lives in server/accountDeletion/childDataTables.ts and is checked against
  * information_schema by a system test.
  */
-import { asc, eq, sql, type SQL } from "drizzle-orm";
-import { childProfiles, pendingObjectDeletions } from "@shared/schema";
+import { asc, eq, gte, sql, type SQL } from "drizzle-orm";
+import { accountDeletions, childProfiles, pendingObjectDeletions, pendingVoiceDeletions } from "@shared/schema";
 import { requireDatabase } from "../helpers";
 import { withAuthShadow } from "./authDualWrite";
-import { CHILD_ID_TABLES } from "../../accountDeletion/childDataTables";
-import type { AccountDeletionPlan, PendingObjectDeletion } from "../types";
+import { CHILD_ID_TABLES, type KeyedTable } from "../../accountDeletion/childDataTables";
+import type {
+  AccountDeletionOptions,
+  AccountDeletionPlan,
+  AccountDeletionReason,
+  AccountDeletionRecord,
+  PendingObjectDeletion,
+  PendingVoiceDeletion,
+  VoiceEmbeddingItem,
+} from "../types";
 
 function intList(ids: readonly number[]): SQL {
   return sql.join(ids.map((id) => sql`${id}`), sql`, `);
+}
+
+type Executor = { execute: (query: SQL) => Promise<unknown> };
+
+async function tableExists(tx: Executor, t: KeyedTable): Promise<boolean> {
+  const result = await tx.execute(sql`SELECT to_regclass(${`${t.schema}.${t.table}`}) IS NOT NULL AS present`);
+  const rows = (Array.isArray(result) ? result : (result as { rows?: unknown[] }).rows ?? []) as { present: boolean }[];
+  return rows[0]?.present === true;
 }
 
 /** What must be removed outside the database first: the children, and mail blobs the user's mail holds. */
@@ -45,7 +61,12 @@ export async function getAccountDeletionPlan(userId: number): Promise<AccountDel
  * Deletes the account and everything keyed to it, and records `objectKeys` as pending deletion,
  * atomically: the objects are only ever deleted for an account whose rows are gone. Safe to repeat.
  */
-export async function deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
+export async function deleteAccountData(
+  userId: number,
+  objectKeys: readonly string[],
+  opts: AccountDeletionOptions = {},
+): Promise<void> {
+  const reason: AccountDeletionReason = opts.reason ?? "user_request";
   const database = requireDatabase();
   await database.transaction(async (tx) => {
     if (objectKeys.length > 0) {
@@ -54,9 +75,27 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
         .values([...new Set(objectKeys)].map((objectKey) => ({ objectKey })))
         .onConflictDoNothing({ target: pendingObjectDeletions.objectKey });
     }
+    const voiceItems = uniqueVoiceItems(opts.voiceItems ?? []);
+    if (voiceItems.length > 0) {
+      await tx.insert(pendingVoiceDeletions).values(voiceItems).onConflictDoNothing();
+    }
 
     const kids = await tx.select({ id: childProfiles.id }).from(childProfiles).where(eq(childProfiles.userId, userId));
-    const childIds = kids.map((c) => c.id);
+    const childIds = kids.map((c) => c.id).sort((a, b) => a - b);
+
+    // S3-4: the tombstone, written before the users row goes so it exists only for a real account.
+    // A re-delete of a restored account keeps the first record. A record older than this account itself
+    // is stale (left by a restore re-apply for an id this account now holds) and is replaced, so a later
+    // restore cannot skip this account as "created after its deletion".
+    const childArray = childIds.length > 0 ? sql`ARRAY[${intList(childIds)}]::integer[]` : sql`'{}'::integer[]`;
+    await tx.execute(sql`
+      INSERT INTO account_deletions (account_id, child_ids, reason)
+      SELECT ${userId}, ${childArray}, ${reason}
+      WHERE EXISTS (SELECT 1 FROM users WHERE id = ${userId})
+      ON CONFLICT (account_id) DO UPDATE
+        SET child_ids = EXCLUDED.child_ids, deleted_at = NOW(), reason = EXCLUDED.reason
+        WHERE account_deletions.deleted_at < (SELECT created_at FROM users WHERE id = ${userId})
+    `);
 
     if (childIds.length > 0) {
       const ids = intList(childIds);
@@ -64,6 +103,8 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
         sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
       );
       for (const t of CHILD_ID_TABLES) {
+        // aac exists only where migration 052 ran; a database without it holds no aac copies (S3-4).
+        if (t.schema === "aac" && !(await tableExists(tx, t))) continue;
         await tx.execute(sql`DELETE FROM ${sql.identifier(t.schema)}.${sql.identifier(t.table)} WHERE child_id IN (${ids})`);
       }
       // Outbox payloads carry the child's ABC text; the envelope names the child.
@@ -72,6 +113,9 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
       );
       await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
     }
+
+    // Owner decision 2026-10-16: no access-log row survives the therapist it names.
+    await tx.execute(sql`DELETE FROM therapist_access_log WHERE therapist_id = ${userId}`);
 
     // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
     const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;
@@ -116,6 +160,69 @@ export async function deleteAccountData(userId: number, objectKeys: readonly str
       await tx.execute(sql`DELETE FROM auth.users WHERE id = ${userId}`);
     });
   });
+}
+
+function uniqueVoiceItems(items: readonly VoiceEmbeddingItem[]): VoiceEmbeddingItem[] {
+  const byKey = new Map(items.map((i) => [`${i.kind}:${i.itemId}`, { kind: i.kind, itemId: i.itemId }]));
+  return [...byKey.values()];
+}
+
+function voiceItemMatch(items: readonly VoiceEmbeddingItem[]): SQL {
+  return sql.join(
+    items.map((i) => sql`(${pendingVoiceDeletions.kind} = ${i.kind} AND ${pendingVoiceDeletions.itemId} = ${i.itemId})`),
+    sql` OR `,
+  );
+}
+
+export async function recordPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+  const unique = uniqueVoiceItems(items);
+  if (unique.length === 0) return;
+  await requireDatabase().insert(pendingVoiceDeletions).values(unique).onConflictDoNothing();
+}
+
+export async function listPendingVoiceDeletions(limit: number): Promise<PendingVoiceDeletion[]> {
+  const rows = await requireDatabase()
+    .select()
+    .from(pendingVoiceDeletions)
+    .orderBy(
+      sql`${pendingVoiceDeletions.lastAttemptAt} ASC NULLS FIRST`,
+      asc(pendingVoiceDeletions.requestedAt),
+      asc(pendingVoiceDeletions.kind),
+      asc(pendingVoiceDeletions.itemId),
+    )
+    .limit(limit);
+  return rows.map((r) => ({ ...r, kind: r.kind as VoiceEmbeddingItem["kind"] }));
+}
+
+export async function clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+  if (items.length === 0) return;
+  await requireDatabase().delete(pendingVoiceDeletions).where(voiceItemMatch(items));
+}
+
+export async function recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void> {
+  if (items.length === 0) return;
+  await requireDatabase()
+    .update(pendingVoiceDeletions)
+    .set({ attempts: sql`${pendingVoiceDeletions.attempts} + 1`, lastError: error.slice(0, 500), lastAttemptAt: new Date() })
+    .where(voiceItemMatch(items));
+}
+
+export async function oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }> {
+  const database = requireDatabase();
+  const [o] = await database.select({ at: sql<Date | null>`MIN(${pendingObjectDeletions.requestedAt})` }).from(pendingObjectDeletions);
+  const [v] = await database.select({ at: sql<Date | null>`MIN(${pendingVoiceDeletions.requestedAt})` }).from(pendingVoiceDeletions);
+  const asDate = (x: Date | string | null | undefined) => (x ? new Date(x) : null);
+  return { objects: asDate(o?.at), voice: asDate(v?.at) };
+}
+
+export async function listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
+  const database = requireDatabase();
+  const rows = await database
+    .select()
+    .from(accountDeletions)
+    .where(opts?.since ? gte(accountDeletions.deletedAt, opts.since) : undefined)
+    .orderBy(asc(accountDeletions.deletedAt), asc(accountDeletions.accountId));
+  return rows.map((r) => ({ ...r, reason: r.reason as AccountDeletionReason }));
 }
 
 export async function listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {

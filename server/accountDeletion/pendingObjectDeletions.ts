@@ -5,6 +5,7 @@
  * and a failure here is retried, not reported to the caregiver.
  */
 import type { IStorage } from "../storage/types";
+import { recordDeletionStoreAck, setDeletionOldestPending } from "../observability/deletionMetrics";
 
 export type DeleteObject = (key: string) => Promise<void>;
 export type PendingDeletionOutcome = { deleted: number; failed: number };
@@ -41,6 +42,8 @@ export async function deletePendingObjects(
     await storage.clearPendingObjectDeletion(key).catch(() => undefined);
     outcome.deleted += 1;
   }
+  recordDeletionStoreAck("object_store", "success", outcome.deleted);
+  recordDeletionStoreAck("object_store", "failure", outcome.failed);
   return outcome;
 }
 
@@ -58,6 +61,11 @@ export function sweepPendingObjectDeletions(
   sweepInFlight ??= storage
     .listPendingObjectDeletions(limit)
     .then((pending) => deletePendingObjects(storage, deleteObject, pending.map((p) => p.objectKey)))
+    .then(async (outcome) => {
+      const oldest = await storage.oldestPendingDeletionRequests().catch(() => null);
+      if (oldest) setDeletionOldestPending("object_store", oldest.objects);
+      return outcome;
+    })
     .finally(() => {
       sweepInFlight = null;
     });

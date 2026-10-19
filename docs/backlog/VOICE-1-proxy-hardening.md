@@ -1,0 +1,54 @@
+# VOICE-1: Voice proxy deadlines, size limits and stream telemetry
+
+**Status:** Ticket doc (2026-10-15). Not started. Tier B (no child-data change), except §2.2 which bounds
+what the server holds in memory.
+**Source:** owner's review of `server/voiceTtsProxy.ts`, 2026-10-15. Findings 1 and 6 were fixed in S3-4.
+
+## 1. Findings (code reading, 2026-10-15)
+
+| # | Finding | Status |
+|---|---|---|
+| 1 | `voiceServiceHeaders()` omits the token when `VOICE_SERVICE_TOKEN` is unset, so the proxy sends unauthenticated requests | **Fixed in S3-4:** production refuses to start with `VOICE_TTS_SERVICE_URL` set and no token of at least 16 characters (`server/security/voiceServicePolicy.ts`). voice-service rejects a missing or wrong token on `/warmup`, `/enroll`, `/synthesize`, `/synthesize/stream`, `/enrollments/handle` and `/embeddings/delete` (pytest). |
+| 2 | Enrollment, handle creation, synthesis and streaming have no deadline (health has 4 s, warmup 180 s) | Open (§2.1) |
+| 3 | `proxyVoiceSynthesis` buffers the whole answer (`arrayBuffer()`), and error paths read the whole body before truncating to 500 characters | Open (§2.2) |
+| 4 | The module takes a `childId` and does not check authorization itself | **Confirmed safe:** every caller (`POST /api/voice/speak`, `/api/voice/speak/stream`, the enrollment route, the voice-sample routes) runs `requireAuth`, resolves the child with `resolveRequestedChildId` (the pinned child in child mode) and `assertOwnsChild` before calling it. A route test asserting this per caller is added in §3. |
+| 5 | The stream records `request_completed` when the upstream headers arrive, so `latencyMs` is time to first byte, not delivery | Open (§2.3) |
+| 6 | The embedding delete had no deadline | **Fixed in S3-4:** aborted at 10 s, reported as a timeout, recorded pending for the sweeper |
+
+## 2. Intended behaviour
+
+### 2.1 Deadlines (AbortSignal on every call)
+
+- `/enrollments/handle` 5 s; `/enroll` 120 s (several clips of model encoding); `/synthesize` 30 s.
+- `/synthesize/stream`: 10 s to receive headers, then an idle limit of 15 s between chunks and an
+  overall cap of 120 s. Hitting a limit cancels the upstream request and ends the client's stream.
+- A timeout is recorded as `failureCode: "*_timeout"`, separate from other upstream failures.
+- The values are constants in one place, and proposed until measured in staging.
+
+### 2.2 Size limits
+
+- Synthesis answers are capped at 10 MiB, read incrementally: anything larger is cancelled and answered 502.
+- Error bodies are read up to 4 KiB only, then truncated to 500 characters as today.
+- The `Content-Type` must be `audio/*`, or the answer is rejected (502).
+
+### 2.3 Stream telemetry
+
+- Record `time_to_first_byte_ms` when headers arrive, then `stream_completed` (with `duration_ms` and
+  `bytes`) or `stream_failed` (with a failure code) when the stream ends.
+- No text, audio or child id in telemetry (plan 6A.9).
+
+## 3. Tests (red first)
+
+1. Each call is aborted at its deadline, and records a timeout (stubbed `fetch` that never answers).
+2. An 11 MiB synthesis answer is cancelled and answered 502, and memory stays bounded (the stub counts
+   bytes read).
+3. A 1 MiB error body is read no further than 4 KiB.
+4. A non-audio `Content-Type` is rejected.
+5. A stream that stalls after its first chunk ends at the idle limit, and records `stream_failed`.
+6. A completed stream records `stream_completed` with its byte count; `request_completed` no longer fires
+   at header time.
+7. Route tests: each voice route answers 403 for another family's child and never reaches `fetch`.
+
+## 4. Open
+
+- The deadline and size values, to confirm from a staging measurement.
