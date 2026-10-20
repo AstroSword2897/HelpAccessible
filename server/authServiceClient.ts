@@ -92,6 +92,8 @@ export async function verifySession(input: VerifySessionInput): Promise<VerifySe
     upstream = await fetchImpl(url, {
       method: "POST",
       headers,
+      // The session cookie must never follow a redirect to another host.
+      redirect: "error",
       signal: AbortSignal.timeout(AUTH_VERIFY_TOTAL_TIMEOUT_MS),
     });
   } catch (err) {
