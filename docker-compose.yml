@@ -109,6 +109,9 @@ services:
     env_file:
       - path: .env
         required: false
+    # B4: production-mode policies refuse unencrypted routes to anything off this container's loopback, and
+    # redis://redis and a host.docker.internal database are not loopback. This profile therefore needs
+    # rediss:// and sslmode=verify-full (or run Node directly against loopback services, as the drills do).
     environment:
       NODE_ENV: production
       PORT: "3000"

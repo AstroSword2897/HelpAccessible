@@ -191,7 +191,7 @@ Rules in [`deploy/observability/prometheus-rules.yml`](../deploy/observability/p
 
 Alertmanager refuses to start when a referenced `*_file` is missing — a deploy with no real destination fails loudly instead of silently dropping pages. `npm run check:alertmanager-receiver` (part of `check:instructional-all`, so it runs in the required **instructional-safety** CI job) fails the build if the production config regresses to a loopback, placeholder, or `null` receiver, or loses its critical route.
 
-**Probes:** `GET /health` is liveness (process up, no I/O — JSON `{ status: "ok" }`, no `checks`). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Regression: `npm run verify:routes` (`server/routing.test.ts`).
+**Probes:** `GET /health` is liveness (process up, no I/O — JSON `{ status: "ok", release }`, where `release` is the build's commit SHA; no `checks`). `GET /ready` checks Postgres when `DATABASE_URL` is set and Redis when `REDIS_URL` is set (503 if a configured check fails). Regression: `npm run verify:routes` (`server/routing.test.ts`).
 
 Both probes are now wired into deploy config, not only documented:
 
@@ -266,6 +266,14 @@ Notes:
 
 - `pg` auto-instrumentation: `enhancedDatabaseReporting: false` — no SQL binds.
 - Do not log PII (emails, OTP, speak text) into attributes or log bodies.
+  - **Known gap (2026-10-15):** every `/api` request log carries a `response_preview` of the JSON body
+    (`server/index.ts`). It is filtered by a 14-key denylist (`SENSITIVE_LOG_KEYS`: passwords, tokens,
+    OTP, cookies, ABC fields, `notes`), so other fields such as names, emails and Talk text can still be
+    logged. The planned fix is an allowlist of logged fields plus pino `redact`, with tests that push
+    synthetic names and AAC text through and fail if any appears (`docs/observability/metric-registry.md`,
+    telemetry policy).
+- Metric labels never carry user, caregiver, therapist, child, session or request ids, free-form route
+  parameters, commit hashes or error messages (`docs/observability/metric-registry.md`).
 - Crisis `crisis.evaluate*` spans set `"child.id_hash"` only (never raw `"child.id"`). Hash secret: `TELEMETRY_HASH_SECRET` or fallback `SESSION_SECRET`.
 - Even hashed correlation + severity + time can be sensitive — restrict Grafana/Tempo/Loki access.
 

@@ -51,7 +51,9 @@ describe("startOutboxRelay", () => {
     });
 
     expect(xadd.mock.calls[0]?.[0]).toBe("auxel:events");
-    expect(xadd.mock.calls[0]?.[2]).toBe("json");
+    // S3-4: capped write (MAXLEN ~ <cap>), then the single json field.
+    expect(xadd.mock.calls[0]?.slice(1, 3)).toEqual(["MAXLEN", "~"]);
+    expect(xadd.mock.calls[0]?.[5]).toBe("json");
     await relay.stop();
   });
 

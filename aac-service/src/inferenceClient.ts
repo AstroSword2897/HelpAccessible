@@ -47,6 +47,7 @@ export async function predictTiles(input: {
   try {
     const res = await fetchImpl(`${base}/v1/predict/tiles`, {
       method: "POST",
+      redirect: "error",
       headers: { "Content-Type": "application/json", "X-Auxel-Service-Token": getInferenceServiceToken() ?? "" },
       body: JSON.stringify({
         childId: input.childId,
