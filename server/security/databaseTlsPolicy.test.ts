@@ -16,7 +16,7 @@ const remote = (query: string) => `postgresql://${USER}:${PASSWORD}@${HOST}:5432
 /** Every variable the policy reads, cleared so the host environment cannot leak into a case. */
 const POLICY_VARS = ["AUXEL_ENV", "DEPLOYMENT_ENVIRONMENT", "DATABASE_TLS_POLICY", "NODE_TLS_REJECT_UNAUTHORIZED", "DATABASE_URL"];
 
-function deployed(url: string | undefined, extra: Record<string, string> = {}) {
+function inProduction(url: string | undefined, extra: Record<string, string> = {}) {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("DATABASE_URL", url);
   for (const [k, v] of Object.entries(extra)) vi.stubEnv(k, v);
@@ -57,21 +57,21 @@ describe("when the policy applies (isProductionRuntime)", () => {
   });
 
   it("leaves a missing DATABASE_URL to the storage policy (assertStoragePolicy)", () => {
-    deployed(undefined);
+    inProduction(undefined);
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
   });
 });
 
 describe("TLS mode", () => {
   it.each(["?sslmode=verify-full", "?sslmode=verify-full&sslrootcert=/ca.pem"])("accepts a remote database with %s", (q) => {
-    deployed(remote(q));
+    inProduction(remote(q));
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
   });
 
   it.each(["", "?sslmode=disable", "?sslmode=allow", "?sslmode=prefer", "?sslmode=no-verify", "?sslmode=require", "?sslmode=VERIFY-FULL"])(
     "refuses a remote database with '%s'",
     (q) => {
-      deployed(remote(q));
+      inProduction(remote(q));
       expect(refusal().message).toMatch(/sslmode=verify-full/);
     },
   );
@@ -79,48 +79,48 @@ describe("TLS mode", () => {
   it.each(["?sslmode=verify-ca", "?sslmode=require&sslrootcert=/ca.pem"])(
     "rejects remote databases without full server verification: %s",
     (query) => {
-      deployed(remote(query));
+      inProduction(remote(query));
       expect(() => assertDatabaseTlsPolicy()).toThrow();
     },
   );
 
   it("rejects conflicting duplicate sslmode parameters", () => {
-    deployed(remote("?sslmode=verify-full&sslmode=disable"));
+    inProduction(remote("?sslmode=verify-full&sslmode=disable"));
     expect(() => assertDatabaseTlsPolicy()).toThrow();
   });
 
   it.each(["10.0.0.5", "[2001:db8::5]", "127.0.0.1"])(
     "refuses an IP-address host even with verify-full (the driver checks the certificate against 'localhost'): %s",
     (ip) => {
-      deployed(`postgresql://u:p@${ip}:5432/auxel?sslmode=verify-full`);
+      inProduction(`postgresql://u:p@${ip}:5432/auxel?sslmode=verify-full`);
       expect(refusal().message).toMatch(/IP address/);
     },
   );
 
   it("refuses when NODE_TLS_REJECT_UNAUTHORIZED=0 would turn certificate checks off", () => {
-    deployed(remote("?sslmode=verify-full"), { NODE_TLS_REJECT_UNAUTHORIZED: "0" });
+    inProduction(remote("?sslmode=verify-full"), { NODE_TLS_REJECT_UNAUTHORIZED: "0" });
     expect(refusal().message).toMatch(/NODE_TLS_REJECT_UNAUTHORIZED/);
   });
 });
 
 describe("effective host, as pg-connection-string reads it", () => {
   it("a host parameter overrides the hostname: localhost?host=<remote> is remote", () => {
-    deployed(`postgresql://u:p@localhost:5432/auxel?host=${HOST}`, { DATABASE_TLS_POLICY: "local-proxy" });
+    inProduction(`postgresql://u:p@localhost:5432/auxel?host=${HOST}`, { DATABASE_TLS_POLICY: "local-proxy" });
     expect(refusal().message).toMatch(/sslmode=verify-full/);
   });
 
   it("an empty host parameter is ignored (the driver uses the hostname)", () => {
-    deployed(remote("?host=&sslmode=verify-full"));
+    inProduction(remote("?host=&sslmode=verify-full"));
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
   });
 
   it("a duplicate host parameter is refused", () => {
-    deployed(remote("?sslmode=verify-full&host=/var/run/postgresql&host=db.other.example"), { DATABASE_TLS_POLICY: "local-proxy" });
+    inProduction(remote("?sslmode=verify-full&host=/var/run/postgresql&host=db.other.example"), { DATABASE_TLS_POLICY: "local-proxy" });
     expect(refusal().message).toMatch(/host more than once/);
   });
 
   it("a URL that names no host is refused (the driver would fall back to PGHOST)", () => {
-    deployed("postgresql:///auxel?sslmode=verify-full");
+    inProduction("postgresql:///auxel?sslmode=verify-full");
     expect(refusal().message).toMatch(/names no database host/);
   });
 
@@ -131,7 +131,7 @@ describe("effective host, as pg-connection-string reads it", () => {
     "mysql://db.example/auxel?sslmode=verify-full",
     "postgresql://u:p@/auxel",
   ])("fails closed on a URL it cannot read as postgres: %s", (url) => {
-    deployed(url);
+    inProduction(url);
     expect(refusal().message).toMatch(/DATABASE_URL/);
   });
 });
@@ -146,13 +146,13 @@ const LOCAL = [
 
 describe("same-machine targets", () => {
   it.each(LOCAL)("are not assumed safe: refused without TLS and without an opt-in: %s", (url) => {
-    deployed(url);
+    inProduction(url);
     expect(refusal().message).toMatch(/sslmode=verify-full/);
   });
 
   it.each(LOCAL)("DATABASE_TLS_POLICY=local-proxy accepts a same-machine proxy, even when deployed: %s", (url) => {
     const info = vi.spyOn(logger, "info");
-    deployed(url, { DATABASE_TLS_POLICY: "local-proxy", AUXEL_ENV: "production" });
+    inProduction(url, { DATABASE_TLS_POLICY: "local-proxy", AUXEL_ENV: "production" });
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
     expect(info).toHaveBeenCalledWith(
       expect.objectContaining({ event_type: "database_tls_policy_exception", mode: "local-proxy" }),
@@ -161,7 +161,7 @@ describe("same-machine targets", () => {
   });
 
   it("local-proxy never excuses a remote database", () => {
-    deployed(remote(""), { DATABASE_TLS_POLICY: "local-proxy" });
+    inProduction(remote(""), { DATABASE_TLS_POLICY: "local-proxy" });
     expect(refusal().message).toMatch(/sslmode=verify-full/);
   });
 });
@@ -169,7 +169,7 @@ describe("same-machine targets", () => {
 describe("DATABASE_TLS_POLICY=allow-plaintext (local runs and drills)", () => {
   it.each(["", "local", "ci"])("allows a database on this machine when no marker names a deployment (marker '%s')", (marker) => {
     const warn = vi.spyOn(logger, "warn");
-    deployed("postgresql://u:p@localhost:5432/auxel_drill", { DATABASE_TLS_POLICY: "allow-plaintext", DEPLOYMENT_ENVIRONMENT: marker });
+    inProduction("postgresql://u:p@localhost:5432/auxel_drill", { DATABASE_TLS_POLICY: "allow-plaintext", DEPLOYMENT_ENVIRONMENT: marker });
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
     expect(warn).toHaveBeenCalledWith(
       expect.objectContaining({ event_type: "database_tls_policy_exception", mode: "allow-plaintext", target: "loopback" }),
@@ -182,17 +182,17 @@ describe("DATABASE_TLS_POLICY=allow-plaintext (local runs and drills)", () => {
     ["DEPLOYMENT_ENVIRONMENT", "staging"],
     ["DEPLOYMENT_ENVIRONMENT", "prod"],
   ])("is refused when %s=%s marks a deployment", (name, value) => {
-    deployed("postgresql://u:p@localhost:5432/auxel", { DATABASE_TLS_POLICY: "allow-plaintext", [name]: value });
+    inProduction("postgresql://u:p@localhost:5432/auxel", { DATABASE_TLS_POLICY: "allow-plaintext", [name]: value });
     expect(refusal().message).toMatch(/marked as a deployment/);
   });
 
   it.each([remote(""), "postgresql://u:p@host.docker.internal:5432/auxel"])("never allows plaintext to a host off this machine: %s", (url) => {
-    deployed(url, { DATABASE_TLS_POLICY: "allow-plaintext" });
+    inProduction(url, { DATABASE_TLS_POLICY: "allow-plaintext" });
     expect(refusal().message).toMatch(/sslmode=verify-full/);
   });
 
   it.each(["1", "true", "local", "LOCAL-PROXY", "allow_plaintext"])("other values (%s) grant nothing", (value) => {
-    deployed("postgresql://u:p@localhost:5432/auxel", { DATABASE_TLS_POLICY: value });
+    inProduction("postgresql://u:p@localhost:5432/auxel", { DATABASE_TLS_POLICY: value });
     expect(refusal().message).toMatch(/sslmode=verify-full/);
   });
 });
@@ -204,7 +204,7 @@ describe("no secret or connection detail leaves the policy", () => {
     "the refusal and its log carry no user, password, host, database or URL: '%s'",
     (q) => {
       const error = vi.spyOn(logger, "error");
-      deployed(remote(q));
+      inProduction(remote(q));
       expect(leaked(refusal().message)).toEqual([]);
       expect(leaked(JSON.stringify(error.mock.calls))).toEqual([]);
     },
@@ -212,7 +212,7 @@ describe("no secret or connection detail leaves the policy", () => {
 
   it("an unexpected error while checking refuses startup as DatabaseTlsPolicyError, logged without the URL", () => {
     const error = vi.spyOn(logger, "error");
-    deployed(remote("?sslmode=verify-full"));
+    inProduction(remote("?sslmode=verify-full"));
     const realURL = globalThis.URL;
     globalThis.URL = class extends realURL {
       get searchParams(): URLSearchParams {
@@ -234,7 +234,7 @@ describe("no secret or connection detail leaves the policy", () => {
   it("logs no exception when TLS is verified (nothing was excused)", () => {
     const warn = vi.spyOn(logger, "warn");
     const info = vi.spyOn(logger, "info");
-    deployed(remote("?sslmode=verify-full"));
+    inProduction(remote("?sslmode=verify-full"));
     assertDatabaseTlsPolicy();
     const events = [...warn.mock.calls, ...info.mock.calls].map(([o]) => (o as { event_type?: string }).event_type);
     expect(events).not.toContain("database_tls_policy_exception");
