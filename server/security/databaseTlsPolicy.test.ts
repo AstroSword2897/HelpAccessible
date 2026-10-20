@@ -1,4 +1,7 @@
-/** B4: production refuses a database connection that is not TLS with server verification. */
+/**
+ * B4: production runs in the cloud; its database connection must name the host and use TLS with full server
+ * verification. Nothing is exempt for looking local; same-machine proxies and local runs opt out explicitly.
+ */
 import { afterEach, describe, expect, it } from "vitest";
 import { assertDatabaseTlsPolicy, DatabaseTlsPolicyError } from "./databaseTlsPolicy";
 
@@ -65,14 +68,39 @@ describe("assertDatabaseTlsPolicy (B4)", () => {
     expect(() => assertDatabaseTlsPolicy()).toThrow(/host more than once/);
   });
 
-  it.each([
+  const LOCAL = [
     "postgresql://auxel:pw@localhost:5432/auxel",
     "postgresql://auxel:pw@127.0.0.1:5432/auxel",
     "postgresql://auxel:pw@[::1]:5432/auxel",
     "postgresql:///auxel?host=/var/run/postgresql",
-  ])("accepts a database on the same machine without TLS: %s", (url) => {
+  ];
+
+  it.each(LOCAL)("does not assume a local-looking database is safe: refuses it without TLS: %s", (url) => {
     inProduction(url);
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode=verify-full/);
+  });
+
+  it.each(LOCAL)("accepts a local database proxy only when declared (DATABASE_TLS_POLICY=local-proxy): %s", (url) => {
+    inProduction(url);
+    process.env.DATABASE_TLS_POLICY = "local-proxy";
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
+  });
+
+  it("local-proxy never excuses a remote database", () => {
+    inProduction(remote(""));
+    process.env.DATABASE_TLS_POLICY = "local-proxy";
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode=verify-full/);
+  });
+
+  it("a host query parameter overrides the hostname: localhost?host=<remote> is remote", () => {
+    inProduction("postgresql://auxel:pw@localhost:5432/auxel?host=db.internal.example");
+    process.env.DATABASE_TLS_POLICY = "local-proxy";
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode=verify-full/);
+  });
+
+  it("refuses a URL that names no host (the driver would fall back to PGHOST)", () => {
+    inProduction("postgresql:///auxel?sslmode=verify-full");
+    expect(() => assertDatabaseTlsPolicy()).toThrow(/names no database host/);
   });
 
   it.each(["not a url at all", "postgresql://auxel:pw@/auxel", "mysql://db.example/auxel?sslmode=require"])(
@@ -83,12 +111,14 @@ describe("assertDatabaseTlsPolicy (B4)", () => {
     },
   );
 
-  it("an explicit local opt-out (DATABASE_TLS_POLICY=allow-plaintext) lets a non-TLS remote start, and only that value does", () => {
+  it("an explicit local-run opt-out (DATABASE_TLS_POLICY=allow-plaintext) lets a non-TLS database start, and only that value does", () => {
     inProduction("postgresql://auxel:pw@host.docker.internal:5432/auxel");
     process.env.DATABASE_TLS_POLICY = "allow-plaintext";
     expect(() => assertDatabaseTlsPolicy()).not.toThrow();
-    process.env.DATABASE_TLS_POLICY = "1";
-    expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode/);
+    for (const other of ["1", "true", "local", "LOCAL-PROXY "]) {
+      process.env.DATABASE_TLS_POLICY = other;
+      expect(() => assertDatabaseTlsPolicy()).toThrow(/sslmode/);
+    }
   });
 
   it.each(["", "?sslmode=verify-full&sslmode=disable"])("never puts the password in the message: '%s'", (query) => {
