@@ -30,8 +30,10 @@ production, with `DATABASE_URL` set:
   host).
 - **Fails closed:** any unexpected error while checking refuses startup (`DatabaseTlsPolicyError`), logged
   without the URL.
-- **Allowed without TLS:** the database is on the same machine: host `localhost`, `127.0.0.1`, `::1`, or a
-  unix socket (`host=/path` or an empty host).
+- **Nothing is exempt for looking local** (amended 2026-10-19, owner: production is a cloud deploy). `localhost` can be a
+  forwarded port, a missing host falls back to `PGHOST`, and a `host` query parameter overrides the hostname. A
+  database auth proxy on the same machine (loopback or a unix socket) is allowed only with
+  `DATABASE_TLS_POLICY=local-proxy`; local runs and test drills use `DATABASE_TLS_POLICY=allow-plaintext`.
 - **Refused, startup fails with a message naming the fix:**
   - no `sslmode`, `require` or `verify-ca`;
   - `disable`, `allow`, `prefer` (refused for clarity: it means "fall back" in libpq, even though
