@@ -10,6 +10,7 @@
 import nodemailer from "nodemailer";
 import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
 import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
+import { isProductionEnv } from "@shared/service-auth/policy";
 
 const SUBJECT_LINK = "Reset your AuXel password";
 const SUBJECT_OTP = "Your AuXel verification code";
@@ -243,6 +244,8 @@ async function sendViaSmtp(
       host,
       port,
       secure,
+      // B4-T: production never sends credentials or reset links unencrypted; STARTTLS is mandatory, not opportunistic.
+      requireTLS: !secure && isProductionEnv(process.env),
       auth: user ? { user, pass: process.env.SMTP_PASS ?? "" } : undefined,
     });
   }
