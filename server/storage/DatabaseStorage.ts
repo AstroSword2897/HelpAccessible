@@ -48,6 +48,12 @@ export class DatabaseStorage implements IStorage {
   deleteSessionsForUser = auth.deleteSessionsForUser;
   getAccountDeletionPlan = accountDeletion.getAccountDeletionPlan;
   deleteAccountData = accountDeletion.deleteAccountData;
+  listAccountDeletions = accountDeletion.listAccountDeletions;
+  recordPendingVoiceDeletions = accountDeletion.recordPendingVoiceDeletions;
+  listPendingVoiceDeletions = accountDeletion.listPendingVoiceDeletions;
+  clearPendingVoiceDeletions = accountDeletion.clearPendingVoiceDeletions;
+  recordPendingVoiceDeletionFailure = accountDeletion.recordPendingVoiceDeletionFailure;
+  oldestPendingDeletionRequests = accountDeletion.oldestPendingDeletionRequests;
   listPendingObjectDeletions = accountDeletion.listPendingObjectDeletions;
   clearPendingObjectDeletion = accountDeletion.clearPendingObjectDeletion;
   recordPendingObjectDeletionFailure = accountDeletion.recordPendingObjectDeletionFailure;
