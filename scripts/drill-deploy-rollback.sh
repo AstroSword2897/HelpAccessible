@@ -122,13 +122,13 @@ migrate_upgrade() { # migrate_upgrade <new> <old>: the DEPLOYMENT path only — 
 start_release() { # start_release <name> <expected-sha>
   if curl -s -o /dev/null "$B/health"; then die "port $PORT already in use"; fi
   # Production boot policies require these; the drill never uses object storage or reCAPTCHA, and its local
-  # test database has no TLS, so it opts out explicitly (B4: production never assumes a local database).
+  # test database and Redis have no TLS, so it opts out explicitly (B4: production never assumes a local database).
   # (synthetic logins bypass captcha), so placeholders satisfy the presence checks.
   (cd "$WORK/$1" && exec env -i PATH="$PATH" HOME="$HOME" USER="${USER:-$(id -un)}" NODE_ENV=production PORT="$PORT" \
     DATABASE_URL="$DB_URL" REDIS_URL="$REDIS" REDIS_PREFIX="auxel-deploy-drill-$$" PUBLIC_APP_URL=https://localhost \
     OBJECT_STORE_BUCKET=auxel-drill-unused RECAPTCHA_SECRET_KEY=drill-unused-recaptcha-key TELEMETRY_HASH_SECRET="$HASH_SECRET" \
     SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SECRET" SYNTHETICS_CAREGIVER_PIN="$PIN" \
-    DATABASE_TLS_POLICY=allow-plaintext \
+    DATABASE_TLS_POLICY=allow-plaintext TRANSPORT_TLS_POLICY=allow-plaintext \
     node --import ./dist/instrumentation.cjs dist/index.cjs > "$WORK/app-$1.log" 2>&1) &
   APP_PID=$!
   local ready=0 attempt
