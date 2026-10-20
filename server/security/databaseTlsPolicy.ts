@@ -2,21 +2,29 @@ import { isProductionRuntime } from "../storage";
 import { logger } from "../log";
 
 /**
- * B4 (docs/backlog/B4-db-tls-policy.md): in production the database connection must be TLS with full server
- * verification (certificate chain and hostname), unless the database is on the same machine (loopback or a
- * unix socket).
+ * B4 (docs/backlog/B4-db-tls-policy.md): production runs in the cloud, where the database is a separate,
+ * managed service. Its connection must name the database host and use TLS with full server verification
+ * (`sslmode=verify-full`: certificate chain and hostname). Nothing is exempt because it looks local:
+ * - `localhost` or `127.0.0.1` can be a forwarded port to a remote database;
+ * - a missing host makes node-postgres fall back to PGHOST, which can be anywhere;
+ * - a `host` query parameter overrides the URL's hostname, so `localhost?host=db.remote` is remote.
  *
- * Only `sslmode=verify-full` qualifies. `verify-ca` checks the chain but not the hostname; `require` (with or
- * without `sslrootcert`) verifies nothing under libpq semantics, which pg-connection-string already warns it
- * will adopt in its next major version. `prefer`, `allow`, `disable` and `no-verify` never verify.
+ * Two explicit opt-outs, each logged:
+ * - `DATABASE_TLS_POLICY=local-proxy`: the app talks to a database auth proxy on the same machine (for example
+ *   a cloud SQL proxy sidecar, which encrypts upstream). Loopback or a unix socket only; a remote host still
+ *   needs verify-full.
+ * - `DATABASE_TLS_POLICY=allow-plaintext`: local prod-mode runs and test drills only; never in a deploy.
  *
- * A parameter given twice (`sslmode`, `host`) is refused: this check would read one value while the driver
- * might use another, so `?sslmode=verify-full&sslmode=disable` could pass here and connect in clear text.
+ * `verify-ca` skips the hostname check; `require` verifies nothing under libpq semantics, which
+ * pg-connection-string already warns it will adopt. A repeated `sslmode` or `host` is refused: this check
+ * would read one value while the driver might use another.
  */
 const FULL_VERIFICATION_MODE = "verify-full";
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 const SINGLE_VALUE_PARAMS = ["sslmode", "host"] as const;
-const FIX = "Set sslmode=verify-full on DATABASE_URL, or run the database on the same host.";
+const FIX = "Set sslmode=verify-full on DATABASE_URL and name the database host.";
+
+type PolicyMode = "strict" | "local-proxy" | "allow-plaintext";
 
 /** A refusal by the policy. Its message names the fix and never includes the URL (it holds a password). */
 export class DatabaseTlsPolicyError extends Error {
@@ -45,9 +53,19 @@ function parseDatabaseUrl(raw: string): URL {
   return url;
 }
 
-function isSameMachine(url: URL): boolean {
-  const hostParam = url.searchParams.get("host") ?? "";
-  return hostParam.startsWith("/") || url.hostname === "" || LOOPBACK_HOSTS.has(url.hostname);
+/** The host the driver will actually use: a `host` query parameter overrides the URL's hostname. */
+function effectiveHost(url: URL): string {
+  return url.searchParams.get("host") ?? url.hostname;
+}
+
+/** A loopback address or a unix socket path: the only targets a same-machine proxy can have. */
+function isLoopbackOrSocket(host: string): boolean {
+  return host.startsWith("/") || LOOPBACK_HOSTS.has(host);
+}
+
+function policyMode(env: NodeJS.ProcessEnv): PolicyMode {
+  const value = env.DATABASE_TLS_POLICY?.trim();
+  return value === "local-proxy" || value === "allow-plaintext" ? value : "strict";
 }
 
 function checkDatabaseTlsPolicy(): void {
@@ -56,13 +74,24 @@ function checkDatabaseTlsPolicy(): void {
   if (!raw) return;
 
   const url = parseDatabaseUrl(raw);
-  if (isSameMachine(url)) return;
+  const host = effectiveHost(url);
+  if (!host) {
+    // node-postgres would fall back to PGHOST or a default; production must say where its database is.
+    throw new DatabaseTlsPolicyError(`DATABASE_URL names no database host. ${FIX}`);
+  }
 
-  // Local prod-mode runs (Compose app → host.docker.internal) opt out explicitly; never set in a deploy.
-  if (process.env.DATABASE_TLS_POLICY === "allow-plaintext") {
+  const mode = policyMode(process.env);
+  if (mode === "allow-plaintext") {
     logger.warn(
       { event_type: "database_tls_policy_bypassed" },
-      "DATABASE_TLS_POLICY=allow-plaintext: connecting to a remote database without verified TLS (local use only)",
+      "DATABASE_TLS_POLICY=allow-plaintext: connecting without verified TLS (local runs and drills only)",
+    );
+    return;
+  }
+  if (mode === "local-proxy" && isLoopbackOrSocket(host)) {
+    logger.info(
+      { event_type: "database_tls_policy_local_proxy" },
+      "DATABASE_TLS_POLICY=local-proxy: connecting to a database proxy on this machine; the proxy encrypts upstream",
     );
     return;
   }
@@ -70,14 +99,14 @@ function checkDatabaseTlsPolicy(): void {
   const sslmode = url.searchParams.get("sslmode") ?? "";
   if (sslmode !== FULL_VERIFICATION_MODE) {
     throw new DatabaseTlsPolicyError(
-      `the database is remote and sslmode is ${sslmode ? `"${sslmode}"` : "not set"}, which does not fully verify the server. ${FIX}`,
+      `sslmode is ${sslmode ? `"${sslmode}"` : "not set"}, which does not fully verify the database server. ${FIX}`,
     );
   }
 }
 
 /**
- * Throws DatabaseTlsPolicyError when production would connect to a remote database without full TLS
- * verification. Fails closed: an unexpected error while checking is also a refusal, logged without the URL.
+ * Throws DatabaseTlsPolicyError when production would connect to its database without full TLS verification.
+ * Fails closed: an unexpected error while checking is also a refusal, logged without the URL.
  */
 export function assertDatabaseTlsPolicy(): void {
   try {
