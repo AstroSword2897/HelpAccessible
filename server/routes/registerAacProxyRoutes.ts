@@ -178,7 +178,7 @@ export function registerAacProxyRoutes(
     const ac = new AbortController();
     const timer = setTimeout(() => ac.abort(), 2000);
     try {
-      const upstream = await fetch(url, { method: req.method, headers, body, signal: ac.signal });
+      const upstream = await fetch(url, { method: req.method, headers, body, signal: ac.signal, redirect: "error" });
       const text = await upstream.text();
       recordAacProxyRequest(upstream.status >= 500 ? "upstream_error" : "forwarded");
       relayUpstreamBody(res, upstream.status, text);
