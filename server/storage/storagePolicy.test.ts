@@ -1,12 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import {
-  assertStoragePolicy,
-  createStorage,
-  isProductionRuntime,
-  MemoryStorage,
-  DatabaseStorage,
-} from "./index";
-import { isDatabaseConfigured } from "./helpers";
+import { createStorage, isProductionRuntime, MemoryStorage } from "./index";
 
 describe("storage production policy (P0.1)", () => {
   const prevNodeEnv = process.env.NODE_ENV;
