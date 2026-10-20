@@ -37,6 +37,8 @@ async function enrollmentHandleForChild(childId: number, base: string): Promise<
   try {
     upstream = await fetch(`${base.replace(/\/$/, "")}/enrollments/handle`, {
       method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
       headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ enrollment_id: enrollmentId }),
     });
@@ -152,7 +154,7 @@ export async function proxyVoiceEnroll(
   const url = `${base.replace(/\/$/, "")}/enroll`;
   let upstream: Response;
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -207,7 +209,7 @@ export async function proxyVoiceSynthesis(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -269,7 +271,7 @@ export async function proxyVoiceSynthesisStream(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -353,6 +355,8 @@ export async function deleteVoiceEmbeddings(
   try {
     res = await fetch(`${base.replace(/\/$/, "")}/embeddings/delete`, {
       method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
       headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({
         enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
@@ -362,7 +366,7 @@ export async function deleteVoiceEmbeddings(
     });
   } catch (err) {
     if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`);
+      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`, { cause: err });
     }
     throw err;
   }
@@ -438,6 +442,8 @@ export async function warmVoiceService(): Promise<{
   try {
     const upstream = await fetch(`${base.replace(/\/$/, "")}/warmup`, {
       method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
       headers: voiceServiceHeaders(),
       signal: AbortSignal.timeout(180_000),
     });

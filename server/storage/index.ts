@@ -7,12 +7,12 @@ import { isDatabaseConfigured } from "./helpers";
 import { DatabaseStorage } from "./DatabaseStorage";
 import { MemoryStorage } from "./MemoryStorage";
 import type { IStorage } from "./types";
+import { isProductionEnv } from "@shared/service-auth/policy";
 
 /** Production (or AUXEL_ENV=production) must never silently use MemoryStorage. */
 export function isProductionRuntime(): boolean {
-  const auxel = process.env.AUXEL_ENV?.trim().toLowerCase();
-  if (auxel === "production") return true;
-  return process.env.NODE_ENV === "production";
+  // One definition for every process (auth-service applies the database TLS policy with the same rule).
+  return isProductionEnv(process.env);
 }
 
 export function createStorage(): IStorage {
