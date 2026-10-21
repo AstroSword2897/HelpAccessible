@@ -109,7 +109,7 @@ describe("indirect identifiers never reach another family's records (AUTHZ-1 §3
     expect(owner.status).toBe(200);
   });
 
-  it("crisis events: an unlinked therapist is refused; a linked therapist may act (F-2, pinned for the crisis spec)", async () => {
+  it("crisis events: only the caregiver changes an alert; a linked therapist may only mark it seen (F-2, docs/crisis/CRISIS_BANNER_V1.md)", async () => {
     const b = await family();
     const event = await storage.insertCrisisEvent({
       childId: b.childId,
@@ -120,9 +120,31 @@ describe("indirect identifiers never reach another family's records (AUTHZ-1 §3
     const unlinked = await user("therapist");
     const linked = await user("therapist");
     await storage.createTherapistChildLink({ therapistId: linked.id, childId: b.childId, caregiverId: b.caregiver.id, inviteId: 1 });
+    const CAREGIVER_ONLY = "Only the child's caregiver can acknowledge, escalate or resolve an alert.";
 
-    expect(refused(await call(unlinked, "POST", `/api/crisis/events/${event.id}/acknowledge`, {}))).toBe(true);
-    expect((await call(linked, "POST", `/api/crisis/events/${event.id}/acknowledge`, {})).status).toBe(200);
+    // Every therapist, linked or not, is refused by the caregiver-only gate, and the event is unchanged.
+    for (const therapist of [unlinked, linked]) {
+      // Valid bodies, so the refusal comes from the role gate and not from body validation.
+      const bodies: Record<string, unknown> = { acknowledge: {}, escalate: { handoffTo: "emergency services" }, resolve: {} };
+      for (const action of ["acknowledge", "escalate", "resolve"]) {
+        const res = await call(therapist, "POST", `/api/crisis/events/${event.id}/${action}`, bodies[action]);
+        expect(res.status, `${action}`).toBe(403);
+        expect((res.json.error as { message?: string })?.message, action).toBe(CAREGIVER_ONLY);
+      }
+    }
+    expect((await storage.getCrisisEvent(event.id))?.status).toBe(event.status);
+
+    // Marking it seen: the unlinked therapist is refused by the link check; the linked one is allowed.
+    const unlinkedView = await call(unlinked, "POST", `/api/crisis/events/${event.id}/viewed`, {});
+    expect(refused(unlinkedView), String(unlinkedView.status)).toBe(true);
+    expect((unlinkedView.json.error as { message?: string })?.message).not.toBe(CAREGIVER_ONLY);
+    expect((await call(linked, "POST", `/api/crisis/events/${event.id}/viewed`, {})).status).toBe(200);
+
+    // The caregiver is the one who acknowledges: the answer names the change and storage holds it.
+    const ack = await call(b.caregiver, "POST", `/api/crisis/events/${event.id}/acknowledge`, {});
+    expect(ack.status).toBe(200);
+    expect(ack.json).toMatchObject({ eventId: event.id, previousStatus: event.status, newStatus: "acknowledged", transitionedBy: b.caregiver.id });
+    expect((await storage.getCrisisEvent(event.id))?.status).toBe("acknowledged");
   });
 
   it("review queue: another family's item cannot be decided", async () => {
