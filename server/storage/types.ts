@@ -105,6 +105,38 @@ export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash"
 /** What account deletion must remove outside the database, besides the rows (S3-3). */
 export type AccountDeletionPlan = { childIds: number[]; blobKeys: string[] };
 
+/** Why an account was deleted (S3-4): asked for in the app, or by an operator (e.g. a restore re-apply). */
+export type AccountDeletionReason = "user_request" | "operator";
+
+/** Tombstone of a deleted account (S3-4, migration 078). */
+export type AccountDeletionRecord = {
+  accountId: number;
+  childIds: number[];
+  deletedAt: Date;
+  reason: AccountDeletionReason;
+};
+
+/**
+ * A voice embedding held by voice-service (S3-4): an enrollment's latents by enrollment id, or a
+ * sample's reference latents by the sample's SHA-256. Both are 64 lowercase hex.
+ */
+export type VoiceEmbeddingItem = { kind: "enrollment" | "reference"; itemId: string };
+
+/** A voice embedding still to delete (S3-4, migration 079). */
+export type PendingVoiceDeletion = VoiceEmbeddingItem & {
+  requestedAt: Date;
+  attempts: number;
+  lastError: string | null;
+  lastAttemptAt: Date | null;
+};
+
+/** S3-4: what deleteAccountData records besides the rows. */
+export type AccountDeletionOptions = {
+  reason?: AccountDeletionReason;
+  /** Recorded as pending in the same transaction; deleted from voice-service after commit. */
+  voiceItems?: readonly VoiceEmbeddingItem[];
+};
+
 /** A stored object still to delete after an account deletion (S3-3, migration 075). */
 export type PendingObjectDeletion = {
   objectKey: string;
@@ -148,9 +180,22 @@ export interface IStorage {
   getAccountDeletionPlan(userId: number): Promise<AccountDeletionPlan>;
   /**
    * S3-3: deletes the account, its children and everything keyed to them, and records every key in
-   * `objectKeys` as pending deletion, in one transaction.
+   * `objectKeys` as pending deletion, in one transaction. S3-4: also records the tombstone (once, and
+   * only for an account that existed) and `opts.voiceItems` as pending voice deletions.
    */
-  deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void>;
+  deleteAccountData(userId: number, objectKeys: readonly string[], opts?: AccountDeletionOptions): Promise<void>;
+  /** S3-4: records voice embeddings to delete outside account deletion (removing a child's voice). */
+  recordPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void>;
+  /** S3-4: pending voice deletions, never-tried first, then least recently tried. */
+  listPendingVoiceDeletions(limit: number): Promise<PendingVoiceDeletion[]>;
+  /** S3-4: voice-service confirmed these are gone. */
+  clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void>;
+  /** S3-4: a delete attempt failed; count it on each item. */
+  recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void>;
+  /** S3-4 (metrics): when the oldest still-pending object and voice item were requested; null when none. */
+  oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }>;
+  /** S3-4: tombstones of deleted accounts, oldest first; `since` limits to deletions at or after it. */
+  listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]>;
   /** S3-3: pending object deletions, oldest first. */
   listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]>;
   /** S3-3: the object is gone; forget its record. */

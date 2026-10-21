@@ -1,12 +1,5 @@
-import { afterEach, describe, expect, it } from "vitest";
-import {
-  assertStoragePolicy,
-  createStorage,
-  isProductionRuntime,
-  MemoryStorage,
-  DatabaseStorage,
-} from "./index";
-import { isDatabaseConfigured } from "./helpers";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { createStorage, isProductionRuntime, MemoryStorage } from "./index";
 
 describe("storage production policy (P0.1)", () => {
   const prevNodeEnv = process.env.NODE_ENV;
@@ -34,15 +27,26 @@ describe("storage production policy (P0.1)", () => {
     expect(createStorage()).toBeInstanceOf(MemoryStorage);
   });
 
-  it("assertStoragePolicy throws in production without DATABASE_URL", () => {
-    process.env.NODE_ENV = "production";
-    delete process.env.AUXEL_ENV;
-    delete process.env.DATABASE_URL;
-    // isDatabaseConfigured is evaluated at module load from db.ts — skip if DB is configured in env
-    if (isDatabaseConfigured) {
-      expect(() => assertStoragePolicy()).not.toThrow();
-      return;
+  it("assertStoragePolicy throws in production without DATABASE_URL (module loaded without one, as at boot)", async () => {
+    // isDatabaseConfigured is fixed when server/db loads, so load a fresh copy with DATABASE_URL unset; otherwise
+    // a CI job that sets DATABASE_URL would never exercise the refusal.
+    vi.resetModules();
+    vi.stubEnv("DATABASE_URL", undefined);
+    vi.stubEnv("AUXEL_ENV", undefined);
+    try {
+      // Loading storage in production without a database is itself refused (createStorage bans MemoryStorage).
+      vi.stubEnv("NODE_ENV", "production");
+      await expect(import("./index")).rejects.toThrow(/Production refuses MemoryStorage/);
+      // And the startup check refuses too, for a process whose storage module loaded before production was set.
+      vi.resetModules();
+      vi.stubEnv("NODE_ENV", "test");
+      const policy = await import("./index");
+      expect((await import("./helpers")).isDatabaseConfigured).toBe(false);
+      vi.stubEnv("NODE_ENV", "production");
+      expect(() => policy.assertStoragePolicy()).toThrow(/DATABASE_URL is required/);
+    } finally {
+      vi.unstubAllEnvs();
+      vi.resetModules();
     }
-    expect(() => assertStoragePolicy()).toThrow(/DATABASE_URL is required/);
   });
 });

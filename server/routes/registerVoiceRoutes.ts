@@ -28,7 +28,16 @@ import {
   serializeVoiceSystemSummary,
   serializeVoiceUsageSummary,
 } from "../voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
+import {
+  deleteVoiceEmbeddings,
+  proxyVoiceEnroll,
+  proxyVoiceSynthesis,
+  proxyVoiceSynthesisStream,
+  probeVoiceServiceHealth,
+  voiceEmbeddingItemsForChild,
+  warmVoiceService,
+} from "../voiceTtsProxy";
+import { deletePendingVoiceItems } from "../accountDeletion/pendingVoiceDeletions";
 import { recordVoiceEnrollmentRequest } from "../observability/metrics";
 import { logger } from "../log";
 import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
@@ -170,8 +179,13 @@ export function registerVoiceRoutes(app: Express): void {
       const board = normalizeCommunicationBoard(childProfile.communicationBoard);
       const hasSample = Boolean(await getVoiceSample(childId));
       if (!hasSample) return res.status(404).json({ message: "No voice sample" });
+      // S3-4: voice-service's embeddings of this voice go too. Recorded before the sample and the
+      // enrollment id are gone (they are what names the embeddings); a failure is left to the sweeper.
+      const voiceItems = await voiceEmbeddingItemsForChild(childId);
+      await storage.recordPendingVoiceDeletions(voiceItems);
       await deleteVoiceSample(childId);
       await storage.clearVoiceEnrollmentId(childId);
+      await deletePendingVoiceItems(storage, deleteVoiceEmbeddings, voiceItems);
       const profile = await storage.updateChildProfile(childId, {
         communicationBoard: normalizeCommunicationBoard({
           ...board,

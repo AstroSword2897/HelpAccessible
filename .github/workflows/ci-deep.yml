@@ -80,6 +80,10 @@ jobs:
           done
       - name: System tests (behavior closed-loop)
         run: npm run test:system
+      - name: Database TLS drill (B4, verify-full against real TLS PostgreSQL servers)
+        # Throwaway TLS-only servers (runner's /usr/lib/postgresql binaries); proves chain and hostname checks
+        # through the app's pool. test/system/database-tls.system.test.ts is skipped in the step above.
+        run: bash scripts/drill-db-tls.sh
       - name: BLM verification (as configured, real Redis rate limiter)
         # NODE_ENV is cleared so rate limiters keep their production Redis requirement (NODE_ENV=test relaxes it).
         # exit 2 = only metrics_telemetry "degraded" (live deltas not queried by design); any failed check fails.

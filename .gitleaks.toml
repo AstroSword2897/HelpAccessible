@@ -18,3 +18,8 @@ regexes = ['''(?i)(replace[-_]?(me|with)|your[-_]?(api[-_]?)?key|changeme|<[a-z_
 description = "Fake hash-secret fixture in server/observability/telemetryIds.test.ts (never a real key)"
 regexTarget = "line"
 regexes = ['''TELEMETRY_HASH_SECRET = "test-secret-0123456789"''']
+
+[[allowlists]]
+description = "Fake route-secret fixture in shared/service-auth/transportPolicy.test.ts (never a real key)"
+regexTarget = "line"
+regexes = ['''const SECRET = "fixture-route-secret-123";''']

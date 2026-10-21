@@ -1,0 +1,981 @@
+{
+  "version": 1,
+  "rows": [
+    {
+      "id": "V1.talk-independent",
+      "section": "V.1",
+      "criterion": "Talk AAC works independently of recommendation services",
+      "proof": "Talk taps, speech and logging work with each of Redis, Postgres reads, aac, voice, inference and RAG unavailable; a tap never waits on the network",
+      "requiredLevel": "L3",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "client/src/pages/child/ChildTablet.talkNeverWaits.test.tsx › a failed session-log write shows the child no error, and the tap stays queued",
+          "level": "L1",
+          "environment": "local",
+          "commit": "79e651cf4e6e043bb882896f108da91fab5a5826",
+          "result": "fail",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "3 Talk client tests fail on dev"
+        },
+        {
+          "ref": "full unit suite on feat/v1-tablet-reliability (local CI, check-and-test)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "3e12fbd975ec95467c4da47ebecf1dcde90243ac",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "the 3 Talk tests pass on this branch"
+        },
+        {
+          "ref": "server/voiceTtsProxy.limits.test.ts › deadlines on every voice-service call",
+          "level": "L1",
+          "environment": "local",
+          "commit": "6aba8663dd96b7170d5496c5babd9dcd173f5338",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "No dependency-outage run on staging; Talk failure matrix not written (R.11 P0)",
+      "planItems": [
+        "0.0",
+        "0.3",
+        "3.9",
+        "R.11"
+      ]
+    },
+    {
+      "id": "V1.talk-offline",
+      "section": "V.1",
+      "criterion": "Talk works offline including cold start (A-4)",
+      "proof": "Opens with no network; Talk UI usable; speech plays offline; taps queued and synced; speech failure never blocks a communication action",
+      "requiredLevel": "L3",
+      "nonWaivable": true,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Depends on the native container; no device run",
+      "planItems": [
+        "4.1",
+        "1.4"
+      ]
+    },
+    {
+      "id": "V1.learn-off",
+      "section": "V.1",
+      "criterion": "Supported Learn is off in V1 and nothing in V1 needs it (A-2, A-13)",
+      "proof": "Learn & Play-off synthetics and route checks pass; no V1 route or shared dependency needs Learn",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Learn & Play-off catalog run not recorded",
+      "planItems": [
+        "1.5",
+        "3.10"
+      ]
+    },
+    {
+      "id": "V1.records",
+      "section": "V.1",
+      "criterion": "ABC logs, care plans, outcomes and journey work correctly",
+      "proof": "Route and system tests assert stored and returned data, refusals and validation for each record type",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "server/routes/registerBehaviorRoutes*.test.ts and test/system/behavior-closed-loop (local CI on feat/blm-governance)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Care-plan apply and completion have no synthetic; linked-therapist journey read untested",
+      "planItems": [
+        "1.2",
+        "1.3",
+        "1.8"
+      ]
+    },
+    {
+      "id": "V1.therapist-authz",
+      "section": "V.1",
+      "criterion": "Therapist access is appropriately authorized",
+      "proof": "Linked therapists read only their linked child's records; unlinked therapists and writes are refused",
+      "requiredLevel": "L3",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "server/routes/registerBehaviorRoutes.exportProfile.test.ts › linked-therapist allow and deny",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "No therapist synthetic; indirect identifiers not covered (R.11 P0)",
+      "planItems": [
+        "1.3",
+        "1.7a",
+        "1.8"
+      ]
+    },
+    {
+      "id": "V1.blm-deterministic",
+      "section": "V.1",
+      "criterion": "BLM windowing, matching, scoring, inference and selection are deterministic and tested",
+      "proof": "Golden, equivalence and conformance tests pass; same input gives the same output",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "shared/behavior/engine/*.test.ts and test/conformance/blm.conformance.test.ts",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Hosted run missing",
+      "planItems": [
+        "0.0"
+      ]
+    },
+    {
+      "id": "V1.heuristic-reproducible",
+      "section": "V.1",
+      "criterion": "The heuristic model produces reproducible outputs",
+      "proof": "Rule-set version on every response, pinned by its fingerprint; heuristic ADR accepted",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "test/conformance/rulesetVersion.test.ts",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "No heuristic ADR",
+      "planItems": [
+        "2.3"
+      ]
+    },
+    {
+      "id": "V1.rag-ingest-traced",
+      "section": "V.1",
+      "criterion": "Approved Autism Speaks resources can be ingested and traced to their sources",
+      "proof": "Ingestion refuses unpermitted sources; each chunk keeps title, URL, section, dates and licence",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Blocked on written permission (D6); not built",
+      "planItems": [
+        "P5.3",
+        "P5.4",
+        "P5.permission"
+      ]
+    },
+    {
+      "id": "V1.rag-retrieval",
+      "section": "V.1",
+      "criterion": "RAG retrieves relevant passages for defined support categories",
+      "proof": "Signed eval scenarios meet the thresholds on the permitted sources",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built; eval spec not written",
+      "planItems": [
+        "P5.5",
+        "P5.9"
+      ]
+    },
+    {
+      "id": "V1.rag-interface",
+      "section": "V.1",
+      "criterion": "Evidence is returned through a documented, validated interface",
+      "proof": "Zod EvidenceRecord / EvidenceSet validated at the boundary; contract tests",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Specified in ADR-015 only",
+      "planItems": [
+        "P5.1"
+      ]
+    },
+    {
+      "id": "V1.rag-rules",
+      "section": "V.1",
+      "criterion": "The heuristic uses retrieved evidence through predefined rules (A-10: E1–E3)",
+      "proof": "Each E1–E3 rule has a rule id, rationale and tests; deterministic",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "P5.6"
+      ]
+    },
+    {
+      "id": "V1.rag-citations",
+      "section": "V.1",
+      "criterion": "Source references stay attached to recommendations",
+      "proof": "Every passage shown carries source, section and date; tests on the response and the card",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "P5.6",
+        "P5.8"
+      ]
+    },
+    {
+      "id": "V1.rag-not-actionable",
+      "section": "V.1",
+      "criterion": "Unsupported or irrelevant evidence never becomes an actionable recommendation (RAG never decides)",
+      "proof": "With RAG on: same recommendation ids, order, eligibility and rule ids; only evidence is added",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "P5.7"
+      ]
+    },
+    {
+      "id": "V1.rag-fallback",
+      "section": "V.1",
+      "criterion": "Missing retrieval results trigger a safe fallback",
+      "proof": "Flag off, timeout and empty retrieval give byte-identical recommendations and the fixed fallback line",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "P5.7"
+      ]
+    },
+    {
+      "id": "V1.content-distinguished",
+      "section": "V.1",
+      "criterion": "The caregiver interface distinguishes deterministic recommendations from source-derived content",
+      "proof": "Source label on every card; passages in a separate panel; card tests",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "2.4"
+      ]
+    },
+    {
+      "id": "V1.gate-rejects",
+      "section": "V.1",
+      "criterion": "The instructional safety gate rejects prohibited or unsupported outputs",
+      "proof": "Apply adds only what the gate allows for the real child and live flags; every choice logged",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "server/routes/registerBehaviorRoutes.gate.test.ts › adds nothing the gate refuses, says why, and logs each refused choice",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "mutation-checked"
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Hosted run missing",
+      "planItems": [
+        "0.0",
+        "2.1"
+      ]
+    },
+    {
+      "id": "V1.signed-pairs-only",
+      "section": "V.1",
+      "criterion": "Only BCBA-signed pattern→intervention pairs are switched on in production (A-12)",
+      "proof": "Gate refuses unsigned, revoked and old-version pairs in production mode; check:blm-evidence green",
+      "requiredLevel": "L4",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "npm run check:blm-evidence (20 problems: 9 unsigned live rows, 2 Emerging, 9 registry approvals ahead of the map)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "fail",
+          "date": "2026-10-16",
+          "expires": null
+        },
+        {
+          "ref": "server/behavior/signedPairs.ts withSignoff probe: unsigned pair refused (unsigned_rule) in production, labelled draft elsewhere; old-version sign-off ignored; Strong/Moderate only; malformed file counts nothing signed",
+          "level": "L1",
+          "environment": "local",
+          "commit": "b8018abd76e6b57621867ad5d61ef323f91515c2",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "Probe, not a committed test; unit suite 4987 pass (3 known Talk failures)"
+        },
+        {
+          "ref": "npm run check:blm-evidence (record vs evidence map: not-live, map-unsigned, strength mismatch, map ahead of record)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "b8018abd76e6b57621867ad5d61ef323f91515c2",
+          "result": "fail",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "Fails by design until rows are signed"
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Gate built (feat/blm-governance, L1); nothing signed yet, so production shows no BLM suggestions until a BCBA signs; no hosted run",
+      "planItems": [
+        "2.1",
+        "2.1a",
+        "2.1b"
+      ]
+    },
+    {
+      "id": "V1.crisis-defined",
+      "section": "V.1",
+      "criterion": "Crisis banner behaviour is specified and never claims automated prediction (A-1, A-14)",
+      "proof": "Spec with state machine; copy test; SOS synthetic on staging",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "server/crisisRoutes.test.ts (18) + shared/behavior/crisisCopy.test.ts (13): SOS and safety tile never suppressed, superseding, engine suppression kept, plain copy; reminder claim probed on MemoryStorage and Postgres",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0eb533dad74f543af35bb38f547e84be16d2ba4c",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Spec and fixes on feat/2-5-crisis-spec (L1); SOS synthetic and synthetic-delivery suppression (1.3c) not built; no hosted run",
+      "planItems": [
+        "2.5",
+        "1.3"
+      ]
+    },
+    {
+      "id": "V1.privacy",
+      "section": "V.1",
+      "criterion": "Persistence, privacy, authorization and error handling are verified",
+      "proof": "Deletion from every store; logs carry no response content; TLS policy; service tokens; cross-family refusal",
+      "requiredLevel": "L3",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "test/system/account-deletion*.system.test.ts (19 pass on a fresh Postgres)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "26859740c9cda3d4376b133d5458ee303a78b556",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        },
+        {
+          "ref": "server/http/responseLogPreview.test.ts and server/log.redact.test.ts",
+          "level": "L1",
+          "environment": "local",
+          "commit": "d400916e4da2ca1b91d230044eea995b3e7c1d87",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        },
+        {
+          "ref": "combined system tests of s3-4 + block-b + voice-1 + obs-1 + blm (81 pass)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "d400916e4da2ca1b91d230044eea995b3e7c1d87",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "trial merge in a scratch worktree"
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "No staging drill; no egress check",
+      "planItems": [
+        "Part 3",
+        "1.7a"
+      ]
+    },
+    {
+      "id": "V1.rag-failure-safe",
+      "section": "V.1",
+      "criterion": "Retrieval failure does not impair Talk or core caregiver functions",
+      "proof": "Talk and records work with RAG down; staging dependency-down run",
+      "requiredLevel": "L3",
+      "nonWaivable": true,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "RAG not built",
+      "planItems": [
+        "P5.7",
+        "3.9"
+      ]
+    },
+    {
+      "id": "V1.deferred-safe",
+      "section": "V.1",
+      "criterion": "Deferred functionality does not break shared dependencies",
+      "proof": "Learn & Play-off catalog run and route checks pass",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Run not recorded",
+      "planItems": [
+        "1.5"
+      ]
+    },
+    {
+      "id": "V1.feedback-loop",
+      "section": "V.1",
+      "criterion": "The feedback loop works (A-15): per-intervention outcome feedback, help through RAG, evidence-quality marks",
+      "proof": "F-1 status per intervention; F-2 barrier passages; F-3 marks reorder passages only",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "server/routes/registerBehaviorRoutes.feedback.test.ts and shared/behavior/engine/outcomeCalibration.test.ts (F-1)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "F-2 and F-3 not built",
+      "planItems": [
+        "5.F"
+      ]
+    },
+    {
+      "id": "V1.everyday-ux",
+      "section": "V.1",
+      "criterion": "Users find it pleasant and easy every day (A-15)",
+      "proof": "7.1a targets met: task budgets, ≥90 % success, SUS ≥ 80, grade ≤ 6, 44 pt, reflow, contrast, motion, speed",
+      "requiredLevel": "L4",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "No design pass, no study",
+      "planItems": [
+        "7.1",
+        "7.1a",
+        "7.1b"
+      ]
+    },
+    {
+      "id": "V1.customization",
+      "section": "V.1",
+      "criterion": "User customization works (Talk board, voice, profile, parental controls, care plan)",
+      "proof": "Matrix rows and synthetics for each",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Profile customization synthetic missing",
+      "planItems": [
+        "7.2",
+        "1.2"
+      ]
+    },
+    {
+      "id": "V1.no-fabricated-evidence",
+      "section": "Invariant",
+      "criterion": "No fabricated skill evidence",
+      "proof": "Routine trials are refused before anything is recorded; routine completion writes no trials",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "server/routes/registerLearnAndPlayRoutes.routineTrial.test.ts › answers 422 ROUTINE_TRIAL_REFUSED, records nothing",
+          "level": "L1",
+          "environment": "local",
+          "commit": "d400916e4da2ca1b91d230044eea995b3e7c1d87",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "mutation-checked"
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Hosted run missing",
+      "planItems": [
+        "0.0",
+        "0.2"
+      ]
+    },
+    {
+      "id": "V1.no-history-rewrite",
+      "section": "Invariant",
+      "criterion": "Historical data is never silently rewritten",
+      "proof": "Applied migrations immutable (ledger checksums); closed report weeks never recomputed",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "ci-deep deploy-rollback drill (applied-migration checksum enforced)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "f42f1e65cfad8bc74e62aab52cc8d7c1a6e12389",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Rule-effectiveness immutability not built",
+      "planItems": [
+        "2.2"
+      ]
+    },
+    {
+      "id": "RC.code-intact",
+      "section": "V.2",
+      "criterion": "Existing features and their code remain intact",
+      "proof": "No feature code deleted; deletions need per-file approval",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Review at each PR",
+      "planItems": [
+        "0.5"
+      ]
+    },
+    {
+      "id": "RC.dev-isolation",
+      "section": "V.2",
+      "criterion": "New features can be developed without entering the release",
+      "proof": "dev → main → release/v1.0 with branch protection enforcing required checks",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Branch protection not enabled",
+      "planItems": [
+        "0.0",
+        "0.5"
+      ]
+    },
+    {
+      "id": "RC.re-enable",
+      "section": "V.2",
+      "criterion": "Excluded features can be enabled later without reconstruction",
+      "proof": "Registry flags resolve per release; wiring test",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "shared/featureRegistry.test.ts and featureRegistry.wiring.test.ts (dev unit suite)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "79e651cf4e6e043bb882896f108da91fab5a5826",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Hosted run missing",
+      "planItems": [
+        "3.10"
+      ]
+    },
+    {
+      "id": "RC.prod-defaults",
+      "section": "V.2",
+      "criterion": "Production defaults prevent accidental exposure",
+      "proof": "Missing or invalid configuration never enables a feature; ragEvidence registered; RL and pipeline unreachable",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "ragEvidence flag missing; dashboard and API gating incomplete",
+      "planItems": [
+        "3.10",
+        "3.12"
+      ]
+    },
+    {
+      "id": "RC.build-exclusion",
+      "section": "V.2",
+      "criterion": "Build-time exclusion works for modules designated absent",
+      "proof": "Production bundle module graph has no Playtime modules; development build does",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Undecided (§13.1)",
+      "planItems": [
+        "3.11"
+      ]
+    },
+    {
+      "id": "RC.regression-baseline",
+      "section": "V.2",
+      "criterion": "Regression tests pass, with baseline failures accounted for",
+      "proof": "Full unit and system suites pass on the release-candidate commit",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "full unit suite on dev (3 Talk client tests fail)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "79e651cf4e6e043bb882896f108da91fab5a5826",
+          "result": "fail",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Fixed on feat/v1-tablet-reliability, not merged",
+      "planItems": [
+        "0.3"
+      ]
+    },
+    {
+      "id": "RC.traceable",
+      "section": "V.2",
+      "criterion": "The release artifact is traceable to its source commit and feature manifest",
+      "proof": "Manifest with environment; artifact digest recorded; ledger rows cite the release candidate",
+      "requiredLevel": "L4",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "environment field missing",
+      "planItems": [
+        "4.5"
+      ]
+    },
+    {
+      "id": "RC.reproducible",
+      "section": "V.2",
+      "criterion": "Feature availability is reproducible for a release configuration",
+      "proof": "release:manifest --expect in CI on the production build",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not in CI",
+      "planItems": [
+        "3.12"
+      ]
+    },
+    {
+      "id": "RC.prod-build-tested",
+      "section": "V.2",
+      "criterion": "The actual production build was tested before submission",
+      "proof": "Device run of the release-candidate build",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "No native build yet",
+      "planItems": [
+        "4.1",
+        "4.6"
+      ]
+    },
+    {
+      "id": "RC.submitted-matches",
+      "section": "V.2",
+      "criterion": "The submitted artifact matches the verified release candidate",
+      "proof": "Digest of the uploaded build equals the qualified build",
+      "requiredLevel": "L4",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not started",
+      "planItems": [
+        "4.5",
+        "4.7"
+      ]
+    },
+    {
+      "id": "V3.backend-authz",
+      "section": "V.3",
+      "criterion": "Hiding a feature in the client never substitutes for backend authorization (§3)",
+      "proof": "Every voice route and record route refuses another family before any work; feature-off APIs answer 404",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "server/routes/voiceRoutes.authorization.test.ts (6 routes + owner control)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "6aba8663dd96b7170d5496c5babd9dcd173f5338",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null,
+          "note": "mutation-checked"
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Indirect identifiers not covered",
+      "planItems": [
+        "1.7a",
+        "3.10"
+      ]
+    },
+    {
+      "id": "V3.playtime-removal-safe",
+      "section": "V.3",
+      "criterion": "Removing Playtime breaks no shared component, navigation or communication (§4)",
+      "proof": "Navigation and deep links with Learn & Play off; Talk synthetics green",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Dashboard gating open",
+      "planItems": [
+        "3.10",
+        "1.5"
+      ]
+    },
+    {
+      "id": "V3.no-clinical-claims",
+      "section": "V.3",
+      "criterion": "The BLM never diagnoses or claims causation; no false clinical claims (§5, §14.11)",
+      "proof": "Banned-copy check covers diagnosis, causation and validation terms",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Copy not audited; 'Diagnose' label",
+      "planItems": [
+        "2.4",
+        "6.1"
+      ]
+    },
+    {
+      "id": "V3.heuristic-must-nots",
+      "section": "V.3",
+      "criterion": "The heuristic never invents evidence, treats similarity as proof, infers cause or promotes retrieved text (§6)",
+      "proof": "ADR states it; RAG identity tests",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "No ADR",
+      "planItems": [
+        "2.3",
+        "P5.7"
+      ]
+    },
+    {
+      "id": "V3.rag-governance",
+      "section": "V.3",
+      "criterion": "RAG governance (§7.6): no child identifiers out, provenance, freshness, no endorsement, policies before ingestion",
+      "proof": "Content policy approved; source registry tests; endorsement copy check",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Not built",
+      "planItems": [
+        "P5.3",
+        "P5.12"
+      ]
+    },
+    {
+      "id": "V3.gate-properties",
+      "section": "V.3",
+      "criterion": "The gate validates eligibility, rejects unsupported output, cannot be bypassed by RAG and fails safe (§8)",
+      "proof": "Gate tests; RAG identity tests",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [
+        {
+          "ref": "server/routes/registerBehaviorRoutes.gate.test.ts",
+          "level": "L1",
+          "environment": "local",
+          "commit": "0ec412a966a1896d14ca24a03927722778b30d90",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "RAG bypass test pending",
+      "planItems": [
+        "P5.7"
+      ]
+    },
+    {
+      "id": "V3.monitoring",
+      "section": "V.3",
+      "criterion": "Operational logs and error monitoring without child data (§9)",
+      "proof": "Metrics and redaction tests; staging pipeline verified end to end",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "OBS-1 tests: talkMetrics, outboxRelay.oldestAge, quarantineMetrics, telemetryIds.unkeyed",
+          "level": "L1",
+          "environment": "local",
+          "commit": "d400916e4da2ca1b91d230044eea995b3e7c1d87",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        },
+        {
+          "ref": "observability-rules workflow (promtool rules and dashboard queries)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "d400916e4da2ca1b91d230044eea995b3e7c1d87",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "No deployed stack",
+      "planItems": [
+        "3.5",
+        "3.6",
+        "3.7"
+      ]
+    },
+    {
+      "id": "V3.capacitor",
+      "section": "V.3",
+      "criterion": "Capacitor evaluated first: speech, accessibility, storage, cold start, background and resume (A-5)",
+      "proof": "ADR-013 accepted with simulator and device evidence",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "ADR proposed and unmerged; spike blocked on xcodebuild",
+      "planItems": [
+        "4.1"
+      ]
+    },
+    {
+      "id": "V3.assessment-ai-off",
+      "section": "V.3",
+      "criterion": "Assessment AI analysis is off in production (A-8)",
+      "proof": "Flag off; analyze route refuses without the flag",
+      "requiredLevel": "L2",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "server/routes/registerAssessmentRoutes.aiFlag.test.ts (dev unit suite)",
+          "level": "L1",
+          "environment": "local",
+          "commit": "79e651cf4e6e043bb882896f108da91fab5a5826",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Hosted run missing",
+      "planItems": [
+        "0.0"
+      ]
+    },
+    {
+      "id": "OPS.hosted-ci",
+      "section": "R.7",
+      "criterion": "Hosted CI passes at merge and release-candidate commits",
+      "proof": "Green hosted run with required checks enforced",
+      "requiredLevel": "L2",
+      "nonWaivable": true,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "gh not signed in; cause unknown",
+      "planItems": [
+        "0.0"
+      ]
+    },
+    {
+      "id": "OPS.drills",
+      "section": "R.7",
+      "criterion": "Restore, rollback, alert-delivery and dependency-failure drills succeed",
+      "proof": "Recorded staging drill results",
+      "requiredLevel": "L3",
+      "nonWaivable": false,
+      "evidence": [
+        {
+          "ref": "ci-deep deploy-rollback drill",
+          "level": "L1",
+          "environment": "local",
+          "commit": "f42f1e65cfad8bc74e62aab52cc8d7c1a6e12389",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        },
+        {
+          "ref": "ci-deep backup-restore drill",
+          "level": "L1",
+          "environment": "local",
+          "commit": "a79500905694fec03a6bc39c4cffdb816a4b4d08",
+          "result": "pass",
+          "date": "2026-10-17",
+          "expires": null
+        }
+      ],
+      "reviewer": null,
+      "residualRisk": "Local containers only; no staging",
+      "planItems": [
+        "Part 3"
+      ]
+    },
+    {
+      "id": "SEC.findings",
+      "section": "R.7",
+      "criterion": "No open critical or high authorization or child-isolation finding; Strix scan triaged",
+      "proof": "Strix report with every finding reproduced or rejected",
+      "requiredLevel": "L4",
+      "nonWaivable": true,
+      "evidence": [],
+      "reviewer": null,
+      "residualRisk": "Strix key missing",
+      "planItems": [
+        "4.6"
+      ]
+    }
+  ]
+}

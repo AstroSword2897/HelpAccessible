@@ -21,6 +21,9 @@ function recordingDeps(overrides: Partial<AccountDeletionDeps> = {}) {
     voiceSampleKeys: (childId: number) => [`voice/${childId}.webm`, `voice/${childId}.wav`],
     forgetVoiceSample: vi.fn((childId: number) => void calls.push(`forget:${childId}`)),
     deleteObject: vi.fn(async (key: string) => void calls.push(`delete:${key}`)),
+    // S3-4 voice embeddings are covered in voiceEmbeddings.test.ts; none here.
+    voiceEmbeddingItems: async () => [],
+    deleteVoiceEmbeddings: async () => undefined,
     ...overrides,
   };
   return { deps, calls };
@@ -37,7 +40,7 @@ describe("deleteAccount (S3-3)", () => {
 
     await deleteAccount(storage, userId, deps);
 
-    expect(rows).toHaveBeenCalledWith(userId, voiceKeys(childIds));
+    expect(rows).toHaveBeenCalledWith(userId, voiceKeys(childIds), { voiceItems: [] });
     const firstObjectDelete = (deps.deleteObject as ReturnType<typeof vi.fn>).mock.invocationCallOrder[0];
     expect(rows.mock.invocationCallOrder[0]).toBeLessThan(firstObjectDelete);
     expect(calls[0]).toBe("revoke");

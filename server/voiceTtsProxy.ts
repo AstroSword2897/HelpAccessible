@@ -2,11 +2,13 @@
  * Proxies TTS requests to an external Python voice service (e.g. Coqui XTTS).
  * Set VOICE_TTS_SERVICE_URL to the base URL (no trailing slash required).
  */
+import { createHash } from "node:crypto";
 import { Readable } from "node:stream";
 import { z } from "zod";
 import { getVoiceSample } from "./voiceSamples";
 import type { VoiceEnrollInput, VoiceSpeakInput } from "@shared/routes";
 import { storage } from "./storage";
+import type { VoiceEmbeddingItem } from "./storage/types";
 import { recordSystemVoiceEvent } from "./voiceTelemetry";
 import { recordVoiceEnrollmentRequest } from "./observability/metrics";
 import { isVoiceEnrollmentId } from "./voiceEnrollmentId";
@@ -35,6 +37,8 @@ async function enrollmentHandleForChild(childId: number, base: string): Promise<
   try {
     upstream = await fetch(`${base.replace(/\/$/, "")}/enrollments/handle`, {
       method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
       headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify({ enrollment_id: enrollmentId }),
     });
@@ -150,7 +154,7 @@ export async function proxyVoiceEnroll(
   const url = `${base.replace(/\/$/, "")}/enroll`;
   let upstream: Response;
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -205,7 +209,7 @@ export async function proxyVoiceSynthesis(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -267,7 +271,7 @@ export async function proxyVoiceSynthesisStream(
   let upstream: Response;
   const startedAt = Date.now();
   try {
-    upstream = await fetch(url, { method: "POST", body: form, headers: voiceServiceHeaders() });
+    upstream = await fetch(url, { method: "POST", body: form, redirect: "error", headers: voiceServiceHeaders() });
   } catch (e) {
     await recordSystemVoiceEvent(storage, {
       component: "node_proxy",
@@ -315,6 +319,60 @@ export async function proxyVoiceSynthesisStream(
     statusCode: upstream.status,
   });
   return { stream, contentType };
+}
+
+/**
+ * S3-4: the embeddings voice-service holds for a child: its enrollment's latents (by enrollment id) and
+ * the reference latents of its stored sample (voice-service keys them by the SHA-256 of the bytes this
+ * proxy sends, which are the stored sample). None when no voice service is configured: nothing was sent.
+ * Throws if the sample cannot be read, so account deletion stops before changing anything.
+ */
+export async function voiceEmbeddingItemsForChild(childId: number): Promise<VoiceEmbeddingItem[]> {
+  if (!process.env.VOICE_TTS_SERVICE_URL?.trim()) return [];
+  const items: VoiceEmbeddingItem[] = [];
+  const enrollmentId = await storage.getVoiceEnrollmentId(childId);
+  if (enrollmentId && isVoiceEnrollmentId(enrollmentId)) items.push({ kind: "enrollment", itemId: enrollmentId });
+  const sample = await getVoiceSample(childId);
+  if (sample) items.push({ kind: "reference", itemId: createHash("sha256").update(sample.buffer).digest("hex") });
+  return items;
+}
+
+/** A stalled delete must not hold account deletion or the sweeper. */
+const EMBEDDING_DELETE_TIMEOUT_MS = 10_000;
+
+/**
+ * S3-4: asks voice-service to delete these embeddings. Throws unless it confirms (missing counts as done).
+ * The request is aborted at its deadline, and a timeout says so, so the pending record shows why.
+ */
+export async function deleteVoiceEmbeddings(
+  items: readonly VoiceEmbeddingItem[],
+  opts: { timeoutMs?: number } = {},
+): Promise<void> {
+  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  if (!base) throw new Error("voice service not configured (VOICE_TTS_SERVICE_URL)");
+  const timeoutMs = opts.timeoutMs ?? EMBEDDING_DELETE_TIMEOUT_MS;
+  let res: Response;
+  try {
+    res = await fetch(`${base.replace(/\/$/, "")}/embeddings/delete`, {
+      method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
+      headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
+      body: JSON.stringify({
+        enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
+        reference_hashes: items.filter((i) => i.kind === "reference").map((i) => i.itemId),
+      }),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (err) {
+    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
+      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`, { cause: err });
+    }
+    throw err;
+  }
+  // The body is not needed; release it without reading an unbounded answer.
+  await res.body?.cancel().catch(() => undefined);
+  if (!res.ok) throw new Error(`voice-service answered ${res.status} to /embeddings/delete`);
 }
 
 export async function probeVoiceServiceHealth(): Promise<{
@@ -384,6 +442,8 @@ export async function warmVoiceService(): Promise<{
   try {
     const upstream = await fetch(`${base.replace(/\/$/, "")}/warmup`, {
       method: "POST",
+      // Service token: never forwarded by a redirect.
+      redirect: "error",
       headers: voiceServiceHeaders(),
       signal: AbortSignal.timeout(180_000),
     });
