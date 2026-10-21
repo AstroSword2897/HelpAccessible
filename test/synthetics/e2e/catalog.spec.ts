@@ -48,6 +48,7 @@ for (const scenario of catalog) {
           lease,
           scenario,
           runId,
+          scratch: {},
         };
         for (const step of scenario.steps) {
           const fn = ACTIONS[step.action];

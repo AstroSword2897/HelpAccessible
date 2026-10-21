@@ -1,0 +1,17 @@
+# Plan 1.3: answer all six domains and see the results; the assessment is stored.
+id: caregiver.assessment_submit
+name: Complete the skill assessment
+persona: returning
+goal: All six domains answered and submitted show the results and store a completed assessment.
+severity: major
+timeout_ms: 180000
+schedule: nightly
+spec_refs: ["plan 1.3"]
+steps:
+  - action: login
+  - action: submit_assessment
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: assessment_saved }

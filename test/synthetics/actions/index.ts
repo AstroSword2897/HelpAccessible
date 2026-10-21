@@ -2,6 +2,7 @@ import { expect, type APIRequestContext, type Page } from "@playwright/test";
 import type { SyntheticScenario } from "../../../shared/synthetics/scenario";
 import type { Lease } from "../runner/lease";
 import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
+import { assertV1Backend, V1_ACTIONS, V1_BACKEND_CHECKS, type V1BackendCheck } from "./v1Journeys";
 
 /** The PIN the server provisions synthetic accounts with (SYNTHETICS_CAREGIVER_PIN); never hard-coded. */
 export const SYNTHETIC_PIN = loadSyntheticsRunnerEnv().caregiverPin;
@@ -19,6 +20,8 @@ export type ActionContext = {
   lease: Lease;
   scenario: SyntheticScenario;
   runId: string;
+  /** Values one step leaves for a later step or backend check in the same run. */
+  scratch: Record<string, unknown>;
 };
 
 function untestable(reason: string): never {
@@ -202,11 +205,13 @@ export async function assert_v1_exclusions(ctx: ActionContext): Promise<void> {
     expect(res.status(), `${path} must be disabled`).toBe(404);
     expect(((await res.json()) as { error?: { code?: string } }).error?.code, path).toBe("FEATURE_DISABLED");
   }
-  // A gated deep link shows the unavailable page. /play itself only redirects to the tablet, which must
-  // then offer no Playtime.
-  await ctx.page.goto("/play/routine");
-  await expect(ctx.page.getByRole("heading", { name: /Learn & Play is not available/i })).toBeVisible({ timeout: 20_000 });
-  await ctx.page.goto("/play");
+  // Every /play link is behind the gate (3.10 G-2). What a child sees there must lead back to Talk: the way out is
+  // part of the exclusion, so a gate is never a dead end for communication.
+  for (const path of ["/play", "/play/routine"]) {
+    await ctx.page.goto(path);
+    await expect(ctx.page.getByRole("heading", { name: "Games are not on right now" })).toBeVisible({ timeout: 20_000 });
+  }
+  await ctx.page.getByRole("link", { name: "Go to Talk" }).click();
   await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
   await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
   await open_tablet(ctx);
@@ -423,7 +428,8 @@ export async function submit_forgot_password(ctx: ActionContext): Promise<void> 
 
 export async function open_learn_and_play(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/dashboard/learn-and-play");
-  const available = ctx.page.getByRole("heading", { name: "Learn & Play" });
+  // Exact: "Learn & Play" would also match the "Learn & Play is not available" heading.
+  const available = ctx.page.getByRole("heading", { name: "Learn & Play", exact: true });
   const unavailable = ctx.page.getByRole("heading", { name: "Learn & Play is not available" });
   await expect(available.or(unavailable)).toBeVisible({ timeout: 20_000 });
   if (await available.isVisible().catch(() => false)) {
@@ -598,6 +604,7 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
     expect(new Set(ids).size).toBe(ids.length);
     return;
   }
+  if ((V1_BACKEND_CHECKS as readonly string[]).includes(kind)) return assertV1Backend(ctx, kind as V1BackendCheck);
   throw new Error(`Unknown backend assertion ${kind}`);
 }
 
@@ -639,4 +646,5 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   assert_talk_tile_accessible_name,
   assert_unauthenticated_dashboard_redirect,
   assert_child_mode_locked,
+  ...V1_ACTIONS,
 };

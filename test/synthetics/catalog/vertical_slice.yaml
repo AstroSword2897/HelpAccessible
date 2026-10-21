@@ -1,0 +1,24 @@
+# Plan R.12 move 3: one slice end to end. Sign in, log events, get suggestions, add them, mark one done; the
+# suggestions keep their ids and order, and no other family's child answers. Source annotations appear only with the
+# RAG flag on (off in V1 until §7.7 passes).
+id: caregiver.vertical_slice
+name: Vertical slice
+persona: returning
+goal: Signed-in caregiver logs events, gets suggestions, applies them, gives feedback; selection unchanged and no cross-family read.
+severity: critical
+timeout_ms: 180000
+schedule: hourly
+spec_refs: ["plan R.12", "plan 1.3"]
+steps:
+  - action: login
+  - action: seed_abc_events
+  - action: remember_recommendations
+  - action: add_to_care_plan
+  - action: mark_first_suggestion_done
+  - action: vertical_slice_checks
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: care_plan_item_exists }
+    - { kind: intervention_completion_exists }
