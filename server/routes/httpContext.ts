@@ -215,6 +215,9 @@ async function attachSessionUser(
 async function attachChildMode(req: Request, token: string): Promise<void> {
   const lock = await storage.getChildModeLock(hashToken(token));
   req.childMode = lock ? { active: true, childId: lock.childId } : { active: false, childId: null };
+  // AUTHZ-1 F-6: on a locked tablet, a request that names no child means the pinned child, never the
+  // caregiver's first child (which may be a sibling).
+  if (lock) req.defaultChildId = lock.childId;
 }
 
 async function attachDefaultChildId(
