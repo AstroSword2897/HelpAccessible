@@ -14,25 +14,28 @@ const compiledPolicies = compileAdaptivePolicies(ADAPTIVE_POLICY_RULES);
 
 export type L123InventoryRow = {
   level: 1 | 2 | 3;
+  recommendedComplexity: 1 | 2 | 3;
   choiceLimitCap: number;
+  maxSimultaneousChoices: number;
   presentationPacePreset: number;
   communicateAvailable: boolean;
   visibleModesIncludesCommunicate: boolean;
 };
 
 function baselineForLevel(level: 1 | 2 | 3) {
+  const recommendedComplexity = (4 - level) as 1 | 2 | 3;
   return {
-    complexityLevel: level,
-    recommendedComplexity: level,
+    complexityLevel: recommendedComplexity,
+    recommendedComplexity,
     assessmentSupportLevel: level,
     soundEnabled: true,
     vibrationEnabled: false,
     visualFeedbackEnabled: true,
     domainScores: {
-      communication: level,
-      social: level,
-      adaptive: level,
-      play: level,
+      communication: 2,
+      social: 2,
+      adaptive: 2,
+      play: 2,
     },
   };
 }
@@ -44,7 +47,9 @@ export function inventoryRowForLevel(level: 1 | 2 | 3, childId = 1): L123Invento
   const contract = deriveUiContract({ childId, state, landscape, evaluation });
   return {
     level,
+    recommendedComplexity: baselineForLevel(level).recommendedComplexity,
     choiceLimitCap: state.supports.choiceLimitCap,
+    maxSimultaneousChoices: contract.maxSimultaneousChoices,
     presentationPacePreset: state.presentationPacePreset,
     communicateAvailable:
       contract.communicationAlwaysAvailable === true &&

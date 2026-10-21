@@ -151,8 +151,10 @@ export function deriveAdaptiveStateFromBaseline(
 ): AdaptiveStateVector {
   const baseline = adaptiveBaselineInputSchema.parse(baselineInput);
   const domainScores = baseline.domainScores ?? {};
-  const supportLevel = baseline.assessmentSupportLevel ?? 2;
   const complexitySource = baseline.recommendedComplexity ?? baseline.complexityLevel;
+  // Assessment support and learning complexity intentionally run in opposite
+  // directions: Level 3 support maps to Level 1 complexity, and vice versa.
+  const supportLevel = baseline.assessmentSupportLevel ?? 4 - complexitySource;
   const communicationScore = normalizeDomainScore(domainScores.communication);
   const adaptiveScore = normalizeDomainScore(domainScores.adaptive);
   const socialScore = normalizeDomainScore(domainScores.social);
@@ -176,7 +178,7 @@ export function deriveAdaptiveStateFromBaseline(
       audioEnabled: baseline.soundEnabled,
       vibrationEnabled: baseline.vibrationEnabled,
       visualFeedbackEnabled: baseline.visualFeedbackEnabled,
-      choiceLimitCap: clampChoiceLimit(5 - complexitySource),
+      choiceLimitCap: clampChoiceLimit(5 - supportLevel),
     },
   });
 }
