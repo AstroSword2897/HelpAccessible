@@ -19,6 +19,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorapplyduplicatespike
         summary: Care-plan apply duplicate rate above 30%
         description: 'Client UUID retries vs real double-submit. 409 is expected for the same key. If keys are colliding, check useApplyCarePlanRecommendations UUID generation.
 

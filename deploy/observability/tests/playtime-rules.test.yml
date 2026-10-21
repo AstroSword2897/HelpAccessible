@@ -29,6 +29,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimeinteractivelatencyhigh
         summary: Playtime time-to-interactive P95 above 4s
         description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 - name: 'PlaytimeInteractiveLatencyHigh: household p95 ~3750 ms is below 4000'
@@ -84,6 +85,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimeinteractivelatencyhigh
         summary: Playtime time-to-interactive P95 above 4s
         description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 - name: 'PlaytimeInteractiveLatencyHigh: slow synthetic traffic does not count'
@@ -131,6 +133,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimelowfpsratio
         summary: Playtime fps-below-30 ratio above 15%
         description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 - name: 'PlaytimeLowFpsRatio: 14% of household samples below 30 fps'
@@ -158,6 +161,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimelowfpsratio
         summary: Playtime fps-below-30 ratio above 15%
         description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 - name: 'PlaytimeThemeResolutionFallbacks: 0.15 fallbacks/s'
@@ -172,6 +176,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimethemeresolutionfallbacks
         summary: Playtime theme resolution falling back
         description: Children may see the wrong world. Check theme-resolution API and storage before blaming art.
 - name: 'PlaytimeThemeResolutionFallbacks: 0.05 fallbacks/s'
@@ -195,6 +200,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimerumsilent
         summary: Playtime RUM samples stopped
         description: RUM down is a rollback trigger - no numbers means no rollout. Set LAP_ILLUSTRATED_WORLD_PERCENT=0.
 - name: 'PlaytimeRumSilent: household samples keep arriving'
