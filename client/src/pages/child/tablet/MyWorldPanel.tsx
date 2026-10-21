@@ -37,6 +37,7 @@ type Props = {
   lessonFeedback: PromptFeedback | null;
   isBusy: boolean;
   canStartPrompts: boolean;
+  maxSimultaneousChoices?: number;
   instructionalSupport?: InstructionalSupport;
   onStartLesson: () => void;
   onSubmitAnswer: (answer: string) => void;
@@ -73,6 +74,7 @@ export function MyWorldPanel({
   lessonFeedback,
   isBusy,
   canStartPrompts,
+  maxSimultaneousChoices = 4,
   instructionalSupport = DEFAULT_INSTRUCTIONAL_SUPPORT,
   onStartLesson,
   onSubmitAnswer,
@@ -122,6 +124,7 @@ export function MyWorldPanel({
             lessonFeedback={lessonFeedback}
             isBusy={isBusy}
             canStartPrompts={canStartPrompts}
+            maxSimultaneousChoices={maxSimultaneousChoices}
             instructionalSupport={instructionalSupport}
             onStartLesson={onStartLesson}
             onSubmitAnswer={onSubmitAnswer}

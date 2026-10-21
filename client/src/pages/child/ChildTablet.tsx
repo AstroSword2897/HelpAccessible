@@ -1087,6 +1087,7 @@ export default function ChildTablet() {
               // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
               isBusy={false}
               childId={childId}
+              supportLevel={assessment?.supportLevel ?? 2}
               pronunciationReview={pronunciationReview}
               onBoardChange={handleBoardChange}
               onPageChange={setBoardPageIndex}
@@ -1143,6 +1144,7 @@ export default function ChildTablet() {
                 lessonFeedback={lessonFeedback}
                 isBusy={isBusy}
                 canStartPrompts={allowedActions.has("startPrompts")}
+                maxSimultaneousChoices={uiContract?.maxSimultaneousChoices ?? 4}
                 instructionalSupport={profile?.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT}
                 onStartLesson={() => void startLesson()}
                 onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}

@@ -1,4 +1,5 @@
 import { talkSupportWords, type TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
+import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
 
 const WORDS = talkSupportWords();
 
@@ -13,6 +14,7 @@ const TONE: Record<TalkSupportWord["id"], string> = {
 
 type Props = {
   disabled: boolean;
+  supportLevel?: number | null;
   onSelect: (word: TalkSupportWord) => void;
 };
 
@@ -20,9 +22,16 @@ type Props = {
  * The six core support words, always on Talk (V1-3). Reports the chosen word only; speaking and
  * logging belong to the tablet, so these taps follow the same rules as board tiles.
  */
-export function TalkSupportRow({ disabled, onSelect }: Props) {
+export function TalkSupportRow({ disabled, supportLevel, onSelect }: Props) {
+  const adaptiveUi = supportLevelUi(supportLevel);
   return (
-    <div role="group" aria-label="Say it fast" className="flex flex-wrap gap-2" data-testid="talk-support-row">
+    <div
+      role="group"
+      aria-label="Say it fast"
+      className="flex flex-wrap gap-2"
+      data-adaptive-support-level={adaptiveUi.level}
+      data-testid="talk-support-row"
+    >
       {WORDS.map((word) => (
         <button
           key={word.id}
@@ -31,7 +40,7 @@ export function TalkSupportRow({ disabled, onSelect }: Props) {
           disabled={disabled}
           onClick={() => onSelect(word)}
           // Fast Support size (72px), above the 64px child minimum.
-          style={{ minHeight: 72, minWidth: 72 }}
+          style={{ minHeight: adaptiveUi.supportWordMinSizePx, minWidth: adaptiveUi.supportWordMinSizePx }}
           className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${TONE[word.id]}`}
         >
           {word.label}
