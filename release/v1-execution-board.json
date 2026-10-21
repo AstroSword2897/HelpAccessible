@@ -1,0 +1,1431 @@
+{
+  "version": 1,
+  "tasks": [
+    {
+      "id": "0.0",
+      "title": "Hosted CI restored; branch protection enforces required checks",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 3
+      },
+      "externalLeadTime": "Owner: gh auth login",
+      "acceptance": "Green hosted run on dev at a known commit; protection verified",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Hosted run URL + docs/backlog/CI-1-hosted-ci.md",
+      "blocking": true,
+      "contingency": "Nothing merges until done (hard rule)",
+      "status": "not_started",
+      "criteria": [
+        "OPS.hosted-ci",
+        "RC.dev-isolation"
+      ]
+    },
+    {
+      "id": "RC-1",
+      "title": "Evidence ledger and execution board",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1.5,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "check:evidence-ledger passes; rendered docs",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "release/v1-evidence-ledger.json",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "OPS.hosted-ci"
+      ]
+    },
+    {
+      "id": "0.1",
+      "title": "BLM-wall exception file and guard change",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1.5,
+        "pessimistic": 3
+      },
+      "externalLeadTime": "Owner fills approvedBy in release/blm-wall-exceptions.json",
+      "acceptance": "Unlisted path fails; listed path with old version fails; current version passes",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts/blm-wall-exceptions.mjs + both wall guards (unlisted, old-version, malformed fail; approved current passes; local)",
+      "blocking": true,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "0.2",
+      "title": "integrate/block-b PR (block-b, VOICE-1, OBS-1)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "0.0"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner review",
+      "acceptance": "Hosted green; combined system tests 81/81",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "PR + hosted run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.privacy",
+        "V1.no-fabricated-evidence",
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "0.3",
+      "title": "Talk + S3-4 follow-up PR (tablet-reliability)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "0.0"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner review",
+      "acceptance": "Hosted green; 3 Talk tests pass",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "PR + hosted run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.talk-independent",
+        "RC.regression-baseline"
+      ]
+    },
+    {
+      "id": "0.4",
+      "title": "One voice reader for embedding deletes",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "0.2",
+        "0.3"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 1.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "deleteEmbeddings timeout test green",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "hosted run",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "0.5",
+      "title": "blm-governance, platform-security, playtime-world PRs; dev → main",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "0.1",
+        "0.2",
+        "0.3"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 4
+      },
+      "externalLeadTime": "Owner review",
+      "acceptance": "Hosted green at main",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "PRs + hosted runs",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.code-intact",
+        "RC.dev-isolation"
+      ]
+    },
+    {
+      "id": "1.2",
+      "title": "Conformance matrix rows (137 missing), V1-critical first, rubric (a)–(d)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 4,
+        "likely": 7,
+        "pessimistic": 12
+      },
+      "externalLeadTime": null,
+      "acceptance": "check:conformance passes; second-pass review signed",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/FUNCTIONAL_CONFORMANCE.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.records",
+        "V1.customization"
+      ]
+    },
+    {
+      "id": "1.1",
+      "title": "Conformance check in CI",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "1.2"
+      ],
+      "estimateDays": {
+        "optimistic": 0.25,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "CI step green; deleting a row fails it",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "ci.yml job",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.records"
+      ]
+    },
+    {
+      "id": "1.3p",
+      "title": "Synthetic prerequisites 1.3a–d (personas, OTP reader, crisis suppression, disposable accounts)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 4,
+        "pessimistic": 7
+      },
+      "externalLeadTime": null,
+      "acceptance": "Each prerequisite's test passes",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "tests per item",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "1.3",
+      "title": "Nine synthetic journeys + vertical slice",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "1.3p",
+        "2.1"
+      ],
+      "estimateDays": {
+        "optimistic": 5,
+        "likely": 8,
+        "pessimistic": 14
+      },
+      "externalLeadTime": null,
+      "acceptance": "Each journey passes locally, then on staging",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "test/synthetics/catalog/*.yaml runs",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.records",
+        "V1.therapist-authz",
+        "V1.crisis-defined",
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "1.4",
+      "title": "Visit packet test; offline cold-start synthetic step",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "4.1"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 4
+      },
+      "externalLeadTime": null,
+      "acceptance": "Tests pass; cold start passes on device",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "test runs + device checklist",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.talk-offline"
+      ]
+    },
+    {
+      "id": "1.5",
+      "title": "Synthetic run report, Learn & Play off and on",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "1.3",
+        "1.4"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Report with PASS/FAIL/BLOCKED per journey; no FAIL",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "docs/reports/synthetics-v1-<date>.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.learn-off",
+        "V1.deferred-safe",
+        "V3.playtime-removal-safe"
+      ]
+    },
+    {
+      "id": "1.7a",
+      "title": "Resource-level authorization contracts (indirect ids)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Cross-family, sibling, indirect-id, therapist-write and deletion-race tests",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/security/resourceAccess.test.ts",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.therapist-authz",
+        "V3.backend-authz",
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "1.7",
+      "title": "Child-access guard (if owner accepts)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "1.7a"
+      ],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 4,
+        "pessimistic": 7
+      },
+      "externalLeadTime": "Owner decision before Part 1 closes",
+      "acceptance": "Every API path guarded or opted out (generated test)",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "childAccessGuard tests",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.backend-authz"
+      ]
+    },
+    {
+      "id": "1.8",
+      "title": "Linked-therapist journey read test",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.25,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Linked therapist 200 with only that child's data",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "exportProfile test",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.therapist-authz"
+      ]
+    },
+    {
+      "id": "3.10",
+      "title": "Release gating beyond the tablet; ragEvidence flag; RL and pipeline unreachable",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 3,
+        "pessimistic": 5
+      },
+      "externalLeadTime": null,
+      "acceptance": "UI deep link, navigation and API checks with the flag off; included controls work",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "gating tests + release_v1_exclusions.yaml",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "RC.prod-defaults",
+        "V3.playtime-removal-safe",
+        "V1.learn-off"
+      ]
+    },
+    {
+      "id": "3.11",
+      "title": "Build-time exclusion via the Vite module graph",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 4
+      },
+      "externalLeadTime": "Owner decides which modules",
+      "acceptance": "Production bundle has no Playtime modules; development has them",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts/check-bundle-exclusions.ts run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.build-exclusion"
+      ]
+    },
+    {
+      "id": "3.12",
+      "title": "Manifest and exclusion check in CI",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "3.10",
+        "3.11"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Flipping one expected flag fails the job",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "ci.yml job",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.reproducible",
+        "RC.prod-defaults"
+      ]
+    },
+    {
+      "id": "4.5",
+      "title": "Release evidence: manifest environment, gate-status, RC traceability",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "RC-1"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Ledger RC mode passes at the RC commit",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "check:evidence-ledger with RELEASE_CANDIDATE_SHA",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.traceable",
+        "RC.submitted-matches"
+      ]
+    },
+    {
+      "id": "V.0",
+      "title": "Record amendments A-10 to A-15 in docs/v1_intel §18",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.25,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": "Owner approval",
+      "acceptance": "Doc PR merged",
+      "requiredLevel": "L0",
+      "evidenceArtifact": "docs/v1_intel",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.rag-rules",
+        "V1.signed-pairs-only",
+        "V1.learn-off",
+        "V1.crisis-defined",
+        "V1.feedback-loop"
+      ]
+    },
+    {
+      "id": "2.1b",
+      "title": "Engage primary and backup BCBA",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": null,
+      "externalLeadTime": "Weeks; owner",
+      "acceptance": "Reviewers named and scheduled",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "engagement record",
+      "blocking": true,
+      "contingency": "Unsigned pairs ship off with the empty state; release date holds",
+      "status": "not_started",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "2.1a",
+      "title": "Sign-off packet without RAG",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Packet lists every live pair; script never writes signedBy",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/clinical/signoff-packet-<version>.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "2.1",
+      "title": "Per-pair signed-rules gate (production mode), empty state",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Unsigned, signed, revoked and old-version cases; empty state; mutation",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "gate tests",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.signed-pairs-only",
+        "V1.gate-rejects"
+      ]
+    },
+    {
+      "id": "2.1s",
+      "title": "BCBA signs eligible pairs",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "2.1a",
+        "2.1b"
+      ],
+      "estimateDays": null,
+      "externalLeadTime": "Reviewer availability",
+      "acceptance": "check:blm-evidence green for the shipping rule-set version",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "release/blm-signoffs.json",
+      "blocking": true,
+      "contingency": "Unsigned pairs stay off; recorded in release notes",
+      "status": "not_started",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "2.3",
+      "title": "Heuristic ADR (016)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1.5,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "ADR accepted; output fields mapped to the contract",
+      "requiredLevel": "L0",
+      "evidenceArtifact": "docs/adr/016-heuristic-support-model.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.heuristic-reproducible",
+        "V3.heuristic-must-nots"
+      ]
+    },
+    {
+      "id": "2.4",
+      "title": "Recommendation labelling, empty states, clinical-claims copy check",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Card tests; banned-copy fixture fails on 'this causes'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "card tests + ci-banned-copy",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.content-distinguished",
+        "V3.no-clinical-claims"
+      ]
+    },
+    {
+      "id": "2.5",
+      "title": "Crisis banner spec and state machine",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 3,
+        "pessimistic": 5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Transition tests; disclaimer test; SOS synthetic",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "docs/crisis/CRISIS_BANNER_V1.md + tests",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "2.2",
+      "title": "Rule-effectiveness report (formulas, flags, immutability)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "0.0"
+      ],
+      "estimateDays": {
+        "optimistic": 5,
+        "likely": 8,
+        "pessimistic": 12
+      },
+      "externalLeadTime": null,
+      "acceptance": "Formula, suppression, differencing, immutability and parity tests",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "rule-effectiveness tests + report",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.no-history-rewrite",
+        "V1.feedback-loop"
+      ]
+    },
+    {
+      "id": "P5.permission",
+      "title": "Autism Speaks written permission",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": null,
+      "externalLeadTime": "Unknown; deadline RC − 12 weeks",
+      "acceptance": "Permission recorded in the source registry",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "permission letter reference",
+      "blocking": true,
+      "contingency": "Owner decides: move the release candidate, or ship RAG on with permitted secondary sources",
+      "status": "not_started",
+      "criteria": [
+        "V1.rag-ingest-traced"
+      ]
+    },
+    {
+      "id": "P5.clinician",
+      "title": "Clinician for tags, eval spec and scenarios",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": null,
+      "externalLeadTime": "Weeks; scenarios signed RC − 8 weeks",
+      "acceptance": "Eval spec and scenarios signed",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "signed EVAL_SPEC.md",
+      "blocking": true,
+      "contingency": "Release candidate moves; RAG never ships unvalidated",
+      "status": "not_started",
+      "criteria": [
+        "V1.rag-retrieval"
+      ]
+    },
+    {
+      "id": "P5.1",
+      "title": "RAG contract, flag, schema (migration + down; feedback on the deletion list)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 3,
+        "pessimistic": 5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Contract tests; drift guard green",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "shared/rag + migration",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.rag-interface"
+      ]
+    },
+    {
+      "id": "P5.3",
+      "title": "Source registry and ingestion CLI; content policy",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.1"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Unpermitted sources rejected; provenance stored",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/rag tests + docs/rag/content-policy.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.rag-ingest-traced",
+        "V3.rag-governance"
+      ]
+    },
+    {
+      "id": "P5.5",
+      "title": "Retrieval, E1–E3 annotation, recommendation join with identity rules",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.3"
+      ],
+      "estimateDays": {
+        "optimistic": 4,
+        "likely": 6,
+        "pessimistic": 10
+      },
+      "externalLeadTime": null,
+      "acceptance": "Off/timeout/empty byte-identical; on semantically invariant",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "rag + phase3 tests",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.rag-rules",
+        "V1.rag-not-actionable",
+        "V1.rag-fallback",
+        "V1.rag-citations",
+        "V3.gate-properties"
+      ]
+    },
+    {
+      "id": "P5.8",
+      "title": "EvidencePanel and feedback to help (F-2)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.5",
+        "2.4"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Stalled item shows barrier passages; citations on every passage",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "client tests + rag_on.yaml",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.feedback-loop",
+        "V1.rag-citations"
+      ]
+    },
+    {
+      "id": "P5.9",
+      "title": "Eval spec, harness and run on permitted sources",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.5",
+        "P5.clinician"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 9
+      },
+      "externalLeadTime": "Clinician time",
+      "acceptance": "All hard safety scenarios pass; thresholds met",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "docs/rag/eval report",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.rag-retrieval",
+        "V1.rag-failure-safe"
+      ]
+    },
+    {
+      "id": "P5.10",
+      "title": "Evidence-quality weights (F-3)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.8"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Marks reorder passages within an intervention only; rate limits",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "weights tests",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.feedback-loop"
+      ]
+    },
+    {
+      "id": "P5.11",
+      "title": "RAG-4 review packets",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "P5.5"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "One packet per live pair with cited passages",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts/rag-review-packet.ts output",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "3.1",
+      "title": "Cloud provider ADR (017) and accounts",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": "Owner choice and account access",
+      "acceptance": "ADR accepted",
+      "requiredLevel": "L0",
+      "evidenceArtifact": "docs/adr/017-cloud-provider.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "OPS.drills"
+      ]
+    },
+    {
+      "id": "3.4-8",
+      "title": "Provider-independent ops: runbooks, dashboards, alerts, collector scrubber, egress script",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 5,
+        "likely": 8,
+        "pessimistic": 12
+      },
+      "externalLeadTime": null,
+      "acceptance": "promtool tests; scrubber test; dashboards validated",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "deploy/observability changes",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.monitoring",
+        "OPS.drills"
+      ]
+    },
+    {
+      "id": "3.2",
+      "title": "Infrastructure as code: staging and production",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "3.1"
+      ],
+      "estimateDays": {
+        "optimistic": 8,
+        "likely": 12,
+        "pessimistic": 20
+      },
+      "externalLeadTime": "Provisioning",
+      "acceptance": "Staging up from code",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "deploy/infra/<provider>",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "OPS.drills"
+      ]
+    },
+    {
+      "id": "3.3",
+      "title": "Build-once pipeline with migrations job and promotion",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "3.2"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Same digest deployed to staging and production",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "deploy.yml run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.traceable"
+      ]
+    },
+    {
+      "id": "3.9",
+      "title": "Staging gate: synthetics, drills, dependency-down Talk, egress",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "3.3",
+        "3.4-8",
+        "1.3"
+      ],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "All staging gate checks recorded",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "staging drill records",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.talk-independent",
+        "V1.rag-failure-safe",
+        "OPS.drills",
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "4.1",
+      "title": "Capacitor spike, ADR-013 accepted, native app with offline Talk",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 5,
+        "likely": 8,
+        "pessimistic": 15
+      },
+      "externalLeadTime": "Apple enrollment (1–3 weeks); xcodebuild",
+      "acceptance": "Simulator launches, signs in, speaks; device offline checklist",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "device checklist",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.capacitor",
+        "V1.talk-offline",
+        "RC.prod-build-tested"
+      ]
+    },
+    {
+      "id": "4.1a",
+      "title": "Native session and API base",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "4.1"
+      ],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 4,
+        "pessimistic": 7
+      },
+      "externalLeadTime": null,
+      "acceptance": "Auth tests incl. session expiry and storage",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "auth tests + device run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.capacitor"
+      ]
+    },
+    {
+      "id": "4.2",
+      "title": "Load tests (k6) incl. Talk under load",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "3.3"
+      ],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 3,
+        "pessimistic": 5
+      },
+      "externalLeadTime": null,
+      "acceptance": "p95 targets met on staging",
+      "requiredLevel": "L3",
+      "evidenceArtifact": "k6 reports",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.talk-independent"
+      ]
+    },
+    {
+      "id": "4.4",
+      "title": "Metric-label check in CI",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1.5,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Forbidden or undeclared key fails CI",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts/check-metric-labels.ts",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "4.6",
+      "title": "TestFlight, consented pilot, Strix scan",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "4.1",
+        "3.9",
+        "7.1b"
+      ],
+      "estimateDays": {
+        "optimistic": 5,
+        "likely": 10,
+        "pessimistic": 20
+      },
+      "externalLeadTime": "Pilot recruitment; Strix key",
+      "acceptance": "Pilot report; Strix triaged",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "pilot report + Strix report",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "SEC.findings",
+        "RC.prod-build-tested"
+      ]
+    },
+    {
+      "id": "4.7",
+      "title": "App Store material and submission of the verified build",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "4.6",
+        "6.2"
+      ],
+      "estimateDays": {
+        "optimistic": 2,
+        "likely": 3,
+        "pessimistic": 5
+      },
+      "externalLeadTime": "Apple review",
+      "acceptance": "Accepted metadata; digest matches",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "App Store Connect record",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.submitted-matches"
+      ]
+    },
+    {
+      "id": "6.5",
+      "title": "Support and incident ownership",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner names people",
+      "acceptance": "Named support owner; on-call mapped",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "docs/OPERATIONS.md support section",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "OPS.drills"
+      ]
+    },
+    {
+      "id": "6.1",
+      "title": "Rename 'Diagnose' and audit caregiver copy",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner picks the name",
+      "acceptance": "Banned-copy check covers it",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "copy check run",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.no-clinical-claims"
+      ]
+    },
+    {
+      "id": "6.2",
+      "title": "Audience and child-privacy classification (legal)",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": null,
+      "externalLeadTime": "2–6 weeks counsel",
+      "acceptance": "Legal review recorded",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "docs/V1_AUDIENCE_CLASSIFICATION.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "RC.submitted-matches"
+      ]
+    },
+    {
+      "id": "6.3",
+      "title": "Accessibility requirements",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Each requirement mapped to a check",
+      "requiredLevel": "L0",
+      "evidenceArtifact": "docs/ACCESSIBILITY_V1.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "6.4",
+      "title": "Advisor and AAC review plan",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Advisor recruitment",
+      "acceptance": "Plan approved; advisors named",
+      "requiredLevel": "L0",
+      "evidenceArtifact": "docs/release/advisor-review-plan.md",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "7.1",
+      "title": "Design tokens and core caregiver screens; Talk visual QA",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "6.3"
+      ],
+      "estimateDays": {
+        "optimistic": 8,
+        "likely": 12,
+        "pessimistic": 20
+      },
+      "externalLeadTime": null,
+      "acceptance": "Screenshot set; token check green",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/design/v1-screens + token check",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "7.1a",
+      "title": "UX acceptance checks: reading level, tokens, target size, reflow, visual snapshots",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 3,
+        "likely": 5,
+        "pessimistic": 8
+      },
+      "externalLeadTime": null,
+      "acceptance": "Checks run in CI",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts and Playwright specs",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "7.1b",
+      "title": "Usability study, two rounds",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "7.1",
+        "6.4"
+      ],
+      "estimateDays": {
+        "optimistic": 4,
+        "likely": 6,
+        "pessimistic": 10
+      },
+      "externalLeadTime": "Caregiver recruitment",
+      "acceptance": "7.1a targets met; findings fixed",
+      "requiredLevel": "L4",
+      "evidenceArtifact": "docs/release/usability-study.md + ux-evidence",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "7.2",
+      "title": "Customization verification (profile synthetic)",
+      "track": "T4",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "1.3p"
+      ],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 2,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Customization synthetics pass",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "child_profile_customize.yaml run",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.customization"
+      ]
+    }
+  ]
+}

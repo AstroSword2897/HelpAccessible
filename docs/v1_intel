@@ -692,3 +692,16 @@ These amend the sections above. Where they conflict, this section wins.
 | A-9 | **Branching (2026-10-14):** feature branches and PRs go into a long-lived `dev` branch, not `main`; `dev` is promoted to `main` as a separate reviewed step; prefer a few whole PRs per area over stacks; `release/v1.0` is cut from `main`, release fixes are made on `dev` and cherry-picked, and there is no `v1` branch (ADR-014) | A-6 ("all work merges to `main`") |
 
 Execution order and evidence requirements: `docs/V1_REMAINING_WORK.md`.
+
+### §18, continued: amendments of 2026-10-17 (owner approval in this PR's review)
+
+| # | Decision | Amends |
+|---|---|---|
+| A-10 | **In V1, RAG annotates; it never selects.** Its rules are E1 (cite passages), E2 (add a caution) and E3 ("no source evidence"), versioned and deterministic (ADR-015). This is how "the heuristic model uses retrieved evidence through predefined rules" is met in V1. Using evidence to decide eligibility is post-V1 | §6 steps 3–5, §7.4, §15.1 |
+| A-11 | **Retrieval starts extractive:** Postgres full-text search plus human-reviewed tags; no embeddings and no external calls. Embeddings only by an ADR amendment, if the evaluation misses its thresholds | §7.1 step 6, §7.2 step 3 |
+| A-12 | **Only BCBA-signed pattern→intervention pairs are switched on in production.** Unsigned, revoked or out-of-version pairs are refused by the safety gate and listed in the release notes | §5, §8, §15.1 |
+| A-13 | With Learn hidden (A-2), "Supported Learn functions work without Playtime or Sequential RL" means: **Learn is off in V1, and nothing in V1 needs it** (proven by the Learn & Play-off checks) | §15.1 |
+| A-14 | With the Crisis Engine kept (A-1), the crisis-banner criterion means: **the banner and engine are in V1, their behaviour is specified, and the banner never claims automated crisis prediction or monitoring** | §3, §15.1 |
+| A-15 | **V1 = current systems + RAG + the feedback loop + aesthetic appeal.** RAG ships **on** in V1.0 once the §7.7 criteria pass on its real, permitted sources. The feedback loop is: per-intervention outcome feedback, help through RAG for a stalled intervention, and evidence-quality marks that reorder passages only. Aesthetic appeal is measured by stated usability and accessibility targets. **Supersedes A-7** | A-7, §13 manifest |
+
+Release evidence for every criterion is recorded in `release/v1-evidence-ledger.json`, and the remaining work in `release/v1-execution-board.json`.
