@@ -180,7 +180,9 @@ async function buildTherapistSummary(storage: IStorage, therapistId: number, chi
       source: item.source ?? "manual",
       interventionId: item.interventionId ?? null,
       appliedAt: item.appliedAt ? new Date(item.appliedAt as Date).toISOString() : null,
-      reviewDate: item.reviewDate ?? null,
+      // review_date is a timestamp; the summary contract is a date (YYYY-MM-DD). Passing the Date made the
+      // response fail validation (500) for every child with a care plan (found by the therapist synthetic).
+      reviewDate: item.reviewDate ? toISODate(new Date(item.reviewDate as Date)) : null,
     })),
     adherence28d: {
       rate: adherence.rate,
