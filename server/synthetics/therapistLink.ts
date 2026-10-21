@@ -3,9 +3,12 @@
  * read-only, the way an accepted invite does (`storage.acceptTherapistInvite`, as POST /api/therapist/invites/accept).
  *
  * The invite routes refuse synthetic accounts and send the token only by email; provisioning does not go through them.
- * The invite row it creates is accepted at once; its token is never returned or sent, so nobody can use it.
+ * SEC-2: it links only the two pool slots, and only when both are synthetic addresses with the expected roles, so it can
+ * never give a real account access to a child. The invite row is accepted at once and holds only the hash of a token
+ * that is thrown away: nothing it stores can be redeemed.
  */
 import { SYNTHETIC_THERAPIST_LINK } from "@shared/synthetics/pool";
+import { isSyntheticEmail } from "@shared/synthetics/email";
 import type { IStorage } from "../storage/types";
 import { generateInviteToken } from "../therapistAuth";
 
@@ -21,15 +24,17 @@ export async function ensureSyntheticTherapistLink(storage: IStorage): Promise<{
   if (therapist?.role !== "therapist" || caregiver?.role !== "caregiver") {
     throw new Error("synthetic therapist link: the pool slots do not hold a therapist and a caregiver");
   }
+  if (!isSyntheticEmail(therapist.email) || !isSyntheticEmail(caregiver.email)) {
+    throw new Error("synthetic therapist link: refused, both accounts must be synthetic addresses");
+  }
   const [child] = await storage.getChildProfilesByUserId(caregiver.id);
   if (!child) throw new Error("synthetic therapist link: the caregiver has no child");
 
   const existing = await storage.getTherapistChildLink(therapist.id, child.id);
   if (existing && existing.status === "active") return { created: false, childId: child.id };
 
-  const { token, tokenHash } = generateInviteToken();
+  const { tokenHash } = generateInviteToken(); // the token itself is discarded here
   const invite = await storage.createTherapistInvite({
-    token,
     tokenHash,
     caregiverId: caregiver.id,
     childId: child.id,
