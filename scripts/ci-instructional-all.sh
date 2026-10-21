@@ -34,4 +34,6 @@ bash "$ROOT/scripts/ci-alertmanager-receiver.sh"
 npx tsx "$ROOT/scripts/generate-engine-behavior-inventory.ts"
 git diff --exit-code -- docs/engine-behavior-inventory.md
 
+bash "$ROOT/scripts/ci-rag-isolation.sh"
+
 echo "OK: all instructional-safety CI checks"

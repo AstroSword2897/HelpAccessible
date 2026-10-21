@@ -1,0 +1,164 @@
+/**
+ * RAG-2 offline ingestion CLI (never an HTTP route; ADR-015 §5). Postgres only (DATABASE_URL).
+ *
+ *   register <source.json>                         record a source and its permission
+ *   ingest <sourceId> <file.md>                    split a permitted source into passages; propose tags
+ *   approve-tag <evidenceId> <kind> <value> <name> a named person approves one tag (only then retrievable)
+ *   reject-tag <evidenceId> <kind> <value> <name>
+ *   proposed                                       list tags awaiting a person's review
+ *
+ * Ingesting needs the source's recorded permission and an unexpired review date. Tags are only proposed here;
+ * this tool never approves one on its own.
+ */
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { and, eq } from "drizzle-orm";
+import { ragChunks, ragChunkTags, ragSources } from "@shared/schema";
+import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
+import { chunkTagSchema, type TagKind } from "@shared/rag/tags";
+import { requireDatabase } from "../storage/helpers";
+import { assertSourceUsable, ragSourceInputSchema, todayIso } from "./sources";
+
+export type Passage = { section: string | null; passage: string };
+
+const MAX_PASSAGE_CHARS = 1200;
+
+/** Splits markdown by headings; long sections are split on paragraph boundaries. Deterministic. */
+export function splitPassages(markdown: string): Passage[] {
+  const out: Passage[] = [];
+  let section: string | null = null;
+  let buffer: string[] = [];
+  const flush = () => {
+    const text = buffer.join("\n").trim();
+    buffer = [];
+    if (!text) return;
+    let current = "";
+    for (const para of text.split(/\n\s*\n/)) {
+      if (current && current.length + para.length + 2 > MAX_PASSAGE_CHARS) {
+        out.push({ section, passage: current.trim() });
+        current = "";
+      }
+      current += (current ? "\n\n" : "") + para;
+    }
+    if (current.trim()) out.push({ section, passage: current.trim() });
+  };
+  for (const line of markdown.split("\n")) {
+    const heading = line.match(/^#{1,4}\s+(.*)$/);
+    if (heading) {
+      flush();
+      section = heading[1].trim();
+    } else {
+      buffer.push(line);
+    }
+  }
+  flush();
+  return out;
+}
+
+const slug = (s: string | null) => (s ?? "intro").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 48) || "section";
+
+/** Stable evidence id: source, section slug and the passage's position within the section. */
+export function evidenceIds(sourceId: string, passages: readonly Passage[]): string[] {
+  const seen = new Map<string, number>();
+  return passages.map((p) => {
+    const key = slug(p.section);
+    const n = (seen.get(key) ?? 0) + 1;
+    seen.set(key, n);
+    return `${sourceId}:${key}:${n}`;
+  });
+}
+
+/** Proposed intervention tags: the passage mentions at least two words of the intervention's title. A person decides. */
+export function proposeTags(passage: Passage): { kind: TagKind; value: string }[] {
+  const text = `${passage.section ?? ""} ${passage.passage}`.toLowerCase();
+  return Object.entries(INTERVENTION_CATALOG).flatMap(([id, entry]) => {
+    const words = [...new Set(entry.title.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+    const hits = words.filter((w) => text.includes(w)).length;
+    return hits >= 2 ? [{ kind: "intervention" as const, value: id }] : [];
+  });
+}
+
+async function register(file: string) {
+  const input = ragSourceInputSchema.parse(JSON.parse(readFileSync(file, "utf8")));
+  const db = requireDatabase();
+  await db
+    .insert(ragSources)
+    .values(input)
+    .onConflictDoUpdate({ target: ragSources.sourceId, set: { ...input } });
+  console.log(`registered ${input.sourceId} (${input.permissionStatus})`);
+}
+
+async function ingest(sourceId: string, file: string) {
+  const db = requireDatabase();
+  const [source] = await db.select().from(ragSources).where(eq(ragSources.sourceId, sourceId)).limit(1);
+  if (!source) throw new Error(`unknown source ${sourceId}: register it first`);
+  assertSourceUsable({ sourceId, permissionStatus: source.permissionStatus, reviewDue: String(source.reviewDue) }, todayIso());
+  const passages = splitPassages(readFileSync(file, "utf8"));
+  const ids = evidenceIds(sourceId, passages);
+  let added = 0;
+  let proposed = 0;
+  for (const [i, p] of passages.entries()) {
+    const [row] = await db
+      .insert(ragChunks)
+      .values({ evidenceId: ids[i], sourceId, section: p.section, passage: p.passage, sourceUrl: source.url })
+      .onConflictDoNothing()
+      .returning({ id: ragChunks.id });
+    if (!row) continue;
+    added++;
+    for (const tag of proposeTags(p)) {
+      await db.insert(ragChunkTags).values({ chunkId: row.id, ...tag }).onConflictDoNothing();
+      proposed++;
+    }
+  }
+  console.log(`${sourceId}: ${added} new passage(s), ${proposed} proposed tag(s) awaiting review`);
+}
+
+async function decideTag(evidenceId: string, kind: string, value: string, person: string, decision: "approved" | "rejected") {
+  const tag = chunkTagSchema.parse({ kind, value });
+  if (!person.trim()) throw new Error("a person's name is required to decide a tag");
+  const db = requireDatabase();
+  const [chunk] = await db.select({ id: ragChunks.id }).from(ragChunks).where(eq(ragChunks.evidenceId, evidenceId)).limit(1);
+  if (!chunk) throw new Error(`unknown passage ${evidenceId}`);
+  await db
+    .insert(ragChunkTags)
+    .values({ chunkId: chunk.id, ...tag, status: decision, approvedBy: person.trim(), approvedOn: todayIso() })
+    .onConflictDoUpdate({
+      target: [ragChunkTags.chunkId, ragChunkTags.kind, ragChunkTags.value],
+      set: { status: decision, approvedBy: person.trim(), approvedOn: todayIso() },
+    });
+  console.log(`${evidenceId} ${tag.kind}=${tag.value}: ${decision} by ${person.trim()}`);
+}
+
+async function listProposed() {
+  const db = requireDatabase();
+  const rows = await db
+    .select({ evidenceId: ragChunks.evidenceId, kind: ragChunkTags.kind, value: ragChunkTags.value })
+    .from(ragChunkTags)
+    .innerJoin(ragChunks, eq(ragChunks.id, ragChunkTags.chunkId))
+    .where(and(eq(ragChunkTags.status, "proposed")));
+  for (const r of rows) console.log(`${r.evidenceId}\t${r.kind}\t${r.value}`);
+  console.log(`${rows.length} proposed tag(s)`);
+}
+
+const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
+if (isMain) {
+  const [command, ...args] = process.argv.slice(2);
+  const commands: Record<string, () => Promise<void>> = {
+    register: () => register(args[0]),
+    ingest: () => ingest(args[0], args[1]),
+    "approve-tag": () => decideTag(args[0], args[1], args[2], args.slice(3).join(" "), "approved"),
+    "reject-tag": () => decideTag(args[0], args[1], args[2], args.slice(3).join(" "), "rejected"),
+    proposed: () => listProposed(),
+  };
+  const run = command ? commands[command] : undefined;
+  if (!run) {
+    console.error("usage: ingest.ts register|ingest|approve-tag|reject-tag|proposed ...");
+    process.exit(2);
+  }
+  run()
+    .then(() => process.exit(0))
+    .catch((err: unknown) => {
+      console.error(`rag ingest: ${err instanceof Error ? err.message : String(err)}`);
+      process.exit(1);
+    });
+}
