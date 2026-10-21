@@ -227,7 +227,12 @@ export async function assert_v1_exclusions(ctx: ActionContext): Promise<void> {
  */
 export async function use_talk_offline_then_sync(ctx: ActionContext): Promise<void> {
   const queueLength = () =>
-    ctx.page.evaluate(() => (JSON.parse(localStorage.getItem("auxel_tablet_event_queue_v1") ?? "[]") as unknown[]).length);
+    // The queue is per child (S5-1 §7): count every child's queue on this device.
+    ctx.page.evaluate(() =>
+      Object.keys(localStorage)
+        .filter((key) => key.startsWith("auxel_tablet_event_queue_v2:"))
+        .reduce((total, key) => total + (JSON.parse(localStorage.getItem(key) ?? "[]") as unknown[]).length, 0),
+    );
   await open_tablet(ctx);
   const row = ctx.page.getByRole("group", { name: "Say it fast" });
   await expect(row).toBeVisible({ timeout: 20_000 });
