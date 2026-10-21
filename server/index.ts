@@ -25,6 +25,7 @@ import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 import { assertAacViaServicePolicy } from "./aacServiceClient";
 import { assertAssessmentViaServicePolicy } from "./assessmentServiceClient";
 import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
+import { responseLogPreview } from "./http/responseLogPreview";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
 import { assertDatabaseTlsPolicy } from "./security/databaseTlsPolicy";
@@ -120,7 +121,7 @@ app.use((req, res, next) => {
           status_code: res.statusCode,
           duration_ms: duration,
           response_preview: capturedJsonResponse
-            ? redactForLog(capturedJsonResponse)
+            ? responseLogPreview(capturedJsonResponse, res.statusCode)
             : undefined,
         },
         `${req.method} ${path} ${res.statusCode} in ${duration}ms`,
@@ -131,38 +132,6 @@ app.use((req, res, next) => {
   next();
 });
 
-const SENSITIVE_LOG_KEYS = new Set([
-  "password",
-  "newpassword",
-  "currentpassword",
-  "passwordhash",
-  "token",
-  "resettoken",
-  "otp",
-  "authorization",
-  "cookie",
-  "secret",
-  "antecedent",
-  "behavior",
-  "consequence",
-  "notes",
-]);
-
-function redactForLog(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactForLog);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_LOG_KEYS.has(k.toLowerCase())) {
-        out[k] = "[redacted]";
-      } else {
-        out[k] = redactForLog(v);
-      }
-    }
-    return out;
-  }
-  return value;
-}
 
 // Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
 app.get("/health", (_req, res) => {

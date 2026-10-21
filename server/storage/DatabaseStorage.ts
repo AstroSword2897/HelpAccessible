@@ -190,6 +190,7 @@ export class DatabaseStorage implements IStorage {
   processUnpublishedOutboxBatch = outbox.processUnpublishedOutboxBatch;
   countStuckOutboxEvents = outbox.countStuckOutboxEvents;
   countPendingOutboxEvents = outbox.countPendingOutboxEvents;
+  oldestPendingOutboxCreatedAt = outbox.oldestPendingOutboxCreatedAt;
   logTherapistAccess = therapistAudit.logTherapistAccess;
   listItemBank = itemBankDb.listItemBank;
   getLapStarBalance = lapStarsDb.getLapStarBalance;

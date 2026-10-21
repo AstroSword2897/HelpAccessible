@@ -166,6 +166,28 @@ describeIfDb("storage parity (DB ↔ Memory)", () => {
     expect(memPayload.payload?.observedBehavior).toBe("Crying");
   });
 
+  it("keeps the oldest waiting outbox row aligned (OBS-1 §2.2)", async () => {
+    const db = new DatabaseStorage();
+    const mem = new MemoryStorage();
+    // Older than anything another test file writes to the shared database, so it is the oldest there too.
+    const backdated = new Date("2016-01-01T00:00:00.000Z");
+    const eventId = randomUUID();
+    const row = { eventId, aggregateType: "parity", aggregateId: uniqueLabel("oldest"), eventType: "parity.oldest.v1", payload: { eventId } };
+    await db.insertOutboxEvent(row);
+    await mem.insertOutboxEvent(row);
+    await pgDb!.update(outboxEvents).set({ createdAt: backdated }).where(eq(outboxEvents.eventId, eventId));
+    mem.outboxEventsList.find((r) => r.eventId === eventId)!.createdAt = backdated;
+
+    try {
+      expect(await db.oldestPendingOutboxCreatedAt(100)).toEqual(backdated);
+      expect(await mem.oldestPendingOutboxCreatedAt(100)).toEqual(backdated);
+      // A row past its attempts is stuck, not waiting: it is counted by countStuckOutboxEvents instead.
+      expect(await mem.oldestPendingOutboxCreatedAt(0)).toBeNull();
+    } finally {
+      await pgDb!.update(outboxEvents).set({ publishedAt: new Date() }).where(eq(outboxEvents.eventId, eventId));
+    }
+  });
+
   it("keeps behavior event list ordering aligned (occurredAt DESC, id DESC)", async () => {
     const db = new DatabaseStorage();
     const mem = new MemoryStorage();

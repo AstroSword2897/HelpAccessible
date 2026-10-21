@@ -7,6 +7,7 @@ import {
   recordOutboxBatch,
   recordOutboxPublishDuration,
   setOutboxQueueDepth,
+  setOutboxOldestPendingCreatedAt,
   setOutboxStuckCount,
   setRedisPublisherUp,
   withSpan,
@@ -99,12 +100,14 @@ export function startOutboxRelay(storage: IStorage, opts?: StartOutboxRelayOpts)
           pollDurationMs,
         });
         try {
-          const [stuck, pending] = await Promise.all([
+          const [stuck, pending, oldestPending] = await Promise.all([
             storage.countStuckOutboxEvents(maxAttempts),
             storage.countPendingOutboxEvents(maxAttempts),
+            storage.oldestPendingOutboxCreatedAt(maxAttempts),
           ]);
           setOutboxStuckCount(stuck);
           setOutboxQueueDepth(pending);
+          setOutboxOldestPendingCreatedAt(oldestPending);
         } catch (stuckErr) {
           const message = stuckErr instanceof Error ? stuckErr.message : String(stuckErr);
           logger.warn({ event_type: "outbox_relay", err: message }, "outbox depth metrics error");

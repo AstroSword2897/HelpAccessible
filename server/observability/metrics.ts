@@ -117,6 +117,8 @@ let assessmentShadowSupportDiff: Counter | null = null;
 let outboxStuckCountValue = 0;
 /** Unpublished rows still eligible for retry (attempt_count < maxAttempts). */
 let outboxQueueDepthValue = 0;
+/** OBS-1 §2.2: created_at (ms) of the oldest waiting outbox row; null when none is waiting. */
+let outboxOldestPendingCreatedAtMs: number | null = null;
 /** 1 when outbox relay Redis client last PING succeeded; 0 otherwise. Publisher-scoped. */
 let redisPublisherUpValue = 0;
 
@@ -360,6 +362,15 @@ function ensureInstruments(): void {
     obs.observe(outboxQueueDepthValue);
   });
 
+  // Age is computed when read, so it keeps growing between relay passes instead of freezing at the last one.
+  m.createObservableGauge("outbox.oldest_age", {
+    description: "Age of the oldest unpublished outbox row still eligible for retry (0 when none)",
+    unit: "s",
+  }).addCallback((obs) => {
+    const ageMs = outboxOldestPendingCreatedAtMs == null ? 0 : Date.now() - outboxOldestPendingCreatedAtMs;
+    obs.observe(Math.max(0, ageMs) / 1000);
+  });
+
   m.createObservableGauge("redis.publisher_up", {
     description:
       "Outbox relay Redis client health (1=PING ok). Not cluster-wide Redis availability.",
@@ -376,6 +387,11 @@ export function setOutboxStuckCount(count: number): void {
 export function setOutboxQueueDepth(count: number): void {
   ensureInstruments();
   outboxQueueDepthValue = Math.max(0, count);
+}
+
+export function setOutboxOldestPendingCreatedAt(createdAt: Date | null): void {
+  ensureInstruments();
+  outboxOldestPendingCreatedAtMs = createdAt ? createdAt.getTime() : null;
 }
 
 export function setRedisPublisherUp(up: boolean): void {

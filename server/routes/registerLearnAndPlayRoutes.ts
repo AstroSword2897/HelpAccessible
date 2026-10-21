@@ -51,6 +51,7 @@ import {
   recordLapThemeResolutionFallback,
 } from "../observability/metrics";
 import type { Request, Response } from "express";
+import { recordProhibitedUse } from "../observability/quarantineMetrics";
 
 /**
  * DEV / pre-migration store only.
@@ -316,6 +317,15 @@ export function registerLearnAndPlayRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser!.id, childProfile.userId, res)) return;
       if (!assertPlaytimeEnabled(childProfile, res)) return;
+      // OBS-1 §2.3: a routine never creates trials. Refused before anything below records it; 422 tells the
+      // tablet's queue never to resend it.
+      if (trial.routineSessionId) {
+        recordProhibitedUse("trials");
+        return res.status(422).json({
+          code: "ROUTINE_TRIAL_REFUSED",
+          message: "Trials from a routine are not recorded: a routine is not a skill trial.",
+        });
+      }
 
       const settings = await loadPlaytimeSettings(trial.childId);
       if (!isWorldAllowed(settings, trial.themeId)) {
