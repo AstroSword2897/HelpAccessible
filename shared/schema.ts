@@ -2075,7 +2075,7 @@ export const syntheticAccounts = pgTable(
     id: serial("id").primaryKey(),
     publicId: text("public_id").notNull().unique(),
     userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
-    persona: text("persona").$type<"new_caregiver" | "returning" | "power_user">().notNull(),
+    persona: text("persona").$type<"new_caregiver" | "returning" | "power_user" | "therapist" | "disposable">().notNull(),
     environment: text("environment").notNull().default("staging"),
     status: text("status").$type<SyntheticAccountStatus>().notNull().default("idle"),
     leaseUntil: timestamp("lease_until", { withTimezone: true, mode: "date" }),
