@@ -84,6 +84,15 @@ describe("therapist persona (1.3a)", () => {
     expect(lease.json).toEqual({ publicId: "SU-013", email: syntheticEmail("SU-013"), persona: "therapist" });
   });
 
+  it("refuses to link when a pool slot holds a non-synthetic account (SEC-2)", async () => {
+    await post("/internal/synthetics/provision", { password: PASSWORD });
+    const caregiver = await storage.getUserByEmail(syntheticEmail("SU-002"));
+    caregiver!.email = "real-parent@example.com"; // a pool row pointing at a real account
+    const { ensureSyntheticTherapistLink } = await import("../synthetics/therapistLink");
+
+    await expect(ensureSyntheticTherapistLink(storage)).rejects.toThrow("both accounts must be synthetic addresses");
+  });
+
   it("leases only pool personas", async () => {
     await post("/internal/synthetics/provision", { password: PASSWORD });
     expect((await post("/internal/synthetics/lease", { persona: "disposable" })).status).toBe(400);
