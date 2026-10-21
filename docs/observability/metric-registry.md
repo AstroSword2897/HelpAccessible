@@ -30,19 +30,21 @@ Every label is a fixed, small set declared in this file.
 hashed); free-form route parameters (use the route group); commit hashes; error messages; any text a
 person typed or a child selected.
 
-The planned CI check fails when a registered metric uses a key not listed for it, or a forbidden key.
-The machine-readable copy of this table is added with that check, so the two cannot drift.
+The machine-readable registry is [`metric-registry.json`](metric-registry.json): every metric the code creates, its
+label keys, owner role and source file, and the forbidden keys and patterns. `npm run check:metric-labels` (4.4, CI)
+fails when code creates a metric the JSON does not list, uses a label key not declared for it, or a forbidden key; the
+collector drops the same forbidden keys at runtime (3.7, `deploy/observability/otel-collector.yaml`).
 
 ## 3. Starter registry
 
 | # | In code | Type | Labels | Status | Source | Owner role | Decision it supports |
 |---|---|---|---|---|---|---|---|
-| 1 | `talk.operations`, `talk.operation_duration` (s) | counter, histogram | `operation` (tap, support, log), `outcome` | proposed | `POST /api/tablet/events`, `POST /api/session-logs` handlers | on-call | Talk SLO, rollback |
+| 1 | `talk.operations`, `talk.operation_duration` (s) | counter, histogram | `operation` (tap, support, log), `outcome` | exists (OBS-1) | `POST /api/tablet/events`, `POST /api/session-logs` handlers | on-call | Talk SLO, rollback |
 | 2 | `synthetic.runs`, `.pass`, `.fail`, `.duration_ms` | counters, histogram | `workflow`, `severity`, `verdict`; add `journey` (catalog ids) | exists | synthetics runner | release manager | journey gate |
-| 3 | `outbox.queue_depth`; `outbox.oldest_age` (s) | gauges | none | depth exists; age proposed | outbox relay | on-call | relay backlog |
-| 4 | `deletion.jobs`, `deletion.duration` (s) | counter, histogram | `state` (requested, rows_deleted, objects_pending, complete, failed) | proposed | account deletion | privacy owner | deletion works |
-| 5 | `deletion.store_ack`; `deletion.oldest_pending` (s) | counter, gauge | `store` (postgres, object_store, redis_stream, voice_embeddings, aac), `outcome` | proposed | deletion + sweeper | privacy owner | every store removed it |
-| 6 | `quarantine.prohibited_use` | counter | `consumer` (replay, trials, world_ledger) | proposed | each consumer that must skip quarantined trials | privacy owner | must stay 0 |
+| 3 | `outbox.queue_depth`; `outbox.oldest_age` (s) | gauges | none | exists (OBS-1) | outbox relay | on-call | relay backlog |
+| 4 | `deletion.jobs`, `deletion.duration` (s) | counter, histogram | `state` (requested, rows_deleted, complete, pending, failed) | exists (S3-4) | account deletion | privacy owner | deletion works |
+| 5 | `deletion.store_ack`; `deletion.oldest_pending` (s) | counter, gauge | `store` (object_store, redis_stream, voice_embeddings), `outcome` | exists (S3-4) | deletion + sweeper | privacy owner | every store removed it |
+| 6 | `quarantine.prohibited_use` | counter | `consumer` (replay, trials, world_ledger) | exists (OBS-1) | each consumer that must skip quarantined trials | privacy owner | must stay 0 |
 | 7 | `dependency.requests`, `dependency.duration` (s) | counter, histogram | `dependency` (voice, aac, inference, redis, object_store), `outcome` | proposed | service clients | on-call | degraded dependency |
 | 8 | `release.gate_status_count` | gauge | `status` (Verified, Partially, Unverified, Blocked, Failed) | proposed | gate job reading `release/test-gates.json` | release manager | release readiness |
 
@@ -61,8 +63,8 @@ care-plan contents, ABC narratives or request bodies. Child ids appear only as t
 leak (`docs/OBSERVABILITY.md`, Privacy). Required change: log an allowlist of fields per route group, add
 pino `redact` for known secret paths, and test both with synthetic names and AAC text.
 
-**Collector.** Add an attribute-scrubbing processor that drops forbidden keys before export, and test it
-the same way.
+**Collector.** The `attributes/drop-forbidden-labels` processor drops forbidden keys from every metric before export
+(3.7); `deploy/observability/tests/collector-scrub.test.ts` runs the real collector on it.
 
 **Hash key.** Production startup fails if `TELEMETRY_HASH_SECRET` is absent, instead of falling back.
 

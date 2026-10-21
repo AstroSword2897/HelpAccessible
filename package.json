@@ -33,6 +33,8 @@
     "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",
     "blm:signoff-packet": "tsx scripts/blm-signoff-packet.ts",
     "check:conformance": "tsx scripts/check-conformance-matrix.ts",
+    "check:metric-labels": "tsx scripts/check-metric-labels.ts",
+    "check:egress": "tsx scripts/egress-check.ts",
     "privilege-guard": "bash scripts/ci-privilege-guard.sh",
     "privilege-guard:negative": "bash scripts/ci-privilege-guard-negative.sh",
     "check:lap-mock-imports": "bash scripts/ci-no-lap-mock-imports.sh",
