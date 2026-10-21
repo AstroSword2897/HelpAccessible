@@ -78,7 +78,7 @@ import type {
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { SyntheticPersona } from "@shared/synthetics/scenario";
+import type { SyntheticPoolPersona } from "@shared/synthetics/scenario";
 
 /** Cursor pagination: ORDER BY occurred_at DESC, id DESC. Exclusive cursor. */
 export type BehaviorEventListOptions = {
@@ -163,7 +163,11 @@ export interface IStorage {
   getChildProfilesByUserId(userId: number): Promise<ChildProfile[]>;
 
   provisionSyntheticPool(password: string): Promise<{ upserted: number }>;
-  leaseSyntheticAccount(persona: SyntheticPersona): Promise<SyntheticAccountRow | undefined>;
+  /** 1.3d: one caregiver with a child, leased, at the first free id in SU-900..SU-999. */
+  provisionDisposableSyntheticAccount(password: string): Promise<{ publicId: string; email: string; userId: number }>;
+  /** 1.3d: disposable accounts no journey holds, and per-run signup accounts at least `signupMinAgeMs` old. */
+  listSyntheticSweepCandidates(signupMinAgeMs: number): Promise<number[]>;
+  leaseSyntheticAccount(persona: SyntheticPoolPersona): Promise<SyntheticAccountRow | undefined>;
   releaseSyntheticAccount(publicId: string): Promise<void>;
   getSyntheticAccountByUserId(userId: number): Promise<SyntheticAccountRow | undefined>;
   getSyntheticAccountByPublicId(publicId: string): Promise<SyntheticAccountRow | undefined>;

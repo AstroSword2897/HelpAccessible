@@ -1222,6 +1222,12 @@ export class MemoryStorage implements IStorage {
   async provisionSyntheticPool(password: string) {
     return synthetics.provisionSyntheticPool(this, password);
   }
+  async provisionDisposableSyntheticAccount(password: string) {
+    return synthetics.provisionDisposableSyntheticAccount(this, password);
+  }
+  async listSyntheticSweepCandidates(signupMinAgeMs: number) {
+    return synthetics.listSyntheticSweepCandidates(this, signupMinAgeMs);
+  }
   async leaseSyntheticAccount(persona: Parameters<IStorage["leaseSyntheticAccount"]>[0]) {
     return synthetics.leaseSyntheticAccount(this, persona);
   }

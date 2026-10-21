@@ -33,6 +33,8 @@ export class DatabaseStorage implements IStorage {
   createChildProfile = children.createChildProfile;
   getChildProfilesByUserId = children.getChildProfilesByUserId;
   provisionSyntheticPool = synthetics.provisionSyntheticPool;
+  provisionDisposableSyntheticAccount = synthetics.provisionDisposableSyntheticAccount;
+  listSyntheticSweepCandidates = synthetics.listSyntheticSweepCandidates;
   leaseSyntheticAccount = synthetics.leaseSyntheticAccount;
   releaseSyntheticAccount = synthetics.releaseSyntheticAccount;
   getSyntheticAccountByUserId = synthetics.getSyntheticAccountByUserId;

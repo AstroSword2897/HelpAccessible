@@ -1,9 +1,9 @@
-import { eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../db";
-import { SYNTHETIC_POOL } from "@shared/synthetics/pool";
-import { syntheticEmail } from "@shared/synthetics/email";
-import { SYNTHETIC_PERSONAS, type SyntheticPersona } from "@shared/synthetics/scenario";
+import { DISPOSABLE_PUBLIC_ID_MAX, DISPOSABLE_PUBLIC_ID_MIN, SYNTHETIC_POOL, disposablePublicId } from "@shared/synthetics/pool";
+import { isSyntheticSignupEmail, SYNTHETIC_EMAIL_DOMAIN, syntheticEmail } from "@shared/synthetics/email";
+import type { SyntheticPoolPersona } from "@shared/synthetics/scenario";
 import {
   syntheticAccountStatusSchema,
   childProfiles,
@@ -28,7 +28,7 @@ const leasedSyntheticSqlRowSchema = z
     publicId: z.string().min(1).optional(),
     user_id: z.coerce.number().int().positive().optional(),
     userId: z.coerce.number().int().positive().optional(),
-    persona: z.enum(SYNTHETIC_PERSONAS),
+    persona: z.enum(["new_caregiver", "returning", "power_user", "therapist", "disposable"]),
     environment: z.string().min(1),
     status: syntheticAccountStatusSchema,
     lease_until: z.union([z.string(), z.date(), z.null()]).optional(),
@@ -96,11 +96,17 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
         email,
         passwordHash,
         name: `Synthetic ${slot.publicId}`,
-        role: "caregiver",
+        role: slot.persona === "therapist" ? "therapist" : "caregiver",
       }).returning();
       userId = created.id;
     } else {
       await database.update(users).set({ passwordHash }).where(eq(users.id, userId));
+    }
+    // 1.3a: the therapist persona has no family of its own; its link is made by ensureSyntheticTherapistLink.
+    if (slot.persona === "therapist") {
+      await insertPoolRowIfMissing(slot.publicId, userId, slot.persona, environment);
+      upserted += 1;
+      continue;
     }
     await database
       .insert(parentalControls)
@@ -129,23 +135,118 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
         });
       }
     }
-    const [leaseRow] = await database.select().from(syntheticAccounts).where(eq(syntheticAccounts.publicId, slot.publicId)).limit(1);
-    if (!leaseRow) {
-      await database.insert(syntheticAccounts).values({
-        publicId: slot.publicId,
-        userId,
-        persona: slot.persona,
-        environment,
-        status: "idle",
-      });
-    }
+    await insertPoolRowIfMissing(slot.publicId, userId, slot.persona, environment);
     upserted += 1;
   }
   return { upserted };
 }
 
+async function insertPoolRowIfMissing(publicId: string, userId: number, persona: SyntheticPoolPersona, environment: string): Promise<void> {
+  const database = requireDatabase();
+  const [leaseRow] = await database.select().from(syntheticAccounts).where(eq(syntheticAccounts.publicId, publicId)).limit(1);
+  if (!leaseRow) {
+    await database.insert(syntheticAccounts).values({ publicId, userId, persona, environment, status: "idle" });
+  }
+}
+
+/**
+ * 1.3d: one caregiver with a child and the synthetic PIN, at the first free id in the disposable range, already leased.
+ * The delete_account journey deletes it; the sweep deletes any a failed run left behind.
+ */
+export async function provisionDisposableSyntheticAccount(password: string): Promise<{ publicId: string; email: string; userId: number }> {
+  const database = requireDatabase();
+  const environment = syntheticsEnvironment();
+  const passwordHash = await hashPassword(password);
+  const pinHash = await hashPassword(syntheticCaregiverPin());
+  const taken = new Set(
+    (await database.select({ publicId: syntheticAccounts.publicId }).from(syntheticAccounts).where(like(syntheticAccounts.publicId, "SU-9%"))).map((r) => r.publicId),
+  );
+  for (let n = DISPOSABLE_PUBLIC_ID_MIN; n <= DISPOSABLE_PUBLIC_ID_MAX; n++) {
+    const publicId = disposablePublicId(n);
+    if (taken.has(publicId)) continue;
+    const email = syntheticEmail(publicId);
+    const [existingUser] = await database.select({ id: users.id }).from(users).where(eq(users.email, email)).limit(1);
+    if (existingUser) continue; // an account left without its pool row: the sweep cannot see it, so never reuse the address
+    try {
+      return await createDisposable(publicId, email, passwordHash, pinHash, environment);
+    } catch (err) {
+      // Another runner took this id between the check and the insert: try the next one.
+      if ((err as { code?: string }).code === UNIQUE_VIOLATION) continue;
+      throw err;
+    }
+  }
+  throw new Error("no free disposable synthetic id (SU-900 to SU-999): run the sweep");
+}
+
+const UNIQUE_VIOLATION = "23505";
+
+async function createDisposable(
+  publicId: string,
+  email: string,
+  passwordHash: string,
+  pinHash: string,
+  environment: string,
+): Promise<{ publicId: string; email: string; userId: number }> {
+  const database = requireDatabase();
+  return database.transaction(async (tx) => {
+    const [user] = await tx.insert(users).values({ email, passwordHash, name: `Synthetic ${publicId}`, role: "caregiver" }).returning();
+    await tx.insert(parentalControls).values({ userId: user.id, pinHash, pinLockEnabled: true, updatedAt: new Date() });
+    await tx.insert(childProfiles).values({
+      userId: user.id,
+      name: `Child ${publicId}`,
+      avatar: "default-avatar.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+      sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+      instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
+    });
+    await tx.insert(syntheticAccounts).values({
+      publicId,
+      userId: user.id,
+      persona: "disposable",
+      environment,
+      status: "leased",
+      leaseUntil: new Date(Date.now() + LEASE_MS),
+      lastRunAt: new Date(),
+    });
+    return { publicId, email, userId: user.id };
+    });
+}
+
+/**
+ * 1.3d: accounts the sweep may delete: disposable accounts not leased by a running journey, and per-run signup
+ * accounts (exact `signup-<24 hex>` form) at least `signupMinAgeMs` old. Never a pool account.
+ * Ages are compared on the database clock: users.created_at is a timestamp without time zone set by now(), so
+ * comparing it with a client Date would be off by the server's UTC offset.
+ */
+export async function listSyntheticSweepCandidates(signupMinAgeMs: number): Promise<number[]> {
+  const database = requireDatabase();
+  const disposable = await database
+    .select({ userId: syntheticAccounts.userId })
+    .from(syntheticAccounts)
+    .where(
+      and(
+        eq(syntheticAccounts.persona, "disposable"),
+        sql`(${syntheticAccounts.status} <> 'leased' OR ${syntheticAccounts.leaseUntil} < now())`,
+      ),
+    );
+  const ids = disposable.map((r) => r.userId);
+  const signups = await database
+    .select({ id: users.id, email: users.email })
+    .from(users)
+    .where(
+      and(
+        like(users.email, `signup-%@${SYNTHETIC_EMAIL_DOMAIN}`),
+        sql`${users.createdAt} < now() - make_interval(secs => ${signupMinAgeMs / 1000})`,
+      ),
+    );
+  ids.push(...signups.filter((u) => isSyntheticSignupEmail(u.email)).map((u) => u.id));
+  return [...new Set(ids)];
+}
+
 /** Atomic lease: safe for concurrent runners (FOR UPDATE SKIP LOCKED). */
-export async function leaseSyntheticAccount(persona: SyntheticPersona): Promise<SyntheticAccountRow | undefined> {
+export async function leaseSyntheticAccount(persona: SyntheticPoolPersona): Promise<SyntheticAccountRow | undefined> {
   const database = requireDatabase();
   const now = new Date();
   const leaseUntil = new Date(Date.now() + LEASE_MS);
