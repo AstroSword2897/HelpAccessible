@@ -18,7 +18,10 @@ async function fetchExport(childId: number) {
 
 export default function TherapistDashboard() {
   const { children, user } = useAuth();
-  const [selectedId, setSelectedId] = useState<number | null>(children[0]?.id ?? null);
+  const [chosenId, setChosenId] = useState<number | null>(null);
+  // The linked children usually arrive after the first render (a fresh page load), so the selection is derived:
+  // the therapist's choice while that child is still linked, otherwise the first linked child.
+  const selectedId = children.some((c) => c.id === chosenId) ? chosenId : (children[0]?.id ?? null);
 
   const { data: summary, isLoading } = useQuery({
     queryKey: ["therapistSummary", selectedId],
@@ -57,7 +60,7 @@ export default function TherapistDashboard() {
             <select
               className="mb-6 w-full max-w-md rounded-xl border border-border bg-card px-3 py-2"
               value={selectedId ?? ""}
-              onChange={(e) => setSelectedId(Number(e.target.value))}
+              onChange={(e) => setChosenId(Number(e.target.value))}
             >
               {children.map((c) => (
                 <option key={c.id} value={c.id}>
