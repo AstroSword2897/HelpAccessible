@@ -398,39 +398,53 @@ export async function voiceEmbeddingItemsForChild(childId: number): Promise<Voic
 /** A stalled delete must not hold account deletion or the sweeper. */
 const EMBEDDING_DELETE_TIMEOUT_MS = 10_000;
 
+type EmbeddingDeleteAnswer = { ok: true } | { ok: false; status: number; errorText: string };
+
+async function requestEmbeddingDelete(
+  url: string,
+  items: readonly VoiceEmbeddingItem[],
+  timeoutMs: number,
+  limits: VoiceLimits,
+): Promise<EmbeddingDeleteAnswer> {
+  const res = await fetch(url, {
+    method: "POST",
+    // Service token: never forwarded by a redirect.
+    redirect: "error",
+    headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
+    body: JSON.stringify({
+      enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
+      reference_hashes: items.filter((i) => i.kind === "reference").map((i) => i.itemId),
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) return { ok: false, status: res.status, errorText: await readErrorText(res, limits.smallBodyMaxBytes) };
+  // 0.4: the body of a confirmation is not needed; release it without reading it.
+  await releaseBody(res.body);
+  return { ok: true };
+}
+
 /**
  * S3-4: asks voice-service to delete these embeddings. Throws unless it confirms (missing counts as done).
  * The request is aborted at its deadline, and a timeout says so, so the pending record shows why.
+ * 0.4: uses the VOICE-1 reader (attempt, capped error text, released bodies) like every other voice call.
  */
 export async function deleteVoiceEmbeddings(
   items: readonly VoiceEmbeddingItem[],
-  opts: { timeoutMs?: number } = {},
+  opts: { timeoutMs?: number; limits?: Partial<VoiceLimits> } = {},
 ): Promise<void> {
-  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
-  if (!base) throw new Error("voice service not configured (VOICE_TTS_SERVICE_URL)");
+  const url = voiceServiceUrl("/embeddings/delete");
+  if (!url) throw new Error("voice service not configured (VOICE_TTS_SERVICE_URL)");
   const timeoutMs = opts.timeoutMs ?? EMBEDDING_DELETE_TIMEOUT_MS;
-  let res: Response;
-  try {
-    res = await fetch(`${base.replace(/\/$/, "")}/embeddings/delete`, {
-      method: "POST",
-      // Service token: never forwarded by a redirect.
-      redirect: "error",
-      headers: voiceServiceHeaders({ "Content-Type": "application/json" }),
-      body: JSON.stringify({
-        enrollment_ids: items.filter((i) => i.kind === "enrollment").map((i) => i.itemId),
-        reference_hashes: items.filter((i) => i.kind === "reference").map((i) => i.itemId),
-      }),
-      signal: AbortSignal.timeout(timeoutMs),
-    });
-  } catch (err) {
-    if (err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError")) {
-      throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`, { cause: err });
-    }
-    throw err;
+  const result = await attempt(() => requestEmbeddingDelete(url, items, timeoutMs, voiceLimits(opts.limits)));
+  if (!result.ok) {
+    if (result.timedOut) throw new Error(`voice-service /embeddings/delete timed out after ${timeoutMs} ms`);
+    throw new Error(`voice-service /embeddings/delete failed: ${result.message}`);
   }
-  // The body is not needed; release it without reading an unbounded answer.
-  await res.body?.cancel().catch(() => undefined);
-  if (!res.ok) throw new Error(`voice-service answered ${res.status} to /embeddings/delete`);
+  const answer = result.value;
+  if (!answer.ok) {
+    const detail = answer.errorText ? `: ${answer.errorText}` : "";
+    throw new Error(`voice-service answered ${answer.status} to /embeddings/delete${detail}`);
+  }
 }
 
 export async function probeVoiceServiceHealth(): Promise<{

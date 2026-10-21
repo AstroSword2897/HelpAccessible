@@ -52,3 +52,65 @@ describe("deleteVoiceEmbeddings deadline (S3-4)", () => {
     await expect(deleteVoiceEmbeddings(ITEM)).rejects.toThrow(/401/);
   });
 });
+
+/** An answer body that never ends, recording whether the reader cancelled it. */
+function endlessBody(): { body: ReadableStream<Uint8Array>; cancelled: () => boolean } {
+  let cancelled = false;
+  const chunk = new TextEncoder().encode("x".repeat(1024));
+  const body = new ReadableStream<Uint8Array>({
+    pull(controller) {
+      controller.enqueue(chunk);
+    },
+    cancel() {
+      cancelled = true;
+    },
+  });
+  return { body, cancelled: () => cancelled };
+}
+
+describe("deleteVoiceEmbeddings uses the VOICE-1 reader (0.4)", () => {
+  it("refuses redirects, because the call carries the service token", async () => {
+    const fetchMock = vi.fn(async () => new Response(null, { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await deleteVoiceEmbeddings(ITEM);
+
+    expect((fetchMock.mock.calls[0][1] as RequestInit).redirect).toBe("error");
+  });
+
+  it("releases a confirmation's body without reading it, even an endless one", async () => {
+    const answer = endlessBody();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(answer.body, { status: 200 })));
+
+    await expect(deleteVoiceEmbeddings(ITEM)).resolves.toBeUndefined();
+    expect(answer.cancelled()).toBe(true);
+  });
+
+  it("names the status and at most the small-body cap of the error text, then releases the rest", async () => {
+    const answer = endlessBody();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(answer.body, { status: 503 })));
+
+    const err = await deleteVoiceEmbeddings(ITEM, { limits: { smallBodyMaxBytes: 64 } }).catch((e: unknown) => e);
+
+    expect(err).toBeInstanceOf(Error);
+    const message = (err as Error).message;
+    expect(message).toMatch(/^voice-service answered 503 to \/embeddings\/delete: x+$/);
+    expect(message.length).toBeLessThan(200);
+    expect(answer.cancelled()).toBe(true);
+  });
+
+  it("reports a refused connection as a failure, not a timeout", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
+
+    await expect(deleteVoiceEmbeddings(ITEM)).rejects.toThrow("voice-service /embeddings/delete failed: fetch failed");
+  });
+
+  it("throws without calling anything when voice-service is not configured", async () => {
+    vi.stubEnv("VOICE_TTS_SERVICE_URL", "");
+    const fetchMock = vi.fn();
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(deleteVoiceEmbeddings(ITEM)).rejects.toThrow(/not configured/);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
