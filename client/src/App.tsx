@@ -97,7 +97,9 @@ function Router() {
       </Route>
       <Route path="/play">
         <ProtectedRoute>
-          <PlayHome />
+          <LearnAndPlayGate variant="play">
+            <PlayHome />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/assessment">

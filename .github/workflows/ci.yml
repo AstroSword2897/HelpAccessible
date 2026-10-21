@@ -48,6 +48,13 @@ jobs:
           npm run -s check:evidence-ledger
           npm run -s render:release-control
           git diff --exit-code -- docs/release/v1-evidence-ledger.md docs/release/v1-execution-board.md
+      # 3.12 (v1_intel §13, §14.3): with production settings, every release-controlled feature resolves exactly
+      # as release/v1.0.features.json says. A missing or invalid value never turns a feature on.
+      - name: Release manifest matches V1.0
+        env:
+          NODE_ENV: production
+          AUXEL_ENV: production
+        run: npm run -s release:manifest -- --expect release/v1.0.features.json
       - name: Drizzle push (parity baseline)
         run: npx drizzle-kit push --force
       - name: Apply SQL migrations (parity)

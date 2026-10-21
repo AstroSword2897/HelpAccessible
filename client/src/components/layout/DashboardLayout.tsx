@@ -32,10 +32,12 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const showTestInbox = import.meta.env.DEV;
+  // 3.10: Playtime is off in V1; no entry point to it is shown when its flag is off.
+  const learnAndPlayEnabled = isLearnAndPlayUiEnabled();
 
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
-    ...(isLearnAndPlayUiEnabled()
+    ...(learnAndPlayEnabled
       ? [{ name: "Learn & Play", path: "/dashboard/learn-and-play", icon: Gamepad2 }]
       : []),
     { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
@@ -81,13 +83,15 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
           })}
         </nav>
         <div className="p-4 border-t space-y-2">
-          <Link
-            href="/child?mode=games"
-            className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-semibold shadow-sm hover:bg-primary/15 transition-all"
-          >
-            <Gamepad2 className="w-5 h-5" />
-            Launch Play
-          </Link>
+          {learnAndPlayEnabled && (
+            <Link
+              href="/child?mode=games"
+              className="flex items-center gap-3 px-4 py-3 rounded-xl bg-primary/10 text-primary font-semibold shadow-sm hover:bg-primary/15 transition-all"
+            >
+              <Gamepad2 className="w-5 h-5" />
+              Launch Play
+            </Link>
+          )}
           <Link
             href="/child"
             className="flex items-center gap-3 px-4 py-3 rounded-xl bg-accent text-accent-foreground font-semibold shadow-sm hover:bg-accent/90 transition-all hover:-translate-y-0.5"
@@ -129,14 +133,16 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
               </Link>
             ))}
             <div className="pt-4 mt-4 border-t space-y-2">
-              <Link
-                href="/play"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="flex items-center gap-3 px-4 py-4 rounded-xl text-lg bg-primary/10 text-primary font-semibold"
-              >
-                <Gamepad2 className="w-5 h-5" />
-                Launch Play
-              </Link>
+              {learnAndPlayEnabled && (
+                <Link
+                  href="/play"
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="flex items-center gap-3 px-4 py-4 rounded-xl text-lg bg-primary/10 text-primary font-semibold"
+                >
+                  <Gamepad2 className="w-5 h-5" />
+                  Launch Play
+                </Link>
+              )}
               <Link
                 href="/child"
                 onClick={() => setIsMobileMenuOpen(false)}

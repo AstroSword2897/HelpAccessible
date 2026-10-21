@@ -18,7 +18,8 @@ export type ReleaseFeatureId =
   | "lapKidOnboarding"
   | "lapIllustratedWorld"
   | "lapGameFeel"
-  | "assessmentAiAnalysis";
+  | "assessmentAiAnalysis"
+  | "ragEvidence";
 
 export interface ReleaseFeature {
   id: ReleaseFeatureId;
@@ -52,6 +53,16 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
     id: "assessmentAiAnalysis",
     label: "Assessment free text sent to OpenAI (VERIFY-4)",
     serverEnv: "ASSESSMENT_AI_ANALYSIS",
+    developmentDefault: false,
+    v1_0: false,
+  },
+  {
+    // RAG evidence annotation (ADR-015, plan Part 5). Required in V1 (A-15), but switched on in the V1.0
+    // manifest only once the §7.7 evaluation passes on its permitted sources; until then it is off.
+    id: "ragEvidence",
+    label: "Source evidence on recommendations (RAG, annotate only)",
+    serverEnv: "RAG_EVIDENCE",
+    clientEnv: "VITE_RAG_EVIDENCE",
     developmentDefault: false,
     v1_0: false,
   },
