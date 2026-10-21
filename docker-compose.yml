@@ -82,6 +82,19 @@ services:
       - "127.0.0.1:4003:4003"
     restart: unless-stopped
 
+  # B3 release migration job (docs/backlog/B3-migrations-release-job.md): same commit as `app`, runs once
+  # before it. Refuses an unbaselined or empty database (exit 3) rather than replaying migrations.
+  migrate:
+    profiles: ["app"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      target: migrate
+    env_file:
+      - path: .env
+        required: false
+    restart: "no"
+
   app:
     profiles: ["app"]
     build:
@@ -109,6 +122,9 @@ services:
     depends_on:
       redis:
         condition: service_healthy
+      # B3: the new version starts only after its own migrations applied cleanly.
+      migrate:
+        condition: service_completed_successfully
     # Liveness only: /health does no I/O, so a Postgres blip cannot mark the container
     # unhealthy and stall dependents. Dependency readiness (/ready) is enforced at the
     # Caddy edge via active health checks — see deploy/caddy/Caddyfile.
