@@ -734,6 +734,22 @@ export async function getCrisisEvent(store: MemoryStorage, id: number) {
   return store.crisisEventsList.find((e) => e.id === id);
 }
 
+export async function listUnacknowledgedCrisisEvents(store: MemoryStorage, firedBefore: Date) {
+  return store.crisisEventsList
+    .filter((e) => e.status === "open" && new Date(e.firedAt as Date).getTime() <= firedBefore.getTime())
+    .sort((a, b) => new Date(a.firedAt as Date).getTime() - new Date(b.firedAt as Date).getTime());
+}
+
+export async function claimCrisisReminder(store: MemoryStorage, id: number, at: Date) {
+  const idx = store.crisisEventsList.findIndex((e) => e.id === id);
+  if (idx < 0) return false;
+  const event = store.crisisEventsList[idx];
+  const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
+  if (event.status !== "open" || "reminderSentAt" in payload) return false;
+  store.crisisEventsList[idx] = { ...event, triggerPayload: { ...payload, reminderSentAt: at.toISOString() } };
+  return true;
+}
+
 export async function listCrisisEventsForChild(store: MemoryStorage, childId: number) {
   return store.crisisEventsList
     .filter((e) => e.childId === childId)

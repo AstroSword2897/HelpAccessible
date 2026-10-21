@@ -1,23 +1,32 @@
 import type { CrisisSeverity, CrisisTriggerType } from "../schema";
 
+/**
+ * Crisis copy for caregivers (plan 2.5, docs/crisis/CRISIS_BANNER_V1.md): plain words, no internal ids, no
+ * blame ("neglect"), and never a claim that AuXel predicts or monitors a crisis.
+ */
+
+/** Shown with every crisis alert (A-14, v1_intel §3): AuXel is not an emergency or monitoring service. */
+export const CRISIS_EMERGENCY_LINE =
+  "AuXel is not an emergency service. If anyone is in danger, call 911 or your local emergency number.";
+
 export function crisisEventTitle(triggerType: CrisisTriggerType, severity: CrisisSeverity): string {
   switch (triggerType) {
     case "caregiver_sos":
-      return severity === "critical" ? "Caregiver SOS — critical" : "Caregiver SOS";
+      return severity === "critical" ? "SOS: urgent help requested" : "SOS: help requested";
     case "pattern_threshold":
       return severity === "critical"
-        ? "Persistent high-risk patterns"
+        ? "Several hard patterns keep showing up"
         : severity === "urgent"
-          ? "Escalating behavioral patterns"
-          : "Behavior pattern alert";
+          ? "Hard moments are showing up more"
+          : "A pattern worth a look";
     case "recommendation_neglect":
       return severity === "critical"
-        ? "Critical care plan neglect"
+        ? "Care plan steps haven't been tried for a while"
         : severity === "urgent"
-          ? "Urgent: recommendations not followed"
-          : "Recommendations need attention";
+          ? "Some care plan steps haven't been started"
+          : "A care plan step is waiting";
     case "child_safety_signal":
-      return severity === "critical" ? "Child safety signal — critical" : "Child safety signal";
+      return "Your child asked for help";
     default:
       return "Crisis alert";
   }
@@ -31,24 +40,26 @@ export function crisisEventDescription(
     case "caregiver_sos": {
       const note = payload.note;
       return typeof note === "string" && note.trim()
-        ? `Caregiver requested help: ${note.trim()}`
-        : "Caregiver requested immediate support via SOS.";
+        ? `Help was requested: ${note.trim()}`
+        : "Help was requested with the SOS button.";
     }
     case "pattern_threshold": {
-      const ids = Array.isArray(payload.patternIds) ? payload.patternIds.join(", ") : "unknown";
-      return `Action-level patterns detected across consecutive review windows: ${ids}.`;
+      const count = Array.isArray(payload.patternIds) ? payload.patternIds.length : 0;
+      const which = count === 1 ? "The same hard pattern" : count > 1 ? `The same ${count} hard patterns` : "Hard patterns";
+      return `${which} showed up in your last two reviews. Look over the moments you logged, and talk with your BCBA.`;
     }
     case "recommendation_neglect": {
       const days = payload.daysSinceRecommended;
-      const ids = Array.isArray(payload.interventionIds) ? payload.interventionIds.join(", ") : "";
-      return `Recommended interventions (${ids}) have had no logged completions for ${days ?? "?"} day(s).`;
+      const since = typeof days === "number" ? `for ${days} day${days === 1 ? "" : "s"}` : "for a while";
+      return `Suggested steps haven't been marked done ${since}. If something is getting in the way, try a smaller first step or ask your BCBA.`;
     }
     case "child_safety_signal": {
-      const label = typeof payload.tileLabel === "string" ? payload.tileLabel : "Safety concern";
-      const boardId = typeof payload.boardId === "string" ? payload.boardId : "unknown board";
-      return `Child used a safety tile on ${boardId}: ${label}. Review immediately.`;
+      const label = typeof payload.tileLabel === "string" && payload.tileLabel.trim() ? payload.tileLabel.trim() : null;
+      return label
+        ? `Your child pressed "${label}" on their Talk board. Check on them now.`
+        : "Your child pressed a safety button on their Talk board. Check on them now.";
     }
     default:
-      return "Review the crisis event details in the dashboard.";
+      return "Open AuXel to see what happened.";
   }
 }

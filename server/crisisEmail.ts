@@ -1,6 +1,10 @@
 import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
 import type { CrisisSeverity, CrisisTriggerType } from "@shared/schema";
-import { crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisisCopy";
+import { CRISIS_EMERGENCY_LINE, crisisEventDescription, crisisEventTitle } from "@shared/behavior/crisisCopy";
+
+function escapeHtml(text: string): string {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
 
 import { getAppUrl } from "./appUrl";
 
@@ -22,7 +26,7 @@ export async function sendTherapistInviteEmail(args: {
     to: args.to,
     subject: `AuXel: ${args.caregiverName} invited you to view ${args.childName}'s progress`,
     text: `You have been invited to view clinical summaries for ${args.childName} on AuXel.\n\nAccept: ${args.inviteUrl}\n\nExpires: ${expires}\n\nThis link is single-use.`,
-    html: `<p>You have been invited to view clinical summaries for <strong>${args.childName}</strong> on AuXel.</p><p><a href="${args.inviteUrl}">Accept invitation</a></p><p>Expires: ${expires}</p>`,
+    html: `<p>You have been invited to view clinical summaries for <strong>${escapeHtml(args.childName)}</strong> on AuXel.</p><p><a href="${escapeHtml(args.inviteUrl)}">Accept invitation</a></p><p>Expires: ${escapeHtml(expires)}</p>`,
     tags: ["therapist-invite"],
   });
 
@@ -35,6 +39,8 @@ export async function sendCrisisAlertEmail(args: {
   triggerType: CrisisTriggerType;
   severity: CrisisSeverity;
   triggerPayload: Record<string, unknown>;
+  /** 2.5: the one reminder for an alert nobody has acknowledged yet. */
+  reminder?: boolean;
 }): Promise<{ ok: boolean }> {
   const from = process.env.EMAIL_FROM?.trim();
   if (!from || !isMailgunConfigured()) return { ok: false };
@@ -42,14 +48,16 @@ export async function sendCrisisAlertEmail(args: {
   const title = crisisEventTitle(args.triggerType, args.severity);
   const description = crisisEventDescription(args.triggerType, args.triggerPayload);
   const dashboardUrl = `${getAppUrl()}/dashboard`;
+  const lead = args.reminder ? "Reminder: nobody has opened this alert yet. " : "";
 
+  // The description can carry a caregiver's SOS note and the child's name: escaped, never HTML.
   const result = await sendMailgunMessage({
     from,
     to: args.to,
-    subject: `AuXel alert (${args.severity}): ${title} — ${args.childName}`,
-    text: `${title}\n\n${description}\n\nOpen dashboard: ${dashboardUrl}`,
-    html: `<p><strong>${title}</strong> (${args.severity})</p><p>${description}</p><p><a href="${dashboardUrl}">Open dashboard</a></p>`,
-    tags: ["crisis-alert", args.triggerType],
+    subject: `${args.reminder ? "Reminder: " : ""}AuXel alert (${args.severity}): ${title} — ${args.childName}`,
+    text: `${lead}${title}\n\n${description}\n\n${CRISIS_EMERGENCY_LINE}\n\nOpen dashboard: ${dashboardUrl}`,
+    html: `<p>${escapeHtml(lead)}<strong>${escapeHtml(title)}</strong> (${args.severity})</p><p>${escapeHtml(description)}</p><p><strong>${escapeHtml(CRISIS_EMERGENCY_LINE)}</strong></p><p><a href="${dashboardUrl}">Open dashboard</a></p>`,
+    tags: ["crisis-alert", args.triggerType, ...(args.reminder ? ["crisis-reminder"] : [])],
   });
 
   return { ok: result.ok };
