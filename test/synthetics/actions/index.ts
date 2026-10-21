@@ -410,7 +410,14 @@ export async function submit_forgot_password(ctx: ActionContext): Promise<void> 
   await ctx.page.goto("/forgot-password");
   await expect(ctx.page.getByRole("heading", { name: "Forgot password" })).toBeVisible({ timeout: 20_000 });
   await ctx.page.locator("#email").fill(ctx.lease.email);
+  const answer = ctx.page.waitForResponse((r) => r.url().endsWith("/api/auth/forgot-password") && r.request().method() === "POST");
   await ctx.page.getByRole("button", { name: /Send verification code/i }).click();
+  const res = await answer;
+  // SYN-2: the server refuses (503) when no mail transport is configured; that is BLOCKED, not a failure.
+  if (res.status() === 503) {
+    const body = (await res.json().catch(() => ({}))) as { deliveryStatus?: string };
+    if (body.deliveryStatus === "service_unavailable") untestable("email delivery is not configured in this environment");
+  }
   await expect(ctx.page.getByText(/Enter the code sent to/i)).toBeVisible({ timeout: 20_000 });
 }
 
