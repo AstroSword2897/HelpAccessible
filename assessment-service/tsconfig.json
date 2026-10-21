@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*", "tests/**/*", "../shared/assessment/**/*", "../shared/assessmentSchema.ts", "../shared/events/**/*", "../shared/service-auth/**/*"],
+  "include": ["src/**/*", "tests/**/*", "../shared/assessment/**/*", "../shared/service-auth/**/*"],
   "exclude": ["node_modules", "dist"],
   "compilerOptions": {
     "noEmit": true,
@@ -13,7 +13,12 @@
     "baseUrl": ".",
     "types": ["node"],
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../shared/*"],
+      "zod": ["./node_modules/zod"],
+      "vitest": ["./node_modules/vitest"],
+      "drizzle-orm": ["./node_modules/drizzle-orm"],
+      "drizzle-orm/*": ["./node_modules/drizzle-orm/*"],
+      "drizzle-zod": ["./node_modules/drizzle-zod"]
     }
   }
 }

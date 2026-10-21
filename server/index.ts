@@ -18,7 +18,7 @@ import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 import { clientErrorMessage } from "./security/clientErrorMessage";
 import { markDraining, readinessHandler } from "./readiness";
-import { createGracefulShutdown, drainTimeoutFromEnv } from "./gracefulShutdown";
+import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 import { pool } from "./db";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
@@ -348,6 +348,8 @@ app.get("/ready", readinessHandler);
         const shutdown = createGracefulShutdown({
           server: httpServer,
           drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          onDraining: markDraining,
+          notReadyDelayMs: notReadyDelayFromEnv(process.env.SHUTDOWN_NOT_READY_DELAY_MS),
           intervals: recurringJobs,
           log: (message) => log(message, "shutdown"),
           steps: [
@@ -365,12 +367,12 @@ app.get("/ready", readinessHandler);
             { name: "postgres pool", run: async () => void (await pool?.end()) },
           ],
         });
-        const onSignal = () => {
-          markDraining();
-          void shutdown().finally(() => process.exit(0));
-        };
-        process.once("SIGTERM", onSignal);
-        process.once("SIGINT", onSignal);
+        installShutdownSignals({
+          proc: process,
+          shutdown,
+          exit: (code) => process.exit(code),
+          log: (message) => log(message, "shutdown"),
+        });
       }
     }
   }

@@ -348,6 +348,8 @@ jobs:
           diff -u /tmp/schema-pass1.sql /tmp/schema-pass2.sql
       - name: Migration runner tests (ledger, checksums, baseline)
         run: ADMIN_DATABASE_URL="$DATABASE_URL" bash scripts/migrate.test.sh
+      - name: Release migration job tests (B3)
+        run: ADMIN_DATABASE_URL="$DATABASE_URL" bash scripts/release-migrate.test.sh
       - name: Migration runner on a fresh database (second run applies 0)
         run: |
           set -euo pipefail
@@ -386,6 +388,72 @@ jobs:
 
   # The assessment-service image must build and start from the image alone (its tsx launcher is a
   # runtime dependency) and must fail closed without a service token. Nothing built it before.
+  # B3: the release migration job ships as its own image stage (Dockerfile --target migrate). Building it
+  # and running it against a real Postgres proves the image has psql and the scripts; its logic is tested
+  # in the migrations job (scripts/release-migrate.test.sh).
+  migrate-image:
+    name: migrate-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_USER: auxel
+          POSTGRES_PASSWORD: auxel
+          POSTGRES_DB: auxel_migrate_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U auxel"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the migrate stage
+        run: docker build --target migrate -t auxel-migrate:ci .
+      - name: Refuses an empty database (exit 3) and does not create a ledger
+        run: |
+          set -uo pipefail
+          url=postgres://auxel:auxel@localhost:5432/auxel_migrate_ci
+          docker run --rm --network host -e DATABASE_URL="$url" auxel-migrate:ci; code=$?
+          [[ $code -eq 3 ]] || { echo "expected exit 3, got $code"; exit 1; }
+          [[ "$(psql "$url" -Atc "select to_regclass('public.schema_migrations') is null")" == "t" ]]
+      - name: The default build target is still the app
+        run: |
+          set -euo pipefail
+          docker build -t auxel-app:ci .
+          docker image inspect auxel-app:ci --format '{{json .Config.Cmd}}' | grep -q "dist/index.cjs"
+
+  # B6: the auth-service image builds, starts with its service token, and refuses /v1 without it.
+  auth-image:
+    name: auth-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build image
+        run: docker build -f auth-service/Dockerfile -t auxel-auth:ci .
+      - name: Refuses to start without a service token
+        run: |
+          set -uo pipefail
+          docker run --rm auxel-auth:ci; code=$?
+          [[ $code -ne 0 ]] || { echo "expected a non-zero exit without AUTH_SERVICE_TOKEN"; exit 1; }
+      - name: Starts with the token, answers /health, refuses /v1 without the token
+        run: |
+          set -euo pipefail
+          docker run -d --name auth-ci -p 127.0.0.1:4001:4001 -e AUTH_SERVICE_TOKEN=ci-auth-service-token-0123 auxel-auth:ci
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4001/health >/dev/null && break; sleep 1; done
+          curl -fsS http://127.0.0.1:4001/health
+          body="$(curl -s -X POST http://127.0.0.1:4001/v1/session/verify)"
+          echo "$body" | grep -q '"service token required"'
+          body="$(curl -s -X POST -H 'x-auxel-service-token: ci-auth-service-token-0123' http://127.0.0.1:4001/v1/session/verify)"
+          echo "$body" | grep -q '"Not signed in"'
+      - name: Container logs
+        if: always()
+        run: docker logs auth-ci || true
+
   assessment-image:
     name: assessment-image
     runs-on: ubuntu-latest

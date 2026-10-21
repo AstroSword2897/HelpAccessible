@@ -1,5 +1,5 @@
 {
-  "include": ["src/**/*", "../shared/auth-service/**/*"],
+  "include": ["src/**/*", "../shared/auth-service/**/*", "../shared/service-auth/**/*"],
   "exclude": ["node_modules", "dist"],
   "compilerOptions": {
     "noEmit": true,
@@ -13,7 +13,9 @@
     "baseUrl": ".",
     "types": ["node"],
     "paths": {
-      "@shared/*": ["../shared/*"]
+      "@shared/*": ["../shared/*"],
+      "zod": ["./node_modules/zod"],
+      "vitest": ["./node_modules/vitest"]
     }
   }
 }

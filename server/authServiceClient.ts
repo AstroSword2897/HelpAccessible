@@ -82,6 +82,9 @@ export async function verifySession(input: VerifySessionInput): Promise<VerifySe
   };
   if (requestId) headers["X-Request-ID"] = requestId;
   if (correlationId) headers["X-Correlation-ID"] = correlationId;
+  // B6: auth-service answers /v1 only to callers holding the service token.
+  const serviceToken = process.env.AUTH_SERVICE_TOKEN?.trim();
+  if (serviceToken) headers["x-auxel-service-token"] = serviceToken;
 
   const fetchImpl = input.fetchImpl ?? fetch;
   let upstream: Response;
