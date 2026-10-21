@@ -1,0 +1,24 @@
+{
+  "$comment": "3.8: where AuXel's processes may connect. scripts/egress-check.ts compares the destinations observed in client spans with these. fromEnv: variables whose URL or host is an expected destination in the environment being checked. hosts: further expected hosts (exact, or '.suffix'). deny: never expected, even if configured; each says why.",
+  "fromEnv": [
+    "DATABASE_URL",
+    "REDIS_URL",
+    "AUTH_SERVICE_URL",
+    "AAC_SERVICE_URL",
+    "ASSESSMENT_SERVICE_URL",
+    "INFERENCE_SERVICE_URL",
+    "VOICE_TTS_SERVICE_URL",
+    "OBJECT_STORE_ENDPOINT",
+    "OTEL_EXPORTER_OTLP_ENDPOINT",
+    "SMTP_URL",
+    "SMTP_HOST",
+    "MAILGUN_API_BASE_URL"
+  ],
+  "hosts": [],
+  "deny": [
+    { "host": ".openai.com", "why": "assessment AI analysis is off in V1 (A-8, VERIFY-4): child free text must not reach OpenAI" },
+    { "host": "openai.com", "why": "assessment AI analysis is off in V1 (A-8, VERIFY-4)" },
+    { "host": ".autismspeaks.org", "why": "RAG ingestion is offline and permission-gated (A-11, D6); the app never fetches sources at runtime" },
+    { "host": "autismspeaks.org", "why": "RAG ingestion is offline and permission-gated (A-11, D6)" }
+  ]
+}
