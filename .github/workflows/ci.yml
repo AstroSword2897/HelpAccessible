@@ -41,6 +41,13 @@ jobs:
         run: npm ci
       - name: Typecheck
         run: npm run check
+      # RC-1: the V1 evidence ledger and execution board are valid, and their rendered views are current.
+      - name: Release control (evidence ledger and board)
+        run: |
+          set -euo pipefail
+          npm run -s check:evidence-ledger
+          npm run -s render:release-control
+          git diff --exit-code -- docs/release/v1-evidence-ledger.md docs/release/v1-execution-board.md
       - name: Drizzle push (parity baseline)
         run: npx drizzle-kit push --force
       - name: Apply SQL migrations (parity)
