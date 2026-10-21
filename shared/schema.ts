@@ -1348,6 +1348,8 @@ export const carePlanItems = pgTable("care_plan_items", {
   interventionId: text("intervention_id"),
   sourcePatternId: text("source_pattern_id"),
   sourceRuleId: text("source_rule_id"),
+  /** Plan 2.2: the BLM rule set that produced this item, stamped at apply (migration 080). */
+  rulesetVersion: text("ruleset_version"),
   appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }),
   source: text("source").notNull().default("manual"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -1388,6 +1390,8 @@ export const outcomeSnapshots = pgTable(
     abcEventCount: integer("abc_event_count").notNull().default(0),
     recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
     adherence7d: jsonb("adherence_7d").$type<number | null>(),
+    /** Plan 2.2: the BLM rule set whose recommendations this snapshot records (migration 080). */
+    rulesetVersion: text("ruleset_version"),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
@@ -1413,7 +1417,82 @@ export type InsertOutcomeSnapshot = {
   abcEventCount: number;
   recommendationIds: string[];
   adherence7d?: number | null;
+  /** Plan 2.2: stamped on the snapshot and the items applied with it. */
+  rulesetVersion?: string | null;
 };
+
+/** Plan 2.2 (docs/behavior/RULE_EFFECTIVENESS.md): counts per rule key and closed cohort week, no ids. */
+export const ruleEffectivenessWeekly = pgTable(
+  "rule_effectiveness_weekly",
+  {
+    id: serial("id").primaryKey(),
+    rulesetVersion: text("ruleset_version").notNull(),
+    ruleId: text("rule_id").notNull(),
+    appliedWeek: date("applied_week").notNull(),
+    recommended: integer("recommended").notNull(),
+    applied: integer("applied").notNull(),
+    practising: integer("practising").notNull(),
+    pastReview: integer("past_review").notNull(),
+    stalled: integer("stalled").notNull(),
+    mature: integer("mature").notNull(),
+    improving: integer("improving").notNull(),
+    adverse: integer("adverse").notNull(),
+    neutral: integer("neutral").notNull(),
+    households: integer("households").notNull(),
+    revision: integer("revision").notNull().default(1),
+    revisionReason: text("revision_reason"),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    ruleEffectivenessWeeklyKey: uniqueIndex("rule_effectiveness_weekly_key").on(
+      t.rulesetVersion,
+      t.ruleId,
+      t.appliedWeek,
+      t.revision,
+    ),
+    ruleEffectivenessWeeklyRevisionReason: check(
+      "rule_effectiveness_weekly_revision_reason",
+      sql`${t.revision} = 1 OR ${t.revisionReason} IS NOT NULL`,
+    ),
+  }),
+);
+export type RuleEffectivenessWeeklyRow = typeof ruleEffectivenessWeekly.$inferSelect;
+
+/** Plan 2.2b/c: clinician review flags; metrics_json holds trailing-window aggregates, no ids. */
+export const ruleEffectivenessFlags = pgTable(
+  "rule_effectiveness_flags",
+  {
+    id: serial("id").primaryKey(),
+    rulesetVersion: text("ruleset_version").notNull(),
+    ruleId: text("rule_id").notNull(),
+    trigger: text("trigger").$type<"stall_rate" | "adverse_rate" | "apply_rate">().notNull(),
+    windowEnd: date("window_end").notNull(),
+    metricsJson: jsonb("metrics_json").$type<Record<string, number | null>>().notNull(),
+    status: text("status").$type<"open" | "reviewed">().notNull().default("open"),
+    reviewedBy: text("reviewed_by"),
+    decision: text("decision").$type<"keep" | "adjust" | "retire">(),
+    decidedAt: timestamp("decided_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    ruleEffectivenessFlagsKey: uniqueIndex("rule_effectiveness_flags_key").on(
+      t.rulesetVersion,
+      t.ruleId,
+      t.trigger,
+      t.windowEnd,
+    ),
+    ruleEffectivenessFlagsTrigger: check(
+      "rule_effectiveness_flags_trigger",
+      sql`${t.trigger} IN ('stall_rate', 'adverse_rate', 'apply_rate')`,
+    ),
+    ruleEffectivenessFlagsStatus: check("rule_effectiveness_flags_status", sql`${t.status} IN ('open', 'reviewed')`),
+    ruleEffectivenessFlagsDecision: check(
+      "rule_effectiveness_flags_decision",
+      sql`${t.decision} IS NULL OR ${t.decision} IN ('keep', 'adjust', 'retire')`,
+    ),
+  }),
+);
+export type RuleEffectivenessFlagRow = typeof ruleEffectivenessFlags.$inferSelect;
 
 export const crisisTriggerTypeSchema = z.enum([
   "pattern_threshold",

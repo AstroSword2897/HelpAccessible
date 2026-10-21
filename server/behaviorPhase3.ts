@@ -1,4 +1,4 @@
-import type { BehaviorEvent, TabletEvent } from "@shared/schema";
+import type { BehaviorEvent, CarePlanItem, TabletEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
@@ -10,7 +10,10 @@ import {
   invalidatePipelineCache,
 } from "./behaviorPipelineCache";
 import { buildRecommendationsIdempotencyKey } from "./behaviorAuditService";
+import { instructionalContextForChild } from "./instructionalContext";
+import { gateRecommendations } from "./behaviorGate";
 import type { RecommendationEngineContext } from "@shared/behavior/interventionRules";
+import type { CarePlanEntry } from "@shared/behavior/engine/outcomeCalibration";
 import type { LearnerProfile } from "@shared/behavior/journey/types";
 import { isLearnerProfileComplete } from "@shared/behavior/learnerProfileSchema";
 import type { IStorage } from "./storage";
@@ -68,10 +71,11 @@ export async function buildRecommendationEngineContext(
   now = new Date(),
 ): Promise<RecommendationEngineContext> {
   const since = addDays(now, -windowDays);
-  const [lastCompletions, completionsWindow, snapshots] = await Promise.all([
+  const [lastCompletions, completionsWindow, snapshots, carePlanItems] = await Promise.all([
     storage.getLastCompletionsByChild(childId),
     storage.getCompletionsSince(childId, since),
     storage.listOutcomeSnapshots(childId, 100),
+    storage.listCarePlanItems(childId),
   ]);
 
   const completionCountsSince28d: Partial<Record<InterventionId, number>> = {};
@@ -96,8 +100,25 @@ export async function buildRecommendationEngineContext(
     ),
     recommendationCountsSince28d,
     completionCountsSince28d,
+    carePlanByIntervention: carePlanByIntervention(carePlanItems),
     now,
   };
+}
+
+/** C-2 §3.1: per-intervention feedback reads each intervention's own active care-plan item. */
+function carePlanByIntervention(items: readonly CarePlanItem[]): Partial<Record<InterventionId, CarePlanEntry>> {
+  return Object.fromEntries(
+    items
+      .filter((item) => item.status === "active" && item.interventionId)
+      .map((item) => [
+        item.interventionId as InterventionId,
+        {
+          appliedAt: new Date((item.appliedAt ?? item.createdAt) as Date).toISOString(),
+          reviewDate: new Date(item.reviewDate as Date).toISOString(),
+          goalText: item.goalText,
+        },
+      ]),
+  );
 }
 
 async function paginateWindow<T extends { occurredAt: unknown; id: number }>(
@@ -264,6 +285,7 @@ export async function loadBehaviorRecommendations(
   const learnerProfile = await loadLearnerProfileForPipeline(storage, childId);
   const snapshots = await storage.listOutcomeSnapshots(childId, 2);
   const mode = getBehaviorWindowLoaderMode();
+  const gateCtx = await instructionalContextForChild(storage, child ?? { id: childId, complexityLevel: 1, instructionalPilotOptIn: false });
   const loadOpts: BehaviorLoadOptions = {
     includeBlmVerification: options?.includeBlmVerification === true,
   };
@@ -292,7 +314,8 @@ export async function loadBehaviorRecommendations(
         currentHighCount: currentHigh,
       },
     });
-    return pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace);
+    // C-2 F2: the gate's decision for this child (live flags, opt-in), not B6's child-free one.
+    return gateRecommendations(pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace), gateCtx);
   };
 
   if (mode === "legacy") {

@@ -8,6 +8,7 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { retryFailedCrisisEmails } from "./crisisAlerts";
+import { runRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
@@ -299,6 +300,22 @@ app.get("/ready", readinessHandler);
       recurringJobs.push(setInterval(() => {
         retryFailedCrisisEmails(storage).catch(() => {});
       }, 5 * 60 * 1000));
+
+      // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).
+      const runRuleEffectiveness = () =>
+        runRuleEffectivenessJob(storage)
+          .then(({ locked, weeksInserted, flagsInserted }) => {
+            if (locked && (weeksInserted > 0 || flagsInserted > 0)) {
+              log(`rule effectiveness: ${weeksInserted} week(s), ${flagsInserted} flag(s) recorded`, "behavior");
+            }
+          })
+          .catch((err: unknown) =>
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), event_type: "rule_effectiveness_job_failed" },
+              "rule effectiveness job failed",
+            ),
+          );
+      recurringJobs.push(setInterval(runRuleEffectiveness, 24 * 60 * 60 * 1000));
 
       // S3-3: stored objects left after an account deletion are retried until each is gone.
       const sweepDeletedObjects = () =>

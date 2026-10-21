@@ -29,6 +29,16 @@ export const BANNED_COPY_WORDS = [
 ];
 const BANNED = new RegExp(`\\b(${BANNED_COPY_WORDS.map((w) => w.replace("-", "\\-")).join("|")})\\b`, "gi");
 
+/**
+ * Plan 2.4 (v1_intel §5, §6, §14.11): product copy never claims diagnosis, causation, prediction or clinical
+ * validation. A denial ("does not diagnose") is recorded as a known violation with that reason.
+ */
+export const CLINICAL_CLAIM_WORDS = [
+  "diagnose", "diagnoses", "diagnosed", "causes", "caused by", "predicts", "predicted",
+  "clinically proven", "clinically validated", "proven to work", "guaranteed", "guarantees",
+];
+const CLAIMS = new RegExp(`\\b(${CLINICAL_CLAIM_WORDS.join("|")})\\b`, "gi");
+
 /** Files never scanned. A path ending in "/" excludes the directory. */
 export const EXCLUDED_FILES = [
   { path: "shared/instructional-safety/mlTargetLabels.ts", reason: "Ban list of ML target labels: it must name inner-state words to forbid them." },
@@ -49,6 +59,21 @@ export const KNOWN_VIOLATIONS = [
   },
   { file: "shared/assessment/fixedForm.ts", text: "Accepts 'no' or denied access to a preferred item without prolonged meltdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
   { file: "shared/assessment/fixedForm.ts", text: "Tolerates typical sounds (e.g., vacuum, crowd) without prolonged meltdown or shutdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
+  // Clinical-claim wording (plan 2.4). The "Diagnose" label waits on the owner's new name (plan 6.1).
+  { file: "client/src/components/layout/DashboardLayout.tsx", text: "Diagnose", decision: "Plan 6.1 (owner): rename the Diagnose page" },
+  { file: "client/src/pages/Login.tsx", text: "Use the Diagnose and dashboard support flows after signing in if you need guided next steps.", decision: "Plan 6.1 (owner): rename the Diagnose page" },
+  { file: "client/src/pages/dashboard/Diagnose.tsx", text: "Diagnose &amp; care navigation", decision: "Plan 6.1 (owner): rename the Diagnose page" },
+  {
+    file: "client/src/pages/dashboard/Diagnose.tsx",
+    text: "Nothing here diagnoses autism or any condition. Screening tools are for\n            education only. Always follow your physician, psychologist, or regional guidance.",
+    decision: "Plan 2.4: a denial of diagnosis, kept on purpose",
+  },
+  { file: "client/src/pages/dashboard/VisitPacket.tsx", text: "AuXel is a caregiver-organized support tool and does not diagnose autism or medical conditions.", decision: "Plan 2.4: a denial of diagnosis, kept on purpose" },
+  {
+    file: "server/routes/registerAssessmentRoutes.ts",
+    text: "You are an autism support assessor. Based on the following caregiver assessment data, provide a brief, professional summary of support needs (communication, social, adaptive, play, physical, advanced) and recommend a support tier. Do not diagnose. Use plain language for caregivers.\n\n  Scale answers (1=limited, 2=emerging, 3=consistent): \${\u2026}\n\n  Free-text responses: \${\u2026}\n\n  Respond with a JSON object only: { \"summary\": \"2-4 sentences\", \"suggestedDomainScores\": { \"communication\": 1-3, \"social\": 1-3, \"adaptive\": 1-3, \"play\": 1-3, \"physical\": 1-3, \"advanced\": 1-3 }, \"suggestedSupportLevel\": 1 or 2 or 3 }",
+    decision: "Plan 2.4: an instruction to the model not to diagnose; assessment AI is off in V1 (A-8)",
+  },
 ];
 
 export function isExcluded(file) {
@@ -81,7 +106,9 @@ export function findBannedCopy(source, fileName) {
   const visit = (node) => {
     const text = readableText(node);
     if (text) {
-      for (const match of text.matchAll(BANNED)) {
+      // A URL path ("/dashboard/diagnose") is a route, not copy; claims are only checked in readable text.
+      const claims = /^\/[\w\-/:.?=&]*$/.test(text) ? [] : [...text.matchAll(CLAIMS)];
+      for (const match of [...text.matchAll(BANNED), ...claims]) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
         findings.push({ file: fileName, line, word: match[1], text });
       }
@@ -128,10 +155,10 @@ function main() {
     console.error(`${k.file}: known violation no longer found; remove it from KNOWN_VIOLATIONS: ${JSON.stringify(k.text)}`);
   }
   if (unexpected.length || stale.length) {
-    console.error("Banned user-facing copy (rule 6): see docs/backlog/AUX-128.md. Reword the copy, or record an exclusion with a reason.");
+    console.error("Banned user-facing copy (rule 6; clinical claims, plan 2.4): see docs/backlog/AUX-128.md. Reword the copy, or record an exclusion with a reason.");
     process.exit(1);
   }
-  console.log(`OK: no banned user-facing copy (${KNOWN_VIOLATIONS.length} known violations awaiting DR-19/DR-20)`);
+  console.log(`OK: no banned user-facing copy (${KNOWN_VIOLATIONS.length} known violations, each with its recorded decision)`);
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();

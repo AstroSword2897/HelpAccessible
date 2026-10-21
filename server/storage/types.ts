@@ -91,6 +91,15 @@ export type BehaviorEventListOptions = {
   cursorId?: number;
 };
 
+/** Plan 2.2: a clinician review flag to record (2.2b). */
+export type NewRuleEffectivenessFlag = {
+  rulesetVersion: string;
+  ruleId: string;
+  trigger: "stall_rate" | "adverse_rate" | "apply_rate";
+  windowEnd: string;
+  metricsJson: Record<string, number | null>;
+};
+
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
 
 /** What account deletion must remove outside the database, besides the rows (S3-3). */
@@ -447,6 +456,17 @@ export interface IStorage {
   getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]>;
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
   listOutcomeSnapshots(childId: number, limit?: number): Promise<OutcomeSnapshot[]>;
+
+  /** Plan 2.2: every rule-effectiveness input since `since`, uncapped (docs/behavior/RULE_EFFECTIVENESS.md). */
+  listRuleEffectivenessInputs(since: Date): Promise<import("@shared/behavior/ruleEffectiveness").ChildInput[]>;
+  /** Plan 2.2: insert-only; existing weeks and flags are left as they are. `locked: false` when another run holds it. */
+  recordRuleEffectiveness(
+    weeks: import("@shared/behavior/ruleEffectiveness").WeeklyRow[],
+    flags: NewRuleEffectivenessFlag[],
+  ): Promise<{ locked: boolean; weeksInserted: number; flagsInserted: number }>;
+  /** Plan 2.2: stored closed weeks, the highest revision of each. */
+  listRuleEffectivenessWeeks(): Promise<import("@shared/behavior/ruleEffectiveness").WeeklyRow[]>;
+  listRuleEffectivenessFlags(): Promise<import("@shared/schema").RuleEffectivenessFlagRow[]>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(
