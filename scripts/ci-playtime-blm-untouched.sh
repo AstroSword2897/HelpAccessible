@@ -40,12 +40,20 @@ CHANGED="$(
   } | sort -u
 )"
 
+# Plan 0.1: paths an owner-approved exception allows for the current rule-set version. A malformed exceptions
+# file allows nothing.
+ALLOWED="$(node scripts/blm-wall-exceptions.mjs)" || ALLOWED=""
+
 FAILED=0
 for path in "${FORBIDDEN[@]}"; do
   while IFS= read -r file; do
     [[ -z "$file" ]] && continue
     case "$file" in
       "$path"*)
+        if [[ -n "$ALLOWED" ]] && grep -qxF -- "$file" <<< "$ALLOWED"; then
+          echo "playtime-blm-untouched: $file allowed by release/blm-wall-exceptions.json"
+          continue
+        fi
         echo "playtime-blm-untouched FAIL: $file touches BLM wall ($path)" >&2
         FAILED=1
         ;;

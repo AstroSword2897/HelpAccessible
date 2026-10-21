@@ -19,6 +19,7 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
 import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
+import { RecommendationCard } from "@/components/behavior/RecommendationCard";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
@@ -59,6 +60,14 @@ export default function Overview() {
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  // Plan 2.1 (A-12): in production an unsigned idea is refused by the gate; parents are not shown it at all.
+  // A-13: nor an idea that needs a feature switched off in this release (it could not be followed).
+  const hiddenReasons: ReadonlySet<string | undefined> = new Set(["unsigned_rule", "feature_off"]);
+  const allRecommendations = recommendations?.recommendations ?? [];
+  const shownRecommendations = allRecommendations.filter((rec) => !(rec.eligible === false && hiddenReasons.has(rec.reason)));
+  const awaitingClinicalReview =
+    shownRecommendations.length === 0 &&
+    allRecommendations.some((rec) => rec.eligible === false && rec.reason === "unsigned_rule");
   const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
   const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
   const decideReview = useDecideInstructionalReview(activeChildId);
@@ -506,7 +515,7 @@ export default function Overview() {
         </div>
       )}
 
-      {recommendations && recommendations.recommendations.length > 0 && (
+      {recommendations && shownRecommendations.length > 0 && (
         <div className="mb-8 rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
           <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
             <div>
@@ -545,13 +554,15 @@ export default function Overview() {
                       onSuccess: (data) => {
                         const n = data.inserted.length;
                         const skipped = data.skipped.length;
+                        const held = data.skipped.filter((s) => s.reason === "gate_refused").length;
+                        const heldNote = held > 0 ? ` ${held} on hold by the safety check.` : "";
                         toast({
                           title: n > 0 ? "Added to care plan" : "Care plan unchanged",
                           description:
                             n > 0
-                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} skipped (already active or cooldown).` : "."}`
+                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} not added.` : "."}${heldNote}`
                               : skipped > 0
-                                ? "All recommendations were already on the plan or in cooldown."
+                                ? `Nothing new to add: already in your plan, recently done, or on hold.${heldNote}`
                                 : "No new goals to add.",
                         });
                       },
@@ -569,78 +580,59 @@ export default function Overview() {
           </div>
 
           <ul className="space-y-3">
-            {recommendations.recommendations.slice(0, 3).map((rec) => (
-              <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
-                  <div>
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                      Priority {rec.rank} · triggered by {rec.triggeredByPatterns.join(", ")}
-                    </div>
-                    <div className="font-semibold text-foreground mt-1">{rec.title}</div>
-                    <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
-                  </div>
-                  <div className="flex flex-col sm:flex-row gap-2 shrink-0">
-                    <button
-                      type="button"
-                      disabled={
-                        completeIntervention.isPending ||
-                        completeCooldown.coolingDown ||
-                        activeChildId == null
-                      }
-                      onClick={() => {
-                        completeCooldown.trigger(() => {
-                          if (activeChildId == null) return;
-                          completeIntervention.mutate(
-                            { childId: activeChildId, interventionId: rec.interventionId },
-                            {
-                              onSuccess: (data) => {
-                                toast({
-                                  title: data.isDuplicate ? "Already logged" : "Marked complete",
-                                  description: data.cooldownExpiresAt
-                                    ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
-                                    : "Recommendations will refresh on next load.",
-                                });
-                              },
-                              onError: (e) => {
-                                toast({
-                                  title: "Could not log completion",
-                                  description: e.message,
-                                  variant: "destructive",
-                                });
-                              },
-                            },
-                          );
-                        });
-                      }}
-                      className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
-                    >
-                      <CheckCircle2 className="w-4 h-4" aria-hidden />
-                      Done
-                    </button>
-                    <Link
-                      href={rec.href}
-                      className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-                    >
-                      Do this
-                    </Link>
-                  </div>
-                </div>
-              </li>
+            {shownRecommendations.slice(0, 3).map((rec) => (
+              <RecommendationCard
+                key={rec.interventionId}
+                rec={rec}
+                patternTitles={Object.fromEntries(recommendations.patterns.map((p) => [p.patternId, p.title]))}
+                doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
+                onDone={() => {
+                  completeCooldown.trigger(() => {
+                    if (activeChildId == null) return;
+                    completeIntervention.mutate(
+                      { childId: activeChildId, interventionId: rec.interventionId },
+                      {
+                        onSuccess: (data) => {
+                          toast({
+                            title: data.isDuplicate ? "Already logged" : "Marked complete",
+                            description: data.cooldownExpiresAt
+                              ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
+                              : "Recommendations will refresh on next load.",
+                          });
+                        },
+                        onError: (e) => {
+                          toast({
+                            title: "Could not log completion",
+                            description: e.message,
+                            variant: "destructive",
+                          });
+                        },
+                      },
+                    );
+                  });
+                }}
+              />
             ))}
           </ul>
 
           {recommendations.suppressed.length > 0 && (
             <p className="text-xs text-muted-foreground mt-4">
-              {recommendations.suppressed.length} intervention(s) suppressed (cooldown/contraindication). See API trace for details.
+              {recommendations.suppressed.length === 1
+                ? "One idea is resting for now: it was tried recently, or it isn't a good fit at the moment."
+                : `${recommendations.suppressed.length} ideas are resting for now: they were tried recently, or aren't a good fit at the moment.`}
             </p>
           )}
         </div>
       )}
 
-      {recommendations && recommendations.patterns.length > 0 && recommendations.recommendations.length === 0 && (
-        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground">
-          Patterns detected ({recommendations.patterns.map((p) => p.patternId).join(", ")}) but no interventions are currently
-          eligible — check suppressions or log more ABC/tablet activity.
+      {/* 2.4: plain-language empty states; no internal ids or jargon shown to parents. */}
+      {recommendations && shownRecommendations.length === 0 && (
+        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground" role="status">
+          {awaitingClinicalReview
+            ? "Suggestions will appear here once our clinical team has reviewed them. You can still log moments and use your care plan."
+            : recommendations.patterns.length > 0
+            ? "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more."
+            : "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here."}
         </div>
       )}
 

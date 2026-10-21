@@ -147,21 +147,22 @@ describe("clinical scenario smoke tests", () => {
     ).toBe(true);
   });
 
-  it("completion_boost_case shows outcome impact in trace", () => {
-    const result = runBehaviorPipeline({
+  it("completion_boost_case: the completed intervention is practising; pattern confidence is unchanged (C-2 §3.1)", () => {
+    const base = {
       childId: 1,
       ...severity_rising_regulation_case,
       now: FIXED_NOW,
-      engineContext: {
-        ...completion_boost_case.engineContext,
-        now: FIXED_NOW,
-      },
       applyOutcomeFeedback: true,
-    });
-    expect(result.engineTrace.outcomeImpacts.some((i) => i.kind === "completion_boost")).toBe(true);
+    };
+    const quiet = runBehaviorPipeline({ ...base, engineContext: { now: FIXED_NOW } });
+    const result = runBehaviorPipeline({ ...base, engineContext: { ...completion_boost_case.engineContext, now: FIXED_NOW } });
+
+    const reg = result.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+    expect(reg?.feedback).toMatchObject({ status: "practising" });
+    expect(result.scoredPatterns.map((p) => p.engineConfidence)).toEqual(quiet.scoredPatterns.map((p) => p.engineConfidence));
   });
 
-  it("neglect_escalation_case shows neglect cap in trace", () => {
+  it("neglect_escalation_case: the stalled intervention steps back with a barriers prompt, and the trace says why", () => {
     const result = runBehaviorPipeline({
       childId: 1,
       ...severity_rising_regulation_case,
@@ -172,7 +173,9 @@ describe("clinical scenario smoke tests", () => {
       },
       applyOutcomeFeedback: true,
     });
-    expect(result.engineTrace.outcomeImpacts.some((i) => i.kind === "neglect_cap")).toBe(true);
+    const reg = result.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+    expect(reg?.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers" });
+    expect(reg?.trace.some((step) => step.message.includes("stalled"))).toBe(true);
   });
 });
 
