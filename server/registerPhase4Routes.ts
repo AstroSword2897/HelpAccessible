@@ -230,8 +230,8 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
 
     const { token, tokenHash } = generateInviteToken();
     const expiresAt = addDays(new Date(), parsed.data.expiresInDays);
+    // SEC-2: only the hash is stored; the token travels in the emailed link and nowhere else.
     const invite = await storage.createTherapistInvite({
-      token,
       tokenHash,
       caregiverId: req.sessionUser.id,
       childId: parsed.data.childId,

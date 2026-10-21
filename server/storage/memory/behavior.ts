@@ -75,6 +75,7 @@ import type { BehaviorEventListOptions } from "../types";
 import { DuplicateApplyIdempotencyError } from "../duplicateApply";
 import { getBehaviorPipelineMaxEvents } from "../../behaviorSafetyFlags";
 import { recordBehaviorAbcCreated, recordBehaviorInterventionCompleted } from "../../observability/metrics";
+import { inviteTokenColumnValue } from "../../therapistAuth";
 
 /** Match DatabaseStorage: ORDER BY occurred_at DESC, id DESC */
 function occurredAtMs(value: unknown): number {
@@ -541,7 +542,7 @@ export async function listSkillSessionLogs(store: MemoryStorage, childId: number
 export async function createTherapistInvite(store: MemoryStorage, row: Parameters<IStorage["createTherapistInvite"]>[0]): Promise<TherapistInvite> {
   const invite: TherapistInvite = {
     id: store.nextTherapistInviteId++,
-    token: row.token,
+    token: inviteTokenColumnValue(row.tokenHash),
     tokenHash: row.tokenHash,
     caregiverId: row.caregiverId,
     childId: row.childId,

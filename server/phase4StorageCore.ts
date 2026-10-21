@@ -28,13 +28,13 @@ import {
 import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
 import type { db as DbInstance } from "./db";
 import { shadowInsert, shadowUpdate } from "./storage/db/authDualWrite";
+import { inviteTokenColumnValue } from "./therapistAuth";
 
 type Db = NonNullable<typeof DbInstance>;
 
 export async function dbCreateTherapistInvite(
   database: Db,
   row: {
-    token: string;
     tokenHash: string;
     caregiverId: number;
     childId: number;
@@ -46,7 +46,7 @@ export async function dbCreateTherapistInvite(
     const [invite] = await tx
       .insert(therapistInvites)
       .values({
-        token: row.token,
+        token: inviteTokenColumnValue(row.tokenHash),
         tokenHash: row.tokenHash,
         caregiverId: row.caregiverId,
         childId: row.childId,

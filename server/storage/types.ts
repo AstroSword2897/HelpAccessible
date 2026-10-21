@@ -516,8 +516,8 @@ export interface IStorage {
     options?: { limit?: number },
   ): Promise<import("@shared/schema").SkillSessionLogRow[]>;
 
+  /** SEC-2: takes the token's hash only; the token itself is never stored. */
   createTherapistInvite(row: {
-    token: string;
     tokenHash: string;
     caregiverId: number;
     childId: number;

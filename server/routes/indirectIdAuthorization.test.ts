@@ -162,7 +162,6 @@ describe("indirect identifiers never reach another family's records (AUTHZ-1 §3
     const a = await family();
     const b = await family();
     const invite = await storage.createTherapistInvite({
-      token: randomUUID().repeat(2),
       tokenHash: randomUUID(),
       caregiverId: b.caregiver.id,
       childId: b.childId,

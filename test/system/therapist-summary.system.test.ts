@@ -29,7 +29,9 @@ describeSystem("therapist summary of a child with a care plan (Postgres)", () =>
     const therapist = await storage.createUser({ email: `sum-th-${stamp}@example.com`, passwordHash: "h", name: "Therapist", role: "therapist" } as Parameters<MemoryStorage["createUser"]>[0]);
     const outsider = await storage.createUser({ email: `sum-out-${stamp}@example.com`, passwordHash: "h", name: "Other", role: "therapist" } as Parameters<MemoryStorage["createUser"]>[0]);
     const { token, tokenHash } = generateInviteToken();
-    const invite = await storage.createTherapistInvite({ token, tokenHash, caregiverId: caregiver.id, childId: child.id, inviteeEmail: therapist.email, expiresAt: new Date(Date.now() + 86_400_000) });
+    const invite = await storage.createTherapistInvite({ tokenHash, caregiverId: caregiver.id, childId: child.id, inviteeEmail: therapist.email, expiresAt: new Date(Date.now() + 86_400_000) });
+    // SEC-2: Postgres stores the hash and a non-secret column value, never the token.
+    expect(invite.token).toBe(`hash-only:${tokenHash}`);
     await storage.acceptTherapistInvite({ inviteId: invite.id, therapistId: therapist.id, childId: child.id, caregiverId: caregiver.id, linkExpiresAt: new Date(Date.now() + 86_400_000) });
     await storage.appendCarePlanItems(child.id, [
       {

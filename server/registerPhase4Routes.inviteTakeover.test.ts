@@ -42,7 +42,6 @@ async function setup() {
 async function invite(caregiverId: number, childId: number, email: string) {
   const { token, tokenHash } = generateInviteToken();
   const row = await storage.createTherapistInvite({
-    token,
     tokenHash,
     caregiverId,
     childId,
