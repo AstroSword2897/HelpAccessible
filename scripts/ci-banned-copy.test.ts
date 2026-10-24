@@ -63,8 +63,8 @@ describe("exclusions and known violations", () => {
     expect(isExcluded("client/src/pages/dashboard/Overview.tsx")).toBe(false);
   });
 
-  it("every known violation names its owner decision", () => {
-    for (const entry of KNOWN_VIOLATIONS) expect(entry.decision).toMatch(/^DR-\d+/);
+  it("every known violation names its owner decision (a DR record or a V1 plan item)", () => {
+    for (const entry of KNOWN_VIOLATIONS) expect(entry.decision).toMatch(/^(DR-\d+|Plan \d+\.\d+)/);
   });
 
   it("fails on a new violation and on a known one that disappeared", () => {

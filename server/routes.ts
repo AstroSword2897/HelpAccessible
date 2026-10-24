@@ -52,7 +52,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerAacProxyRoutes(app);
   registerSessionTabletRoutes(app);
   registerBehaviorRoutes(app);
-  registerEvidenceFeedbackRoutes(app);
+  registerRuleEffectivenessRoutes(app);
   if (isAssessmentViaService() && getAssessmentServiceUrl()) {
     registerAssessmentProxyRoutes(app);
   } else {

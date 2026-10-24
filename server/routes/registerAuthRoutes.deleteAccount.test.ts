@@ -14,6 +14,19 @@ import { matchesAllowedRoute } from "../security/childModeGate";
 import { logger } from "../log";
 import { registerAuthRoutes } from "./registerAuthRoutes";
 
+/** The real voice proxy, except that one test makes reading a voice sample fail. */
+const voiceProxy = vi.hoisted(() => ({ failSampleRead: false }));
+vi.mock("../voiceTtsProxy", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../voiceTtsProxy")>();
+  return {
+    ...actual,
+    voiceEmbeddingItemsForChild: async (childId: number) => {
+      if (voiceProxy.failSampleRead) throw new Error("object store timeout");
+      return actual.voiceEmbeddingItemsForChild(childId);
+    },
+  };
+});
+
 type SessionUser = { id: number; email: string; name: string; role?: string };
 type Reply = { status: number; body: Record<string, unknown>; setCookie: string[] };
 
@@ -79,7 +92,10 @@ async function caregiverWithChild(password = "correct horse battery staple") {
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
 beforeEach(() => resetStorageForTests());
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => {
+  vi.unstubAllEnvs();
+  voiceProxy.failSampleRead = false;
+});
 
 describe("DELETE /api/auth/account (S3-3)", () => {
   it("deletes the account and its children with the right password, and clears the session cookie", async () => {
@@ -101,7 +117,7 @@ describe("DELETE /api/auth/account (S3-3)", () => {
     await call(user, { password });
 
     const lines = info.mock.calls.map((c) => c[0] as Record<string, unknown>).filter((o) => o?.event_type === "account_deleted");
-    expect(lines).toEqual([{ event_type: "account_deleted", user_id: user.id, objects_pending: 0 }]);
+    expect(lines).toEqual([{ event_type: "account_deleted", user_id: user.id, objects_pending: 0, voice_pending: 0 }]);
     expect(JSON.stringify(info.mock.calls)).not.toContain(user.email);
     expect(JSON.stringify(info.mock.calls)).not.toContain(`"childId":${childId}`);
     info.mockRestore();
@@ -178,6 +194,18 @@ describe("DELETE /api/auth/account (S3-3)", () => {
     expect(await storage.getUserById(therapist.id)).toBeUndefined();
     expect(await storage.getChildProfile(family.childId)).toBeDefined();
     expect(await storage.listTherapistChildLinksForTherapist(therapist.id)).toEqual([]);
+  });
+
+  it("answers 503 with a retry message, changing nothing, when a voice sample cannot be read (PR #246 review)", async () => {
+    voiceProxy.failSampleRead = true;
+    const { user, password } = await caregiverWithChild();
+
+    const reply = await call(user, { password });
+
+    expect(reply.status).toBe(503);
+    expect(reply.body).toMatchObject({ error: { code: "ACCOUNT_DELETION_RETRY" } });
+    expect(String((reply.body as { error: { message: string } }).error.message)).toMatch(/nothing was deleted/i);
+    expect(await storage.getUserById(user.id)).toBeDefined();
   });
 
   it("refuses with 501, changing nothing, while aac-service also stores tablet events", async () => {

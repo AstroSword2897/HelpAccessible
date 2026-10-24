@@ -82,6 +82,9 @@ export async function verifySession(input: VerifySessionInput): Promise<VerifySe
   };
   if (requestId) headers["X-Request-ID"] = requestId;
   if (correlationId) headers["X-Correlation-ID"] = correlationId;
+  // B6: auth-service answers /v1 only to callers holding the service token.
+  const serviceToken = process.env.AUTH_SERVICE_TOKEN?.trim();
+  if (serviceToken) headers["x-auxel-service-token"] = serviceToken;
 
   const fetchImpl = input.fetchImpl ?? fetch;
   let upstream: Response;
@@ -89,6 +92,8 @@ export async function verifySession(input: VerifySessionInput): Promise<VerifySe
     upstream = await fetchImpl(url, {
       method: "POST",
       headers,
+      // The session cookie must never follow a redirect to another host.
+      redirect: "error",
       signal: AbortSignal.timeout(AUTH_VERIFY_TOTAL_TIMEOUT_MS),
     });
   } catch (err) {

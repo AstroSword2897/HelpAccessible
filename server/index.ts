@@ -7,8 +7,9 @@ import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
-import { retryFailedCrisisEmails } from "./crisisAlerts";
+import { retryFailedCrisisEmails, remindUnacknowledgedCrisisAlerts } from "./crisisAlerts";
 import { runEvidenceWeightsJob } from "./rag/evidenceWeightsJob";
+import { runRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
@@ -19,19 +20,25 @@ import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 import { clientErrorMessage } from "./security/clientErrorMessage";
 import { markDraining, readinessHandler } from "./readiness";
-import { createGracefulShutdown, drainTimeoutFromEnv } from "./gracefulShutdown";
+import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 import { pool } from "./db";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
 import { assertAacViaServicePolicy } from "./aacServiceClient";
 import { assertAssessmentViaServicePolicy } from "./assessmentServiceClient";
 import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
+import { responseLogPreview } from "./http/responseLogPreview";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
+import { assertDatabaseTlsPolicy } from "./security/databaseTlsPolicy";
+import { assertProductionTransportPolicy } from "./security/productionTransportPolicy";
+import { assertVoiceServicePolicy } from "./security/voiceServicePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
 import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
-
+import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
+import { getOutboxRelayRedis } from "./events/redisClient";
+import { runStreamRetention } from "./events/streamRetention";
 export { log };
 
 declare global {
@@ -97,13 +104,11 @@ app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
   let capturedJsonResponse: Record<string, unknown> | undefined;
-
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
     capturedJsonResponse = bodyJson as Record<string, unknown>;
     return originalResJson.apply(res, [bodyJson, ...args]);
   };
-
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
@@ -115,49 +120,15 @@ app.use((req, res, next) => {
           status_code: res.statusCode,
           duration_ms: duration,
           response_preview: capturedJsonResponse
-            ? redactForLog(capturedJsonResponse)
+            ? responseLogPreview(capturedJsonResponse, res.statusCode)
             : undefined,
         },
         `${req.method} ${path} ${res.statusCode} in ${duration}ms`,
       );
     }
   });
-
   next();
 });
-
-const SENSITIVE_LOG_KEYS = new Set([
-  "password",
-  "newpassword",
-  "currentpassword",
-  "passwordhash",
-  "token",
-  "resettoken",
-  "otp",
-  "authorization",
-  "cookie",
-  "secret",
-  "antecedent",
-  "behavior",
-  "consequence",
-  "notes",
-]);
-
-function redactForLog(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(redactForLog);
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_LOG_KEYS.has(k.toLowerCase())) {
-        out[k] = "[redacted]";
-      } else {
-        out[k] = redactForLog(v);
-      }
-    }
-    return out;
-  }
-  return value;
-}
 
 // Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
 app.get("/health", (_req, res) => {
@@ -171,13 +142,10 @@ app.get("/ready", readinessHandler);
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = clientErrorMessage(status, err);
-
     console.error("Internal Server Error:", err);
-
     if (res.headersSent) {
       return next(err);
     }
-
     return res.status(status).json({ message });
   });
 
@@ -195,9 +163,6 @@ app.get("/ready", readinessHandler);
     next();
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
   if (process.env.NODE_ENV === "production") {
     serveStatic(app);
   } else {
@@ -213,6 +178,9 @@ app.get("/ready", readinessHandler);
     assertStoragePolicy();
     assertRedisPolicy();
     assertObjectStorePolicy();
+    assertDatabaseTlsPolicy();
+    assertProductionTransportPolicy();
+    assertVoiceServicePolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
     assertAacViaServicePolicy();
@@ -237,7 +205,6 @@ app.get("/ready", readinessHandler);
 
   await logStartupDiagnostics();
 
-  // SO_REUSEPORT (reusePort) is reliable on Linux; on macOS it can throw ENOTSUP on listen().
   const listenOpts: { port: number; host: string; reusePort?: boolean } = {
     port,
     host: listenHost,
@@ -245,6 +212,7 @@ app.get("/ready", readinessHandler);
   if (process.platform === "linux") {
     listenOpts.reusePort = true;
   }
+
   httpServer.listen(listenOpts, () => {
     const publicUrl = getAppUrl();
     log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
@@ -253,29 +221,31 @@ app.get("/ready", readinessHandler);
     log("Probe GET /ready -> application/json (Postgres + optional Redis)");
   });
 
-  // Periodic cleanup of expired sessions (best-effort).
-  // Keeps the sessions table/map from growing unbounded over time.
   const sessionStore = getRuntimeSessionStore();
+
   if (!globalThis.__auxelCronsStarted) {
     globalThis.__auxelCronsStarted = true;
-    // Kept so shutdown can stop them before draining (MI-4).
     const recurringJobs: Array<ReturnType<typeof setInterval>> = [];
 
-    recurringJobs.push(setInterval(() => {
-      sessionStore
-        .deleteExpiredSessions()
-        .then((n) => {
-          if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
-        })
-        .catch(() => {
-          // ignore cleanup errors
-        });
-    }, 60 * 60 * 1000));
+    recurringJobs.push(
+      setInterval(() => {
+        sessionStore
+          .deleteExpiredSessions()
+          .then((n) => {
+            if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
+          })
+          .catch(() => {
+            // ignore cleanup errors
+          });
+      }, 60 * 60 * 1000),
+    );
 
-    recurringJobs.push(setInterval(() => {
-      const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-      storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
-    }, 60 * 60 * 1000));
+    recurringJobs.push(
+      setInterval(() => {
+        const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+        storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
+      }, 60 * 60 * 1000),
+    );
 
     if (process.env.NODE_ENV !== "test") {
       const runStartupSweep =
@@ -284,13 +254,24 @@ app.get("/ready", readinessHandler);
         runCrisisSweep(storage);
       }
 
-      recurringJobs.push(setInterval(() => {
-        runCrisisSweep(storage).catch(() => {});
-      }, 6 * 60 * 60 * 1000));
+      const logCrisisJobError = (job: string) => (err: unknown) =>
+        logger.error(
+          { err: err instanceof Error ? err.message : String(err), job, event_type: "crisis_job_failed" },
+          "crisis job failed",
+        );
 
-      recurringJobs.push(setInterval(() => {
-        retryFailedCrisisEmails(storage).catch(() => {});
-      }, 5 * 60 * 1000));
+      recurringJobs.push(
+        setInterval(() => {
+          runCrisisSweep(storage).catch(logCrisisJobError("sweep"));
+        }, 6 * 60 * 60 * 1000),
+      );
+
+      recurringJobs.push(
+        setInterval(() => {
+          retryFailedCrisisEmails(storage).catch(logCrisisJobError("email_retry"));
+          remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
+        }, 5 * 60 * 1000),
+      );
 
       // Plan 5.F F-3: daily passage weights from caregiver marks (shadow; never reorders recommendations).
       recurringJobs.push(
@@ -304,56 +285,25 @@ app.get("/ready", readinessHandler);
         }, 24 * 60 * 60 * 1000),
       );
 
+      // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).
+      const runRuleEffectiveness = () =>
+        runRuleEffectivenessJob(storage)
+          .then(({ locked, weeksInserted, flagsInserted }) => {
+            if (locked && (weeksInserted > 0 || flagsInserted > 0)) {
+              log(`rule effectiveness: ${weeksInserted} week(s), ${flagsInserted} flag(s) recorded`, "behavior");
+            }
+          })
+          .catch((err: unknown) =>
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), event_type: "rule_effectiveness_job_failed" },
+              "rule effectiveness job failed",
+            ),
+          );
+      recurringJobs.push(setInterval(runRuleEffectiveness, 24 * 60 * 60 * 1000));
+
       // S3-3: stored objects left after an account deletion are retried until each is gone.
       const sweepDeletedObjects = () =>
         sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
           .then(({ deleted, failed }) => {
-            if (deleted > 0 || failed > 0) log(`pending object deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
-          })
-          .catch(() => undefined);
-      void sweepDeletedObjects();
-      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
-
-      const relay: OutboxRelayHandle = startOutboxRelay(storage);
-      if (!globalThis.__auxelShutdownHandlersRegistered) {
-        globalThis.__auxelShutdownHandlersRegistered = true;
-        // MI-4: drain in-flight requests before background work stops and the process exits.
-        const shutdown = createGracefulShutdown({
-          server: httpServer,
-          drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
-          intervals: recurringJobs,
-          log: (message) => log(message, "shutdown"),
-          steps: [
-            { name: "outbox relay", run: () => relay.stop() },
-            {
-              name: "opentelemetry",
-              run: async () => {
-                // Instrumentation may be absent if preload was skipped.
-                const { shutdownOpenTelemetry } = await import("./instrumentation").catch(() => ({
-                  shutdownOpenTelemetry: async () => undefined,
-                }));
-                await shutdownOpenTelemetry();
-              },
-            },
-            { name: "postgres pool", run: async () => void (await pool?.end()) },
-          ],
-        });
-        const onSignal = () => {
-          markDraining();
-          void shutdown().finally(() => process.exit(0));
-        };
-        process.once("SIGTERM", onSignal);
-        process.once("SIGINT", onSignal);
-      }
-    }
-  }
-
-  httpServer.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EADDRINUSE") {
-      console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);
-    } else {
-      console.error(err);
-    }
-    process.exit(1);
-  });
-})();
+            if (deleted > 0 || failed > 0) {
+              log(`pending object deletions: ${deleted} deleted, ${failed}

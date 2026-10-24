@@ -49,6 +49,12 @@ export class DatabaseStorage implements IStorage {
   deleteSessionsForUser = auth.deleteSessionsForUser;
   getAccountDeletionPlan = accountDeletion.getAccountDeletionPlan;
   deleteAccountData = accountDeletion.deleteAccountData;
+  listAccountDeletions = accountDeletion.listAccountDeletions;
+  recordPendingVoiceDeletions = accountDeletion.recordPendingVoiceDeletions;
+  listPendingVoiceDeletions = accountDeletion.listPendingVoiceDeletions;
+  clearPendingVoiceDeletions = accountDeletion.clearPendingVoiceDeletions;
+  recordPendingVoiceDeletionFailure = accountDeletion.recordPendingVoiceDeletionFailure;
+  oldestPendingDeletionRequests = accountDeletion.oldestPendingDeletionRequests;
   listPendingObjectDeletions = accountDeletion.listPendingObjectDeletions;
   clearPendingObjectDeletion = accountDeletion.clearPendingObjectDeletion;
   recordPendingObjectDeletionFailure = accountDeletion.recordPendingObjectDeletionFailure;
@@ -177,6 +183,8 @@ export class DatabaseStorage implements IStorage {
   getCrisisEvent = behavior.getCrisisEvent;
   listCrisisEventsForChild = behavior.listCrisisEventsForChild;
   updateCrisisEventStatus = behavior.updateCrisisEventStatus;
+  listUnacknowledgedCrisisEvents = behavior.listUnacknowledgedCrisisEvents;
+  claimCrisisReminder = behavior.claimCrisisReminder;
   insertCrisisAlertDelivery = behavior.insertCrisisAlertDelivery;
   updateCrisisAlertDelivery = behavior.updateCrisisAlertDelivery;
   listFailedCrisisEmailDeliveries = behavior.listFailedCrisisEmailDeliveries;
@@ -190,6 +198,7 @@ export class DatabaseStorage implements IStorage {
   processUnpublishedOutboxBatch = outbox.processUnpublishedOutboxBatch;
   countStuckOutboxEvents = outbox.countStuckOutboxEvents;
   countPendingOutboxEvents = outbox.countPendingOutboxEvents;
+  oldestPendingOutboxCreatedAt = outbox.oldestPendingOutboxCreatedAt;
   logTherapistAccess = therapistAudit.logTherapistAccess;
   listItemBank = itemBankDb.listItemBank;
   getLapStarBalance = lapStarsDb.getLapStarBalance;

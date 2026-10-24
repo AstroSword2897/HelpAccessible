@@ -7,7 +7,7 @@ export const VERSION_OUTCOMES = "1.0.0";
 
 const isoDateString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const isoDateTimeStr = z.string().datetime();
-const skipReason = z.enum(["already_active", "within_cooldown", "no_template"]);
+const skipReason = z.enum(["already_active", "within_cooldown", "no_template", "gate_refused"]);
 const completionSource = z.enum(["manual", "inferred"]);
 const trendDirection = z.enum(["rising", "falling", "stable", "insufficient_data"]);
 

@@ -33,14 +33,30 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
   crisis_alert_deliveries: () => ({ status: "pending" }),
+  voice_enrollments: () => ({ enrollment_id: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
 };
 
+// S3-4: aac holds the copy of Talk taps (migration 053), so it is scanned too. A partition is covered
+// by deleting from its parent table, so partitions are not listed. The catalog is read from pg_catalog,
+// not information_schema: information_schema only shows tables the current role has privileges on, so
+// under a less privileged role a table could be missing here and the guard would pass without it.
+const SCANNED_SCHEMAS = "'public', 'assessment', 'aac'";
+const TABLES = `
+  SELECT n.nspname AS table_schema, c.relname AS table_name, c.oid
+  FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+  WHERE c.relkind IN ('r', 'p') AND NOT c.relispartition AND n.nspname IN (${SCANNED_SCHEMAS})`;
+const NAME = `CASE WHEN t.table_schema = 'public' THEN t.table_name ELSE t.table_schema || '.' || t.table_name END`;
+
 describeSystem("account deletion: every table is classified (S3-3 drift guard)", () => {
-  it("lists each base table in public and assessment exactly once, and nothing that doesn't exist", async () => {
-    const { rows } = await pool!.query<{ name: string }>(
-      `SELECT CASE WHEN table_schema = 'public' THEN table_name ELSE table_schema || '.' || table_name END AS name
-       FROM information_schema.tables WHERE table_type = 'BASE TABLE' AND table_schema IN ('public', 'assessment')`,
+  it("scans every schema it names (a missing schema is not a pass)", async () => {
+    const { rows } = await pool!.query<{ nspname: string }>(
+      `SELECT nspname FROM pg_catalog.pg_namespace WHERE nspname IN (${SCANNED_SCHEMAS}) ORDER BY nspname`,
     );
+    expect(rows.map((r) => r.nspname)).toEqual(["aac", "assessment", "public"]);
+  });
+
+  it("lists each base table in public, assessment and aac exactly once, and nothing that doesn't exist", async () => {
+    const { rows } = await pool!.query<{ name: string }>(`SELECT ${NAME} AS name FROM (${TABLES}) t`);
     const actual = new Set(rows.map((r) => r.name));
     const listed = [...CHILD_ID_TABLES.map(qualifiedTableName), ...SPECIAL_RULE_TABLES, ...NON_ACCOUNT_TABLES];
 
@@ -51,9 +67,9 @@ describeSystem("account deletion: every table is classified (S3-3 drift guard)",
 
   it("every table with a child_id column is deleted by child", async () => {
     const { rows } = await pool!.query<{ name: string }>(
-      `SELECT CASE WHEN c.table_schema = 'public' THEN c.table_name ELSE c.table_schema || '.' || c.table_name END AS name
-       FROM information_schema.columns c JOIN information_schema.tables t USING (table_schema, table_name)
-       WHERE t.table_type = 'BASE TABLE' AND c.table_schema IN ('public', 'assessment') AND c.column_name = 'child_id'`,
+      `SELECT ${NAME} AS name FROM (${TABLES}) t
+       JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid
+       WHERE a.attname = 'child_id' AND a.attnum > 0 AND NOT a.attisdropped`,
     );
     const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
     expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
@@ -79,6 +95,11 @@ describeSystem("account deletion removes one family completely and leaves anothe
     seedGenericRow(client, schema, table, { ...(OVERRIDES[table]?.() ?? {}), ...values });
   const childTables = () => CHILD_ID_TABLES;
   const objectKeysA = [`voice-samples/a1-${randomUUID()}.webm`, `mail/a-${randomUUID()}`];
+  const hex64 = () => randomUUID().replace(/-/g, "").padEnd(64, "0");
+  const voiceItemsA = [
+    { kind: "enrollment" as const, itemId: hex64() },
+    { kind: "reference" as const, itemId: hex64() },
+  ];
   const count = async (sql: string, params: unknown[]) =>
     Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
 
@@ -148,7 +169,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       await client.query("RESET session_replication_role");
     }
 
-    await storage.deleteAccountData(ids.userA, objectKeysA);
+    await storage.deleteAccountData(ids.userA, objectKeysA, { voiceItems: voiceItemsA });
   });
 
   afterAll(async () => {
@@ -213,9 +234,55 @@ describeSystem("account deletion removes one family completely and leaves anothe
     expect(await count("lap_theme_pref_audit WHERE actor_user_id = $1", [ids.userA])).toBe(0);
   });
 
+  it("every voice embedding family A had is on record for deletion, in the same transaction (S3-4)", async () => {
+    const { rows } = await pool!.query<{ kind: string; item_id: string }>(
+      "SELECT kind, item_id FROM pending_voice_deletions WHERE item_id = ANY($1) ORDER BY kind",
+      [voiceItemsA.map((i) => i.itemId)],
+    );
+    expect(rows.map((r) => ({ kind: r.kind, itemId: r.item_id }))).toEqual(voiceItemsA);
+  });
+
+  it("records a tombstone naming the account and its children, and none for family B (S3-4)", async () => {
+    const { rows } = await pool!.query<{ account_id: number; child_ids: number[]; reason: string }>(
+      "SELECT account_id, child_ids, reason FROM account_deletions WHERE account_id = ANY($1)",
+      [[ids.userA, ids.userB]],
+    );
+    expect(rows).toEqual([{ account_id: ids.userA, child_ids: [ids.a1, ids.a2].sort((x, y) => x - y), reason: "user_request" }]);
+  });
+
   it("deleting again is a no-op (idempotent)", async () => {
+    const before = await pool!.query("SELECT deleted_at, child_ids FROM account_deletions WHERE account_id = $1", [ids.userA]);
     await expect(storage.deleteAccountData(ids.userA, objectKeysA)).resolves.toBeUndefined();
     expect(await count("pending_object_deletions WHERE object_key = ANY($1)", [objectKeysA])).toBe(objectKeysA.length);
+    const after = await pool!.query("SELECT deleted_at, child_ids FROM account_deletions WHERE account_id = $1", [ids.userA]);
+    expect(after.rows).toEqual(before.rows);
+  });
+
+  it("deleting an account that never existed records no tombstone (S3-4)", async () => {
+    const neverExisted = 2_000_000_000;
+    await storage.deleteAccountData(neverExisted, []);
+    expect(await count("account_deletions WHERE account_id = $1", [neverExisted])).toBe(0);
+  });
+});
+
+describeSystem("a deleted therapist leaves no access-log rows behind (owner decision 2026-10-16)", () => {
+  it("removes every therapist_access_log row naming the therapist, and keeps another therapist's rows", async () => {
+    const storage = new DatabaseStorage();
+    const count = async (sql: string, params: unknown[]) =>
+      Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
+    const caregiver = await storage.createUser({ email: `cg-${randomUUID()}@example.com`, passwordHash: "h", name: "C", role: "caregiver" });
+    const child = await storage.createChildProfile({ userId: caregiver.id, name: "K", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    const leaving = await storage.createUser({ email: `th1-${randomUUID()}@example.com`, passwordHash: "h", name: "T1", role: "therapist" });
+    const staying = await storage.createUser({ email: `th2-${randomUUID()}@example.com`, passwordHash: "h", name: "T2", role: "therapist" });
+    for (const therapistId of [leaving.id, leaving.id, staying.id]) {
+      await storage.logTherapistAccess({ therapistId, childId: child.id, route: "/api/behavior/journey", method: "GET", requestId: randomUUID() });
+    }
+
+    await storage.deleteAccountData(leaving.id, []);
+
+    expect(await count("therapist_access_log WHERE therapist_id = $1", [leaving.id])).toBe(0);
+    expect(await count("therapist_access_log WHERE therapist_id = $1", [staying.id])).toBe(1);
+    expect(await count("child_profiles WHERE id = $1", [child.id])).toBe(1);
   });
 });
 

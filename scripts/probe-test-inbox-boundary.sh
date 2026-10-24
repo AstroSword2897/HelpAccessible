@@ -43,12 +43,14 @@ start() { # start <production|development>
     REDIS_URL="$REDIS" REDIS_PREFIX="auxel-inbox-probe-$$"
     SYNTHETICS_ENABLED=1 SYNTHETICS_SHARED_SECRET="$SECRET" SYNTHETICS_CAREGIVER_PIN="$PIN")
   if [[ "$1" == "production" ]]; then
-    # Production boot policies require these; the probe never uses object storage or reCAPTCHA
+    # Production boot policies require these; the probe never uses object storage or reCAPTCHA, and its local
+    # test database and Redis have no TLS, so it opts out explicitly (B4: production never assumes a local database).
     # (synthetic logins bypass captcha), so placeholders satisfy the presence checks. The child-id
     # hash secret is required in production once #175 lands; a per-run value is harmless before that.
     (cd "$ROOT" && exec env -i "${common[@]}" NODE_ENV=production PUBLIC_APP_URL=https://localhost \
       OBJECT_STORE_BUCKET=auxel-probe-unused RECAPTCHA_SECRET_KEY=probe-unused-recaptcha-key \
       TELEMETRY_HASH_SECRET="$(openssl rand -hex 16)" \
+      DATABASE_TLS_POLICY=allow-plaintext TRANSPORT_TLS_POLICY=allow-plaintext \
       node --import ./dist/instrumentation.cjs dist/index.cjs > "$WORK/$1.log" 2>&1) &
   else
     (cd "$ROOT" && exec env -i "${common[@]}" NODE_ENV=development \

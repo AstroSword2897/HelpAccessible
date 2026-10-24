@@ -191,3 +191,10 @@ export async function countPendingOutboxEvents(store: MemoryStorage, maxAttempts
   ).length;
 }
 
+export async function oldestPendingOutboxCreatedAt(store: MemoryStorage, maxAttempts: number): Promise<Date | null> {
+  const waiting = store.outboxEventsList
+    .filter((r) => r.publishedAt == null && r.attemptCount < maxAttempts)
+    .map((r) => new Date(r.createdAt).getTime());
+  return waiting.length > 0 ? new Date(Math.min(...waiting)) : null;
+}
+

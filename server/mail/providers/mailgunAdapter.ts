@@ -185,12 +185,15 @@ export function createMailgunReceivingAdapter(): MailReceivingAdapter {
       if (!eventData?.event) return null;
       const event = normalizeWebhookEvent(eventData);
       if (!event) return null;
+      // Only mail for the configured operator test inbox is fetched and kept. Fails closed: with no
+      // recipient configured nothing is kept, because the inbox is outside account deletion (S3-4).
       const mailboxAddress = getMailgunTestInboxRecipient();
       if (
         event.eventType === "stored" &&
         eventData.storage?.url &&
         event.recipient &&
-        (!mailboxAddress || event.recipient.toLowerCase() === mailboxAddress)
+        mailboxAddress &&
+        event.recipient.toLowerCase() === mailboxAddress
       ) {
         const storedMessage = await this.fetchStoredMessage({
           provider: "mailgun",

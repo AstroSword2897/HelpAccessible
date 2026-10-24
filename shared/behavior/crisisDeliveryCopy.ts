@@ -12,8 +12,9 @@ export function crisisDeliveryStatusLine(summary?: CrisisDeliverySummary): strin
   if (summary.email === "not_configured") parts.push("Email: not set up");
   else if (summary.email === "delivered") parts.push("Email: sent");
   else if (summary.email === "pending") parts.push("Email: sending…");
-  else if (summary.email === "failed" || summary.email === "failed_permanent")
-    parts.push("Email: could not send (will retry)");
+  else if (summary.email === "failed") parts.push("Email: could not send (will retry)");
+  // 2.5: retries have stopped; saying "will retry" here would promise a message that is never sent.
+  else if (summary.email === "failed_permanent") parts.push("Email: could not be sent. Check the email address in settings");
   return parts.join(" · ");
 }
 
@@ -26,10 +27,16 @@ export function crisisSosToastCopy(data: {
     return { title: "SOS already active", description: "An open alert is already on record for this child." };
   }
   const email = data.deliverySummary?.email;
-  if (email === "failed" || email === "failed_permanent") {
+  if (email === "failed") {
     return {
       title: "SOS recorded",
       description: "Email could not be sent (will retry). Your alert is saved in the app.",
+    };
+  }
+  if (email === "failed_permanent") {
+    return {
+      title: "SOS recorded",
+      description: "Email could not be sent. Your alert is saved in the app; check the email address in settings.",
     };
   }
   if (email === "not_configured") {

@@ -72,7 +72,16 @@ import type {
 } from "@shared/schema";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { AccountDeletionPlan, BehaviorEventListOptions, IStorage, PendingObjectDeletion } from "./types";
+import type {
+  AccountDeletionOptions,
+  AccountDeletionPlan,
+  AccountDeletionRecord,
+  BehaviorEventListOptions,
+  IStorage,
+  PendingObjectDeletion,
+  PendingVoiceDeletion,
+  VoiceEmbeddingItem,
+} from "./types";
 import * as children from "./memory/children";
 import * as auth from "./memory/auth";
 import * as accountDeletionMem from "./memory/accountDeletion";
@@ -107,6 +116,10 @@ export class MemoryStorage implements IStorage {
   childProfiles = new Map<number, ChildProfile>();
   /** S3-3: object keys awaiting deletion after an account deletion, keyed by object key. */
   pendingObjectDeletions = new Map<string, PendingObjectDeletion>();
+  /** S3-4 tombstones, by account id. Fields are not named like a row's owner, so a later deletion keeps them. */
+  accountDeletions = new Map<number, AccountDeletionRecord>();
+  /** S3-4 voice embeddings still to delete, by `kind:itemId`. */
+  pendingVoiceDeletions = new Map<string, PendingVoiceDeletion>();
   sessionLogs: SessionLog[] = [];
   adaptiveStateSnapshots: AdaptiveStateSnapshot[] = [];
   adaptiveAuditEvents: AdaptiveAuditEntry[] = [];
@@ -200,11 +213,15 @@ export class MemoryStorage implements IStorage {
     abcEventCount: number;
     recommendationIds: string[];
     adherence7d: number | null;
+    rulesetVersion: string | null;
     createdAt: Date;
   }> = [];
   nextOutcomeSnapshotId = 1;
-  evidenceFeedbackList: Array<import("./types").NewEvidenceFeedback & { createdAt: Date }> = [];
-  evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
+  ruleEffectivenessWeeklyList: Array<
+    Omit<import("@shared/schema").RuleEffectivenessWeeklyRow, "id">
+  > = [];
+  ruleEffectivenessFlagsList: import("@shared/schema").RuleEffectivenessFlagRow[] = [];
+  nextRuleEffectivenessFlagId = 1;
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -341,8 +358,32 @@ export class MemoryStorage implements IStorage {
     return accountDeletionMem.getAccountDeletionPlan(this as never, userId);
   }
 
-  async deleteAccountData(userId: number, objectKeys: readonly string[]): Promise<void> {
-    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys);
+  async deleteAccountData(userId: number, objectKeys: readonly string[], opts?: AccountDeletionOptions): Promise<void> {
+    return accountDeletionMem.deleteAccountData(this as never, userId, objectKeys, opts);
+  }
+
+  async recordPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+    accountDeletionMem.recordPendingVoiceDeletions(this as never, items);
+  }
+
+  async listPendingVoiceDeletions(limit: number): Promise<PendingVoiceDeletion[]> {
+    return accountDeletionMem.listPendingVoiceDeletions(this as never, limit);
+  }
+
+  async clearPendingVoiceDeletions(items: readonly VoiceEmbeddingItem[]): Promise<void> {
+    accountDeletionMem.clearPendingVoiceDeletions(this as never, items);
+  }
+
+  async recordPendingVoiceDeletionFailure(items: readonly VoiceEmbeddingItem[], error: string): Promise<void> {
+    accountDeletionMem.recordPendingVoiceDeletionFailure(this as never, items, error);
+  }
+
+  async oldestPendingDeletionRequests(): Promise<{ objects: Date | null; voice: Date | null }> {
+    return accountDeletionMem.oldestPendingDeletionRequests(this as never);
+  }
+
+  async listAccountDeletions(opts?: { since?: Date }): Promise<AccountDeletionRecord[]> {
+    return accountDeletionMem.listAccountDeletions(this as never, opts);
   }
 
   async listPendingObjectDeletions(limit: number): Promise<PendingObjectDeletion[]> {
@@ -800,24 +841,23 @@ export class MemoryStorage implements IStorage {
     return behavior.getCompletionsSince(this, childId, since);
   }
 
-  async recordEvidenceFeedback(row: Parameters<IStorage["recordEvidenceFeedback"]>[0]) {
-    return evidenceFeedbackMem.recordEvidenceFeedback(this, row);
+  async listRuleEffectivenessInputs(since: Date) {
+    return ruleEffectiveness.listRuleEffectivenessInputs(this, since);
   }
 
-  async countEvidenceFeedbackSince(householdId: number, since: Date) {
-    return evidenceFeedbackMem.countEvidenceFeedbackSince(this, householdId, since);
+  async recordRuleEffectiveness(
+    weeks: Parameters<IStorage["recordRuleEffectiveness"]>[0],
+    flags: Parameters<IStorage["recordRuleEffectiveness"]>[1],
+  ) {
+    return ruleEffectiveness.recordRuleEffectiveness(this, weeks, flags);
   }
 
-  async listEvidenceMarksSince(weekStart: string) {
-    return evidenceFeedbackMem.listEvidenceMarksSince(this, weekStart);
+  async listRuleEffectivenessWeeks() {
+    return ruleEffectiveness.listRuleEffectivenessWeeks(this);
   }
 
-  async latestEvidenceWeights() {
-    return evidenceFeedbackMem.latestEvidenceWeights(this);
-  }
-
-  async insertEvidenceWeights(version: number, weights: Parameters<IStorage["insertEvidenceWeights"]>[1]) {
-    return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
+  async listRuleEffectivenessFlags() {
+    return ruleEffectiveness.listRuleEffectivenessFlags(this);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
@@ -936,6 +976,14 @@ export class MemoryStorage implements IStorage {
 
   async listCrisisEventsForChild(childId: number) {
     return behavior.listCrisisEventsForChild(this, childId);
+  }
+
+  async listUnacknowledgedCrisisEvents(firedBefore: Date) {
+    return behavior.listUnacknowledgedCrisisEvents(this, firedBefore);
+  }
+
+  async claimCrisisReminder(id: number, at: Date) {
+    return behavior.claimCrisisReminder(this, id, at);
   }
 
   async updateCrisisEventStatus(id: number, fields: Parameters<IStorage["updateCrisisEventStatus"]>[1]) {
@@ -1202,6 +1250,10 @@ export class MemoryStorage implements IStorage {
 
   async countPendingOutboxEvents(maxAttempts: number): Promise<number> {
     return outbox.countPendingOutboxEvents(this, maxAttempts);
+  }
+
+  async oldestPendingOutboxCreatedAt(maxAttempts: number): Promise<Date | null> {
+    return outbox.oldestPendingOutboxCreatedAt(this, maxAttempts);
   }
 
 }

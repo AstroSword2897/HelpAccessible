@@ -171,6 +171,7 @@ export async function replaceCarePlanItems(
       interventionId: (item as CarePlanItem).interventionId ?? null,
       sourcePatternId: (item as CarePlanItem).sourcePatternId ?? null,
       sourceRuleId: (item as CarePlanItem).sourceRuleId ?? null,
+      rulesetVersion: (item as CarePlanItem).rulesetVersion ?? null,
       appliedAt: null,
       source: item.source ?? "manual",
       createdAt: now,
@@ -219,6 +220,7 @@ export async function appendCarePlanItems(store: MemoryStorage, childId: number,
     interventionId: item.interventionId,
     sourcePatternId: item.sourcePatternId,
     sourceRuleId: item.sourceRuleId,
+    rulesetVersion: null,
     appliedAt: now,
     source: item.source,
     createdAt: now,
@@ -241,7 +243,12 @@ export async function applyCarePlanWithOutcomeSnapshot(store: MemoryStorage,
     }
     store.applyIdempotencyKeys.set(key, new Date());
   }
-  const inserted = await store.appendCarePlanItems(childId, items);
+  const appended = await store.appendCarePlanItems(childId, items);
+  // Plan 2.2: the items applied with this snapshot carry its rule-set version, as in Postgres.
+  const rulesetVersion = snapshot.rulesetVersion ?? null;
+  const inserted = appended.map((i) => ({ ...i, rulesetVersion }));
+  const stamped = new Map(inserted.map((i) => [i.id, i]));
+  store.carePlanItems = store.carePlanItems.map((i) => stamped.get(i.id) ?? i);
   try {
     await store.insertOutcomeSnapshot(childId, snapshot);
     bumpMemoryBehaviorDataRevision(store, childId);
@@ -313,6 +320,7 @@ export async function insertOutcomeSnapshot(store: MemoryStorage, childId: numbe
     abcEventCount: snapshot.abcEventCount,
     recommendationIds: snapshot.recommendationIds,
     adherence7d: snapshot.adherence7d ?? null,
+    rulesetVersion: snapshot.rulesetVersion ?? null,
     createdAt: new Date(),
   });
 }
@@ -336,6 +344,7 @@ export async function listOutcomeSnapshots(store: MemoryStorage, childId: number
       abcEventCount: s.abcEventCount,
       recommendationIds: s.recommendationIds,
       adherence7d: s.adherence7d,
+      rulesetVersion: s.rulesetVersion,
       createdAt: s.createdAt,
     }));
 }
@@ -723,6 +732,22 @@ export async function getOpenCrisisEvent(store: MemoryStorage, childId: number, 
 
 export async function getCrisisEvent(store: MemoryStorage, id: number) {
   return store.crisisEventsList.find((e) => e.id === id);
+}
+
+export async function listUnacknowledgedCrisisEvents(store: MemoryStorage, firedBefore: Date) {
+  return store.crisisEventsList
+    .filter((e) => e.status === "open" && new Date(e.firedAt as Date).getTime() <= firedBefore.getTime())
+    .sort((a, b) => new Date(a.firedAt as Date).getTime() - new Date(b.firedAt as Date).getTime());
+}
+
+export async function claimCrisisReminder(store: MemoryStorage, id: number, at: Date) {
+  const idx = store.crisisEventsList.findIndex((e) => e.id === id);
+  if (idx < 0) return false;
+  const event = store.crisisEventsList[idx];
+  const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
+  if (event.status !== "open" || "reminderSentAt" in payload) return false;
+  store.crisisEventsList[idx] = { ...event, triggerPayload: { ...payload, reminderSentAt: at.toISOString() } };
+  return true;
 }
 
 export async function listCrisisEventsForChild(store: MemoryStorage, childId: number) {

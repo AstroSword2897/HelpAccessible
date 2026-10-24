@@ -179,6 +179,7 @@ export async function applyCarePlanWithOutcomeSnapshot(
             interventionId: item.interventionId,
             sourcePatternId: item.sourcePatternId,
             sourceRuleId: item.sourceRuleId,
+            rulesetVersion: snapshot.rulesetVersion ?? null,
             appliedAt: now,
             createdAt: now,
             updatedAt: now,
@@ -194,6 +195,7 @@ export async function applyCarePlanWithOutcomeSnapshot(
       abcEventCount: snapshot.abcEventCount,
       recommendationIds: snapshot.recommendationIds,
       adherence7d: snapshot.adherence7d ?? null,
+      rulesetVersion: snapshot.rulesetVersion ?? null,
     });
     await bumpBehaviorDataRevision(tx, childId);
     return inserted;
@@ -285,6 +287,7 @@ export async function insertOutcomeSnapshot(childId: number, snapshot: InsertOut
     abcEventCount: snapshot.abcEventCount,
     recommendationIds: snapshot.recommendationIds,
     adherence7d: snapshot.adherence7d ?? null,
+    rulesetVersion: snapshot.rulesetVersion ?? null,
   });
 }
 
@@ -483,7 +486,7 @@ export async function countTabletEventsInWindow(
   return row?.count ?? 0;
 }
 
-function pgLockAcquired(raw: unknown): boolean {
+export function pgLockAcquired(raw: unknown): boolean {
   const rows = Array.isArray(raw)
     ? (raw as Array<Record<string, unknown>>)
     : ((raw as { rows?: Array<Record<string, unknown>> }).rows ?? []);
@@ -638,6 +641,14 @@ export async function getOpenCrisisEvent(childId: number, triggerType: CrisisTri
 
 export async function getCrisisEvent(id: number) {
   return phase4Db.dbGetCrisisEvent(requireDatabase(), id);
+}
+
+export async function listUnacknowledgedCrisisEvents(firedBefore: Date) {
+  return phase4Db.dbListUnacknowledgedCrisisEvents(requireDatabase(), firedBefore);
+}
+
+export async function claimCrisisReminder(id: number, at: Date) {
+  return phase4Db.dbClaimCrisisReminder(requireDatabase(), id, at);
 }
 
 export async function listCrisisEventsForChild(childId: number) {

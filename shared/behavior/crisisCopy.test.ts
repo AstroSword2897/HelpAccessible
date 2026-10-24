@@ -23,33 +23,30 @@ describe("crisisEventTitle", () => {
   });
 
   it("uses critical SOS wording only for critical severity", () => {
-    expect(crisisEventTitle("caregiver_sos", "critical")).toBe("Caregiver SOS — critical");
-    expect(crisisEventTitle("caregiver_sos", "urgent")).toBe("Caregiver SOS");
-    expect(crisisEventTitle("caregiver_sos", "warning")).toBe("Caregiver SOS");
+    expect(crisisEventTitle("caregiver_sos", "critical")).toBe("SOS: urgent help requested");
+    expect(crisisEventTitle("caregiver_sos", "urgent")).toBe("SOS: help requested");
+    expect(crisisEventTitle("caregiver_sos", "warning")).toBe("SOS: help requested");
   });
 
   it("maps pattern_threshold severities", () => {
-    expect(crisisEventTitle("pattern_threshold", "critical")).toBe("Persistent high-risk patterns");
-    expect(crisisEventTitle("pattern_threshold", "urgent")).toBe("Escalating behavioral patterns");
-    expect(crisisEventTitle("pattern_threshold", "warning")).toBe("Behavior pattern alert");
+    expect(crisisEventTitle("pattern_threshold", "critical")).toBe("Several hard patterns keep showing up");
+    expect(crisisEventTitle("pattern_threshold", "urgent")).toBe("Hard moments are showing up more");
+    expect(crisisEventTitle("pattern_threshold", "warning")).toBe("A pattern worth a look");
   });
 
-  it("maps recommendation_neglect severities", () => {
-    expect(crisisEventTitle("recommendation_neglect", "critical")).toBe("Critical care plan neglect");
-    expect(crisisEventTitle("recommendation_neglect", "urgent")).toBe(
-      "Urgent: recommendations not followed",
-    );
-    expect(crisisEventTitle("recommendation_neglect", "warning")).toBe(
-      "Recommendations need attention",
-    );
+  it("maps recommendation_neglect severities without blaming the caregiver", () => {
+    expect(crisisEventTitle("recommendation_neglect", "critical")).toBe("Care plan steps haven't been tried for a while");
+    expect(crisisEventTitle("recommendation_neglect", "urgent")).toBe("Some care plan steps haven't been started");
+    expect(crisisEventTitle("recommendation_neglect", "warning")).toBe("A care plan step is waiting");
+    for (const severity of SEVERITIES) {
+      expect(crisisEventTitle("recommendation_neglect", severity).toLowerCase()).not.toContain("neglect");
+    }
   });
 
   it("maps child_safety_signal severities", () => {
-    expect(crisisEventTitle("child_safety_signal", "critical")).toBe(
-      "Child safety signal — critical",
-    );
-    expect(crisisEventTitle("child_safety_signal", "urgent")).toBe("Child safety signal");
-    expect(crisisEventTitle("child_safety_signal", "warning")).toBe("Child safety signal");
+    for (const severity of SEVERITIES) {
+      expect(crisisEventTitle("child_safety_signal", severity)).toBe("Your child asked for help");
+    }
   });
 
   it("falls back for unknown trigger types", () => {
@@ -59,68 +56,47 @@ describe("crisisEventTitle", () => {
 
 describe("crisisEventDescription", () => {
   it("includes SOS note when provided", () => {
-    expect(crisisEventDescription("caregiver_sos", { note: "  Need help now  " })).toBe(
-      "Caregiver requested help: Need help now",
-    );
+    expect(crisisEventDescription("caregiver_sos", { note: "  Need help now  " })).toBe("Help was requested: Need help now");
   });
 
   it("uses default SOS copy when note missing or blank", () => {
-    expect(crisisEventDescription("caregiver_sos", {})).toBe(
-      "Caregiver requested immediate support via SOS.",
-    );
-    expect(crisisEventDescription("caregiver_sos", { note: "   " })).toBe(
-      "Caregiver requested immediate support via SOS.",
-    );
-    expect(crisisEventDescription("caregiver_sos", { note: 42 })).toBe(
-      "Caregiver requested immediate support via SOS.",
-    );
+    for (const payload of [{}, { note: "   " }, { note: 42 }]) {
+      expect(crisisEventDescription("caregiver_sos", payload)).toBe("Help was requested with the SOS button.");
+    }
   });
 
-  it("joins patternIds for pattern_threshold", () => {
-    expect(
-      crisisEventDescription("pattern_threshold", {
-        patternIds: ["SEVERITY_RISING", "LOW_RECOVERY_RATE"],
-      }),
-    ).toBe(
-      "Action-level patterns detected across consecutive review windows: SEVERITY_RISING, LOW_RECOVERY_RATE.",
+  it("counts patterns for pattern_threshold and never shows their ids", () => {
+    const text = crisisEventDescription("pattern_threshold", { patternIds: ["SEVERITY_RISING", "LOW_RECOVERY_RATE"] });
+    expect(text).toBe(
+      "The same 2 hard patterns showed up in your last two reviews. Look over the moments you logged, and talk with your BCBA.",
     );
-    expect(crisisEventDescription("pattern_threshold", {})).toContain("unknown");
+    expect(text).not.toContain("SEVERITY_RISING");
+    expect(crisisEventDescription("pattern_threshold", {})).toContain("Hard patterns showed up");
   });
 
-  it("describes recommendation neglect with intervention ids and days", () => {
-    expect(
-      crisisEventDescription("recommendation_neglect", {
-        interventionIds: ["ENABLE_REGULATION_MODE", "PREPARE_QUIET_SPACE"],
-        daysSinceRecommended: 14,
-      }),
-    ).toBe(
-      "Recommended interventions (ENABLE_REGULATION_MODE, PREPARE_QUIET_SPACE) have had no logged completions for 14 day(s).",
-    );
-    expect(
-      crisisEventDescription("recommendation_neglect", {
-        interventionIds: ["ENABLE_REGULATION_MODE"],
-      }),
-    ).toContain("? day(s)");
+  it("describes unstarted steps with days and no intervention ids", () => {
+    const text = crisisEventDescription("recommendation_neglect", {
+      interventionIds: ["ENABLE_REGULATION_MODE", "PREPARE_QUIET_SPACE"],
+      daysSinceRecommended: 14,
+    });
+    expect(text).toContain("for 14 days");
+    expect(text).not.toContain("ENABLE_REGULATION_MODE");
+    expect(crisisEventDescription("recommendation_neglect", { interventionIds: ["X"] })).toContain("for a while");
   });
 
-  it("describes child safety tile usage", () => {
-    expect(
-      crisisEventDescription("child_safety_signal", {
-        tileLabel: "I need help",
-        boardId: "board-abc",
-      }),
-    ).toBe("Child used a safety tile on board-abc: I need help. Review immediately.");
+  it("describes child safety tile usage without the board id", () => {
+    const text = crisisEventDescription("child_safety_signal", { tileLabel: "I need help", boardId: "board-abc" });
+    expect(text).toBe('Your child pressed "I need help" on their Talk board. Check on them now.');
+    expect(text).not.toContain("board-abc");
   });
 
   it("falls back for missing safety tile fields", () => {
     expect(crisisEventDescription("child_safety_signal", {})).toBe(
-      "Child used a safety tile on unknown board: Safety concern. Review immediately.",
+      "Your child pressed a safety button on their Talk board. Check on them now.",
     );
   });
 
   it("falls back for unknown trigger types", () => {
-    expect(crisisEventDescription("mystery" as CrisisTriggerType, {})).toBe(
-      "Review the crisis event details in the dashboard.",
-    );
+    expect(crisisEventDescription("mystery" as CrisisTriggerType, {})).toBe("Open AuXel to see what happened.");
   });
 });

@@ -20,6 +20,22 @@ ARG AUXEL_BUILD_SHA=""
 ENV AUXEL_BUILD_SHA=$AUXEL_BUILD_SHA
 RUN npm run build && npm prune --omit=dev
 
+# Release migration job (B3): migrations/ + the runner + psql only, from the same commit as the app.
+# Run it before starting the new app version; see docs/OPERATIONS.md.
+#   docker build --target migrate -t auxel-migrate .
+#   docker run --rm -e DATABASE_URL=... auxel-migrate
+# It sits before `runner` so a plain `docker build` still produces the app image (the last stage).
+FROM debian:bookworm-slim AS migrate
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends postgresql-client ca-certificates \
+  && rm -rf /var/lib/apt/lists/* \
+  && useradd --create-home --uid 10001 auxel
+WORKDIR /app
+COPY --chown=auxel:auxel migrations ./migrations
+COPY --chown=auxel:auxel scripts/migrate.sh scripts/release-migrate.sh ./scripts/
+USER auxel
+ENTRYPOINT ["bash", "scripts/release-migrate.sh"]
+
 FROM node:22-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production \

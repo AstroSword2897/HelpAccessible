@@ -1,0 +1,41 @@
+# Functional conformance matrix
+
+Each client route and API group, the source of its intended behaviour, the tests per layer that **assert**
+that behaviour (test bodies read, not just file names), and a status. Statuses follow
+`docs/TEST_REQUIREMENTS.md`:
+- **Verified:** tests assert the intended behaviour and pass.
+- **Partially:** some behaviour is asserted, the row says what is missing.
+- **Unverified:** no test.
+- **Failed:** a test shows the behaviour is wrong.
+
+Hosted CI evidence tied to a commit is still required before any row counts for release. The statuses
+here are from local runs.
+
+Sections are added one area at a time (plan Block C). A CI check that fails when a route or API group has
+no row comes with the last section.
+
+## 1. Behavioural learning module and caregiver support (C-1, 2026-10-16)
+
+Sources: `v1_intel` §5, §6, §8; ADR-004; ADR-015; `docs/behavior-evidence-map.md`;
+`docs/backlog/C-1-blm-governance-conformance.md`.
+
+| Route / unit | Intended behaviour | Unit / route tests | System | Synthetic | Status |
+|---|---|---|---|---|---|
+| `POST /api/behavior-events` (ABC log) | Caregiver logs an ABC event for their own child; validates; sensory tags reach adaptive; crisis evaluation runs | `registerBehaviorRoutes.test.ts` (201, 400, 403 non-caregiver, 403 other family, 404) | `behavior-closed-loop.system.test.ts` | `abc_log.yaml` | Verified |
+| `GET /api/behavior-events` | Own child's events, severity filter | `registerBehaviorRoutes.test.ts` (filter, 403, 404) | closed loop | none | Verified |
+| `GET /api/behavior-events/patterns` | Patterns for own child | `AbcLog.test.tsx` (client); `registerBehaviorRoutes.exportProfile.test.ts` (owner 200, other family 403) | none | none | Verified |
+| `GET /api/behavior/recommendations` | Deterministic ranked recommendations with rule ids, gate decision, trace on request | `registerBehaviorRoutes.test.ts` (windowDays, trace, 403); `pipeline.golden.test.ts`; `test/conformance/blm.conformance.test.ts` (gate decision, rule ids, determinism with feedback on) | closed loop | `behavior_recommendations.yaml` (loads dashboard only) | Partially: rule-set version on every response (F6, `rulesetVersion.test.ts`); gate decision for the real child (F2); F3 clinical sign-off open (release gate BLM-1) |
+| BLM pipeline B1-B7 | Windowing, matching, scoring, inference, selection; no ML or retrieval input | `shared/behavior/engine/*.test.ts` (golden, equivalence, hardening, invariance); conformance "no retrieval input" | n/a | n/a | Verified: determinism; confidence from observations only (C-2) |
+| Outcome feedback (B6, per intervention) | Each intervention's status, goal and next check-in from its own care-plan item and completions; stalled (review date passed, untried) steps back with a barriers prompt (C-2) | `outcomeCalibration.test.ts`, `phase3.test.ts`, `pipeline.test.ts`, conformance (own records only; stalled placement; off on the crisis path); `registerBehaviorRoutes.feedback.test.ts`; mutation-checked | none | none | Verified (local) |
+| `POST /api/care-plan/apply-recommendations` | Caregiver adds chosen ranks; idempotent; the gate decides whether an item may be applied (plan §2.1) | `registerBehaviorRoutes.test.ts` (inserted = stored, 409 duplicate); `registerBehaviorRoutes.gate.test.ts` (real gate with pilot halt: refused items not added, reported `gate_refused`, every choice logged) | closed loop | **none** | Verified (local); synthetic journey still missing |
+| `GET/PUT /api/care-plan/items` | Read; replace by caregiver only | `registerBehaviorRoutes.test.ts` (replace persists, therapist 403) | none | none | Verified |
+| `POST /api/behavior/interventions/complete` | Records a completion with cooldown; own child only | `registerBehaviorRoutes.test.ts` (cooldown, 400 unknown id, 400 future, 403 other child's item, duplicate flag) | closed loop | **none** | Verified (no synthetic) |
+| `GET /api/behavior/outcomes` | Outcome trends for own child | `registerBehaviorRoutes.test.ts` (shape, 404); `...exportProfile.test.ts` (other family 403) | closed loop | none | Verified |
+| `GET /api/behavior/journey` | Journey for own child | `registerBehaviorRoutes.test.ts` (result); `...exportProfile.test.ts` (other family 403, unlinked therapist 403) | none | none | Partially: linked-therapist read not tested |
+| `GET /api/behavior/export` | One child's own records; owner only | `registerBehaviorRoutes.exportProfile.test.ts` (own data only, 403, 404, 400; mutation-checked) | none | none | Verified |
+| `GET/PUT /api/behavior/learner-profile` | Caregiver reads and writes own child's profile; a complete profile enables phase-4b inference | `registerBehaviorRoutes.exportProfile.test.ts` (round trip, 403 ×3, 400) | none | none | Verified; note: `PUT` relies on a cache flush and does not bump the data revision |
+| Instructional safety gate on BLM output | Validates eligibility for the real child; apply refuses what it rejects | conformance (decision present); `registerBehaviorRoutes.gate.test.ts` | none | none | Verified (local): re-evaluated for the real child and live flags; enforced at apply via `commit()` |
+| Clinical sign-off of the rule set | Every pattern→intervention row BCBA-signed, strength ≥ Moderate (evidence map policy) | conformance (every live pair has a map row); `npm run check:blm-evidence` | n/a | n/a | **Failed** (release gate BLM-1): 9 live rows unsigned, 2 Emerging, 9 registry approvals ahead of the map |
+
+**Gaps still to close in this area:** synthetic journeys for care-plan apply and completion; BCBA
+sign-off of the evidence map (BLM-1); source evidence on the card arrives with RAG-1 (flag off until then).

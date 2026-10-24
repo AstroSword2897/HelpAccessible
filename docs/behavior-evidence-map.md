@@ -4,6 +4,15 @@ Living document — **update in the same PR** as any pattern, matcher, or interv
 
 **Policy:** Strength must be at least **Moderate** for production use. Every row requires BCBA sign-off before Phase B migration cutover.
 
+**Authority (C-2, 2026-10-16):** this file is the approval record for BLM recommendations. The safety-gate
+registry may not mark a strategy `approved` while a live row using it is unsigned; `npm run check:blm-evidence`
+(release gate BLM-1) fails until every live row is signed with a review date and is at least Moderate.
+
+**Source evidence (owner decision, C-2):** what published sources say about each intervention, Autism
+Speaks first, reaches caregivers through the RAG layer (ADR-015, RAG-1 rules E1-E3). It comes from
+passages a person has tagged to the intervention, and only once the source's permission is recorded. It is
+not hard-coded here, and it never changes which intervention is recommended or its order.
+
 | patternId | interventionIds | citationKey | abaEvidenceCitation | strength | knownRisksContraindications | clinicianSignOff | lastReviewed |
 |-----------|-----------------|-------------|----------------------|----------|----------------------------|------------------|--------------|
 | A_B_HIGH_CORRELATION | PRE_TRANSITION_VISUAL_SCHEDULE, PAIR_ESCAPE_LOOP_WITH_REQUESTING | geiger2010_fct_escape | Geiger et al. (2010) — function-based treatments for escape-maintained behavior; FCT meta-analyses | Strong | Possible extinction burst if FCT not paired with reinforcement; co-occurrence ≠ confirmed escape function | draft | _Pending_ |
