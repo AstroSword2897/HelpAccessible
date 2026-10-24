@@ -80,6 +80,7 @@ import {
   ensureDefaultPrompts,
 } from "./httpContext";
 import { logger } from "../log";
+import { talkOperationForEvents, timeTalkRequest } from "../observability/talkMetrics";
 
 export function registerSessionTabletRoutes(app: Express): void {
   // —— Session logs (session-aware) ——
@@ -121,6 +122,7 @@ export function registerSessionTabletRoutes(app: Express): void {
   });
 
   app.post(api.sessionLogs.create.path, async (req, res) => {
+    timeTalkRequest(res, "log");
     try {
       if (!requireAuth(req, res)) return;
       const input = api.sessionLogs.create.input.parse(req.body);
@@ -152,9 +154,11 @@ export function registerSessionTabletRoutes(app: Express): void {
     if (!monolithTabletEvents) {
       return res.status(410).json({ message: "tablet events moved to aac-service" });
     }
+    timeTalkRequest(res, "tap");
     try {
       if (!requireAuth(req, res)) return;
       const input = api.tabletEvents.ingest.input.parse(req.body);
+      res.locals.talkOperation = talkOperationForEvents(input.events);
       const childId = await resolveRequestedChildId(req, input.childId);
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });

@@ -1,4 +1,5 @@
 import { createHmac } from "crypto";
+import { metrics, type Counter } from "@opentelemetry/api";
 
 /**
  * Public dev key. Anyone with the code can enumerate small child ids against it, so it is only
@@ -42,6 +43,16 @@ export function assertTelemetryHashPolicy(env: Env = process.env): void {
 /** Emitted instead of a reversible hash if the key is missing at runtime (boot normally prevents it). */
 const UNKEYED_PLACEHOLDER = "0".repeat(16);
 
+let unkeyedHash: Counter | undefined;
+
+/** OBS-1 §2.5: auxel_telemetry_unkeyed_hash_total must stay 0; startup already refuses to run without a key. */
+function countUnkeyedHash(): void {
+  unkeyedHash ??= metrics.getMeter("auxel").createCounter("telemetry.unkeyed_hash", {
+    description: "Child pseudonyms replaced by the constant placeholder because no telemetry hash key was available",
+  });
+  unkeyedHash.add(1);
+}
+
 /**
  * Opaque child correlation for OTEL span attributes (G6).
  * Never put raw numeric child ids on spans. Never throws: it runs on the crisis path.
@@ -51,6 +62,8 @@ export function hashChildIdForTelemetry(childId: number): string {
   try {
     secret = resolveTelemetryHashKey();
   } catch {
+    // No key: never throw on the crisis path, never emit a reversible hash; count it instead.
+    countUnkeyedHash();
     return UNKEYED_PLACEHOLDER;
   }
   return createHmac("sha256", secret).update(`child:${childId}`).digest("hex").slice(0, 16);

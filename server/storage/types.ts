@@ -628,6 +628,8 @@ export interface IStorage {
   countStuckOutboxEvents(maxAttempts: number): Promise<number>;
   /** Unpublished rows still eligible for retry (attempt_count < maxAttempts). */
   countPendingOutboxEvents(maxAttempts: number): Promise<number>;
+  /** OBS-1 §2.2: created_at of the oldest of those rows, or null when none is waiting. */
+  oldestPendingOutboxCreatedAt(maxAttempts: number): Promise<Date | null>;
 
   logTherapistAccess(entry: {
     therapistId: number;
