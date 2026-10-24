@@ -7,8 +7,7 @@ import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
-import { retryFailedCrisisEmails } from "./crisisAlerts";
-import { runRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
+import { remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails } from "./crisisAlerts";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
@@ -293,12 +292,17 @@ app.get("/ready", readinessHandler);
         runCrisisSweep(storage);
       }
 
+      // 2.5: a crisis job that fails is logged, never swallowed: a silent retry job means alerts silently not sent.
+      const logCrisisJobError = (job: string) => (err: unknown) =>
+        logger.error({ err: err instanceof Error ? err.message : String(err), job, event_type: "crisis_job_failed" }, "crisis job failed");
+
       recurringJobs.push(setInterval(() => {
-        runCrisisSweep(storage).catch(() => {});
+        runCrisisSweep(storage).catch(logCrisisJobError("sweep"));
       }, 6 * 60 * 60 * 1000));
 
       recurringJobs.push(setInterval(() => {
-        retryFailedCrisisEmails(storage).catch(() => {});
+        retryFailedCrisisEmails(storage).catch(logCrisisJobError("email_retry"));
+        remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
       }, 5 * 60 * 1000));
 
       // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).

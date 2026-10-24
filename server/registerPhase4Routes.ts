@@ -41,13 +41,8 @@ import type { CrisisEvent, CrisisStatus, CrisisTriggerType } from "@shared/schem
 import { deliverCrisisAlert } from "./crisisAlerts";
 import { getAppUrl } from "./appUrl";
 import { shouldUseSecureCookies } from "./security/cookieSecure";
-import {
-  CRISIS_BEHAVIOR_TUNING,
-  evaluateCrisisTriggers,
-  getActiveCrisisSuppression,
-  runCrisisEvaluationForChild,
-  SUPPRESSION_AFTER_RESOLUTION,
-} from "./crisisEngine";
+import { CRISIS_BEHAVIOR_TUNING, evaluateCrisisTriggers, runCrisisEvaluationForChild } from "./crisisEngine";
+import { claimHumanAlertSlot, suppressionHoursAfterResolve } from "./crisisHumanSignal";
 import { sendTherapistInviteEmail } from "./crisisEmail";
 import { loadBehaviorRecommendations, loadBehaviorEventsForWindow } from "./behaviorPhase3";
 import { computeAdherence7d, computeFrequencyTrend } from "@shared/behavior/outcomes";
@@ -514,22 +509,13 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const child = await storage.getChildProfile(childId);
     if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
     if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-    if (isSyntheticEmail(req.sessionUser.email) || (await storage.getSyntheticAccountByUserId(req.sessionUser.id))) {
-      return apiErr(res, 403, "FORBIDDEN", "Synthetic accounts cannot fire SOS.");
-    }
+    // 1.3c: a synthetic household's SOS is recorded and shown in app so the journey can run; deliverCrisisAlert
+    // sends it no email.
 
-    const suppressedUntil = await getActiveCrisisSuppression(storage, childId, "caregiver_sos");
-    if (suppressedUntil) {
-      return res.status(200).json({
-        schemaVersion: VERSION_CRISIS,
-        isSuppressed: true,
-        suppressedUntil: suppressedUntil.toISOString(),
-        message: `SOS alerts for this child are suppressed until ${suppressedUntil.toISOString()}.`,
-      });
-    }
-
-    const existing = await storage.getOpenCrisisEvent(childId, "caregiver_sos");
-    if (existing) {
+    // 2.5: never suppressed; a repeat press joins only a recent, unacknowledged SOS (crisisHumanSignal.ts).
+    const slot = await claimHumanAlertSlot(storage, childId, "caregiver_sos");
+    if (slot.kind === "duplicate") {
+      const existing = slot.existing;
       const deliverySummary = await buildDeliverySummary(
         storage,
         existing.id,
@@ -622,18 +608,10 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       return apiErr(res, 400, "VALIDATION_ERROR", "Unknown safety tile.");
     }
 
-    const suppressedUntil = await getActiveCrisisSuppression(storage, childId, "child_safety_signal");
-    if (suppressedUntil) {
-      return res.status(200).json({
-        schemaVersion: VERSION_CRISIS,
-        isSuppressed: true,
-        suppressedUntil: suppressedUntil.toISOString(),
-        message: `Child safety alerts for this child are suppressed until ${suppressedUntil.toISOString()}.`,
-      });
-    }
-
-    const existing = await storage.getOpenCrisisEvent(childId, "child_safety_signal");
-    if (existing) {
+    // 2.5: a child's safety tile is never suppressed; a repeat press joins only a recent, unacknowledged alert.
+    const slot = await claimHumanAlertSlot(storage, childId, "child_safety_signal");
+    if (slot.kind === "duplicate") {
+      const existing = slot.existing;
       const deliverySummary = await buildDeliverySummary(
         storage,
         existing.id,
@@ -646,7 +624,8 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         status: existing.status,
         firedAt: new Date(existing.firedAt as Date).toISOString(),
         isDuplicate: true,
-        message: "A safety alert is already open for this child.",
+        // The child's tablet shows this message.
+        message: "A grown-up already knows. Help is on the way.",
         deliverySummary,
       });
     }
@@ -904,11 +883,12 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       const child = await storage.getChildProfile(event.childId);
       if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
 
-      if (sessionRole(req) === "caregiver") {
-        if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-      } else {
-        if (!(await assertTherapistAccessToChild(req.sessionUser.id, event.childId, storage, res))) return;
+      // 2.5 (F-2): a linked therapist sees the alert but cannot change it. Their acknowledgement would quieten the
+      // caregiver's banner, and their resolve would close it, before the caregiver had seen it.
+      if (sessionRole(req) !== "caregiver") {
+        return apiErr(res, 403, "FORBIDDEN", "Only the child's caregiver can acknowledge, escalate or resolve an alert.");
       }
+      if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
 
       const allowed = VALID_TRANSITIONS[event.status as CrisisStatus];
       if (!allowed.includes(targetStatus)) {
@@ -925,7 +905,10 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       if (targetStatus === "acknowledged") {
         fields.acknowledgedAt = now;
         fields.acknowledgedBy = req.sessionUser.id;
-        if (parsed.data?.note) payload.acknowledgeNote = parsed.data.note;
+        if (parsed.data?.note) {
+          payload.acknowledgeNote = parsed.data.note;
+          fields.triggerPayload = payload;
+        }
       }
       if (targetStatus === "escalated") {
         fields.escalatedAt = now;
@@ -942,8 +925,8 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       const updated = await storage.updateCrisisEventStatus(eventId, fields);
 
       let suppressedUntil: Date | null = null;
-      if (afterResolve) {
-        const hours = SUPPRESSION_AFTER_RESOLUTION[event.triggerType as CrisisTriggerType];
+      const hours = afterResolve ? suppressionHoursAfterResolve(event.triggerType as CrisisTriggerType) : null;
+      if (hours != null) {
         suppressedUntil = new Date(now.getTime() + hours * 3_600_000);
         await storage.upsertCrisisSuppressionRule({
           childId: event.childId,
