@@ -1,0 +1,20 @@
+/**
+ * Plan 5.F F-3: the daily passage-weights batch. Reads caregiver marks from the window, computes smoothed weights
+ * (shared/rag/evidenceWeights.ts) and stores them as the next version. In shadow: nothing reads them for ordering
+ * until the owner switches them on. A weight that swings sharply is marked for clinician review.
+ */
+import { computeEvidenceWeights, EvidenceWeighting, weightKey } from "@shared/rag/evidenceWeights";
+import { isoWeekStartOf } from "./weeks";
+import type { IStorage } from "../storage/types";
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+export async function runEvidenceWeightsJob(storage: IStorage, now: Date = new Date()) {
+  const windowStart = isoWeekStartOf(new Date(now.getTime() - EvidenceWeighting.windowWeeks * 7 * DAY_MS));
+  const [marks, previous] = await Promise.all([storage.listEvidenceMarksSince(windowStart), storage.latestEvidenceWeights()]);
+  const prevScores = new Map(previous.weights.map((w) => [weightKey(w.interventionId, w.evidenceId), w.score]));
+  const weights = computeEvidenceWeights(marks, prevScores, windowStart);
+  const version = previous.version + 1;
+  await storage.insertEvidenceWeights(version, weights);
+  return { version, weights: weights.length, swingReview: weights.filter((w) => w.swingReview).length };
+}

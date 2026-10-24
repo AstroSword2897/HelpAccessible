@@ -457,16 +457,12 @@ export interface IStorage {
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
   listOutcomeSnapshots(childId: number, limit?: number): Promise<OutcomeSnapshot[]>;
 
-  /** Plan 2.2: every rule-effectiveness input since `since`, uncapped (docs/behavior/RULE_EFFECTIVENESS.md). */
-  listRuleEffectivenessInputs(since: Date): Promise<import("@shared/behavior/ruleEffectiveness").ChildInput[]>;
-  /** Plan 2.2: insert-only; existing weeks and flags are left as they are. `locked: false` when another run holds it. */
-  recordRuleEffectiveness(
-    weeks: import("@shared/behavior/ruleEffectiveness").WeeklyRow[],
-    flags: NewRuleEffectivenessFlag[],
-  ): Promise<{ locked: boolean; weeksInserted: number; flagsInserted: number }>;
-  /** Plan 2.2: stored closed weeks, the highest revision of each. */
-  listRuleEffectivenessWeeks(): Promise<import("@shared/behavior/ruleEffectiveness").WeeklyRow[]>;
-  listRuleEffectivenessFlags(): Promise<import("@shared/schema").RuleEffectivenessFlagRow[]>;
+  /** Plan 5.F F-3: one mark per household, passage and week (a later mark that week replaces it). */
+  recordEvidenceFeedback(row: NewEvidenceFeedback): Promise<void>;
+  countEvidenceFeedbackSince(householdId: number, since: Date): Promise<number>;
+  listEvidenceMarksSince(weekStart: string): Promise<import("@shared/rag/evidenceWeights").EvidenceMark[]>;
+  latestEvidenceWeights(): Promise<{ version: number; weights: import("@shared/rag/evidenceWeights").EvidenceWeight[] }>;
+  insertEvidenceWeights(version: number, weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[]): Promise<void>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(

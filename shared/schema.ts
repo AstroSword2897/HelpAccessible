@@ -14,6 +14,9 @@ import {
   check,
   primaryKey,
   uuid,
+  customType,
+  doublePrecision,
+  primaryKey,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -2088,3 +2091,142 @@ export const syntheticAccounts = pgTable(
 
 export type SyntheticAccountRow = typeof syntheticAccounts.$inferSelect;
 export type InsertSyntheticAccount = typeof syntheticAccounts.$inferInsert;
+/** Plan Part 5 / RAG-2 (migration 081): Postgres full-text vector. */
+const tsvector = customType<{ data: string }>({
+  dataType() {
+    return "tsvector";
+  },
+});
+
+/** RAG-2: a source and its permission. Nothing is ingested or retrieved unless granted and not past review. */
+export const ragSources = pgTable(
+  "rag_sources",
+  {
+    sourceId: text("source_id").primaryKey(),
+    title: text("title").notNull(),
+    publisher: text("publisher").notNull(),
+    url: text("url"),
+    licence: text("licence").notNull(),
+    permissionStatus: text("permission_status").$type<"granted" | "pending" | "refused">().notNull().default("pending"),
+    permissionRef: text("permission_ref"),
+    perspective: text("perspective").$type<"organizational" | "professional" | "autistic_led">().notNull(),
+    reviewDue: date("review_due").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    ragSourcesPermissionStatus: check(
+      "rag_sources_permission_status",
+      sql`${t.permissionStatus} IN ('granted', 'pending', 'refused')`,
+    ),
+    ragSourcesGrantedHasRef: check(
+      "rag_sources_granted_has_ref",
+      sql`${t.permissionStatus} <> 'granted' OR ${t.permissionRef} IS NOT NULL`,
+    ),
+    ragSourcesPerspective: check(
+      "rag_sources_perspective",
+      sql`${t.perspective} IN ('organizational', 'professional', 'autistic_led')`,
+    ),
+  }),
+);
+export type RagSource = typeof ragSources.$inferSelect;
+
+/** RAG-2: one passage of original source text with its provenance. */
+export const ragChunks = pgTable(
+  "rag_chunks",
+  {
+    id: serial("id").primaryKey(),
+    evidenceId: text("evidence_id").notNull(),
+    sourceId: text("source_id")
+      .notNull()
+      .references(() => ragSources.sourceId, { onDelete: "cascade" }),
+    section: text("section"),
+    passage: text("passage").notNull(),
+    sourceUrl: text("source_url"),
+    publicationDate: date("publication_date"),
+    limitations: text("limitations"),
+    ingestedAt: timestamp("ingested_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+    tsv: tsvector("tsv").generatedAlwaysAs(
+      sql`to_tsvector('english', coalesce(section, '') || ' ' || passage)`,
+    ),
+  },
+  (t) => ({
+    ragChunksEvidenceId: uniqueIndex("rag_chunks_evidence_id").on(t.evidenceId),
+    ragChunksTsv: index("rag_chunks_tsv").using("gin", t.tsv),
+  }),
+);
+export type RagChunk = typeof ragChunks.$inferSelect;
+
+/** RAG-2: a tag tying a passage to a BLM id; retrievable only once a person approved it. */
+export const ragChunkTags = pgTable(
+  "rag_chunk_tags",
+  {
+    id: serial("id").primaryKey(),
+    chunkId: integer("chunk_id")
+      .notNull()
+      .references(() => ragChunks.id, { onDelete: "cascade" }),
+    kind: text("kind").$type<"intervention" | "pattern" | "caution" | "barriers" | "caregiver_tips">().notNull(),
+    value: text("value").notNull(),
+    status: text("status").$type<"proposed" | "approved" | "rejected">().notNull().default("proposed"),
+    approvedBy: text("approved_by"),
+    approvedOn: date("approved_on"),
+  },
+  (t) => ({
+    ragChunkTagsUnique: uniqueIndex("rag_chunk_tags_unique").on(t.chunkId, t.kind, t.value),
+    ragChunkTagsLookup: index("rag_chunk_tags_lookup").on(t.kind, t.value).where(sql`status = 'approved'`),
+    ragChunkTagsKind: check(
+      "rag_chunk_tags_kind",
+      sql`${t.kind} IN ('intervention', 'pattern', 'caution', 'barriers', 'caregiver_tips')`,
+    ),
+    ragChunkTagsStatus: check("rag_chunk_tags_status", sql`${t.status} IN ('proposed', 'approved', 'rejected')`),
+    ragChunkTagsApprovedBy: check(
+      "rag_chunk_tags_approved_by",
+      sql`${t.status} <> 'approved' OR (${t.approvedBy} IS NOT NULL AND ${t.approvedOn} IS NOT NULL)`,
+    ),
+  }),
+);
+export type RagChunkTag = typeof ragChunkTags.$inferSelect;
+
+/** Plan 5.F F-3: a caregiver's mark on a passage. Child-linked; one household counts once per passage per week. */
+export const evidenceFeedback = pgTable(
+  "evidence_feedback",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id")
+      .notNull()
+      .references(() => childProfiles.id, { onDelete: "cascade" }),
+    householdId: integer("household_id").notNull(),
+    evidenceId: text("evidence_id").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    helpful: boolean("helpful").notNull(),
+    weekStart: date("week_start").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    evidenceFeedbackHouseholdWeek: uniqueIndex("evidence_feedback_household_week").on(
+      t.householdId,
+      t.evidenceId,
+      t.interventionId,
+      t.weekStart,
+    ),
+    evidenceFeedbackHouseholdCreated: index("evidence_feedback_household_created").on(t.householdId, t.createdAt),
+  }),
+);
+export type EvidenceFeedbackRow = typeof evidenceFeedback.$inferSelect;
+
+/** Plan 5.F F-3: versioned, smoothed passage weights (aggregate, no ids); computed in shadow. */
+export const evidenceWeights = pgTable(
+  "evidence_weights",
+  {
+    version: integer("version").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    evidenceId: text("evidence_id").notNull(),
+    score: doublePrecision("score").notNull(),
+    households: integer("households").notNull(),
+    swingReview: boolean("swing_review").notNull().default(false),
+    computedAt: timestamp("computed_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    evidenceWeightsPk: primaryKey({ columns: [t.version, t.interventionId, t.evidenceId] }),
+  }),
+);
+export type EvidenceWeightRow = typeof evidenceWeights.$inferSelect;

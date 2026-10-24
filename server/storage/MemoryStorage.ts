@@ -98,7 +98,7 @@ import type {
 import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
-import * as ruleEffectiveness from "./memory/ruleEffectiveness";
+import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";

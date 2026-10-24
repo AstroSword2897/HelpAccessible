@@ -7,7 +7,9 @@ import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
-import { remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails } from "./crisisAlerts";
+import { retryFailedCrisisEmails, remindUnacknowledgedCrisisAlerts } from "./crisisAlerts";
+import { runEvidenceWeightsJob } from "./rag/evidenceWeightsJob";
+import { runRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
 import { requestContextMiddleware } from "./requestContext";
@@ -37,7 +39,6 @@ import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDele
 import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
 import { getOutboxRelayRedis } from "./events/redisClient";
 import { runStreamRetention } from "./events/streamRetention";
-
 export { log };
 
 declare global {
@@ -103,13 +104,11 @@ app.use((req, res, next) => {
   const start = Date.now();
   const path = req.path;
   let capturedJsonResponse: Record<string, unknown> | undefined;
-
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
     capturedJsonResponse = bodyJson as Record<string, unknown>;
     return originalResJson.apply(res, [bodyJson, ...args]);
   };
-
   res.on("finish", () => {
     const duration = Date.now() - start;
     if (path.startsWith("/api")) {
@@ -128,10 +127,8 @@ app.use((req, res, next) => {
       );
     }
   });
-
   next();
 });
-
 
 // Probe route: registered synchronously at module load so it is never shadowed by SPA fallback.
 app.get("/health", (_req, res) => {
@@ -145,13 +142,10 @@ app.get("/ready", readinessHandler);
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;
     const message = clientErrorMessage(status, err);
-
     console.error("Internal Server Error:", err);
-
     if (res.headersSent) {
       return next(err);
     }
-
     return res.status(status).json({ message });
   });
 
@@ -169,9 +163,6 @@ app.get("/ready", readinessHandler);
     next();
   });
 
-  // importantly only setup vite in development and after
-  // setting up all the other routes so the catch-all route
-  // doesn't interfere with the other routes
   if (process.env.NODE_ENV === "production") {
     serveStatic(app);
   } else {
@@ -214,7 +205,6 @@ app.get("/ready", readinessHandler);
 
   await logStartupDiagnostics();
 
-  // SO_REUSEPORT (reusePort) is reliable on Linux; on macOS it can throw ENOTSUP on listen().
   const listenOpts: { port: number; host: string; reusePort?: boolean } = {
     port,
     host: listenHost,
@@ -222,6 +212,7 @@ app.get("/ready", readinessHandler);
   if (process.platform === "linux") {
     listenOpts.reusePort = true;
   }
+
   httpServer.listen(listenOpts, () => {
     const publicUrl = getAppUrl();
     log(`private bind http://${listenHost === "0.0.0.0" ? "localhost" : listenHost}:${port} (not public)`);
@@ -230,29 +221,31 @@ app.get("/ready", readinessHandler);
     log("Probe GET /ready -> application/json (Postgres + optional Redis)");
   });
 
-  // Periodic cleanup of expired sessions (best-effort).
-  // Keeps the sessions table/map from growing unbounded over time.
   const sessionStore = getRuntimeSessionStore();
+
   if (!globalThis.__auxelCronsStarted) {
     globalThis.__auxelCronsStarted = true;
-    // Kept so shutdown can stop them before draining (MI-4).
     const recurringJobs: Array<ReturnType<typeof setInterval>> = [];
 
-    recurringJobs.push(setInterval(() => {
-      sessionStore
-        .deleteExpiredSessions()
-        .then((n) => {
-          if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
-        })
-        .catch(() => {
-          // ignore cleanup errors
-        });
-    }, 60 * 60 * 1000));
+    recurringJobs.push(
+      setInterval(() => {
+        sessionStore
+          .deleteExpiredSessions()
+          .then((n) => {
+            if (n > 0) log(`Cleaned ${n} expired session(s)`, "cleanup");
+          })
+          .catch(() => {
+            // ignore cleanup errors
+          });
+      }, 60 * 60 * 1000),
+    );
 
-    recurringJobs.push(setInterval(() => {
-      const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
-      storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
-    }, 60 * 60 * 1000));
+    recurringJobs.push(
+      setInterval(() => {
+        const olderThan = new Date(Date.now() - APPLY_IDEMPOTENCY_RETENTION_DAYS * 24 * 60 * 60 * 1000);
+        storage.cleanupExpiredApplyIdempotency(olderThan).catch(() => undefined);
+      }, 60 * 60 * 1000),
+    );
 
     if (process.env.NODE_ENV !== "test") {
       const runStartupSweep =
@@ -261,18 +254,36 @@ app.get("/ready", readinessHandler);
         runCrisisSweep(storage);
       }
 
-      // 2.5: a crisis job that fails is logged, never swallowed: a silent retry job means alerts silently not sent.
       const logCrisisJobError = (job: string) => (err: unknown) =>
-        logger.error({ err: err instanceof Error ? err.message : String(err), job, event_type: "crisis_job_failed" }, "crisis job failed");
+        logger.error(
+          { err: err instanceof Error ? err.message : String(err), job, event_type: "crisis_job_failed" },
+          "crisis job failed",
+        );
 
-      recurringJobs.push(setInterval(() => {
-        runCrisisSweep(storage).catch(logCrisisJobError("sweep"));
-      }, 6 * 60 * 60 * 1000));
+      recurringJobs.push(
+        setInterval(() => {
+          runCrisisSweep(storage).catch(logCrisisJobError("sweep"));
+        }, 6 * 60 * 60 * 1000),
+      );
 
-      recurringJobs.push(setInterval(() => {
-        retryFailedCrisisEmails(storage).catch(logCrisisJobError("email_retry"));
-        remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
-      }, 5 * 60 * 1000));
+      recurringJobs.push(
+        setInterval(() => {
+          retryFailedCrisisEmails(storage).catch(logCrisisJobError("email_retry"));
+          remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
+        }, 5 * 60 * 1000),
+      );
+
+      // Plan 5.F F-3: daily passage weights from caregiver marks (shadow; never reorders recommendations).
+      recurringJobs.push(
+        setInterval(() => {
+          runEvidenceWeightsJob(storage).catch((err: unknown) =>
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), event_type: "evidence_weights_job_failed" },
+              "evidence weights job failed",
+            ),
+          );
+        }, 24 * 60 * 60 * 1000),
+      );
 
       // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).
       const runRuleEffectiveness = () =>
@@ -294,85 +305,5 @@ app.get("/ready", readinessHandler);
       const sweepDeletedObjects = () =>
         sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
           .then(({ deleted, failed }) => {
-            if (deleted > 0 || failed > 0) log(`pending object deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
-          })
-          .catch(() => undefined);
-      void sweepDeletedObjects();
-      // In recurringJobs so shutdown stops it (it was missing before S3-4).
-      recurringJobs.push(setInterval(sweepDeletedObjects, 60 * 60 * 1000));
-
-      // S3-4: voice embeddings left after an account deletion or a voice removal, retried the same way.
-      const sweepDeletedVoice = () =>
-        sweepPendingVoiceDeletions(storage, defaultAccountDeletionDeps.deleteVoiceEmbeddings)
-          .then(({ deleted, failed }) => {
-            if (deleted > 0 || failed > 0) log(`pending voice deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
-          })
-          .catch(() => undefined);
-      void sweepDeletedVoice();
-      recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
-
-      // S3-4: the events stream keeps 30 days, and deleted accounts' entries go within a day.
-      const streamRedis = getOutboxRelayRedis();
-      if (streamRedis) {
-        const retainStream = async () => {
-          try {
-            if (streamRedis.status === "wait") await streamRedis.connect();
-            const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
-            // Every run is logged, so a quiet day reads as "ran, removed 0", not as "did not run".
-            logger.info(
-              { event_type: "events_stream_retention", ran, trimmed, deleted_account_entries_removed: removed },
-              ran ? "events stream retention ran" : "events stream retention skipped (another instance holds the lock)",
-            );
-          } catch (err) {
-            log(`events stream retention failed: ${err instanceof Error ? err.message : String(err)}`, "cleanup");
-          }
-        };
-        void retainStream();
-        recurringJobs.push(setInterval(() => void retainStream(), 24 * 60 * 60 * 1000));
-      }
-
-      const relay: OutboxRelayHandle = startOutboxRelay(storage);
-      if (!globalThis.__auxelShutdownHandlersRegistered) {
-        globalThis.__auxelShutdownHandlersRegistered = true;
-        // MI-4: drain in-flight requests before background work stops and the process exits.
-        const shutdown = createGracefulShutdown({
-          server: httpServer,
-          drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
-          onDraining: markDraining,
-          notReadyDelayMs: notReadyDelayFromEnv(process.env.SHUTDOWN_NOT_READY_DELAY_MS),
-          intervals: recurringJobs,
-          log: (message) => log(message, "shutdown"),
-          steps: [
-            { name: "outbox relay", run: () => relay.stop() },
-            {
-              name: "opentelemetry",
-              run: async () => {
-                // Instrumentation may be absent if preload was skipped.
-                const { shutdownOpenTelemetry } = await import("./instrumentation").catch(() => ({
-                  shutdownOpenTelemetry: async () => undefined,
-                }));
-                await shutdownOpenTelemetry();
-              },
-            },
-            { name: "postgres pool", run: async () => void (await pool?.end()) },
-          ],
-        });
-        installShutdownSignals({
-          proc: process,
-          shutdown,
-          exit: (code) => process.exit(code),
-          log: (message) => log(message, "shutdown"),
-        });
-      }
-    }
-  }
-
-  httpServer.on("error", (err: NodeJS.ErrnoException) => {
-    if (err.code === "EADDRINUSE") {
-      console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);
-    } else {
-      console.error(err);
-    }
-    process.exit(1);
-  });
-})();
+            if (deleted > 0 || failed > 0) {
+              log(`pending object deletions: ${deleted} deleted, ${failed}
