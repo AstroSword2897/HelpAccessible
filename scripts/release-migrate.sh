@@ -6,9 +6,15 @@
 #      scripts/migrate.sh would otherwise replay every migration onto live data;
 #   2. refuses an empty database: a first deploy is bootstrapped by hand (db:push, then db:migrate);
 #   3. applies pending migrations with scripts/migrate.sh (lock, ledger, checksum refusal = drift check);
-#   4. fails if anything is still pending; prints one JSON line for logs and the migrations.pending metric.
+#   4. fails if anything is still pending.
 #
-# Exit: 0 ok; 1 a migration failed or drift; 2 usage; 3 refused (needs a person).
+# Every run, whatever its outcome, prints exactly one JSON line on stdout for logs and the
+# migrations.pending metric:
+#   {"event_type":"migrations_release","applied":N,"pending":N,"version":"...","outcome":"ok|refused|failed|usage",
+#    "reason":"...","duration_s":N}
+# A value that could not be determined is null, never guessed. Nothing it prints contains DATABASE_URL.
+#
+# Exit: 0 ok; 1 a migration failed, drift, or a check could not be answered; 2 usage; 3 refused (needs a person).
 # Env: DATABASE_URL (required); MIGRATIONS_DIR (default: migrations/).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -32,7 +38,7 @@ release-migrate: REFUSED. This database has app tables but no migration ledger (
     DATABASE_URL=... bash scripts/migrate.sh --baseline-through <NNN or full filename>
   See migrations/README.md ("Existing database migrated by hand"). Then rerun this job.
 MSG
-    exit 3
+    finish 3 refused unbaselined_database
   fi
   cat >&2 <<'MSG'
 release-migrate: REFUSED. The database is empty. Bootstrap a first deploy by hand, then rerun this job:

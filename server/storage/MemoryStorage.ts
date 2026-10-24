@@ -98,6 +98,7 @@ import type {
 import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
+import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
@@ -212,9 +213,15 @@ export class MemoryStorage implements IStorage {
     abcEventCount: number;
     recommendationIds: string[];
     adherence7d: number | null;
+    rulesetVersion: string | null;
     createdAt: Date;
   }> = [];
   nextOutcomeSnapshotId = 1;
+  ruleEffectivenessWeeklyList: Array<
+    Omit<import("@shared/schema").RuleEffectivenessWeeklyRow, "id">
+  > = [];
+  ruleEffectivenessFlagsList: import("@shared/schema").RuleEffectivenessFlagRow[] = [];
+  nextRuleEffectivenessFlagId = 1;
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -832,6 +839,25 @@ export class MemoryStorage implements IStorage {
 
   async getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]> {
     return behavior.getCompletionsSince(this, childId, since);
+  }
+
+  async listRuleEffectivenessInputs(since: Date) {
+    return ruleEffectiveness.listRuleEffectivenessInputs(this, since);
+  }
+
+  async recordRuleEffectiveness(
+    weeks: Parameters<IStorage["recordRuleEffectiveness"]>[0],
+    flags: Parameters<IStorage["recordRuleEffectiveness"]>[1],
+  ) {
+    return ruleEffectiveness.recordRuleEffectiveness(this, weeks, flags);
+  }
+
+  async listRuleEffectivenessWeeks() {
+    return ruleEffectiveness.listRuleEffectivenessWeeks(this);
+  }
+
+  async listRuleEffectivenessFlags() {
+    return ruleEffectiveness.listRuleEffectivenessFlags(this);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {

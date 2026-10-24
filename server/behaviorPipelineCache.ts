@@ -9,6 +9,7 @@ import Redis from "ioredis";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineInput } from "@shared/behavior/engine/types";
 import { buildPipelineCacheKey } from "@shared/behavior/engine/pipelineCacheIdentity";
+import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import type { PipelineResult } from "@shared/behavior/engine/types";
 import {
   parseCachedPipelineResult,
@@ -48,7 +49,8 @@ function getRedis(): Redis | null {
 
 export function pipelineCacheKeyForInput(input: PipelineInput): string {
   return buildPipelineCacheKey({
-    prefix: REDIS_PREFIX,
+    // C-2 F6: a new rule set never reads results cached under the old one.
+    prefix: `${REDIS_PREFIX}:${RULESET_VERSION}`,
     childId: input.childId,
     behaviorDataRevision: input.behaviorDataRevision ?? 0,
     windowDays: input.windowDays ?? 28,
@@ -147,6 +149,7 @@ export function pipelineResultToRecommendations(
 ): BehaviorRecommendations {
   return {
     childId: result.childId,
+    rulesetVersion: RULESET_VERSION,
     computedAt: result.computedAt,
     windowDays: result.windowDays,
     patterns: result.patterns,

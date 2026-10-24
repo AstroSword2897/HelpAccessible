@@ -10,6 +10,7 @@ import * as voiceEnrollments from "./db/voiceEnrollments";
 import * as adaptive from "./db/adaptive";
 import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
+import * as ruleEffectiveness from "./db/ruleEffectiveness";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
 import * as playComm from "./db/playComm";
@@ -145,6 +146,10 @@ export class DatabaseStorage implements IStorage {
   getLastCompletionsByChild = behavior.getLastCompletionsByChild;
   getCompletionsSince = behavior.getCompletionsSince;
   insertOutcomeSnapshot = behavior.insertOutcomeSnapshot;
+  listRuleEffectivenessInputs = ruleEffectiveness.listRuleEffectivenessInputs;
+  recordRuleEffectiveness = ruleEffectiveness.recordRuleEffectiveness;
+  listRuleEffectivenessWeeks = ruleEffectiveness.listRuleEffectivenessWeeks;
+  listRuleEffectivenessFlags = ruleEffectiveness.listRuleEffectivenessFlags;
   listOutcomeSnapshots = behavior.listOutcomeSnapshots;
   ingestTabletEvents = behavior.ingestTabletEvents;
   listTabletEvents = behavior.listTabletEvents;

@@ -13,6 +13,8 @@ import {
 
 export const behaviorRecommendationsSchema = z.object({
   childId: z.number().int().positive(),
+  /** C-2 F6: the BLM rule set that produced this response (shared/behavior/rulesetVersion.ts). */
+  rulesetVersion: z.string().optional(),
   computedAt: z.string().datetime(),
   windowDays: z.number().int().positive(),
   patterns: z.array(detectedPatternSchema),

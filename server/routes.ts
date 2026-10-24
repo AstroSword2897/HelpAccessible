@@ -17,6 +17,7 @@ import { registerAdaptiveRoutes } from "./routes/registerAdaptiveRoutes";
 import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoutes";
 import { registerAacProxyRoutes } from "./routes/registerAacProxyRoutes";
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
+import { registerRuleEffectivenessRoutes } from "./routes/registerRuleEffectivenessRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
@@ -51,6 +52,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerAacProxyRoutes(app);
   registerSessionTabletRoutes(app);
   registerBehaviorRoutes(app);
+  registerRuleEffectivenessRoutes(app);
   if (isAssessmentViaService() && getAssessmentServiceUrl()) {
     registerAssessmentProxyRoutes(app);
   } else {
