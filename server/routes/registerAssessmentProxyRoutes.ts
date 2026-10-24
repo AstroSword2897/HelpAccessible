@@ -25,6 +25,7 @@ async function forwardToAssessmentService(
   try {
     const upstream = await fetch(url, {
       method: req.method,
+      redirect: "error",
       headers: { "Content-Type": "application/json", "X-Auxel-Service-Token": getAssessmentServiceToken() ?? "" },
       body: req.method === "GET" || req.method === "HEAD" ? undefined : JSON.stringify(req.body),
       signal: ac.signal,

@@ -205,30 +205,43 @@ describe("cooldown activation", () => {
   });
 });
 
-describe("escalation boost", () => {
-  it("lowers effective priority after 3 recommendations with 0 completions", () => {
-    const patterns = [
-      {
-        patternId: "SEVERITY_RISING" as const,
-        severity: "action" as const,
-        confidence: 0.9,
-        evidence: [],
-        summary: "test",
+describe("stalled intervention (C-2 §3.1, BCBA approach)", () => {
+  const patterns = [
+    {
+      patternId: "SEVERITY_RISING" as const,
+      severity: "action" as const,
+      confidence: 0.9,
+      evidence: [],
+      summary: "test",
+    },
+  ];
+  const NOW = new Date("2026-05-28T12:00:00Z");
+  const stalledContext = {
+    now: NOW,
+    carePlanByIntervention: {
+      ENABLE_REGULATION_MODE: {
+        appliedAt: new Date("2026-04-20T10:00:00Z").toISOString(),
+        reviewDate: new Date("2026-05-20T10:00:00Z").toISOString(),
+        goalText: "Offer regulation mode before escalation occurs.",
       },
-    ];
-    const without = evaluateInterventionRecommendations({ patterns });
-    const withEscalation = evaluateInterventionRecommendations({
-      patterns,
-      context: {
-        recommendationCountsSince28d: { ENABLE_REGULATION_MODE: 3 },
-        completionCountsSince28d: { ENABLE_REGULATION_MODE: 0 },
-      },
-    });
+    },
+  };
+
+  it("steps back (higher priority number, ranked lower) when its review date passed untried, with outcome feedback on", () => {
+    const without = evaluateInterventionRecommendations({ patterns, context: { now: NOW }, applyOutcomeFeedback: true });
+    const stalled = evaluateInterventionRecommendations({ patterns, context: stalledContext, applyOutcomeFeedback: true });
     const before = without.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
-    const after = withEscalation.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+    const after = stalled.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
     expect(before).toBeDefined();
     expect(after).toBeDefined();
-    expect(after!.effectivePriority).toBeLessThan(before!.effectivePriority);
+    expect(after!.effectivePriority).toBe(before!.effectivePriority + 25);
+    expect(after!.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers" });
+  });
+
+  it("changes nothing with outcome feedback off", () => {
+    const without = evaluateInterventionRecommendations({ patterns, context: { now: NOW } });
+    const stalled = evaluateInterventionRecommendations({ patterns, context: stalledContext });
+    expect(stalled.recommendations.map((r) => r.effectivePriority)).toEqual(without.recommendations.map((r) => r.effectivePriority));
   });
 });
 

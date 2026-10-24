@@ -67,6 +67,10 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/session-logs" },
   { method: "GET", path: "/api/prompts" },
   { method: "POST", path: "/api/behavior-events" },
+  // AUTHZ-1 F-1: the child's own safety signal ("not safe", "help" tiles) must work on a locked tablet.
+  // The handler limits it to the pinned child (assertChildModeChild). Acknowledge/resolve/escalate/viewed
+  // stay caregiver and therapist actions and are deliberately absent.
+  { method: "POST", path: "/api/crisis/child-signal" },
 
   // Adaptive engine + TTS (drives tablet UI/voice).
   { method: "GET", path: "/api/adaptive/state" },
@@ -78,6 +82,9 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   { method: "POST", path: "/api/voice/speak" },
   { method: "POST", path: "/api/voice/speak/stream" },
   { method: "GET", path: "/api/communication/voice-sample" },
+  // AUTHZ-1 F-3: the tablet's voice telemetry (consent checked in the handler). Without it every event from a
+  // locked tablet was refused and dropped, so speech failures there never reached monitoring.
+  { method: "POST", path: "/api/voice-analytics/event" },
 
   // Parental controls read model for lock UI (pinIsSet / pinLockEnabled only — no secrets).
   // Without this, ChildModeLockedScreen cannot learn a PIN is required and offers exit-without-PIN.
@@ -139,6 +146,50 @@ const CHILD_MODE_LOCKED_BODY = {
   },
 } as const;
 
+function asChildId(value: unknown): number | null {
+  const n = typeof value === "string" ? Number(value) : value;
+  return typeof n === "number" && Number.isInteger(n) && n > 0 ? n : null;
+}
+
+/** The `:childId` path segment of the allowlisted route this request matched, if the route has one. */
+function pathChildId(req: Request): number | null {
+  const pathSegments = childModeRequestPath(req).split("/").filter(Boolean);
+  const route = CHILD_MODE_ALLOWED_ROUTES.find(
+    (r) => r.method === req.method && matchesSegments(pathSegments, r.path.split("/").filter(Boolean)),
+  );
+  const childSegment = route?.path.split("/").filter(Boolean).indexOf(":childId") ?? -1;
+  return childSegment >= 0 ? asChildId(pathSegments[childSegment]) : null;
+}
+
+/** Writes whose child id is pinned rather than refused: a child's safety alert must always go through. */
+const PIN_ON_WRITE_ROUTES: ReadonlySet<string> = new Set(["POST /api/crisis/child-signal"]);
+
+/** True when the query or body names a child other than the pinned one. */
+function namesAnotherChild(req: Request, pinnedChildId: number): boolean {
+  const query = (req.query ?? {}) as Record<string, unknown>;
+  const body = req.body as Record<string, unknown> | undefined;
+  return [query.childId, body && typeof body === "object" ? body.childId : undefined]
+    .map(asChildId)
+    .some((id) => id !== null && id !== pinnedChildId);
+}
+
+/**
+ * AUTHZ-1 F-6: on a locked tablet every `childId` in the query or body means the pinned child. A stale or
+ * sibling id is replaced, never honoured: the tablet keeps working (its profile, and so its own child id,
+ * come back as the pinned child) and no sibling record is read or written. The request's query and body are
+ * replaced with copies; the originals are not edited.
+ */
+function pinChildIds(req: Request, pinnedChildId: number): void {
+  const query = (req.query ?? {}) as Record<string, unknown>;
+  if (query.childId !== undefined && asChildId(query.childId) !== pinnedChildId) {
+    Object.defineProperty(req, "query", { value: { ...query, childId: String(pinnedChildId) }, configurable: true });
+  }
+  const body = req.body as Record<string, unknown> | undefined;
+  if (body && typeof body === "object" && body.childId !== undefined && asChildId(body.childId) !== pinnedChildId) {
+    req.body = { ...body, childId: pinnedChildId };
+  }
+}
+
 /**
  * Mounted globally in server/routes.ts, right after session resolution. A session not in child
  * mode passes through untouched; one that is may only reach CHILD_MODE_ALLOWED_ROUTES.
@@ -148,12 +199,33 @@ export function childModeGate(req: Request, res: Response, next: NextFunction): 
     next();
     return;
   }
-  if (matchesAllowedRoute(req.method, childModeRequestPath(req))) {
-    next();
+  if (!matchesAllowedRoute(req.method, childModeRequestPath(req))) {
+    recordChildModeBlocked("gate", req.method);
+    res.status(403).json(CHILD_MODE_LOCKED_BODY);
     return;
   }
-  recordChildModeBlocked("gate", req.method);
-  res.status(403).json(CHILD_MODE_LOCKED_BODY);
+  // AUTHZ-1 F-6: an allowlisted route may only act on the pinned child, enforced here once for every route
+  // rather than trusting each handler to call assertChildModeChild.
+  // - Reads: a stale or sibling id is pinned, so the tablet's profile (and with it its own child id) corrects
+  //   itself and Talk keeps working.
+  // - Writes naming another child are refused: an explicit sibling write is never silently re-attributed.
+  //   The safety signal is the exception: it is pinned, so a child's alert always goes through.
+  // - A path id cannot be rewritten before routing, so a sibling id in the path is always refused.
+  const pinned = req.childMode.childId;
+  const fromPath = pathChildId(req);
+  const isRead = req.method === "GET" || req.method === "HEAD";
+  const pinsOnWrite = PIN_ON_WRITE_ROUTES.has(`${req.method} ${childModeRequestPath(req)}`);
+  if (
+    pinned == null ||
+    (fromPath !== null && fromPath !== pinned) ||
+    (!isRead && !pinsOnWrite && namesAnotherChild(req, pinned))
+  ) {
+    recordChildModeBlocked("gate", req.method);
+    res.status(403).json(CHILD_MODE_OTHER_CHILD_BODY);
+    return;
+  }
+  pinChildIds(req, pinned);
+  next();
 }
 
 /**

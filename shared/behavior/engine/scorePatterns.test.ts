@@ -19,76 +19,29 @@ function pattern(
   };
 }
 
-describe("scorePatterns", () => {
-  it("returns empty outcomeImpacts when applyOutcomeFeedback is false", () => {
-    const { scored, outcomeImpacts } = scorePatterns(
-      [pattern("SEVERITY_RISING", { confidence: 0.9 })],
-      {
-        recommendationCountsSince28d: { ENABLE_REGULATION_MODE: 5 },
-        completionCountsSince28d: {},
-        lastCompletedAtByIntervention: {
-          ENABLE_REGULATION_MODE: new Date(NOW.getTime() - 2 * 86400000).toISOString(),
-        },
-        now: NOW,
-      },
-      "legacy",
-      false,
-    );
+describe("scorePatterns (C-2 §3.1: confidence from observations only)", () => {
+  const busy = {
+    recommendationCountsSince28d: { ENABLE_REGULATION_MODE: 5 },
+    completionCountsSince28d: {},
+    lastCompletedAtByIntervention: {
+      ENABLE_REGULATION_MODE: new Date(NOW.getTime() - 2 * 86400000).toISOString(),
+    },
+    now: NOW,
+  };
 
+  it("keeps each pattern's observed confidence whatever the caregiver applied or completed", () => {
+    const { scored, outcomeImpacts } = scorePatterns([pattern("SEVERITY_RISING", { confidence: 0.9 })], busy, "legacy");
     expect(outcomeImpacts).toEqual([]);
     expect(scored[0]?.engineConfidence).toBe(0.9);
   });
 
-  it("emits completion_boost when a completion falls within 7d", () => {
-    const { scored, outcomeImpacts } = scorePatterns(
-      [pattern("SEVERITY_RISING", { confidence: 0.8 })],
-      {
-        lastCompletedAtByIntervention: {
-          ENABLE_REGULATION_MODE: new Date(NOW.getTime() - 3 * 86400000).toISOString(),
-        },
-        now: NOW,
-      },
-      "legacy",
-      true,
-    );
-
-    expect(outcomeImpacts.map((i) => i.kind)).toContain("completion_boost");
-    expect(scored[0]?.engineConfidence).toBeCloseTo(0.85, 10);
+  it("scores the same with and without engine context", () => {
+    const patterns = [pattern("SEVERITY_RISING", { confidence: 0.7 }), pattern("LOW_RECOVERY_RATE", { confidence: 0.4 })];
+    expect(scorePatterns(patterns, busy, "registry")).toEqual(scorePatterns(patterns, undefined, "registry"));
   });
 
-  it("applies boost then neglect_cap when both conditions apply", () => {
-    const { scored, outcomeImpacts } = scorePatterns(
-      [pattern("SEVERITY_RISING", { confidence: 0.58 })],
-      {
-        recommendationCountsSince28d: { ENABLE_REGULATION_MODE: 3 },
-        completionCountsSince28d: {},
-        lastCompletedAtByIntervention: {
-          ENABLE_REGULATION_MODE: new Date(NOW.getTime() - 1 * 86400000).toISOString(),
-        },
-        now: NOW,
-      },
-      "legacy",
-      true,
-    );
-
-    expect(outcomeImpacts.map((i) => i.kind)).toEqual(["completion_boost", "neglect_cap"]);
-    expect(scored[0]?.engineConfidence).toBe(0.6);
-  });
-
-  it("applies neglect_cap without boost when recommended ≥3× with 0 completions", () => {
-    const { scored, outcomeImpacts } = scorePatterns(
-      [pattern("INTERACTION_DATA_GAP", { confidence: 0.9 })],
-      {
-        recommendationCountsSince28d: { START_SHORT_LEARN_LESSON: 3 },
-        completionCountsSince28d: {},
-        now: NOW,
-      },
-      "legacy",
-      true,
-    );
-
-    expect(outcomeImpacts).toHaveLength(1);
-    expect(outcomeImpacts[0]?.kind).toBe("neglect_cap");
-    expect(scored[0]?.engineConfidence).toBe(0.6);
+  it("caps data-gap patterns at watch severity", () => {
+    const { scored } = scorePatterns([pattern("ENGAGEMENT_GAP", { severity: "action" })]);
+    expect(scored[0]?.severity).toBe("watch");
   });
 });

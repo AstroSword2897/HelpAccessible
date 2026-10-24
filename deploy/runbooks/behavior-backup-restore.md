@@ -2,6 +2,9 @@
 
 After PITR or logical restore, verify behavior module integrity before serving traffic.
 
+**First, every restore re-applies account deletions** (S3-4): export the tombstones before restoring and
+re-apply them after, before the app starts. See [account-deletion-restore.md](./account-deletion-restore.md).
+
 ## Automated restore drill
 
 `scripts/drill-backup-restore.sh` (CI: `ci-deep` → `backup-restore-drill`, every PR and nightly) proves a logical backup brings the system back: it seeds a fresh, fully migrated database through the synthetic-user pool and the real API (provision, lease a `power_user`, log in, ingest a tablet event for its child, release), takes a `pg_dump -Fc` backup, **drops the source database**, restores into a new one, checks the schema and row-count + content-hash fingerprints of the critical tables (`users`, `child_profiles`, `tablet_events`, `session_logs`, `parental_controls`, `behavior_events`, `crisis_events`, `synthetic_accounts`, `aac.tablet_events` (the AAC dual-write shadow, written with `AAC_SCHEMA_DUAL_WRITE` on), `auth.users`, `assessment.item_bank`), then starts the app on the restore: the same synthetic user logs in and sees the child and the tablet event, and the pool still leases. `scripts/drill-backup-restore.test.sh` also runs it with a deliberately corrupted restore, which must fail, as must one that loses only the AAC shadow row.

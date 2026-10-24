@@ -4,6 +4,8 @@ import { interventionIdSchema, type InterventionId, INTERVENTION_CATALOG } from 
 import type { DetectedPattern } from "./patternTaxonomy";
 import { defaultInstructionalSafetyFlags, evaluate } from "@shared/instructional-safety/evaluate";
 import { INTERVENTION_STRATEGY_MAP } from "@shared/instructional-safety/strategyMaps";
+import { interventionFeedback, type CarePlanEntry } from "./engine/outcomeCalibration";
+import { GOAL_TEXT_TEMPLATES } from "./carePlanPatch";
 
 export const interventionRuleSchema = z.object({
   interventionId: interventionIdSchema,
@@ -164,6 +166,17 @@ export const recommendationTraceStepSchema = z.object({
   message: z.string(),
 });
 
+/** C-2 §3.1: feedback for one intervention, from its own records only (outcomeCalibration.ts). */
+export const interventionFeedbackSchema = z.object({
+  status: z.enum(["new", "in_plan", "practising", "stalled"]),
+  lastCompletedAt: z.string().datetime().optional(),
+  reviewPrompt: z.literal("barriers").optional(),
+  /** Added by the server from the care plan: the measurable goal for this intervention. */
+  suggestedTarget: z.string().optional(),
+  /** Added by the server from the care plan: when to look at progress next (ISO date). */
+  nextReviewAt: z.string().optional(),
+});
+
 export const rankedInterventionSchema = z.object({
   interventionId: interventionIdSchema,
   rank: z.number().int().positive(),
@@ -180,6 +193,7 @@ export const rankedInterventionSchema = z.object({
   applied: z.literal(false).optional(),
   requiresHumanReview: z.boolean().optional(),
   reason: z.string().optional(),
+  feedback: interventionFeedbackSchema.optional(),
 });
 
 export const suppressionEntrySchema = z.object({
@@ -196,12 +210,28 @@ export type RecommendationTraceStep = z.infer<typeof recommendationTraceStepSche
 export type RecommendationEngineContext = {
   /** ISO timestamps of when each intervention was last completed. */
   lastCompletedAtByIntervention?: Partial<Record<InterventionId, string>>;
-  /** Times each intervention appeared in outcome snapshots within the rolling window. */
+  /**
+   * Times each intervention appeared in outcome snapshots within the rolling window. Snapshots list the
+   * whole recommendation list at each apply, so this is not a per-intervention apply count; since C-2 it
+   * no longer affects ranking (the Crisis Engine reads snapshots itself).
+   */
   recommendationCountsSince28d?: Partial<Record<InterventionId, number>>;
+  /** C-2 §3.1: each intervention's active care-plan item (goal, when added, review date). */
+  carePlanByIntervention?: Partial<Record<InterventionId, CarePlanEntry>>;
   /** Completion rows within the rolling window. */
   completionCountsSince28d?: Partial<Record<InterventionId, number>>;
   now?: Date;
 };
+
+/** This intervention's own records only (C-1 F1): never another intervention's applies or completions. */
+function feedbackFor(interventionId: InterventionId, context: RecommendationEngineContext | undefined, now: Date) {
+  return interventionFeedback({
+    carePlan: context?.carePlanByIntervention?.[interventionId],
+    lastCompletedAt: context?.lastCompletedAtByIntervention?.[interventionId],
+    templateGoal: GOAL_TEXT_TEMPLATES[interventionId],
+    now,
+  });
+}
 
 function hoursSince(iso: string | undefined, nowMs: number): number | null {
   if (!iso) return null;
@@ -214,6 +244,8 @@ export function evaluateInterventionRecommendations(input: {
   patterns: DetectedPattern[];
   context?: RecommendationEngineContext;
   maxRecommendations?: number;
+  /** C-2 §3.1: per-intervention outcome feedback (caregiver path). Off: no adjustment, no feedback. */
+  applyOutcomeFeedback?: boolean;
 }): {
   recommendations: RankedIntervention[];
   suppressed: SuppressionEntry[];
@@ -278,20 +310,19 @@ export function evaluateInterventionRecommendations(input: {
       const severityBoost =
         pattern.severity === "action" ? 0 : pattern.severity === "watch" ? 15 : 30;
       const confidenceBoost = Math.round((1 - pattern.confidence) * 10);
-      const timesRecommended =
-        input.context?.recommendationCountsSince28d?.[rule.interventionId] ?? 0;
-      const timesCompleted =
-        input.context?.completionCountsSince28d?.[rule.interventionId] ?? 0;
-      const escalationBoost =
-        timesRecommended >= 3 && timesCompleted === 0 ? -25 : 0;
+      const feedback = input.applyOutcomeFeedback ? feedbackFor(rule.interventionId, input.context, now) : undefined;
       const effectivePriority =
-        rule.basePriority + severityBoost + confidenceBoost + escalationBoost;
+        rule.basePriority + severityBoost + confidenceBoost + (feedback?.priorityAdjustment ?? 0);
 
+      const stalledNote =
+        feedback?.feedback.status === "stalled"
+          ? ` (stalled: review date ${feedback.feedback.nextReviewAt} passed with no completion since it was added; stepped back +${feedback.priorityAdjustment} to review what is in the way)`
+          : "";
       const step: RecommendationTraceStep = {
         ruleId,
         patternId: pattern.patternId,
         interventionId: rule.interventionId,
-        message: `Matched pattern ${pattern.patternId} (severity=${pattern.severity}, confidence=${pattern.confidence.toFixed(2)}) → priority ${effectivePriority}`,
+        message: `Matched pattern ${pattern.patternId} (severity=${pattern.severity}, confidence=${pattern.confidence.toFixed(2)}) → priority ${effectivePriority}${stalledNote}`,
       };
       globalTrace.push(step);
 
@@ -378,6 +409,9 @@ export function evaluateInterventionRecommendations(input: {
       applied: false,
       requiresHumanReview: true,
       reason: decision.reason,
+      ...(input.applyOutcomeFeedback
+        ? { feedback: feedbackFor(candidate.interventionId, input.context, now).feedback }
+        : {}),
     });
   }
 

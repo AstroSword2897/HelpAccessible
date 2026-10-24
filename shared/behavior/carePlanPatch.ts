@@ -47,7 +47,7 @@ export interface CarePlanPatchItem {
   goalTextVersion: typeof GOAL_TEXT_VERSION;
 }
 
-export type SkipReason = "already_active" | "within_cooldown" | "no_template";
+export type SkipReason = "already_active" | "within_cooldown" | "no_template" | "gate_refused";
 
 export interface SkippedIntervention {
   interventionId: string;

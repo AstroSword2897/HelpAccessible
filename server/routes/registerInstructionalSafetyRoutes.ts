@@ -9,7 +9,7 @@ import { proposeTransition } from "@shared/instructional-safety/masteryPolicy";
 import { evaluate } from "@shared/instructional-safety/evaluate";
 import type { InstructionalCandidate } from "@shared/instructional-safety/candidate";
 import { commit } from "@shared/instructional-safety/commit";
-import { readInstructionalSafetyFlags } from "../storage/instructionalSafetyFlags";
+import { instructionalContextForChild } from "../instructionalContext";
 import { instructionalReviewQueueKindSchema } from "@shared/instructional-safety";
 
 function serializeDecisionRow(row: { id: number; childId: number; decision: unknown; createdAt: Date | string }) {
@@ -91,19 +91,13 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
       }
     }
     if (input.status === "approved" && existing.kind === "goal_change") {
-      const snapshot = await storage.getLatestAdaptiveStateSnapshot(existing.childId);
       const candidate: InstructionalCandidate = {
         source: "adaptive_policy",
         actionId: "proposeTransition",
         strategyId: "generalization_probe",
         payload: existing.payload,
       };
-      const decision = evaluate(candidate, {
-        childId: existing.childId,
-        flags: readInstructionalSafetyFlags(),
-        choiceLimitCap: snapshot?.state.supports.choiceLimitCap ?? Math.max(1, 5 - (childProfile.complexityLevel ?? 1)),
-        learnerOptIn: childProfile.instructionalPilotOptIn ?? false,
-      });
+      const decision = evaluate(candidate, await instructionalContextForChild(storage, childProfile));
       await commit(
         { ...decision, eligible: true, requiresHumanReview: false, reason: "approved" },
         {
@@ -130,20 +124,11 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
     const childProfile = await storage.getChildProfile(childId);
     if (!childProfile) return res.status(404).json({ message: "Profile not found" });
     if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-    const snapshot = await storage.getLatestAdaptiveStateSnapshot(childId);
     const payload =
       parsed.data.candidate.payload && typeof parsed.data.candidate.payload === "object"
         ? { ...(parsed.data.candidate.payload as Record<string, unknown>), outcome: parsed.data.outcome }
         : { outcome: parsed.data.outcome };
-    const decision = evaluate(
-      { ...parsed.data.candidate, payload },
-      {
-        childId,
-        flags: readInstructionalSafetyFlags(),
-        choiceLimitCap: snapshot?.state.supports.choiceLimitCap ?? Math.max(1, 5 - (childProfile.complexityLevel ?? 1)),
-        learnerOptIn: childProfile.instructionalPilotOptIn ?? false,
-      },
-    );
+    const decision = evaluate({ ...parsed.data.candidate, payload }, await instructionalContextForChild(storage, childProfile));
     const committed = await commit(decision, {
       childId,
       storage,

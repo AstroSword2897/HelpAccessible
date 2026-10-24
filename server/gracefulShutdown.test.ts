@@ -5,9 +5,10 @@
  */
 import http from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../test/setup";
-import { createGracefulShutdown } from "./gracefulShutdown";
+import { EventEmitter } from "node:events";
+import { createGracefulShutdown, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 
 const servers: http.Server[] = [];
 
@@ -152,5 +153,73 @@ describe("createGracefulShutdown (MI-4)", () => {
     expect((await inFlight).body).toBe("done");
     await stopping;
     clearInterval(interval);
+  });
+});
+
+describe("the not-ready grace delay (MI-4 §7)", () => {
+  it("reports not ready at once but keeps accepting connections until the delay has passed", async () => {
+    const events: string[] = [];
+    const { server, port } = await startServer((_req, res) => res.end("ok"));
+    const shutdown = createGracefulShutdown({
+      server,
+      drainTimeoutMs: 1_000,
+      notReadyDelayMs: 300,
+      onDraining: () => events.push("not ready"),
+      steps: [],
+      log: () => undefined,
+    });
+
+    const done = shutdown();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(events).toEqual(["not ready"]);
+    // The edge has not noticed yet, so it still sends a request: it must be served.
+    expect((await get(port)).body).toBe("ok");
+
+    await done;
+    await expect(get(port)).rejects.toThrow();
+  });
+
+  it("with no delay it stops accepting straight away, as before", async () => {
+    const { server, port } = await startServer((_req, res) => res.end("ok"));
+    const shutdown = createGracefulShutdown({ server, drainTimeoutMs: 1_000, steps: [], log: () => undefined });
+    await shutdown();
+    await expect(get(port)).rejects.toThrow();
+  });
+
+  it.each([
+    [undefined, 11_000],
+    ["", 11_000],
+    ["not a number", 11_000],
+    ["0", 0],
+    ["2500", 2_500],
+    ["-5", 0],
+    ["999999", 60_000],
+  ])("SHUTDOWN_NOT_READY_DELAY_MS=%j is %i ms", (raw, expected) => {
+    expect(notReadyDelayFromEnv(raw as string | undefined)).toBe(expected);
+  });
+});
+
+describe("shutdown signals (MI-4 §7)", () => {
+  it("a second signal neither starts another shutdown nor removes the handler", async () => {
+    const proc = new EventEmitter();
+    const logs: string[] = [];
+    let release!: () => void;
+    const shutdown = vi.fn(() => new Promise<void>((resolve) => (release = resolve)));
+    const exit = vi.fn();
+    installShutdownSignals({ proc, shutdown, exit, log: (m) => logs.push(m) });
+
+    proc.emit("SIGTERM");
+    proc.emit("SIGTERM");
+    proc.emit("SIGINT");
+
+    expect(shutdown).toHaveBeenCalledTimes(1);
+    expect(proc.listenerCount("SIGTERM")).toBe(1);
+    expect(proc.listenerCount("SIGINT")).toBe(1);
+    expect(logs.filter((m) => m.includes("already in progress"))).toHaveLength(2);
+    expect(exit).not.toHaveBeenCalled();
+
+    release();
+    await new Promise((r) => setTimeout(r, 0));
+    expect(exit).toHaveBeenCalledWith(0);
   });
 });

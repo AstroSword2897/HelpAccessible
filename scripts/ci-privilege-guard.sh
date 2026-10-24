@@ -21,31 +21,21 @@ fail() {
   FAILED=1
 }
 
-has_adr002() {
-  local file="$1"
-  # Fixed-string match — do not treat dots in the ADR path as regex wildcards.
-  rg -F -q "$ADR002_MARKER" "$file"
+# A migration is covered by an ADR when the migration cites the ADR, or when the ADR names the migration
+# by path (migrations/<file>). The second form is for a released migration: applied migrations are
+# immutable, so a citation cannot be added to the file afterwards. Fixed-string matches throughout, so
+# dots in paths are not regex wildcards.
+adr_covers() {
+  local adr="$1" file="$2"
+  rg -F -q "$adr" "$file" && return 0
+  [ -f "$ROOT/$adr" ] && rg -F -q "migrations/$(basename "$file")" "$ROOT/$adr"
 }
 
-has_adr003() {
-  local file="$1"
-  rg -F -q "$ADR003_MARKER" "$file"
-}
-
-has_adr007() {
-  local file="$1"
-  rg -F -q "$ADR007_MARKER" "$file"
-}
-
-has_adr008() {
-  local file="$1"
-  rg -F -q "$ADR008_MARKER" "$file"
-}
-
-has_adr009() {
-  local file="$1"
-  rg -F -q "$ADR009_MARKER" "$file"
-}
+has_adr002() { adr_covers "$ADR002_MARKER" "$1"; }
+has_adr003() { adr_covers "$ADR003_MARKER" "$1"; }
+has_adr007() { adr_covers "$ADR007_MARKER" "$1"; }
+has_adr008() { adr_covers "$ADR008_MARKER" "$1"; }
+has_adr009() { adr_covers "$ADR009_MARKER" "$1"; }
 
 if ! command -v rg >/dev/null 2>&1; then
   echo "privilege-guard: ripgrep (rg) is required" >&2

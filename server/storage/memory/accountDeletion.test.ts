@@ -69,6 +69,21 @@ describe("MemoryStorage.deleteAccountData (S3-3)", () => {
     expect(await storage.getChildProfile(b.childId)).toBeDefined();
   });
 
+  it("records a tombstone with the account's children, once, and none for an account that never existed (S3-4)", async () => {
+    const storage = new MemoryStorage();
+    const a = await family(storage, "A");
+    await family(storage, "B");
+
+    await storage.deleteAccountData(a.userId, []);
+    await storage.deleteAccountData(a.userId, []);
+    await storage.deleteAccountData(2_000_000_000, []);
+
+    const tombstones = await storage.listAccountDeletions();
+    expect(tombstones.map(({ accountId, childIds, reason }) => ({ accountId, childIds, reason }))).toEqual([
+      { accountId: a.userId, childIds: [a.childId], reason: "user_request" },
+    ]);
+  });
+
   it("clears a deleted user's reference on another family's row instead of deleting the row", async () => {
     const storage = new MemoryStorage();
     const a = await family(storage, "A");

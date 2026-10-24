@@ -18,7 +18,7 @@ import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
 import { clientErrorMessage } from "./security/clientErrorMessage";
 import { markDraining, readinessHandler } from "./readiness";
-import { createGracefulShutdown, drainTimeoutFromEnv } from "./gracefulShutdown";
+import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 import { pool } from "./db";
 import { assertCaptchaPolicy } from "./auth";
 import { assertAuthVerifyViaServicePolicy } from "./authVerifyPolicy";
@@ -27,9 +27,15 @@ import { assertAssessmentViaServicePolicy } from "./assessmentServiceClient";
 import { assertTelemetryHashPolicy } from "./observability/telemetryIds";
 import { assertRedisPolicy } from "./security/redisPolicy";
 import { assertObjectStorePolicy } from "./security/objectStorePolicy";
+import { assertDatabaseTlsPolicy } from "./security/databaseTlsPolicy";
+import { assertProductionTransportPolicy } from "./security/productionTransportPolicy";
+import { assertVoiceServicePolicy } from "./security/voiceServicePolicy";
 import { APPLY_IDEMPOTENCY_RETENTION_DAYS } from "./behaviorSafetyFlags";
 import { defaultAccountDeletionDeps } from "./accountDeletion/deleteAccount";
 import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDeletions";
+import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
+import { getOutboxRelayRedis } from "./events/redisClient";
+import { runStreamRetention } from "./events/streamRetention";
 
 export { log };
 
@@ -212,6 +218,9 @@ app.get("/ready", readinessHandler);
     assertStoragePolicy();
     assertRedisPolicy();
     assertObjectStorePolicy();
+    assertDatabaseTlsPolicy();
+    assertProductionTransportPolicy();
+    assertVoiceServicePolicy();
     assertCaptchaPolicy();
     assertAuthVerifyViaServicePolicy();
     assertAacViaServicePolicy();
@@ -296,6 +305,22 @@ app.get("/ready", readinessHandler);
         remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
       }, 5 * 60 * 1000));
 
+      // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).
+      const runRuleEffectiveness = () =>
+        runRuleEffectivenessJob(storage)
+          .then(({ locked, weeksInserted, flagsInserted }) => {
+            if (locked && (weeksInserted > 0 || flagsInserted > 0)) {
+              log(`rule effectiveness: ${weeksInserted} week(s), ${flagsInserted} flag(s) recorded`, "behavior");
+            }
+          })
+          .catch((err: unknown) =>
+            logger.error(
+              { err: err instanceof Error ? err.message : String(err), event_type: "rule_effectiveness_job_failed" },
+              "rule effectiveness job failed",
+            ),
+          );
+      recurringJobs.push(setInterval(runRuleEffectiveness, 24 * 60 * 60 * 1000));
+
       // S3-3: stored objects left after an account deletion are retried until each is gone.
       const sweepDeletedObjects = () =>
         sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
@@ -304,7 +329,38 @@ app.get("/ready", readinessHandler);
           })
           .catch(() => undefined);
       void sweepDeletedObjects();
-      setInterval(sweepDeletedObjects, 60 * 60 * 1000);
+      // In recurringJobs so shutdown stops it (it was missing before S3-4).
+      recurringJobs.push(setInterval(sweepDeletedObjects, 60 * 60 * 1000));
+
+      // S3-4: voice embeddings left after an account deletion or a voice removal, retried the same way.
+      const sweepDeletedVoice = () =>
+        sweepPendingVoiceDeletions(storage, defaultAccountDeletionDeps.deleteVoiceEmbeddings)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) log(`pending voice deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+          })
+          .catch(() => undefined);
+      void sweepDeletedVoice();
+      recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
+
+      // S3-4: the events stream keeps 30 days, and deleted accounts' entries go within a day.
+      const streamRedis = getOutboxRelayRedis();
+      if (streamRedis) {
+        const retainStream = async () => {
+          try {
+            if (streamRedis.status === "wait") await streamRedis.connect();
+            const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
+            // Every run is logged, so a quiet day reads as "ran, removed 0", not as "did not run".
+            logger.info(
+              { event_type: "events_stream_retention", ran, trimmed, deleted_account_entries_removed: removed },
+              ran ? "events stream retention ran" : "events stream retention skipped (another instance holds the lock)",
+            );
+          } catch (err) {
+            log(`events stream retention failed: ${err instanceof Error ? err.message : String(err)}`, "cleanup");
+          }
+        };
+        void retainStream();
+        recurringJobs.push(setInterval(() => void retainStream(), 24 * 60 * 60 * 1000));
+      }
 
       const relay: OutboxRelayHandle = startOutboxRelay(storage);
       if (!globalThis.__auxelShutdownHandlersRegistered) {
@@ -313,6 +369,8 @@ app.get("/ready", readinessHandler);
         const shutdown = createGracefulShutdown({
           server: httpServer,
           drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          onDraining: markDraining,
+          notReadyDelayMs: notReadyDelayFromEnv(process.env.SHUTDOWN_NOT_READY_DELAY_MS),
           intervals: recurringJobs,
           log: (message) => log(message, "shutdown"),
           steps: [
@@ -330,12 +388,12 @@ app.get("/ready", readinessHandler);
             { name: "postgres pool", run: async () => void (await pool?.end()) },
           ],
         });
-        const onSignal = () => {
-          markDraining();
-          void shutdown().finally(() => process.exit(0));
-        };
-        process.once("SIGTERM", onSignal);
-        process.once("SIGINT", onSignal);
+        installShutdownSignals({
+          proc: process,
+          shutdown,
+          exit: (code) => process.exit(code),
+          log: (message) => log(message, "shutdown"),
+        });
       }
     }
   }

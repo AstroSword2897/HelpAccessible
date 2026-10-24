@@ -33,10 +33,16 @@ fi
 if [[ -n "$BASE_REF" ]]; then
   MERGE_BASE="$(git merge-base "$BASE_REF" HEAD 2>/dev/null || echo "$BASE_REF")"
   CHANGED="$(git diff --name-only "$MERGE_BASE"...HEAD; git diff --name-only HEAD; git ls-files --others --exclude-standard)"
+  # Plan 0.1: paths an owner-approved exception allows for the current rule-set version.
+  ALLOWED="$(node scripts/blm-wall-exceptions.mjs)" || ALLOWED=""
   while IFS= read -r file; do
     [[ -z "$file" ]] && continue
     case "$file" in
       shared/behavior/engine/*|shared/behavior/interventionRules.ts|server/journeyEngine.ts|server/adaptiveEngine.ts|server/crisisEngine.ts)
+        if [[ -n "$ALLOWED" ]] && grep -qxF -- "$file" <<< "$ALLOWED"; then
+          echo "ci-assessment-blm-untouched: $file allowed by release/blm-wall-exceptions.json"
+          continue
+        fi
         echo "ci-assessment-blm-untouched FAIL: $file touches BLM wall" >&2
         FAILED=1
         ;;

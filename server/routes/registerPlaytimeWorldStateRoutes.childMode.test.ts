@@ -87,9 +87,10 @@ describe("registerPlaytimeWorldStateRoutes: child-mode allowlist", () => {
       const cookie = await loginAs(user);
       await request("POST", "/api/child-mode/enter", { childId: child.id }, cookie);
 
+      // AUTHZ-1 F-6: a read naming the sibling is pinned to the locked child; nothing of the sibling's comes back.
       const get = await request("GET", `/api/learn-and-play/world-state?childId=${sibling.id}`, undefined, cookie);
-      expect(get.status).toBe(403);
-      expect(get.json).toEqual(otherChildBody);
+      expect(get.status).toBe(200);
+      expect(JSON.stringify(get.json)).not.toContain(`"childId":${sibling.id}`);
 
       const visit = await request(
         "POST",

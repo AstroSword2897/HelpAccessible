@@ -124,5 +124,41 @@ describe("Mailgun receiving adapter", () => {
     expect(normalized?.storedMessage?.reference.providerMessageId).toBe("<provider-1>");
     expect(normalized?.storedMessage?.bodyPlain).toBe("Plain body");
   });
+
+  // S3-4 audit: the operator test inbox is classified as holding no account data, so account deletion
+  // never deletes it. Mail to anyone else (a caregiver's reply, a support address) must never land there.
+  const storedFor = (recipient: string) => ({
+    "event-data": {
+      id: "evt-2",
+      event: "stored",
+      recipient,
+      timestamp: 1_779_826_000,
+      storage: { url: "https://storage.example/messages/2" },
+      message: { headers: { "message-id": "<provider-2>" } },
+    },
+  });
+
+  it("does not fetch or keep stored mail when no test inbox recipient is configured (fails closed)", async () => {
+    const mailgun = await import("../../mailgun");
+    vi.mocked(mailgun.getMailgunTestInboxRecipient).mockReturnValue(null as never);
+    const adapter = createMailgunReceivingAdapter();
+
+    const normalized = await adapter.normalizeWebhook(storedFor("caregiver@example.com"));
+
+    expect(normalized?.kind).toBe("delivery_event");
+    expect(normalized?.storedMessage).toBeNull();
+    expect(mailgun.retrieveMailgunStoredMessage).not.toHaveBeenCalled();
+  });
+
+  it("does not fetch or keep stored mail addressed to anyone but the test inbox", async () => {
+    const mailgun = await import("../../mailgun");
+    vi.mocked(mailgun.getMailgunTestInboxRecipient).mockReturnValue("test-inbox@mg.example.com");
+    const adapter = createMailgunReceivingAdapter();
+
+    const normalized = await adapter.normalizeWebhook(storedFor("caregiver@example.com"));
+
+    expect(normalized?.storedMessage).toBeNull();
+    expect(mailgun.retrieveMailgunStoredMessage).not.toHaveBeenCalled();
+  });
 });
 
