@@ -34,6 +34,21 @@ describe("authServiceClient.verifySession", () => {
     expect(result).toEqual({ ok: true, claims });
   });
 
+  it("sends the service token on every verify call (B6)", async () => {
+    process.env.AUTH_SERVICE_URL = "http://auth.example:4001";
+    process.env.AUTH_SERVICE_TOKEN = "auth-service-token-0123456";
+    const { verifySession } = await import("./authServiceClient");
+    let token: string | null = null;
+    await verifySession({
+      cookieToken: "raw-token",
+      fetchImpl: async (_url, init) => {
+        token = new Headers((init as RequestInit).headers).get("x-auxel-service-token");
+        return new Response(JSON.stringify({ code: "unauthorized", message: "x", requestId: "r" }), { status: 401 });
+      },
+    });
+    expect(token).toBe("auth-service-token-0123456");
+  });
+
   it("maps 401 + Error envelope to unauthorized", async () => {
     process.env.AUTH_SERVICE_URL = "http://auth.example:4001";
     const { verifySession } = await import("./authServiceClient");

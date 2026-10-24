@@ -1,0 +1,28 @@
+name: assessment-service CI
+
+# Lint, typecheck and unit tests for assessment-service (B6; docs/backlog/B6-assessment-service-ci.md).
+# Triggers on the service and on the shared code its tsconfig compiles. ci.yml keeps the unit step and the
+# image job (assessment-image).
+on:
+  pull_request:
+    paths:
+      - "assessment-service/**"
+      - "shared/assessment/**"
+      - "shared/assessmentSchema.ts"
+      - "shared/service-auth/**"
+      - ".github/workflows/assessment-service-ci.yml"
+  push:
+    branches: [main, master]
+    paths:
+      - "assessment-service/**"
+      - "shared/assessment/**"
+      - "shared/assessmentSchema.ts"
+      - "shared/service-auth/**"
+      - ".github/workflows/assessment-service-ci.yml"
+
+jobs:
+  service:
+    uses: ./.github/workflows/service-ci-template.yml
+    with:
+      working-directory: assessment-service
+      node-version: "20"
