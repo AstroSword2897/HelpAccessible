@@ -24,6 +24,7 @@ describe("supportLevelUi", () => {
       transitionGate: true,
       communicationSuccessRate: 0.2,
       sessionLoadScore: 0.9,
+      stabilityIndex: 0.2,
     });
 
     expect(ui.level).toBe(3);
@@ -38,10 +39,25 @@ describe("supportLevelUi", () => {
       transitionGate: false,
       communicationSuccessRate: 0.95,
       sessionLoadScore: 0.1,
+      stabilityIndex: 0.9,
     });
 
     expect(ui.level).toBe(1);
     expect(ui.adaptation).toBe("faded");
     expect(ui.talkInstruction).toBeNull();
+  });
+
+  it("does not mistake a successful distress communication for readiness to fade", () => {
+    const ui = supportLevelUi(2, {
+      interactionDensity: "medium",
+      singleFocus: false,
+      transitionGate: false,
+      communicationSuccessRate: 0.9,
+      sessionLoadScore: 0.4,
+      stabilityIndex: 0.5,
+    });
+
+    expect(ui.level).toBe(2);
+    expect(ui.adaptation).toBe("baseline");
   });
 });

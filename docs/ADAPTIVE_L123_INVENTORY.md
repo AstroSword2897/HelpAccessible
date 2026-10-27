@@ -18,7 +18,9 @@ not by removing words, boards, safety actions, or communication options.
 The saved assessment level is a baseline, not a permanent preset. The live UI
 contract can raise or fade assistance by one level using communication success,
 session load, single-focus state, transition gating, and policy-selected
-interaction density. Increased assistance adds step-by-step Talk guidance,
+interaction density. Assistance fades only when communication success, session
+load, and stability all show readiness and no focus or transition safeguards are
+active. Increased assistance adds step-by-step Talk guidance,
 larger targets, and fewer tiles per row; sustained success and low demand fade
 those supports. These changes take effect after adaptive events update the
 contract, while all communication vocabulary remains available.

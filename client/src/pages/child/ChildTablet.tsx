@@ -1096,6 +1096,7 @@ export default function ChildTablet() {
                       transitionGate: uiContract.transitionGate,
                       communicationSuccessRate: uiContract.metrics.communicationSuccessRate,
                       sessionLoadScore: uiContract.metrics.sessionLoadScore,
+                      stabilityIndex: uiContract.metrics.stabilityIndex,
                     }
                   : null
               }

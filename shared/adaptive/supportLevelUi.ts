@@ -6,6 +6,7 @@ export type AdaptiveSupportRuntime = {
   transitionGate: boolean;
   communicationSuccessRate: number;
   sessionLoadScore: number;
+  stabilityIndex: number;
 };
 
 export type SupportLevelUi = {
@@ -67,20 +68,28 @@ function clampUnit(value: number): number {
 }
 
 function runtimeHelpAdjustment(runtime: AdaptiveSupportRuntime): -1 | 0 | 1 {
-  const communicationNeed = 1 - clampUnit(runtime.communicationSuccessRate);
-  const densityNeed =
-    runtime.interactionDensity === "low" ? 1 : runtime.interactionDensity === "high" ? 0 : 0.5;
-  const helpNeedScore =
-    communicationNeed * 0.55 +
-    clampUnit(runtime.sessionLoadScore) * 0.25 +
-    (runtime.singleFocus ? 0.1 : 0) +
-    (runtime.transitionGate ? 0.05 : 0) +
-    densityNeed * 0.05;
+  const communicationSuccess = clampUnit(runtime.communicationSuccessRate);
+  const sessionLoad = clampUnit(runtime.sessionLoadScore);
+  const stability = clampUnit(runtime.stabilityIndex);
+  const needsMoreHelp =
+    communicationSuccess <= 0.35 ||
+    sessionLoad >= 0.7 ||
+    stability <= 0.35 ||
+    runtime.singleFocus ||
+    runtime.transitionGate ||
+    runtime.interactionDensity === "low";
+  const readyToFade =
+    communicationSuccess >= 0.85 &&
+    sessionLoad <= 0.5 &&
+    stability >= 0.65 &&
+    !runtime.singleFocus &&
+    !runtime.transitionGate &&
+    runtime.interactionDensity !== "low";
 
   // Move at most one step from the assessed baseline so a single event cannot
   // abruptly transform the entire communication surface.
-  if (helpNeedScore >= 0.65) return 1;
-  if (helpNeedScore <= 0.3) return -1;
+  if (needsMoreHelp) return 1;
+  if (readyToFade) return -1;
   return 0;
 }
 
