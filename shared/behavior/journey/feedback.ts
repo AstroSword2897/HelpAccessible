@@ -71,9 +71,8 @@ export function buildWindowSummary(input: {
 
   const avg = input.metrics.tabletEngagement?.avgCommunicationsPerDay;
   if (avg != null) {
-    parts.push(
-      `Communication averaged ${avg.toFixed(1)} taps per day over the last ${input.windowDays} days.`,
-    );
+    // The average runs from the first Talk tap in the window, not the whole window (avgCommunicationsPerDay).
+    parts.push(`Since the first Talk tap in the last ${input.windowDays} days, your child has averaged ${avg.toFixed(1)} taps a day.`);
   }
 
   const firstSkill = input.skillStateMap.values().next().value;

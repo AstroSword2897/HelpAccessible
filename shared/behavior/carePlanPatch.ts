@@ -3,9 +3,37 @@ import type { InterventionId } from "./interventionCatalog";
 import { interventionIdSchema } from "./interventionCatalog";
 import { ok, err, type Result, toISODate, addDays } from "./primitives";
 
-export const GOAL_TEXT_VERSION = "1.0.0";
+/**
+ * 1.1.0 (owner decision 2026-10-27): every goal in plain words, without clinical terms ("antecedent", "escape
+ * behavior", "reinforce"). The BCBA reviews this wording in the sign-off packet (npm run blm:signoff-packet).
+ */
+export const GOAL_TEXT_VERSION = "1.1.0";
 
 export const GOAL_TEXT_TEMPLATES: Record<InterventionId, string> = {
+  PRE_TRANSITION_VISUAL_SCHEDULE:
+    "Before a change you know is coming, show a picture schedule or a first-then card, so your child knows what happens next and has less reason to try to avoid it.",
+  REDUCE_TABLET_COMPLEXITY: "While things are harder, show only 2 or 3 choices on the tablet at a time.",
+  PRACTICE_COMMUNICATION_PHRASES:
+    "Each day, at a calm moment, practice 2 or 3 Talk phrases with your child, so they can use them when they need them.",
+  START_SHORT_LEARN_LESSON: "In each tablet session, finish at least one short Learn lesson from start to end.",
+  ENABLE_REGULATION_MODE:
+    "Offer the calm break on the tablet before things get hard, so your child learns it is always there.",
+  PREPARE_QUIET_SPACE: "Set up a quiet, low-noise spot your child can always get to after a hard moment.",
+  LOG_ABC_WITH_CONTEXT_TAGS:
+    "Within 30 minutes of a hard moment, log what happened before, what your child did, what happened after, and add tags.",
+  REVIEW_SENSORY_ENVIRONMENT:
+    "In the places where hard moments happen, check the noise, the light, and how much is being asked of your child, and lower what you can.",
+  CELEBRATE_STEADY_COMMUNICATION:
+    "When your child uses a Talk button, respond right away with praise, a favorite item, or an activity they like.",
+  PAIR_ESCAPE_LOOP_WITH_REQUESTING:
+    "Just before the moment that usually turns hard, prompt your child to use the tablet to ask for a break.",
+};
+
+/**
+ * The 1.0.0 goals, kept unchanged: care-plan items saved before 1.1.0 store this text. Never edit it; it is how an old
+ * item is recognised so caregivers see the current wording (`currentGoalText`).
+ */
+const GOAL_TEXT_TEMPLATES_1_0_0: Record<InterventionId, string> = {
   PRE_TRANSITION_VISUAL_SCHEDULE:
     "Use a visual schedule or first-then board before known transitions to reduce antecedent-driven escape behavior.",
   REDUCE_TABLET_COMPLEXITY:
@@ -27,6 +55,15 @@ export const GOAL_TEXT_TEMPLATES: Record<InterventionId, string> = {
   PAIR_ESCAPE_LOOP_WITH_REQUESTING:
     "Prompt the child to use the tablet to request a break before the identified escape trigger occurs.",
 };
+
+const CURRENT_BY_OLD_TEXT = new Map(
+  (Object.keys(GOAL_TEXT_TEMPLATES_1_0_0) as InterventionId[]).map((id) => [GOAL_TEXT_TEMPLATES_1_0_0[id], GOAL_TEXT_TEMPLATES[id]]),
+);
+
+/** The goal to show: a saved 1.0.0 template goal in today's wording; any other text (a caregiver's own) unchanged. */
+export function currentGoalText(goalText: string): string {
+  return CURRENT_BY_OLD_TEXT.get(goalText) ?? goalText;
+}
 
 export interface CarePlanItemSnapshot {
   id: number;

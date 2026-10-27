@@ -17,6 +17,9 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
+import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
+import { currentGoalText } from "@shared/behavior/carePlanPatch";
+import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 
 type FeedbackStatus = NonNullable<RankedIntervention["feedback"]>["status"];
 
@@ -50,19 +53,18 @@ function friendlyDate(iso: string | undefined): string | null {
 
 export type RecommendationCardProps = {
   rec: RankedIntervention;
-  /** Pattern titles by id, so "why" is in words, not codes. */
-  patternTitles: Record<string, string>;
   onDone: () => void;
   doneDisabled: boolean;
 };
 
-export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
   // Plan 2.1: outside production an unsigned rule still shows, labelled, so staging is testable.
   const draft = rec.reason === "unsigned_rule" && !onHold;
-  const why = rec.triggeredByPatterns.map((id) => patternTitles[id]).filter(Boolean);
+  // Owner decision 2026-10-27: the reason in a caregiver's words (never the clinical label or the id).
+  const why = [...new Set(rec.triggeredByPatterns.map(patternPlainName))];
 
   return (
     <li
@@ -82,8 +84,9 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
             <p className="flex items-start gap-2 text-sm text-foreground">
               <Target className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
               <span>
-                <span className="font-medium">Your goal: </span>
-                {feedback.suggestedTarget}
+                {/* D-13: only an idea in the plan has "your" goal; a new idea's goal is a suggestion (never imply saved). */}
+                <span className="font-medium">{feedback.status === "new" ? "Suggested goal: " : "Your goal: "}</span>
+                {currentGoalText(feedback.suggestedTarget)}
               </span>
             </p>
           ) : null}
@@ -92,12 +95,18 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
 
           {feedback?.reviewPrompt === "barriers" ? <BarriersPrompt /> : null}
 
-          {why.length > 0 ? <p className="text-xs text-muted-foreground">Why this: {why.join(" · ")}</p> : null}
+          {why.length > 0 ? <p className="text-sm text-foreground">Why we suggest this: {why.join("; ")}</p> : null}
           {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
           <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
         </div>
 
-        {!onHold ? <CardActions href={rec.href} onDone={onDone} doneDisabled={doneDisabled} /> : null}
+        {!onHold ? (
+          <CardActions
+            href={INTERVENTION_CATALOG[rec.interventionId]?.offline ? null : rec.href}
+            onDone={onDone}
+            doneDisabled={doneDisabled}
+          />
+        ) : null}
       </div>
     </li>
   );
@@ -129,7 +138,7 @@ function StatusChips({
       ) : null}
       {draft ? (
         <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-amber-500 px-2.5 py-1 text-xs font-semibold text-amber-800 dark:text-amber-200">
-          Draft rule: not reviewed for families yet
+          Not yet checked by a behavior specialist
         </span>
       ) : null}
     </div>
@@ -165,15 +174,20 @@ function BarriersPrompt() {
   );
 }
 
-function CardActions({ href, onDone, doneDisabled }: { href: string; onDone: () => void; doneDisabled: boolean }) {
+/** `href` null: the step is done with the child, away from the app, so there is nowhere to send the parent. */
+function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDone: () => void; doneDisabled: boolean }) {
   return (
     <div className="flex shrink-0 flex-row gap-2 sm:flex-col">
-      <Link
-        href={href}
-        className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
-      >
-        Do this
-      </Link>
+      {href ? (
+        <Link
+          href={href}
+          className="inline-flex items-center justify-center rounded-xl bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground"
+        >
+          Do this
+        </Link>
+      ) : (
+        <p className="max-w-[10rem] text-xs text-muted-foreground">Do this with your child, away from the app.</p>
+      )}
       <button
         type="button"
         disabled={doneDisabled}

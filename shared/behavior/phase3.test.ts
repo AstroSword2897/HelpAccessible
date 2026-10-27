@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "../../server/storage";
-import { carePlanPatchFromRecommendations } from "./carePlanPatch";
+import { carePlanPatchFromRecommendations, GOAL_TEXT_TEMPLATES } from "./carePlanPatch";
 import { evaluateInterventionRecommendations } from "./interventionRules";
 import { computeBehaviorRecommendations } from "./recommendations";
 import { computeAdherence7d } from "./outcomes";
@@ -51,7 +51,9 @@ describe("carePlanPatchFromRecommendations", () => {
     expect(result.ok).toBe(true);
     if (!result.ok) return;
     expect(result.value.append[0].interventionId).toBe("ENABLE_REGULATION_MODE");
-    expect(result.value.append[0].goalText).toContain("regulation");
+    // Goal text v1.1.0 is plain words (owner decision 2026-10-27): the calm break, not "regulation mode".
+    expect(result.value.append[0].goalText).toBe(GOAL_TEXT_TEMPLATES.ENABLE_REGULATION_MODE);
+    expect(result.value.append[0].goalTextVersion).toBe("1.1.0");
   });
 
   it("skips already-active intervention", () => {

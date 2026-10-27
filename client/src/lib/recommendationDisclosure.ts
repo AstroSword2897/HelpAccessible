@@ -6,3 +6,44 @@ export const AI_RESTATEMENT_PREFIX =
 
 export const COMPLEXITY_COUPLING_DISCLOSURE =
   "The same complexity setting currently affects both layout pace and how many choices appear. Changing it moves both.";
+
+/**
+ * What a parent may see from a recommendations response (SIGN-2). The server gate decides eligibility; this decides
+ * display, in one place for every page.
+ * - A-12: in production an unsigned idea is refused by the gate (`unsigned_rule`); parents are not shown it at all.
+ * - A-13: nor an idea that needs a feature switched off in this release (`feature_off`); it could not be followed.
+ * Other refusals stay visible: the card explains them.
+ */
+export const HIDDEN_FROM_PARENTS: ReadonlySet<string> = new Set(["unsigned_rule", "feature_off"]);
+
+type GatedRecommendation = { eligible?: boolean; reason?: string };
+
+export function visibleRecommendations<T extends GatedRecommendation>(recommendations: readonly T[]): T[] {
+  return recommendations.filter((rec) => !(rec.eligible === false && rec.reason !== undefined && HIDDEN_FROM_PARENTS.has(rec.reason)));
+}
+
+/** Nothing can be shown only because no BCBA has signed the ideas yet (the "awaiting clinical review" state). */
+export function isAwaitingClinicalReview<T extends GatedRecommendation>(all: readonly T[], visible: readonly T[]): boolean {
+  return visible.length === 0 && all.some((rec) => rec.eligible === false && rec.reason === "unsigned_rule");
+}
+
+/**
+ * How many of the ideas on the page were marked done in the last 7 days, as a sentence (owner decision 2026-10-27,
+ * in place of "7-day adherence: N%"). Counts only `shownIds`: the server's rate also counts ideas the sign-off gate
+ * hides from parents (auditor F10). Null when nothing is shown.
+ */
+export function ideasDoneSentence(
+  shownIds: readonly string[],
+  byIntervention: Readonly<Record<string, { completed: number }>>,
+): string | null {
+  if (shownIds.length === 0) return null;
+  const doneCount = shownIds.filter((id) => (byIntervention[id]?.completed ?? 0) > 0).length;
+  if (shownIds.length === 1) {
+    return doneCount === 1
+      ? "In the last 7 days you marked this idea done."
+      : "You haven't marked this idea done in the last 7 days. Tap Done when you try it.";
+  }
+  return doneCount === 0
+    ? "You haven't marked any of these ideas done in the last 7 days. Tap Done when you try one."
+    : `In the last 7 days you marked ${doneCount} of these ${shownIds.length} ideas done.`;
+}
