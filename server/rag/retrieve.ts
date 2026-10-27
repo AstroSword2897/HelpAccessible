@@ -5,7 +5,7 @@
  * (the response is then exactly today's).
  */
 import { z } from "zod";
-import { interventionIdSchema, INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
+import { interventionIdSchema, type InterventionId } from "@shared/behavior/interventionCatalog";
 import { behaviorPatternIdSchema, PATTERN_TAXONOMY_META } from "@shared/behavior/patternTaxonomy";
 import { MAX_RECORDS_PER_INTERVENTION } from "@shared/rag/evidence";
 import type { RetrievedPassage } from "@shared/rag/annotate";
@@ -27,10 +27,29 @@ export const RETRIEVAL_BUDGET_MS = 300;
 
 const STOP = new Set(["a", "an", "and", "the", "to", "of", "or", "for", "in", "on", "with", "before", "after", "one", "more", "than", "is"]);
 
-/** Search words from the catalog wording of the ids: lower-case [a-z]+, stop words removed, sorted, unique. */
+/**
+ * The words RAG searches and tags with, per intervention: fixed professional wording, kept apart from the caregiver
+ * title in INTERVENTION_CATALOG. Sources are written in this vocabulary ("transition visual", "regulation"), and plain
+ * caregiver copy (owner decision 2026-10-27) must not change what is retrieved. These are the catalog titles before
+ * that rewording, so retrieval is unchanged.
+ */
+export const RETRIEVAL_VOCABULARY: Record<InterventionId, string> = {
+  PRE_TRANSITION_VISUAL_SCHEDULE: "Use a transition visual before changes",
+  REDUCE_TABLET_COMPLEXITY: "Reduce tablet complexity for now",
+  PRACTICE_COMMUNICATION_PHRASES: "Practice Talk phrases on the tablet",
+  START_SHORT_LEARN_LESSON: "Complete one short Learn cycle",
+  ENABLE_REGULATION_MODE: "Offer regulation mode on the tablet",
+  PREPARE_QUIET_SPACE: "Prepare a quiet recovery space",
+  LOG_ABC_WITH_CONTEXT_TAGS: "Log ABC with context tags",
+  REVIEW_SENSORY_ENVIRONMENT: "Review sensory environment",
+  CELEBRATE_STEADY_COMMUNICATION: "Reinforce steady communication",
+  PAIR_ESCAPE_LOOP_WITH_REQUESTING: "Pair the trigger moment with a request phrase",
+};
+
+/** Search words for the ids, from RETRIEVAL_VOCABULARY and pattern labels: lower-case [a-z]+, stop words removed, sorted, unique. */
 export function catalogTerms(interventionId: string, patternIds: readonly string[]): string[] {
   const texts = [
-    INTERVENTION_CATALOG[interventionId as keyof typeof INTERVENTION_CATALOG]?.title ?? "",
+    RETRIEVAL_VOCABULARY[interventionId as InterventionId] ?? "",
     ...patternIds.map((p) => PATTERN_TAXONOMY_META[p as keyof typeof PATTERN_TAXONOMY_META]?.label ?? ""),
   ];
   const words = texts.join(" ").toLowerCase().match(/[a-z]+/g) ?? [];

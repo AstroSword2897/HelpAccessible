@@ -9,9 +9,11 @@ import { annotate } from "@shared/rag/annotate";
 import { EVIDENCE_COPY } from "@shared/rag/evidence";
 import { chunkTagSchema } from "@shared/rag/tags";
 import { MemoryEvidenceIndex, type EvidenceIndex, type MemoryChunk, type MemorySource } from "./evidenceIndex";
-import { catalogTerms, evidenceQuerySchema, retrieveEvidence } from "./retrieve";
+import { catalogTerms, evidenceQuerySchema, retrieveEvidence, RETRIEVAL_VOCABULARY } from "./retrieve";
+import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { assertSourceUsable, isSourceUsable, ragSourceInputSchema } from "./sources";
 import { evidenceIds, proposeTags, splitPassages } from "./ingest";
+import { isRagEvidenceEnabled } from "./ragEnabled";
 
 const IV = "PRE_TRANSITION_VISUAL_SCHEDULE";
 const P = "A_B_HIGH_CORRELATION";
@@ -82,9 +84,17 @@ describe("retrieval (RAG-2)", () => {
     expect(evidenceQuerySchema.safeParse({ interventionId: "MADE_UP", patternIds: [] }).success).toBe(false);
   });
 
-  it("search words come only from the BLM catalog wording for the ids", () => {
+  it("search words come only from the fixed vocabulary for the ids", () => {
     expect(catalogTerms(IV, [P]).every((w) => /^[a-z]+$/.test(w))).toBe(true);
     expect(catalogTerms(IV, [])).toContain("visual");
+  });
+
+  // 2026-10-27: caregiver copy was rewritten in plain words; what RAG searches for must not move with it.
+  it("the caregiver title does not decide the search words: every intervention has its own vocabulary", () => {
+    for (const id of Object.keys(INTERVENTION_CATALOG) as (keyof typeof INTERVENTION_CATALOG)[]) {
+      expect(RETRIEVAL_VOCABULARY[id], id).toBeTruthy();
+    }
+    expect(catalogTerms("PRE_TRANSITION_VISUAL_SCHEDULE", [])).toEqual(["changes", "transition", "use", "visual"]);
   });
 
   it("a timeout or an index error returns null (no evidence), never a partial answer", async () => {
@@ -137,5 +147,26 @@ describe("source registry and ingestion (RAG-2)", () => {
     expect(chunkTagSchema.safeParse({ kind: "pattern", value: P }).success).toBe(true);
     expect(chunkTagSchema.safeParse({ kind: "pattern", value: IV }).success).toBe(false);
     expect(chunkTagSchema.safeParse({ kind: "caution", value: "anything" }).success).toBe(false);
+  });
+});
+
+// 3.10 / AUDIT-029: the ragEvidence reader (moved from its own file). Off unless explicitly on, in every environment.
+const env = (values: Record<string, string>) => values as NodeJS.ProcessEnv;
+
+describe("isRagEvidenceEnabled (3.10)", () => {
+  it.each(["production", "development", "test"])("is off by default when NODE_ENV=%s", (nodeEnv) => {
+    expect(isRagEvidenceEnabled(env({ NODE_ENV: nodeEnv }))).toBe(false);
+  });
+
+  it.each(["1", "true", "yes"])("is on only for an explicit on value (%s), production included", (value) => {
+    expect(isRagEvidenceEnabled(env({ NODE_ENV: "production", RAG_EVIDENCE: value }))).toBe(true);
+  });
+
+  it.each(["0", "false", "maybe", ""])("stays off for an off or unreadable value (%j)", (value) => {
+    expect(isRagEvidenceEnabled(env({ NODE_ENV: "production", RAG_EVIDENCE: value }))).toBe(false);
+  });
+
+  it("reads its own flag, not Learn & Play's", () => {
+    expect(isRagEvidenceEnabled(env({ NODE_ENV: "production", ENABLE_LEARN_AND_PLAY: "1" }))).toBe(false);
   });
 });
