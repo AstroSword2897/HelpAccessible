@@ -131,6 +131,8 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
           ["break_requested", "talk"],
           ["help_requested", "talk"],
           ["more_time_requested", "talk"],
+          // V1-3 §7: Break opens the calm break view, logged as calm mode for the BLM's regulation count.
+          ["regulation_enter_requested", "talk"],
         ]);
       expect(
         events
@@ -158,6 +160,47 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     expect(window.location.pathname).toBe("/child");
     expect(window.location.pathname).not.toBe("/welcome");
     expect(screen.getByRole("group", { name: "Say it fast" })).toBeInTheDocument();
+  });
+
+  // V1-3 §7 (owner decision 2026-10-22): the words speak AND act.
+  it("Break gives a real break: a calm view logged as calm mode, where the child can still talk", async () => {
+    const row = await renderTalk();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Break" }));
+
+    const calm = await screen.findByRole("dialog", { name: "Break time" });
+    await waitFor(() =>
+      expect(tabletEvents().filter((e) => e.eventType === "regulation_enter_requested").map((e) => e.payload.source)).toEqual(["talk"]),
+    );
+    // Communication stays available during the break.
+    expect(within(calm).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["Help", "No", "All done", "Ready for more"]);
+    speakCommunicationPhrase.mockClear();
+    fireEvent.click(within(calm).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(speakCommunicationPhrase.mock.calls[0]?.[0]).toBe("No"));
+  });
+
+  it("'Ready for more' ends the break, logs leaving calm mode, and returns to the same Talk board", async () => {
+    const row = await renderTalk();
+    fireEvent.click(within(row).getByRole("button", { name: "Break" }));
+    const calm = await screen.findByRole("dialog", { name: "Break time" });
+
+    fireEvent.click(within(calm).getByRole("button", { name: "Ready for more" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Break time" })).not.toBeInTheDocument());
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "regulation_exit_requested")).toBe(true));
+    expect(screen.getByRole("group", { name: "Say it fast" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/child");
+  });
+
+  it("Stop → 'Open support' opens the same calm break view (it used to be an empty 'Support' box)", async () => {
+    const row = await renderTalk();
+    fireEvent.click(within(row).getByRole("button", { name: "Stop" }));
+    const options = await screen.findByTestId("neutral-stop-options");
+
+    fireEvent.click(within(options).getByText("Open support"));
+
+    expect(await screen.findByRole("dialog", { name: "Break time" })).toBeInTheDocument();
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "regulation_enter_requested")).toBe(true));
   });
 
   it("stays on Talk when only the child's Playtime setting is off", async () => {

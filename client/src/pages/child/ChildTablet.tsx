@@ -57,6 +57,7 @@ import {
   type NeutralStopOption,
 } from "@shared/learn-and-play/play-comm";
 import { NeutralStopOptions } from "@/components/learn-and-play/play-comm/NeutralStopOptions";
+import { TalkSupportRow } from "./tablet/TalkSupportRow";
 import "@/components/learn-and-play/learn-and-play.css";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
@@ -677,6 +678,8 @@ export default function ChildTablet() {
         payload: { source },
       });
     }
+    // V1-3 §7: Break gives the child an actual break (the calm view), not just a toast.
+    if (action === "break_requested") openCalmBreak(source);
     if (action === "stop_requested") {
       const stop = applyStopRequested();
       setInteractionState(stop.interactionState);
@@ -764,12 +767,30 @@ export default function ChildTablet() {
     });
   }
 
+  /**
+   * V1-3 §7: the calm break view. Logged as calm mode on the tablet (the BLM's regulation count) and sent to the
+   * adaptive engine. Talk is never blocked: the view keeps Help, No and All done, and closing it returns to the board.
+   */
+  function openCalmBreak(source: "talk" | "learn" | "play" | "routine") {
+    if (supportOverlayOpen) return;
+    setSupportOverlayOpen(true);
+    tabletEvents.enqueue("regulation_enter_requested", { source });
+    void emitAdaptiveEvent({ eventType: "REGULATION_ENTER_REQUESTED", payload: {} });
+  }
+
+  function closeCalmBreak() {
+    setSupportOverlayOpen(false);
+    tabletEvents.enqueue("regulation_exit_requested", {});
+    void emitAdaptiveEvent({ eventType: "REGULATION_EXIT_REQUESTED", payload: {} });
+    announce("Ready for more");
+  }
+
   function onNeutralStopChoose(option: NeutralStopOption) {
     const resolved = resolveNeutralStopOption(option);
     setInteractionState(resolved.interactionState);
     setShowNeutralStop(false);
     if (resolved.openSupportOverlay) {
-      setSupportOverlayOpen(true);
+      openCalmBreak("talk");
     }
     if (resolved.navigateTo) {
       setLocation(resolved.navigateTo);
@@ -1162,18 +1183,22 @@ export default function ChildTablet() {
       <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
       {supportOverlayOpen ? (
         <div
-          className="play-comm-shell__support-takeover"
+          className="play-comm-shell__support-takeover flex flex-col items-center justify-center gap-6 text-center"
           role="dialog"
           aria-modal="true"
+          aria-label="Break time"
           data-testid="explicit-support-overlay"
         >
-          <p>Support</p>
+          <p className="play-comm-neutral-stop__title">Break time. Take a slow breath.</p>
+          {/* The child can still say what they need during a break. */}
+          <TalkSupportRow disabled={false} only={["help", "no", "all_done"]} onSelect={(word) => void onTalkSupportWord(word)} />
           <button
             type="button"
             className="play-comm-neutral-stop__btn"
-            onClick={() => setSupportOverlayOpen(false)}
+            data-testid="calm-break-ready"
+            onClick={closeCalmBreak}
           >
-            Close
+            Ready for more
           </button>
         </div>
       ) : null}

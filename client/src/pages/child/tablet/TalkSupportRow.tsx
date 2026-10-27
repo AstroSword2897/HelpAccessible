@@ -14,16 +14,19 @@ const TONE: Record<TalkSupportWord["id"], string> = {
 type Props = {
   disabled: boolean;
   onSelect: (word: TalkSupportWord) => void;
+  /** Show only these words, in their usual order (the calm break view keeps Help, No and All done). */
+  only?: ReadonlyArray<TalkSupportWord["id"]>;
 };
 
 /**
  * The six core support words, always on Talk (V1-3). Reports the chosen word only; speaking and
  * logging belong to the tablet, so these taps follow the same rules as board tiles.
  */
-export function TalkSupportRow({ disabled, onSelect }: Props) {
+export function TalkSupportRow({ disabled, onSelect, only }: Props) {
+  const words = only ? WORDS.filter((word) => only.includes(word.id)) : WORDS;
   return (
     <div role="group" aria-label="Say it fast" className="flex flex-wrap gap-2" data-testid="talk-support-row">
-      {WORDS.map((word) => (
+      {words.map((word) => (
         <button
           key={word.id}
           type="button"
