@@ -10,6 +10,8 @@ import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+// D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
+import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 
 const { enqueue } = vi.hoisted(() => ({ enqueue: vi.fn(async (event: unknown) => event) }));
 vi.mock("@/lib/voiceTelemetryQueue", () => ({
@@ -52,7 +54,7 @@ async function tapNo() {
   render(<ChildTablet />, { wrapper: createWrapper() });
   const row = await screen.findByRole("group", { name: "Say it fast" });
   await waitFor(() => {
-    expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+    expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
   });
   fireEvent.click(within(row).getByRole("button", { name: "No" }));
 }

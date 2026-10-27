@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import ChildTablet from "./ChildTablet";
+// D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
+import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 import { server } from "../../../../test/setup";
 import { clearFlowLogs, logFlowEvent, writeFlowSummary } from "../../../../test/lib/flowLogger";
 import { activeBoardStorageKey } from "./tablet/constants";
@@ -149,7 +151,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
     // Wait until child profile query settled — otherwise createLog bails (no childId) and no POST runs
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     expect(screen.getByTestId("tablet-live-region")).toBeInTheDocument();
     logFlowEvent({
@@ -208,7 +210,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
 
@@ -272,7 +274,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
@@ -303,9 +305,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     fireEvent.click(screen.getByRole("button", { name: /mental health/i }));
@@ -348,9 +348,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
@@ -461,9 +459,7 @@ describe("ChildTablet user flows (functional)", () => {
       expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     expect(screen.getByRole("button", { name: /^talk$/i })).toBeInTheDocument();
