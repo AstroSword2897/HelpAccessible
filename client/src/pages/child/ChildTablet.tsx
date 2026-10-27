@@ -1088,6 +1088,17 @@ export default function ChildTablet() {
               isBusy={false}
               childId={childId}
               supportLevel={assessment?.supportLevel ?? 2}
+              adaptiveRuntime={
+                uiContract
+                  ? {
+                      interactionDensity: uiContract.interactionDensity,
+                      singleFocus: uiContract.singleFocus,
+                      transitionGate: uiContract.transitionGate,
+                      communicationSuccessRate: uiContract.metrics.communicationSuccessRate,
+                      sessionLoadScore: uiContract.metrics.sessionLoadScore,
+                    }
+                  : null
+              }
               pronunciationReview={pronunciationReview}
               onBoardChange={handleBoardChange}
               onPageChange={setBoardPageIndex}

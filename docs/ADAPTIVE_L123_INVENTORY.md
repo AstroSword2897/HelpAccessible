@@ -15,6 +15,14 @@ always retaining the expected answer. Talk/AAC vocabulary is intentionally not
 truncated by this limit. Talk adapts by changing layout density and target size,
 not by removing words, boards, safety actions, or communication options.
 
+The saved assessment level is a baseline, not a permanent preset. The live UI
+contract can raise or fade assistance by one level using communication success,
+session load, single-focus state, transition gating, and policy-selected
+interaction density. Increased assistance adds step-by-step Talk guidance,
+larger targets, and fewer tiles per row; sustained success and low demand fade
+those supports. These changes take effect after adaptive events update the
+contract, while all communication vocabulary remains available.
+
 **Degraded:** `MINIMAL_OVERLOAD` landscape — communicate remains in `allowedActions`; `communicationAlwaysAvailable === true`.
 
 The pace preset remains continuous rather than becoming a separate named enum.

@@ -78,6 +78,16 @@ function selectedTransitionGate(evaluation: AdaptivePolicyEvaluation): boolean {
   return action?.type === "SET_TRANSITION_GATING" ? action.value : false;
 }
 
+function selectedInteractionDensity(
+  landscape: AdaptiveLandscapeDefinition,
+  evaluation: AdaptivePolicyEvaluation,
+  singleFocus: boolean,
+): "low" | "medium" | "high" {
+  if (singleFocus) return "low";
+  const action = evaluation.resolvedActions.find((item) => item.type === "SET_INTERACTION_DENSITY");
+  return action?.type === "SET_INTERACTION_DENSITY" ? action.value : landscape.interactionDensity;
+}
+
 function selectedSensoryIntensity(
   landscape: AdaptiveLandscapeDefinition,
   evaluation: AdaptivePolicyEvaluation,
@@ -108,7 +118,7 @@ export function deriveUiContract(args: {
     childId: args.childId,
     schemaVersion: ADAPTIVE_UI_CONTRACT_SCHEMA_VERSION,
     landscape: args.landscape.id,
-    interactionDensity: singleFocus ? "low" : args.landscape.interactionDensity,
+    interactionDensity: selectedInteractionDensity(args.landscape, args.evaluation, singleFocus),
     sensoryIntensity: selectedSensoryIntensity(args.landscape, args.evaluation),
     allowedActions,
     forbiddenActions: args.landscape.forbiddenActions,

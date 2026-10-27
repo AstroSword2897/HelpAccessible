@@ -14,6 +14,34 @@ describe("supportLevelUi", () => {
     expect(levels.map((level) => level.columnReduction)).toEqual([0, 1, 2]);
     expect(levels.map((level) => level.tileMinHeightRem)).toEqual([6.5, 7.5, 9]);
     expect(levels.map((level) => level.supportWordMinSizePx)).toEqual([72, 80, 88]);
-    expect(levels.map((level) => level.showTalkInstruction)).toEqual([false, false, true]);
+    expect(levels.map((level) => level.showTalkInstruction)).toEqual([false, true, true]);
+  });
+
+  it("increases actionable help when live performance shows greater need", () => {
+    const ui = supportLevelUi(2, {
+      interactionDensity: "low",
+      singleFocus: true,
+      transitionGate: true,
+      communicationSuccessRate: 0.2,
+      sessionLoadScore: 0.9,
+    });
+
+    expect(ui.level).toBe(3);
+    expect(ui.adaptation).toBe("increased");
+    expect(ui.talkInstruction).toMatch(/choose a board/i);
+  });
+
+  it("fades help after sustained success and low session demand", () => {
+    const ui = supportLevelUi(2, {
+      interactionDensity: "high",
+      singleFocus: false,
+      transitionGate: false,
+      communicationSuccessRate: 0.95,
+      sessionLoadScore: 0.1,
+    });
+
+    expect(ui.level).toBe(1);
+    expect(ui.adaptation).toBe("faded");
+    expect(ui.talkInstruction).toBeNull();
   });
 });
