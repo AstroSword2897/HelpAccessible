@@ -12,6 +12,7 @@ export function crisisDeliveryStatusLine(summary?: CrisisDeliverySummary): strin
   if (summary.email === "not_configured") parts.push("Email: not set up");
   else if (summary.email === "delivered") parts.push("Email: sent");
   else if (summary.email === "pending") parts.push("Email: sending…");
+  else if (summary.email === "not_sent") parts.push("Email: not sent");
   else if (summary.email === "failed") parts.push("Email: could not send (will retry)");
   // 2.5: retries have stopped; saying "will retry" here would promise a message that is never sent.
   else if (summary.email === "failed_permanent") parts.push("Email: could not be sent. Check the email address in settings");
@@ -38,6 +39,9 @@ export function crisisSosToastCopy(data: {
       title: "SOS recorded",
       description: "Email could not be sent. Your alert is saved in the app; check the email address in settings.",
     };
+  }
+  if (email === "not_sent") {
+    return { title: "SOS recorded", description: "Alert saved in the app. No email was sent." };
   }
   if (email === "not_configured") {
     return {

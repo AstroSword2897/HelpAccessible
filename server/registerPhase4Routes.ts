@@ -101,20 +101,34 @@ async function buildDeliverySummary(
   const hasEmail = Boolean(recipientEmail?.trim());
   return {
     inApp: inApp?.status === "delivered" ? "delivered" : "pending",
-    email: !hasEmail
-      ? "not_configured"
-      : email
-        ? email.status
-        : "pending",
+    // No email row means none was queued (a synthetic household): "not_sent", never "pending" (sending…).
+    email: !hasEmail ? "not_configured" : email ? email.status : "not_sent",
   };
 }
 
 const VALID_TRANSITIONS: Record<CrisisStatus, CrisisStatus[]> = {
-  open: ["acknowledged", "resolved"],
+  // D-3: "Get help" is offered on an open alert (CRISIS_BANNER_V1 table); escalating also records the acknowledgement.
+  open: ["acknowledged", "escalated", "resolved"],
   acknowledged: ["escalated", "resolved"],
   escalated: ["resolved"],
   resolved: [],
 };
+
+const SEVERITY_RANK: Record<string, number> = { critical: 0, urgent: 1, warning: 2 };
+const PERSON_RAISED = new Set(["caregiver_sos", "child_safety_signal"]);
+
+/**
+ * D-4 (crisis audit F2): the banner leads with the first open alert, so the most important comes first: by severity,
+ * then raised by a person (an SOS or the child's safety tile) before engine alerts, then newest. A newer warning can
+ * never hide an older critical alert.
+ */
+function byCrisisImportance(a: CrisisEvent, b: CrisisEvent): number {
+  return (
+    (SEVERITY_RANK[a.severity] ?? 9) - (SEVERITY_RANK[b.severity] ?? 9) ||
+    Number(PERSON_RAISED.has(b.triggerType)) - Number(PERSON_RAISED.has(a.triggerType)) ||
+    new Date(b.firedAt as Date).getTime() - new Date(a.firedAt as Date).getTime()
+  );
+}
 
 async function buildTherapistSummary(storage: IStorage, therapistId: number, childId: number) {
   const link = await storage.getTherapistChildLink(therapistId, childId);
@@ -557,7 +571,9 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         "[sos] alert delivery failed",
       );
     }
-    runCrisisEvaluationForChild(storage, childId, "manual_sos").catch((err: unknown) => {
+    // D-8 (crisis audit F3): with delivery, so an alert this evaluation raises reaches the caregiver (sweeps skip it
+    // later because it is already open).
+    runCrisisEvaluationForChildWithDelivery(storage, childId, "manual_sos").catch((err: unknown) => {
       logger.error(
         { err: err instanceof Error ? err.message : String(err), childId },
         "[sos] follow-up crisis evaluation failed",
@@ -688,6 +704,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     const open = await Promise.all(
       all
         .filter((e) => e.status !== "resolved")
+        .sort(byCrisisImportance)
         .map(async (e) =>
           serializeCrisisEvent(
             e,
@@ -915,6 +932,11 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       if (targetStatus === "escalated") {
         fields.escalatedAt = now;
         fields.escalatedBy = req.sessionUser.id;
+        // D-3: escalating straight from open also records that the caregiver saw it.
+        if (!event.acknowledgedAt) {
+          fields.acknowledgedAt = now;
+          fields.acknowledgedBy = req.sessionUser.id;
+        }
         payload.escalation = parsed.data;
         fields.triggerPayload = payload;
       }

@@ -122,7 +122,8 @@
                       "delivered",
                       "failed",
                       "failed_permanent",
-                      "not_configured"
+                      "not_configured",
+                      "not_sent"
                     ]
                   }
                 },
@@ -260,7 +261,8 @@
                       "delivered",
                       "failed",
                       "failed_permanent",
-                      "not_configured"
+                      "not_configured",
+                      "not_sent"
                     ]
                   }
                 },

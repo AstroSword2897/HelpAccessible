@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { crisisEventDescription, crisisEventTitle } from "./crisisCopy";
+import { CRISIS_EMERGENCY_LINE, crisisEventDescription, crisisEventTitle } from "./crisisCopy";
+import { PATTERN_PLAIN_NAMES, behaviorPatternIdSchema } from "./patternTaxonomy";
 import type { CrisisSeverity, CrisisTriggerType } from "../schema";
 
 const TRIGGERS: CrisisTriggerType[] = [
@@ -65,13 +66,31 @@ describe("crisisEventDescription", () => {
     }
   });
 
-  it("counts patterns for pattern_threshold and never shows their ids", () => {
-    const text = crisisEventDescription("pattern_threshold", { patternIds: ["SEVERITY_RISING", "LOW_RECOVERY_RATE"] });
+  it("names the pattern in plain words for pattern_threshold, never its id or clinical label", () => {
+    const text = crisisEventDescription("pattern_threshold", { patternIds: ["LOW_RECOVERY_RATE"] });
     expect(text).toBe(
-      "The same 2 hard patterns showed up in your last two reviews. Look over the moments you logged, and talk with your BCBA.",
+      "This pattern showed up in your last two reviews: after a hard moment, your child takes a while to start communicating on the tablet again. Look over the moments you logged, and talk with your BCBA.",
     );
-    expect(text).not.toContain("SEVERITY_RISING");
-    expect(crisisEventDescription("pattern_threshold", {})).toContain("Hard patterns showed up");
+    expect(text).not.toMatch(/LOW_RECOVERY_RATE|antecedent|correlation/i);
+  });
+
+  it("names every pattern when several persist", () => {
+    const text = crisisEventDescription("pattern_threshold", { patternIds: ["SEVERITY_RISING", "A_B_HIGH_CORRELATION"] });
+    expect(text).toBe(
+      "These 2 patterns showed up in your last two reviews: more of the moments you logged were high intensity; the same thing often happens right before a hard moment. Look over the moments you logged, and talk with your BCBA.",
+    );
+    expect(text).not.toMatch(/[A-Z]{2,}_[A-Z]/);
+  });
+
+  it("falls back to plain words for a missing or unknown pattern id, never echoing it", () => {
+    expect(crisisEventDescription("pattern_threshold", {})).toBe(
+      "A pattern showed up in your last two reviews. Look over the moments you logged, and talk with your BCBA.",
+    );
+    const unknown = crisisEventDescription("pattern_threshold", { patternIds: ["NOT_A_PATTERN"] });
+    expect(unknown).toBe(
+      "This pattern showed up in your last two reviews: a pattern in the moments you logged. Look over the moments you logged, and talk with your BCBA.",
+    );
+    expect(unknown).not.toContain("NOT_A_PATTERN");
   });
 
   it("describes unstarted steps with days and no intervention ids", () => {
@@ -98,5 +117,33 @@ describe("crisisEventDescription", () => {
 
   it("falls back for unknown trigger types", () => {
     expect(crisisEventDescription("mystery" as CrisisTriggerType, {})).toBe("Open AuXel to see what happened.");
+  });
+});
+
+describe("plain pattern names (owner decision 2026-10-27)", () => {
+  it("every pattern id has a plain name with no id, arrow or clinical label", () => {
+    for (const id of behaviorPatternIdSchema.options) {
+      const name = PATTERN_PLAIN_NAMES[id];
+      expect(name, id).toBeTruthy();
+      expect(name, id).not.toMatch(/[A-Z]{2,}_[A-Z]|→|antecedent|correlation/i);
+    }
+  });
+});
+
+describe("the app never says call 911 (owner decision 2026-10-27)", () => {
+  it("the line on every alert says what AuXel is not, with no emergency number", () => {
+    expect(CRISIS_EMERGENCY_LINE).toBe("AuXel is not an emergency or monitoring service.");
+  });
+
+  it("no title or description, for any trigger and severity, mentions 911 or calling", () => {
+    const payloads = [{}, { patternIds: behaviorPatternIdSchema.options }, { note: "help" }, { tileLabel: "I need help" }];
+    for (const triggerType of TRIGGERS) {
+      for (const severity of SEVERITIES) {
+        expect(crisisEventTitle(triggerType, severity)).not.toMatch(/911|\bcall\b/i);
+      }
+      for (const payload of payloads) {
+        expect(crisisEventDescription(triggerType, payload)).not.toMatch(/911|\bcall\b/i);
+      }
+    }
   });
 });

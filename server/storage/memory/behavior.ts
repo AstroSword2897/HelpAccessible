@@ -638,8 +638,13 @@ export async function listTherapistChildLinksForTherapist(store: MemoryStorage, 
 }
 
 export async function getLinkedTherapistsForChild(store: MemoryStorage, childId: number) {
+  // D-9: an expired link is not access (expiry is otherwise only recorded when the therapist next opens the child).
+  const now = Date.now();
   const links = store.therapistChildLinksList.filter(
-    (l) => l.childId === childId && l.status === "active",
+    (l) =>
+      l.childId === childId &&
+      l.status === "active" &&
+      (l.expiresAt == null || new Date(l.expiresAt as Date).getTime() > now),
   );
   return links
     .map((l) => store.users.get(l.therapistId))

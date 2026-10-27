@@ -19,19 +19,47 @@ export function CrisisBanner({ childId }: { childId: number }) {
   const [escalateId, setEscalateId] = useState<number | null>(null);
   const [resolveId, setResolveId] = useState<number | null>(null);
   const [resolutionNote, setResolutionNote] = useState("");
+  const [selectedId, setSelectedId] = useState<number | null>(null);
 
+  // D-4: the server lists the most important alert first; the others stay visible below and can be brought forward.
   const open = data?.open ?? [];
-  const primary = open[0];
+  const primary = open.find((e) => e.id === selectedId) ?? open[0];
+  const others = open.filter((e) => e.id !== primary?.id);
+  const openIds = open.map((e) => e.id).join(",");
 
   useEffect(() => {
-    if (!primary) return;
-    fetch(`/api/crisis/events/${primary.id}/viewed`, {
-      method: "POST",
-      credentials: "include",
-    }).catch(() => {});
-  }, [primary?.id]);
+    // Every alert on screen has been seen, not only the first.
+    for (const id of openIds ? openIds.split(",") : []) {
+      fetch(`/api/crisis/events/${id}/viewed`, {
+        method: "POST",
+        credentials: "include",
+      }).catch(() => {});
+    }
+  }, [openIds]);
 
-  if (open.length === 0) return null;
+  if (open.length === 0 || !primary) return null;
+
+  const moreAlerts =
+    others.length > 0 ? (
+      <div className="mt-3">
+        <p className="text-xs font-semibold text-foreground">
+          {others.length} more {others.length === 1 ? "alert" : "alerts"}
+        </p>
+        <ul className="mt-1 flex flex-wrap gap-2">
+          {others.map((e) => (
+            <li key={e.id}>
+              <button
+                type="button"
+                className="rounded-lg bg-card border border-border px-3 py-1.5 text-sm font-medium"
+                onClick={() => setSelectedId(e.id)}
+              >
+                {e.title}
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    ) : null;
 
   const isCompact = primary.status === "acknowledged" || primary.status === "escalated";
   const deliveryLine = crisisDeliveryStatusLine(primary.deliverySummary);
@@ -98,6 +126,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
           <p className="mt-2 text-xs text-muted-foreground ml-8">{deliveryLine}</p>
         )}
         <p className="mt-2 text-xs font-medium text-foreground ml-8">{CRISIS_EMERGENCY_LINE}</p>
+        {moreAlerts && <div className="ml-8">{moreAlerts}</div>}
         {resolveId === primary.id && (
           <div className="mt-3 ml-8">
             <input
@@ -193,6 +222,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
               Get help
             </button>
           </div>
+          {moreAlerts}
           {resolveId === primary.id && (
             <div className="mt-3">
               <input

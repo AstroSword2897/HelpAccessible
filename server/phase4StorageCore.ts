@@ -25,7 +25,7 @@ import {
   authTherapistChildLinks,
   authTherapistInvites,
 } from "@shared/authSchema";
-import { and, desc, eq, gte, inArray, lte, sql } from "drizzle-orm";
+import { and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { db as DbInstance } from "./db";
 import { shadowInsert, shadowUpdate } from "./storage/db/authDualWrite";
 import { inviteTokenColumnValue } from "./therapistAuth";
@@ -235,7 +235,14 @@ export async function dbGetLinkedTherapistsForChild(database: Db, childId: numbe
   const links = await database
     .select()
     .from(therapistChildLinks)
-    .where(and(eq(therapistChildLinks.childId, childId), eq(therapistChildLinks.status, "active")));
+    .where(
+      and(
+        eq(therapistChildLinks.childId, childId),
+        eq(therapistChildLinks.status, "active"),
+        // D-9: an expired link is not access, even before the therapist's next visit records the expiry.
+        or(isNull(therapistChildLinks.expiresAt), gt(therapistChildLinks.expiresAt, new Date())),
+      ),
+    );
   if (links.length === 0) return [];
   const ids = links.map((l) => l.therapistId);
   return database.select().from(users).where(inArray(users.id, ids));
