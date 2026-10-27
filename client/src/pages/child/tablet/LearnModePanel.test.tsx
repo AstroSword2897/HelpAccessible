@@ -93,4 +93,36 @@ describe("LearnModePanel ladder", () => {
     fireEvent.click(screen.getByRole("button", { name: /Skip hint/i }));
     expect(screen.queryByText("Example")).toBeNull();
   });
+
+  it("limits answer choices while keeping the expected response available", () => {
+    const crowdedPrompt: Prompt = {
+      ...prompt,
+      options: ["Stop", "Hello", "More", "Help"],
+    };
+
+    render(
+      <Router>
+        <LearnModePanel
+          reduceMotion
+          hasAssessment
+          lessonActive
+          activePrompt={crowdedPrompt}
+          lessonPrompts={[crowdedPrompt]}
+          lessonIndex={0}
+          lessonFeedback={null}
+          isBusy={false}
+          canStartPrompts
+          maxSimultaneousChoices={2}
+          onStartLesson={() => undefined}
+          onSubmitAnswer={() => undefined}
+          onAdvance={() => undefined}
+        />
+      </Router>,
+    );
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Help" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
 });

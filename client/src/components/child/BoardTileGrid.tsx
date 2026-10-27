@@ -1,4 +1,5 @@
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
+import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
 import type { CSSProperties, ReactNode } from "react";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
 
@@ -6,6 +7,7 @@ type BoardTileGridProps = {
   board: AacBoard;
   pageIndex: number;
   disabled?: boolean;
+  supportLevel?: number | null;
   onTileTap: (tile: AacHotspot) => void;
 };
 
@@ -44,8 +46,9 @@ function IconOrb({
   );
 }
 
-export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTileGridProps) {
+export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTileTap }: BoardTileGridProps) {
   const tiles = board.hotspots.filter((tile) => tile.page === pageIndex);
+  const adaptiveUi = supportLevelUi(supportLevel);
   if (tiles.length === 0) {
     return (
       <div className="h-full flex items-center justify-center text-muted-foreground">
@@ -56,15 +59,25 @@ export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTi
 
   const letters = tiles.every((tile) => tile.kind === "letter");
   if (letters || board.layout === "spell") {
-    return <AlphabetGrid tiles={tiles} disabled={disabled} onTileTap={onTileTap} />;
+    return (
+      <AlphabetGrid
+        tiles={tiles}
+        disabled={disabled}
+        supportLevel={adaptiveUi.level}
+        onTileTap={onTileTap}
+      />
+    );
   }
 
-  const cols = board.id === "simple" ? 3 : board.id === "feelings" || board.id === "pain-scale" ? 5 : 4;
+  const baseColumns = board.id === "simple" ? 3 : board.id === "feelings" || board.id === "pain-scale" ? 5 : 4;
+  const cols = Math.max(2, baseColumns - adaptiveUi.columnReduction);
 
   return (
     <div className="h-full min-h-0 overflow-y-auto pr-1">
       <div
         className="grid gap-3"
+        data-adaptive-density={adaptiveUi.density}
+        data-adaptive-support-level={adaptiveUi.level}
         style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
       >
         {tiles.map((tile, index) => (
@@ -73,6 +86,7 @@ export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTi
             tile={tile}
             index={index}
             cols={cols}
+            minHeightRem={adaptiveUi.tileMinHeightRem}
             disabled={disabled}
             onTileTap={onTileTap}
           />
@@ -85,16 +99,21 @@ export function BoardTileGrid({ board, pageIndex, disabled, onTileTap }: BoardTi
 function AlphabetGrid({
   tiles,
   disabled,
+  supportLevel,
   onTileTap,
 }: {
   tiles: AacHotspot[];
   disabled?: boolean;
+  supportLevel: 1 | 2 | 3;
   onTileTap: (tile: AacHotspot) => void;
 }) {
   const byLetter = new Map(tiles.map((t) => [t.label.toUpperCase(), t]));
 
   return (
-    <div className="h-full min-h-0 flex flex-col items-center justify-center gap-3 p-2">
+    <div
+      className="h-full min-h-0 flex flex-col items-center justify-center gap-3 p-2 overflow-y-auto"
+      data-adaptive-support-level={supportLevel}
+    >
       {ALPHABET_ROWS.map((row, rowIndex) => (
         <div
           key={rowIndex}
@@ -111,7 +130,13 @@ function AlphabetGrid({
                 disabled={disabled}
                 aria-label={letter}
                 onClick={() => onTileTap(tile)}
-                className="aac-letter-key h-14 w-14 md:h-16 md:w-16 rounded-2xl text-xl md:text-2xl font-bold text-slate-800 tablet-button-press focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60"
+                className={`aac-letter-key rounded-2xl font-bold text-slate-800 tablet-button-press focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 ${
+                  supportLevel === 3
+                    ? "h-16 w-16 md:h-20 md:w-20 text-2xl md:text-3xl"
+                    : supportLevel === 2
+                      ? "h-16 w-16 md:h-[4.5rem] md:w-[4.5rem] text-2xl"
+                      : "h-14 w-14 md:h-16 md:w-16 text-xl md:text-2xl"
+                }`}
               >
                 {letter}
               </button>
@@ -127,12 +152,14 @@ function SymbolTile({
   tile,
   index,
   cols,
+  minHeightRem,
   disabled,
   onTileTap,
 }: {
   tile: AacHotspot;
   index: number;
   cols: number;
+  minHeightRem: number;
   disabled?: boolean;
   onTileTap: (tile: AacHotspot) => void;
 }) {
@@ -148,7 +175,8 @@ function SymbolTile({
       disabled={disabled}
       aria-label={tile.label}
       onClick={() => onTileTap(tile)}
-      className={`flex flex-col items-center justify-center gap-2.5 min-h-[6.5rem] p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
+      style={{ minHeight: `${minHeightRem}rem` }}
+      className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
         safety ? "border-red-200" : "border-slate-200/90"
       }`}
     >

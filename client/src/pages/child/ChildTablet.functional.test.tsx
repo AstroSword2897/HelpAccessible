@@ -472,6 +472,16 @@ describe("ChildTablet user flows (functional)", () => {
     // The merged tab must obey the same overload rule as the two it replaced.
     // AAC_ALWAYS_AVAILABLE is satisfied by the Talk board in this landscape.
     expect(screen.queryByRole("button", { name: /playtime/i })).not.toBeInTheDocument();
+    const adaptiveGuidance = screen.getByText(/first choose a board/i);
+    expect(adaptiveGuidance).toBeInTheDocument();
+    expect(adaptiveGuidance.closest("[data-adaptive-assistance]")).toHaveAttribute(
+      "data-adaptive-assistance",
+      "increased",
+    );
+    expect(adaptiveGuidance.closest("[data-adaptive-support-level]")).toHaveAttribute(
+      "data-adaptive-support-level",
+      "3",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /help me please/i }));
     await waitFor(() => expect(sessionLogRequests.length).toBeGreaterThan(0));

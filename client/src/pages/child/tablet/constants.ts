@@ -30,8 +30,21 @@ export const GAME_CHALLENGES: GameChallenge[] = [
   },
 ];
 
-export function getPromptOptions(prompt: Prompt): string[] {
-  return Array.isArray(prompt.options)
+export function getPromptOptions(prompt: Prompt, maxChoices = 4): string[] {
+  const options = Array.isArray(prompt.options)
     ? prompt.options.filter((option): option is string => typeof option === "string")
     : [];
+  const choiceLimit = Number.isFinite(maxChoices)
+    ? Math.max(1, Math.min(4, Math.round(maxChoices)))
+    : 4;
+
+  if (options.length <= choiceLimit) return options;
+
+  const visibleOptions = options.slice(0, choiceLimit);
+  const expectedResponse = prompt.expectedResponse;
+  if (options.includes(expectedResponse) && !visibleOptions.includes(expectedResponse)) {
+    visibleOptions[visibleOptions.length - 1] = expectedResponse;
+  }
+
+  return visibleOptions;
 }

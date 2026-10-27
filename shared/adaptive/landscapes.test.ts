@@ -63,4 +63,20 @@ describe("adaptive landscapes", () => {
     expect(clamped).toContain("startPrompts");
     expect(clamped).toContain("startGames");
   });
+
+  it("applies runtime interaction-density policies to the UI contract", () => {
+    const state = {
+      ...baselineState(),
+      presentationPacePreset: 0.2,
+    };
+    const evaluation = evaluateCompiledPolicies(compiledPolicies, state);
+    const landscape = mapStateToLandscape(state, evaluation);
+    const contract = deriveUiContract({ childId: 7, state, landscape, evaluation });
+
+    expect(evaluation.resolvedActions).toContainEqual({
+      type: "SET_INTERACTION_DENSITY",
+      value: "low",
+    });
+    expect(contract.interactionDensity).toBe("low");
+  });
 });

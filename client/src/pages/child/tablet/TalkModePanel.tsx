@@ -6,6 +6,10 @@ import { PronunciationFeedback } from "@/components/child/PronunciationFeedback"
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
+import {
+  supportLevelUi,
+  type AdaptiveSupportRuntime,
+} from "@shared/adaptive/supportLevelUi";
 import { modePanelMotion } from "./modeMotion";
 import { TalkSupportRow } from "./TalkSupportRow";
 
@@ -18,6 +22,8 @@ type Props = {
   messageBuffer: string;
   isBusy: boolean;
   childId: number | null;
+  supportLevel?: number | null;
+  adaptiveRuntime?: AdaptiveSupportRuntime | null;
   pronunciationReview: { displayText: string; g2pTokens: string[] } | null;
   onBoardChange: (boardId: string) => void;
   onPageChange: (index: number) => void;
@@ -43,6 +49,8 @@ export function TalkModePanel({
   messageBuffer,
   isBusy,
   childId,
+  supportLevel,
+  adaptiveRuntime,
   pronunciationReview,
   onBoardChange,
   onPageChange,
@@ -54,14 +62,26 @@ export function TalkModePanel({
   onPronunciationDismiss,
   onPronunciationSaved,
 }: Props) {
+  const adaptiveUi = supportLevelUi(supportLevel, adaptiveRuntime);
   return (
     <motion.div
       key="communicate"
       {...modePanelMotion(reduceMotion, "scale")}
       className="h-full flex flex-col gap-5"
+      data-adaptive-assistance={adaptiveUi.adaptation}
+      data-adaptive-support-level={adaptiveUi.level}
     >
       <div className="shrink-0 space-y-3 px-0.5">
-        <TalkSupportRow disabled={isBusy} onSelect={onSupportWord} />
+        {adaptiveUi.showTalkInstruction && adaptiveUi.talkInstruction ? (
+          <p className="rounded-2xl bg-sky-50 px-4 py-3 text-center text-lg font-semibold text-sky-950">
+            {adaptiveUi.talkInstruction}
+          </p>
+        ) : null}
+        <TalkSupportRow
+          disabled={isBusy}
+          supportLevel={adaptiveUi.level}
+          onSelect={onSupportWord}
+        />
         <BoardPicker
           enabledBoardIds={enabledBoardIds}
           activeBoardId={activeBoardId}
@@ -104,6 +124,7 @@ export function TalkModePanel({
               board={activeBoard}
               pageIndex={boardPageIndex}
               disabled={isBusy}
+              supportLevel={adaptiveUi.level}
               onTileTap={onTileTap}
             />
           </div>

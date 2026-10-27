@@ -160,9 +160,9 @@ export default function Overview() {
   const recentPromptCount = promptLogs.filter((l) => createdAtMs(l.createdAt) >= sevenDaysAgoMs).length;
 
   const supportTierMap: Record<number, { title: string; hint: string }> = {
-    1: { title: "Requiring support — minimal", hint: "Focus on maintaining independence and rewarding new skills." },
-    2: { title: "Requiring substantial support", hint: "Use consistent structure and supportive prompts." },
-    3: { title: "Requiring very substantial support", hint: "Aim for highly structured steps and clear sensory access supports." },
+    1: { title: "Level 1 — Low amount of help", hint: "Focus on maintaining independence and rewarding new skills." },
+    2: { title: "Level 2 — Moderate amount of help", hint: "Use consistent structure and supportive prompts." },
+    3: { title: "Level 3 — High amount of help", hint: "Aim for highly structured steps and clear sensory access supports." },
   };
 
   const domainLabel: Record<string, string> = {
