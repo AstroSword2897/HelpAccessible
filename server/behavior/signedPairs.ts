@@ -25,7 +25,7 @@ export const signoffSchema = z.object({
       signedBy: z.string().min(1),
       signedOn: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
       rulesetVersion: z.string().min(1),
-    }),
+    }).strict(), // D-11: an unknown field (e.g. "revoked") makes the file invalid, so nothing counts as signed.
   ),
 });
 
@@ -57,11 +57,25 @@ function loadSignedForCurrentVersion(): ReadonlySet<string> {
 
 const SIGNED_FOR_CURRENT_VERSION = loadSignedForCurrentVersion();
 
-/** Production (or AUXEL_ENV=production) enforces sign-off; development, test and staging label instead. */
+/** AUXEL_ENV values that label unsigned pairs instead of refusing them. Anything else set in AUXEL_ENV enforces. */
+const NON_PRODUCTION_ENVIRONMENTS = new Set(["development", "test", "staging", "local"]);
+let unknownEnvironmentLogged = false;
+
+/**
+ * Production enforces sign-off; development, test and staging label instead. Fails closed (E2E-010 / AUDIT-003): an
+ * AUXEL_ENV that is neither "production" nor a known non-production name (a typo such as "prod") enforces, because a
+ * mistaken value must never show unsigned pairs to real families. Without AUXEL_ENV, NODE_ENV decides.
+ */
 export function signoffEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
   const auxel = env.AUXEL_ENV?.trim().toLowerCase();
-  if (auxel) return auxel === "production";
-  return env.NODE_ENV === "production";
+  if (!auxel) return env.NODE_ENV === "production";
+  if (auxel === "production") return true;
+  if (NON_PRODUCTION_ENVIRONMENTS.has(auxel)) return false;
+  if (!unknownEnvironmentLogged) {
+    unknownEnvironmentLogged = true;
+    logger.warn({ event_type: "blm_signoff_unknown_environment" }, "AUXEL_ENV is not a known environment name: BLM sign-off is enforced");
+  }
+  return true;
 }
 
 /**

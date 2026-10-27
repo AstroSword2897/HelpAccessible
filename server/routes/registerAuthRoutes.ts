@@ -206,7 +206,8 @@ export function registerAuthRoutes(app: Express): void {
     const children = await storage.getChildProfilesByUserId(req.sessionUser.id);
     res.json({
       user: { ...req.sessionUser, role: "caregiver" as const },
-      children: children.map((c) => ({ id: c.id, name: c.name })),
+      // D-1: the client decides "set up" from the server record, never from browser storage.
+      children: children.map((c) => ({ id: c.id, name: c.name, setupAcknowledgedAt: c.setupAcknowledgedAt ?? null })),
       defaultChildId: req.defaultChildId ?? children[0]?.id ?? null,
     });
   });
@@ -274,7 +275,7 @@ export function registerAuthRoutes(app: Express): void {
     }
   });
 
-  app.post(authApi.changePassword.path, async (req, res) => {
+  app.post(authApi.changePassword.path, authRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const { currentPassword, newPassword } = authApi.changePassword.input.parse(req.body);
@@ -283,6 +284,12 @@ export function registerAuthRoutes(app: Express): void {
         return res.status(400).json({ message: "Current password is incorrect." });
       }
       await storage.updateUser(req.sessionUser.id, { passwordHash: await hashPassword(newPassword) });
+      // E2E-009 / AUDIT-004: a new password signs out every other session (someone else may hold one); this
+      // browser gets a fresh session, as at login.
+      await sessionStore.deleteSessionsForUser(user.id);
+      const role = user.role === "therapist" ? "therapist" : "caregiver";
+      const session = await sessionStore.createSession({ id: user.id, email: user.email, name: user.name, role });
+      setSessionCookie(res, session.token, sessionStore.cookieName);
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });

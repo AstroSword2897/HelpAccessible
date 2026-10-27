@@ -30,10 +30,13 @@ setInterval(() => {
   });
 }, 5 * 60 * 1000).unref();
 
+/**
+ * The client address as Express resolves it under the app's `trust proxy` setting (server/index.ts: one proxy).
+ * Never the raw first X-Forwarded-For entry: the client writes that one, so reading it let anyone pick a new bucket
+ * per request (unlimited password guessing) or another person's bucket (locking them out). E2E-011 / AUDIT-018.
+ */
 function getIP(req: Request): string {
-  const forwarded = req.headers["x-forwarded-for"];
-  if (typeof forwarded === "string") return forwarded.split(",")[0].trim();
-  return req.socket?.remoteAddress ?? "unknown";
+  return req.ip ?? req.socket?.remoteAddress ?? "unknown";
 }
 
 function consumeInProcess(

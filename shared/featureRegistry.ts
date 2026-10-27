@@ -8,6 +8,7 @@
  *  - outside production: unset keeps the development default; invalid is off;
  *  - a feature whose parent is off is off.
  */
+import { isProductionEnv as isServerProductionEnv } from "./service-auth/policy";
 
 export type FlagValue = "on" | "off" | "unset" | "invalid";
 
@@ -95,7 +96,8 @@ export function getReleaseFeature(id: ReleaseFeatureId): ReleaseFeature {
 }
 
 export function isProductionEnv(env: FeatureEnv, side: FeatureSide): boolean {
-  return side === "client" ? env.PROD === true : env.NODE_ENV === "production";
+  // D-12: the server uses the same rule as storage, TLS and sign-off (AUXEL_ENV or NODE_ENV says production).
+  return side === "client" ? env.PROD === true : isServerProductionEnv(env as Record<string, string | undefined>);
 }
 
 /** The variable a side reads; a client-only lookup of a server-only feature reads nothing. */
