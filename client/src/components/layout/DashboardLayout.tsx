@@ -13,6 +13,7 @@ import {
   AudioLines,
   Inbox,
   Gamepad2,
+  TrendingUp,
 } from "lucide-react";
 import { AppLogoWordmark } from "@/components/AppLogo";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
@@ -42,7 +43,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       : []),
     { name: "Analytics", path: "/dashboard/analytics", icon: BarChart3 },
     { name: "Voice Analytics", path: "/dashboard/voice-analytics", icon: AudioLines },
-    { name: "Adaptive Engine", path: "/dashboard/adaptive", icon: LayoutDashboard },
+    // Owner decision 2026-10-27: caregivers see their child's progress; the engine view stays at /dashboard/adaptive.
+    { name: "Progress", path: "/dashboard/progress", icon: TrendingUp },
     { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
     { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
     { name: "Diagnose", path: "/dashboard/diagnose", icon: Stethoscope },

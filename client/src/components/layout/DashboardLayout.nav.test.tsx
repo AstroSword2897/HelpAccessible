@@ -71,4 +71,30 @@ describe("DashboardLayout Learn & Play nav", () => {
     );
     expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
   });
+
+  // 3.10 / AUDIT-029: Playtime is off in V1, so no entry point to it may be offered.
+  it("offers no 'Launch Play' entry point when the UI flag is off, while 'Launch Tablet' stays", () => {
+    isLearnAndPlayUiEnabled.mockReturnValue(false);
+    renderLayout();
+
+    expect(screen.queryByRole("link", { name: /Launch Play/, ...hidden })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("link", { name: /Launch Tablet/, ...hidden }).length).toBeGreaterThan(0);
+  });
+
+  it("offers 'Launch Play' when the UI flag is on", () => {
+    isLearnAndPlayUiEnabled.mockReturnValue(true);
+    renderLayout();
+
+    expect(screen.getAllByRole("link", { name: /Launch Play/, ...hidden })[0]).toHaveAttribute("href", "/child?mode=games");
+  });
+});
+
+// Owner decision 2026-10-27: caregivers get a plain progress page; the engine view leaves the menu (it stays in code).
+describe("DashboardLayout Progress nav", () => {
+  it("offers Progress and no Adaptive Engine entry", () => {
+    isLearnAndPlayUiEnabled.mockReturnValue(false);
+    renderLayout();
+    expect(screen.getAllByRole("link", { name: /^Progress$/, ...hidden })[0]).toHaveAttribute("href", "/dashboard/progress");
+    expect(screen.queryByRole("link", { name: /Adaptive Engine/, ...hidden })).not.toBeInTheDocument();
+  });
 });
