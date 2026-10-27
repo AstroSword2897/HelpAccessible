@@ -1,5 +1,5 @@
 /** @vitest-environment node */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests } from "../storage";
 import { withApp } from "./playtimeSettingsTestHarness";
@@ -183,6 +183,41 @@ describe("playtime settings routes", () => {
         soundEnabled: false,
       });
       expect(patch.status).toBe(403);
+    });
+  });
+});
+
+describe("playtime settings with Learn & Play off (3.10, AUDIT-029)", () => {
+  const DISABLED = { error: { code: "FEATURE_DISABLED", message: "Playtime is not enabled" } };
+
+  beforeAll(() => mswServer.close());
+  afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
+  beforeEach(() => resetStorageForTests());
+  afterEach(() => vi.unstubAllEnvs());
+
+  it("every settings route answers 404 FEATURE_DISABLED, even for the child's own caregiver", async () => {
+    vi.stubEnv("ENABLE_LEARN_AND_PLAY", "0");
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      for (const [method, path, body] of [
+        ["GET", `/api/playtime/settings?childId=${child.id}`, undefined],
+        ["GET", `/api/playtime/settings/child-view?childId=${child.id}`, undefined],
+        ["PATCH", "/api/playtime/settings", { childId: child.id, sensoryIntensity: "low" }],
+      ] as const) {
+        const res = await request(method, path, body);
+        expect(res.status, `${method} ${path}`).toBe(404);
+        expect(res.json, `${method} ${path}`).toEqual(DISABLED);
+      }
+    });
+  });
+
+  it("control: with Learn & Play on, the same caregiver reads the settings", async () => {
+    vi.stubEnv("ENABLE_LEARN_AND_PLAY", "1");
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(sessionFor(user), async (request) => {
+      const res = await request("GET", `/api/playtime/settings?childId=${child.id}`);
+      expect(res.status).toBe(200);
+      expect(res.json).not.toEqual(DISABLED);
     });
   });
 });
