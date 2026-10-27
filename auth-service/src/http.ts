@@ -20,17 +20,25 @@ export function createRequestId(): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
+/**
+ * Parses a Cookie header. Never throws: a cookie whose value isn't valid percent-encoding is
+ * skipped (treated as absent), so one unreadable cookie on the shared domain can't turn a verify
+ * call into a 500 or hide a valid session cookie (VERIFY-3).
+ */
 export function parseCookie(header: string | undefined): Record<string, string> {
   if (!header) return {};
-  return Object.fromEntries(
-    header
-      .split(";")
-      .map((s) => {
-        const [k, v] = s.trim().split("=");
-        return [k?.trim() ?? "", decodeURIComponent((v ?? "").trim())];
-      })
-      .filter(([k]) => k),
-  );
+  const entries: Array<[string, string]> = [];
+  for (const part of header.split(";")) {
+    const [k, v] = part.trim().split("=");
+    const name = k?.trim() ?? "";
+    if (!name) continue;
+    try {
+      entries.push([name, decodeURIComponent((v ?? "").trim())]);
+    } catch {
+      // Malformed percent-escape: skip this cookie only.
+    }
+  }
+  return Object.fromEntries(entries);
 }
 
 export function extractSessionToken(req: Request): string | null {
