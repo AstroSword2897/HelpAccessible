@@ -171,3 +171,30 @@ describe("ProtectedRoute child-mode gate", () => {
     });
   });
 });
+
+// D-1: setup is decided from the server's record, the same on every device; never from browser storage or
+// "has a child" (sign-up already creates one).
+describe("ProtectedRoute setup gate (D-1)", () => {
+  const me = (children: unknown[]) =>
+    server.use(
+      http.get("/api/auth/me", () =>
+        HttpResponse.json({ user: { id: 1, email: "t@example.com", name: "T" }, children, defaultChildId: 1 }, { status: 200 }),
+      ),
+    );
+
+  it("a caregiver whose child has no setup record goes to /welcome, even with the old browser flag set", async () => {
+    window.localStorage.setItem("auxel_onboarding_complete_v1", "1");
+    me([{ id: 1, name: "My child", setupAcknowledgedAt: null }]);
+    renderProtected("/dashboard");
+    // Redirected to setup (this harness renders the same placeholder at every path, so the path is the evidence).
+    await waitFor(() => expect(window.location.pathname).toBe("/welcome"));
+    window.localStorage.removeItem("auxel_onboarding_complete_v1");
+  });
+
+  it("a caregiver whose child has the setup record gets in, with no browser flag", async () => {
+    window.localStorage.removeItem("auxel_onboarding_complete_v1");
+    me([{ id: 1, name: "My child", setupAcknowledgedAt: "2026-10-23T10:00:00.000Z" }]);
+    renderProtected("/dashboard");
+    expect(await screen.findByTestId("protected-content")).toBeInTheDocument();
+  });
+});

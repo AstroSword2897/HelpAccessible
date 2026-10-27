@@ -3,11 +3,20 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 const AUTH_ME_KEY = ["auth", "me"] as const;
 
 export type AuthUser = { id: number; email: string; name: string; role?: "caregiver" | "therapist" };
+export type AuthChild = { id: number; name: string; setupAcknowledgedAt?: string | null };
 export type AuthMe = {
   user: AuthUser;
-  children: { id: number; name: string }[];
+  children: AuthChild[];
   defaultChildId: number | null;
 };
+
+/**
+ * D-1: a caregiver is set up once at least one child has the server's setup record (named and responsibility
+ * acknowledged). Never decided from browser storage, and not from "has a child" (sign-up already creates one).
+ */
+export function isSetupComplete(children: readonly AuthChild[]): boolean {
+  return children.some((c) => Boolean(c.setupAcknowledgedAt));
+}
 
 async function fetchMe(): Promise<AuthMe | null> {
   const res = await fetch("/api/auth/me", { credentials: "include" });

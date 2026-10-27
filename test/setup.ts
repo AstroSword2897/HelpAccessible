@@ -13,7 +13,8 @@ const authHandlers = [
     HttpResponse.json(
       {
         user: { id: 1, email: "test@example.com", name: "Test" },
-        children: [{ id: 1, name: "My child" }],
+        // D-1: the default test caregiver has completed setup (server record).
+        children: [{ id: 1, name: "My child", setupAcknowledgedAt: "2026-01-01T00:00:00.000Z" }],
         defaultChildId: 1,
       },
       { status: 200 },
@@ -41,6 +42,7 @@ let profile = {
   playtimeEnabled: true,
   dateOfBirth: null as string | null,
   behaviorDataRevision: 0,
+  setupAcknowledgedAt: "2026-01-01T00:00:00.000Z", // D-1: the default test child has completed setup
 };
 
 const childProfileHandlers = [

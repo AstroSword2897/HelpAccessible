@@ -149,6 +149,22 @@ export const VOICE_TELEMETRY_MAX_DELAY_MS = 7 * 24 * 60 * 60 * 1000;
 /** Furthest ahead of the server clock an occurredAt may be; covers device clock drift. */
 export const VOICE_TELEMETRY_MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 
+/** D-14: oldest ABC occurredAt accepted: the longest pattern window (patterns `windowDays` max 90). */
+export const ABC_OCCURRED_AT_MAX_AGE_DAYS = 90;
+/** D-14: furthest ahead of the clock an ABC occurredAt may be; covers device clock drift. */
+export const ABC_OCCURRED_AT_MAX_FUTURE_MS = 5 * 60 * 1000;
+
+/** D-14: why an ABC entry's time can't be saved, in the caregiver's words; null when it can. Client and server share it. */
+export function abcOccurredAtProblem(occurredAt: Date, now: number = Date.now()): string | null {
+  const t = occurredAt.getTime();
+  if (Number.isNaN(t)) return "Choose when it happened.";
+  if (t > now + ABC_OCCURRED_AT_MAX_FUTURE_MS) return "That time is in the future. Choose when it happened.";
+  if (t < now - ABC_OCCURRED_AT_MAX_AGE_DAYS * 24 * 60 * 60 * 1000) {
+    return `That time is more than ${ABC_OCCURRED_AT_MAX_AGE_DAYS} days ago.`;
+  }
+  return null;
+}
+
 /**
  * Whether an event carries latencyMs, and what it measures. Matches every producer in this repo:
  *   required   tts_succeeded (request → first audio), tts_failed (request → failure),
@@ -447,6 +463,8 @@ export const api = {
       // A narrow caregiver-facing toggle endpoint is separate scope (AU-PLAY-02).
       input: insertChildProfileSchema.omit({ playtimeEnabled: true }).partial().extend({
         childId: z.number().int().positive().optional(),
+        // D-1: the caregiver confirms setup; the server stamps setupAcknowledgedAt (a client value is never accepted).
+        acknowledgeSetup: z.literal(true).optional(),
       }),
       responses: {
         200: z.custom<typeof childProfiles.$inferSelect>(),
@@ -805,7 +823,10 @@ export const api = {
       path: "/api/behavior-events" as const,
       input: insertBehaviorEventSchema.extend({
         childId: z.number().int().positive().optional(),
-        occurredAt: z.coerce.date(),
+        occurredAt: z.coerce.date().superRefine((value, ctx) => {
+          const problem = abcOccurredAtProblem(value);
+          if (problem) ctx.addIssue({ code: z.ZodIssueCode.custom, message: problem });
+        }),
         contextTags: z.array(z.string()).optional(),
         notes: z.string().max(2000).optional(),
         antecedent: z.string().min(1).max(4000),

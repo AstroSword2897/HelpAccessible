@@ -130,6 +130,7 @@ export async function createChildProfile(store: MemoryStorage, profile: InsertCh
     playtimeEnabled: profile.playtimeEnabled ?? true,
     dateOfBirth: profile.dateOfBirth ?? null,
     behaviorDataRevision: 0,
+    setupAcknowledgedAt: null,
   };
   store.childProfiles.set(newProfile.id, newProfile);
   return newProfile;

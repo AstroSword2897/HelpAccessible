@@ -179,3 +179,55 @@ describe("PUT /api/child-profile can't set a voice enrollment id (VERIFY-2)", ()
     expect(await storage.getVoiceEnrollmentId(child.id)).toBeNull();
   });
 });
+
+// D-1: setup is a server record. Only the child's owner sets it, only by confirming; a client value is never accepted.
+describe("PUT /api/child-profile setup record (D-1)", () => {
+  const OFF = { active: false, childId: null };
+  beforeAll(() => mswServer.close());
+  afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
+  beforeEach(() => resetStorageForTests());
+
+  it("a new child is not set up; the owner's acknowledgeSetup stamps it, and the response carries it", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    expect((await storage.getChildProfile(child.id))?.setupAcknowledgedAt ?? null).toBeNull();
+    const before = Date.now();
+    await withApp(user, OFF, async (request) => {
+      const res = await request("PUT", "/api/child-profile", { childId: child.id, acknowledgeSetup: true });
+      expect(res.status).toBe(200);
+      expect(typeof res.json.setupAcknowledgedAt).toBe("string");
+    });
+    const stamped = (await storage.getChildProfile(child.id))?.setupAcknowledgedAt;
+    expect(stamped).toBeInstanceOf(Date);
+    expect((stamped as Date).getTime()).toBeGreaterThanOrEqual(before);
+  });
+
+  it("a client-sent setupAcknowledgedAt is ignored (the field is not accepted)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(user, OFF, async (request) => {
+      const res = await request("PUT", "/api/child-profile", { childId: child.id, name: "Renamed", setupAcknowledgedAt: "2020-01-01T00:00:00.000Z" });
+      expect(res.status).toBe(200);
+    });
+    const after = await storage.getChildProfile(child.id);
+    expect(after?.name).toBe("Renamed");
+    expect(after?.setupAcknowledgedAt ?? null).toBeNull();
+  });
+
+  it("another family cannot set it on my child (403) and nothing is stamped", async () => {
+    const { child } = await makeCaregiverWithChild();
+    const other = await storage.createUser({ email: `cp-other-${Date.now()}@ex.com`, passwordHash: "h", name: "Other", role: "caregiver" });
+    await withApp(other, OFF, async (request) => {
+      const res = await request("PUT", "/api/child-profile", { childId: child.id, acknowledgeSetup: true });
+      expect(res.status).toBe(403);
+    });
+    expect((await storage.getChildProfile(child.id))?.setupAcknowledgedAt ?? null).toBeNull();
+  });
+
+  it("a locked tablet cannot acknowledge setup (child mode allows only the avatar)", async () => {
+    const { user, child } = await makeCaregiverWithChild();
+    await withApp(user, { active: true, childId: child.id }, async (request) => {
+      const res = await request("PUT", "/api/child-profile", { childId: child.id, acknowledgeSetup: true });
+      expect(res.status).toBe(400);
+    });
+    expect((await storage.getChildProfile(child.id))?.setupAcknowledgedAt ?? null).toBeNull();
+  });
+});

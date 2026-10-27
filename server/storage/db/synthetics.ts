@@ -1,4 +1,4 @@
-import { and, eq, inArray, like, sql } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "../../db";
 import { DISPOSABLE_PUBLIC_ID_MAX, DISPOSABLE_PUBLIC_ID_MIN, SYNTHETIC_POOL, disposablePublicId } from "@shared/synthetics/pool";
@@ -116,6 +116,13 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
         set: { pinHash, pinLockEnabled: true, failedAttempts: 0, lockedUntil: null, updatedAt: new Date() },
       });
     const kids = await database.select().from(childProfiles).where(eq(childProfiles.userId, userId));
+    // D-1: households provisioned before the setup record existed are set up too (re-provisioning keeps the pool usable).
+    if (slot.persona !== "new_caregiver" && kids.some((k) => k.setupAcknowledgedAt == null)) {
+      await database
+        .update(childProfiles)
+        .set({ setupAcknowledgedAt: new Date() })
+        .where(and(eq(childProfiles.userId, userId), isNull(childProfiles.setupAcknowledgedAt)));
+    }
     if (slot.persona !== "new_caregiver" && kids.length === 0) {
       const [child] = await database.insert(childProfiles).values({
         userId,
@@ -126,6 +133,7 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
         instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
+        setupAcknowledgedAt: new Date(), // D-1: a provisioned household is already set up
       }).returning();
       if (slot.persona === "power_user") {
         await database.insert(sessionLogs).values({
@@ -200,6 +208,7 @@ async function createDisposable(
       interfaceType: "hybrid",
       sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
       instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
+      setupAcknowledgedAt: new Date(), // D-1
     });
     await tx.insert(syntheticAccounts).values({
       publicId,

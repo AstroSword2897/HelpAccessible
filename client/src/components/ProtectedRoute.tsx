@@ -1,10 +1,9 @@
 import React from "react";
 import { Redirect, useLocation } from "wouter";
-import { useAuth } from "@/hooks/use-auth";
+import { isSetupComplete, useAuth } from "@/hooks/use-auth";
 import { useChildModeStatus } from "@/hooks/use-child-mode";
 import { ChildModeLockedScreen } from "@/components/ChildModeLockedScreen";
 
-const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
 /** Pathname only — tablet mode lives in the query (`/child?mode=talk`). */
 export function pathnameOf(location: string): string {
@@ -98,12 +97,9 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
-  // Enforce completion of the guided first-run flow before letting caregivers into the main app.
-  // Returning caregivers with existing child profiles should not be blocked by a fresh browser
-  // missing the local onboarding flag (Playwright, new device, cleared storage).
-  const localOnboardingComplete =
-    (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
-  const onboardingComplete = localOnboardingComplete || authChildren.length > 0;
+  // D-1: enforce the guided first-run flow from the server's setup record, the same on every device and browser.
+  // Not from browser storage, and not from "has a child" (sign-up already creates one).
+  const onboardingComplete = isSetupComplete(authChildren);
   const isWelcomeRoute = path === "/welcome";
 
   if (!isWelcomeRoute) {

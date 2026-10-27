@@ -74,6 +74,7 @@ embeddings, Redis stream copies and restore resurrection.
 | OpenAI (assessment analysis) | Assessment answers | **Off in production** (A-8, registry flag) until a protected flow is approved |
 | Alertmanager receivers (PagerDuty, Slack) | Alert names and labels only | Labels must not carry ids (plan 6A.3) |
 | RAG sources | Nothing in V1 (offline ingestion CLI, Postgres-only retrieval) | ADR required before any external call |
+| Avatar images and fonts | **Nothing** since D-2 (2026-10-23). Before that, the tablet and dashboards loaded `api.dicebear.com/…?seed=<child's name>` and Google Fonts | Bundled in `client/public/avatars` and `client/public/fonts` (licences in `client/public/THIRD_PARTY_LICENSES.md`) |
 
 An egress test in staging (plan 6A.8) fails on any other destination.
 
@@ -106,6 +107,26 @@ Not decided here. The reviewer is asked to determine:
 - Whether the first-party retention measure (plan section 6) is allowed, and on what terms: aggregate only,
   no identifiers, small cells suppressed, a stated retention period, no third-party SDKs.
 - What the operator test inbox may receive.
+
+### 5.1 Setup and responsibility record (D-1, 2026-10-23)
+**What is stored:** `child_profiles.setup_acknowledged_at`, a timestamp per child. It records when the caregiver
+named the child and confirmed "I manage this child's data and understand AuXel is not emergency or medical care".
+Nothing else is stored: no text and no IP address.
+
+**Why:**
+- the caregiver workflow is "set up" only when this acknowledgement exists;
+- before D-1 it lived only in the browser (`localStorage`), and any account with a child counted as set up;
+- sign-up creates a child, so setup was always "complete".
+
+**Who sets it:** only the server, when the child's owner sends `acknowledgeSetup: true` to `PUT /api/child-profile`.
+A timestamp sent by a client is never accepted (the field is not in the input schema). Another family's request is
+refused (403).
+
+**Retention:** deleted with the child (account deletion removes `child_profiles`). Existing children without it are
+asked once.
+
+**Not in scope:** whether this counts as verifiable parental consent is the legal question above. This record is
+the caregiver's acknowledgement, not a consent mechanism.
 
 ## 6. Retention measurement
 

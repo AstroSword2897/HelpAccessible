@@ -300,6 +300,8 @@ export const childProfiles = pgTable(
     dateOfBirth: date("date_of_birth"),
     /** Bumped on ABC/tablet/completion/profile/care-plan mutations for pipeline cache identity. */
     behaviorDataRevision: bigint("behavior_data_revision", { mode: "number" }).notNull().default(0),
+    /** D-1: when the caregiver named this child and acknowledged responsibility. Server-set only (migration 083). */
+    setupAcknowledgedAt: timestamp("setup_acknowledged_at", { withTimezone: true }),
   },
   (t) => ({
     childProfilesUserIdIdx: index("idx_child_profiles_user_id").on(t.userId),
@@ -1209,6 +1211,8 @@ export const insertSessionSchema = createInsertSchema(sessions).omit({ id: true,
 export const insertChildProfileSchema = createInsertSchema(childProfiles).omit({
   id: true,
   behaviorDataRevision: true,
+  // D-1: server-set only; a client can never write it (PUT /api/child-profile stamps it on acknowledgeSetup).
+  setupAcknowledgedAt: true,
 });
 export const insertParentalControlsSchema = createInsertSchema(parentalControls).omit({
   id: true,
@@ -1317,7 +1321,8 @@ export type DataRetentionPolicyRow = typeof dataRetentionPolicies.$inferSelect;
 export type Prompt = typeof prompts.$inferSelect;
 export type InsertPrompt = z.infer<typeof insertPromptSchema>;
 
-export type UpdateChildProfileRequest = Partial<Omit<InsertChildProfile, "userId">>;
+/** `setupAcknowledgedAt` is server-only (D-1): never in a client request schema, only set by the route. */
+export type UpdateChildProfileRequest = Partial<Omit<InsertChildProfile, "userId">> & { setupAcknowledgedAt?: Date };
 
 // ABA-aligned skill assessment: core + physical + advanced; support tier is descriptive
 export type { AssessmentDomainScores } from "./assessmentSchema";

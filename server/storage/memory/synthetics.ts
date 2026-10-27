@@ -30,6 +30,10 @@ export async function provisionSyntheticPool(store: MemoryStorage, password: str
     await store.setParentalPin(user.id, pinHash);
     await store.setParentalPinLockEnabled(user.id, true);
     const kids = await store.getChildProfilesByUserId(user.id);
+    // D-1: households provisioned before the setup record existed are set up too.
+    if (slot.persona !== "new_caregiver") {
+      for (const k of kids) if (k.setupAcknowledgedAt == null) await store.updateChildProfile(k.id, { setupAcknowledgedAt: new Date() });
+    }
     if (slot.persona !== "new_caregiver" && kids.length === 0) {
       const child = await store.createChildProfile({
         userId: user.id,
@@ -40,6 +44,8 @@ export async function provisionSyntheticPool(store: MemoryStorage, password: str
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
       });
+      // D-1: a provisioned household is already set up (the onboarding journey uses new_caregiver, which has no child).
+      await store.updateChildProfile(child.id, { setupAcknowledgedAt: new Date() });
       if (slot.persona === "power_user") {
         await store.createSessionLog({
           childId: child.id,
@@ -90,7 +96,7 @@ export async function provisionDisposableSyntheticAccount(
     const user = await store.createUser({ email, passwordHash: await hashPassword(password), name: `Synthetic ${publicId}`, role: "caregiver" });
     await store.setParentalPin(user.id, await hashPassword(syntheticCaregiverPin()));
     await store.setParentalPinLockEnabled(user.id, true);
-    await store.createChildProfile({
+    const disposableChild = await store.createChildProfile({
       userId: user.id,
       name: `Child ${publicId}`,
       avatar: "default-avatar.png",
@@ -99,6 +105,7 @@ export async function provisionDisposableSyntheticAccount(
       interfaceType: "hybrid",
       sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
     });
+    await store.updateChildProfile(disposableChild.id, { setupAcknowledgedAt: new Date() }); // D-1
     addPoolRowIfMissing(store, publicId, user.id, "disposable", "leased");
     return { publicId, email, userId: user.id };
   }
