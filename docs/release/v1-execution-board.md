@@ -63,3 +63,46 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | 7.1a | UX acceptance checks: reading level, tokens, target size, reflow, visual snapshots | T4 | unassigned | — | 3/5/8 | — | L2 | yes | not_started |
 | 7.1b | Usability study, two rounds | T4 | unassigned | 7.1, 6.4 | 4/6/10 | Caregiver recruitment | L4 | yes | not_started |
 | 7.2 | Customization verification (profile synthetic) | T4 | unassigned | 1.3p | 1/2/3 | — | L2 | no | not_started |
+| E2E-007 | Crisis and invite emails use the same transport as password reset (Mailgun, then SMTP, then Resend) | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| E2E-009 | Changing the password signs out every other session | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| E2E-010 | Sign-off is enforced in every environment that is not explicitly non-production | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| E2E-011 | Rate limits use the client address Express trusts, not a spoofable header | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| V1-5 | Pinch-zoom allowed (accessibility) | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| VERIFY-3 | A malformed session cookie gets 401 JSON, never 500 with a stack trace | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| RAG-F1 | Evidence feedback endpoint is off while RAG is off | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| SIGN-2 | ABC Log hides suggestions the sign-off gate refused; reasons in plain words | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| MAIL-1 | A failed email records the provider's reason (addresses masked) | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| H2 | 'Do this' only links where the step can be done; offline steps say so | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-1 | Setup can't be skipped or falsely reported saved (server setup record) | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-2 | No child data or request to outside hosts (local avatars and fonts) | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-3 | 'Get help' works on a new alert | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-4 | A critical alert is never hidden behind a newer one | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-8 | The engine alert raised by an SOS is delivered | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-9 | No crisis email to an expired or revoked therapist | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-11 | A recorded revocation can't leave a pair signed (strict sign-off file) | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-12 | One meaning of 'production' (NODE_ENV or AUXEL_ENV) | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-13 | A suggestion card never implies it was saved ('Suggested goal' vs 'Your goal') | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-14 | An ABC entry keeps the time it happened (not future, at most 90 days back) | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-15 | Support keys act: Break and 'Open support' open the calm view; caregiver sees requests | T1 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-31 | Plain words for caregivers: suggestion cards, goals (v1.1.0), reasons, ABC Log, journey summary | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-32 | Child Progress page replaces 'Adaptive Engine' in the caregiver menu | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-33 | Crisis alerts: never 'call 911'; a pattern alert names its pattern; 'Email: not sent' when none was queued | T2 | unassigned | D-6 | 0.5/1/2 | — | L2 | yes | in_progress |
+| D-6 | Commit the batch, one commit per ticket | T1 | unassigned | — | 0.5/1/1 | Owner go-ahead to commit | L2 | yes | blocked |
+| D-5 | The fixes reach dev and main (PR, review, merge) | T1 | unassigned | D-6, 0.0 | 0.5/1/2 | Owner review | L2 | yes | not_started |
+| D-10 | Crisis email reaches real caregivers (verified sending domain, webhook key) | T2 | unassigned | — | 0.5/1/2 | Owner: Mailgun domain, DNS, sending key, webhook signing key | L2 | yes | blocked |
+| D-16 | 'What's next' first-then card on Talk (A-16) | T2 | unassigned | — | 1/1/2 | Owner approves A-16 in docs/v1_intel §18 | L2 | yes | blocked |
+| D-18 | Grafana with synthetic data | T3 | unassigned | — | 0.5/1/2 | Owner starts Docker Desktop | L1 | no | blocked |
+| D-30 | Skill state in the BLM (ruleset bump, wall exception, re-sign) | T2 | unassigned | — | 0.5/1/2 | First BCBA sign-off | L2 | no | blocked |
+| D-19 | Crisis side effects: claim retries, reminders as rows, failures before a row, job alerts | T2 | unassigned | — | 1/1.5/3 | — | L2 | yes | not_started |
+| D-20 | Rule-effectiveness privacy: no differencing leak, startup run, kill mutants M2/M3/M5/M9 | T2 | unassigned | 2.2 | 0.5/1/2 | — | L2 | yes | not_started |
+| D-21 | Evidence weights job runs only while RAG is on | T2 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | not_started |
+| D-22 | Proof gaps: exact refusal messages, therapist link cases, cross-family child signal | T1 | unassigned | — | 0.5/1/1.5 | — | L2 | yes | not_started |
+| D-23 | Audit addendum (six auditors) and final run in the audit docs | T1 | unassigned | — | 0.5/1/2 | — | L2 | no | not_started |
+| D-24 | Local backup and restore drill | T3 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | not_started |
+| D-34 | Adaptive limits reach the Talk board (choice count, density, sensory), or are removed | T2 | unassigned | — | 0.5/1/2 | Owner decision: apply or drop | L2 | no | not_started |
+| D-35 | Plain words on Overview's learner journey and weekly support plan | T2 | unassigned | — | 0.5/1/2 | — | L2 | no | not_started |
+| D-36 | V1 docs rewritten plainly (crisis spec, backlog tickets, audit docs) | T1 | unassigned | — | 0.5/1/2 | — | L2 | no | in_progress |
+| D-26 | Talk UI direction: icons on support keys, message bar, fixed categories | T1 | unassigned | D-15 | 0.5/1/2 | — | L2 | no | not_started |
+| D-27 | Caregiver Home 'Continue setup' from the server setup record | T1 | unassigned | D-1 | 0.2/0.5/1 | — | L2 | no | not_started |
+| D-28 | Accessibility: contrast fixes; VoiceOver, Switch Control, large text on device | T1 | unassigned | 4.1 | 0.5/1/2 | — | L2 | no | not_started |
+| D-29 | Better ABC data with a BCBA: no preset severity, tag prompt, recovery time | T2 | unassigned | — | 0.5/1/2 | BCBA wording | L2 | no | not_started |
