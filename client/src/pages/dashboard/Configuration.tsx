@@ -57,9 +57,9 @@ const DOMAIN_LABELS: Record<string, string> = {
 };
 
 const SUPPORT_LEVEL_LABELS: Record<number, string> = {
-  1: "Level 1: Requiring support",
-  2: "Level 2: Requiring substantial support",
-  3: "Level 3: Requiring very substantial support",
+  1: "Level 1: Low amount of help",
+  2: "Level 2: Moderate amount of help",
+  3: "Level 3: High amount of help",
 };
 
 export default function Configuration() {

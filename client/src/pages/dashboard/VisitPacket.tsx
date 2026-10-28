@@ -13,9 +13,9 @@ import { FileText, Activity, Stethoscope, AlertTriangle, Printer, TrendingUp } f
 import { Link } from "wouter";
 
 const SUPPORT_TIERS: Record<number, { title: string }> = {
-  1: { title: "Requiring support — minimal" },
-  2: { title: "Requiring substantial support" },
-  3: { title: "Requiring very substantial support" },
+  1: { title: "Level 1 — Low amount of help" },
+  2: { title: "Level 2 — Moderate amount of help" },
+  3: { title: "Level 3 — High amount of help" },
 };
 
 function toMs(value: unknown): number {
@@ -337,4 +337,3 @@ export default function VisitPacket() {
     </DashboardLayout>
   );
 }
-

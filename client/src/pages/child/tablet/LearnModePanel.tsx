@@ -26,6 +26,7 @@ type Props = {
   lessonFeedback: PromptFeedback | null;
   isBusy: boolean;
   canStartPrompts: boolean;
+  maxSimultaneousChoices?: number;
   instructionalSupport?: InstructionalSupport;
   onStartLesson: () => void;
   onSubmitAnswer: (answer: string) => void;
@@ -44,6 +45,7 @@ export function LearnModePanel({
   lessonFeedback,
   isBusy,
   canStartPrompts,
+  maxSimultaneousChoices = 4,
   instructionalSupport = DEFAULT_INSTRUCTIONAL_SUPPORT,
   onStartLesson,
   onSubmitAnswer,
@@ -258,7 +260,7 @@ export function LearnModePanel({
                 {activePrompt.promptText}
               </p>
               <div className="grid grid-cols-1 gap-4 mb-8">
-                {getPromptOptions(activePrompt).map((option) => {
+                {getPromptOptions(activePrompt, maxSimultaneousChoices).map((option) => {
                   const isSelected = lessonFeedback?.selectedAnswer === option;
                   const isCorrect = option === activePrompt.expectedResponse;
 

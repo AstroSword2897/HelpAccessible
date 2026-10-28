@@ -6,13 +6,13 @@ import {
 } from "./l123Inventory";
 
 describe("Adaptive L1–3 inventory (AUX-124 / P6)", () => {
-  it("documents distinct choiceLimitCap for levels 1–3", () => {
+  it("maps low, moderate, and high support to progressively simpler UI", () => {
     const rows = buildL123Inventory();
     expect(rows).toHaveLength(3);
-    // formula: clampChoiceLimit(5 - complexity) → L1=4, L2=3, L3=2
+    expect(rows.map((r) => r.recommendedComplexity)).toEqual([3, 2, 1]);
     expect(rows.map((r) => r.choiceLimitCap)).toEqual([4, 3, 2]);
-    // presentationPacePreset = complexity / 3
-    expect(rows.map((r) => r.presentationPacePreset)).toEqual([1 / 3, 2 / 3, 1]);
+    expect(rows.map((r) => r.maxSimultaneousChoices)).toEqual([4, 3, 2]);
+    expect(rows.map((r) => r.presentationPacePreset)).toEqual([1, 2 / 3, 1 / 3]);
     expect(new Set(rows.map((r) => r.choiceLimitCap)).size).toBe(3);
   });
 

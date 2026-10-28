@@ -84,17 +84,17 @@ const SCALE_LABELS = ["Limited / rarely", "Sometimes / emerging", "Often / consi
 // Detailed support tier descriptions (no numeric level labels in UI)
 const SUPPORT_TIERS: Record<number, { title: string; description: string }> = {
   1: {
-    title: "Requiring support — minimal",
+    title: "Level 1 — Low amount of help",
     description:
       "Some support needed in social communication and flexibility. Strengths in many areas; therapy and daily supports can focus on specific goals. AAC and structure help when useful.",
   },
   2: {
-    title: "Requiring substantial support",
+    title: "Level 2 — Moderate amount of help",
     description:
       "Marked differences in social communication and flexibility. Benefits from structured, consistent interventions, visual supports, and predictable routines. Often benefits from AAC and sensory accommodations.",
   },
   3: {
-    title: "Requiring very substantial support",
+    title: "Level 3 — High amount of help",
     description:
       "Significant support needed across communication, social, adaptive, and daily living areas. Best supported with highly structured, individualized approaches, AAC, and text-to-speech (TTS) for clarity and access.",
   },

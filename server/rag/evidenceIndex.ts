@@ -129,8 +129,10 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
     const result = await db.execute(sql`
       SELECT c.evidence_id, c.source_id, s.title AS source_title, coalesce(c.source_url, s.url) AS source_url,
              c.section, c.passage, c.publication_date, c.limitations,
-             CASE WHEN bool_or(${direct}) THEN ${q.interventionId}
-                  ELSE min(t.value) FILTER (WHERE ${viaPattern}) END AS topic,
+             CASE 
+               WHEN bool_or(${direct}) THEN ${q.interventionId}
+               ELSE (array_agg(t.value ORDER BY t.value) FILTER (WHERE ${viaPattern}))[1]
+             END AS topic
              ${rank} AS text_rank,
              bool_or(t.kind = 'caution' AND t.value = ${q.interventionId}) AS caution,
              ${tagRank} AS tag_rank

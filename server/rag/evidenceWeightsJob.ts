@@ -8,7 +8,7 @@ import { isoWeekStartOf } from "./weeks";
 import type { IStorage } from "../storage/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-
+// The model is checking the context of the BLM before sending over the optimization on to Autism Speaks
 export async function runEvidenceWeightsJob(storage: IStorage, now: Date = new Date()) {
   const windowStart = isoWeekStartOf(new Date(now.getTime() - EvidenceWeighting.windowWeeks * 7 * DAY_MS));
   const [marks, previous] = await Promise.all([storage.listEvidenceMarksSince(windowStart), storage.latestEvidenceWeights()]);

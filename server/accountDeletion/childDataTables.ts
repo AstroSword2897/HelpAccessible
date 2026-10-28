@@ -106,12 +106,12 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "pending_object_deletions", // object keys awaiting deletion after an account is gone; no account column
   "account_deletions", // S3-4 tombstone: ids of deleted accounts and their children; must outlive them
   "pending_voice_deletions", // S3-4: voice-service embeddings awaiting deletion; content hashes, no account column
-  "rule_effectiveness_weekly", // plan 2.2: counts per rule and week, no child or household ids
-  "rule_effectiveness_flags", // plan 2.2: review flags with aggregate metrics, no ids
   "rag_sources", // RAG-2: evidence sources and their permission; no account data
   "rag_chunks", // RAG-2: source passages; no account data
   "rag_chunk_tags", // RAG-2: passage tags and who approved them; no account data
   "evidence_weights", // plan 5.F F-3: aggregate passage weights; no ids
+  "rule_effectiveness_weekly", // plan 2.2: counts per rule and week, no child or household ids
+  "rule_effectiveness_flags", // plan 2.2: review flags with aggregate metrics, no ids
 ] as const;
 
 /**

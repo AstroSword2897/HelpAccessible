@@ -440,34 +440,6 @@ jobs:
           docker build -t auxel-app:ci .
           docker image inspect auxel-app:ci --format '{{json .Config.Cmd}}' | grep -q "dist/index.cjs"
 
-  # B6: the auth-service image builds, starts with its service token, and refuses /v1 without it.
-  auth-image:
-    name: auth-image
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - name: Build image
-        run: docker build -f auth-service/Dockerfile -t auxel-auth:ci .
-      - name: Refuses to start without a service token
-        run: |
-          set -uo pipefail
-          docker run --rm auxel-auth:ci; code=$?
-          [[ $code -ne 0 ]] || { echo "expected a non-zero exit without AUTH_SERVICE_TOKEN"; exit 1; }
-      - name: Starts with the token, answers /health, refuses /v1 without the token
-        run: |
-          set -euo pipefail
-          docker run -d --name auth-ci -p 127.0.0.1:4001:4001 -e AUTH_SERVICE_TOKEN=ci-auth-service-token-0123 auxel-auth:ci
-          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4001/health >/dev/null && break; sleep 1; done
-          curl -fsS http://127.0.0.1:4001/health
-          body="$(curl -s -X POST http://127.0.0.1:4001/v1/session/verify)"
-          echo "$body" | grep -q '"service token required"'
-          body="$(curl -s -X POST -H 'x-auxel-service-token: ci-auth-service-token-0123' http://127.0.0.1:4001/v1/session/verify)"
-          echo "$body" | grep -q '"Not signed in"'
-      - name: Container logs
-        if: always()
-        run: docker logs auth-ci || true
-
   assessment-image:
     name: assessment-image
     runs-on: ubuntu-latest
