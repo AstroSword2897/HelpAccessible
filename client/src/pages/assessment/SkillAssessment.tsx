@@ -109,6 +109,8 @@ const ASSESSMENT_STEPS: AssessmentStep[] = ["intro", "domain", "gateway", "resul
 
 export default function SkillAssessment() {
   const [step, setStep] = useState<AssessmentStep>("intro");
+  // Shown on the last section when the save fails; the results appear only after the server has saved it.
+  const [saveError, setSaveError] = useState<string | null>(null);
   const [domainIndex, setDomainIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, number>>({});
   const [freeResponses, setFreeResponses] = useState<Record<string, string>>({});
@@ -165,26 +167,22 @@ export default function SkillAssessment() {
     setSubmitted(false);
     setLastResult(null);
     setAiAnalysisResult(null);
+    setSaveError(null);
   };
 
-  const finishAssessment = () => {
+  const finishAssessment = async () => {
     const scores = allDomainScores();
     if (!scores) return;
     const supportLevel = computeSupportLevel(scores);
     const recommendedComplexity = computeRecommendedComplexity(supportLevel);
-    setLastResult({ domainScores: scores, supportLevel, recommendedComplexity });
-    setStep("results");
+    setSaveError(null);
     const freeResponseData = Object.keys(freeResponses).length
       ? Object.fromEntries(
           Object.entries(freeResponses).filter(([, v]) => v != null && String(v).trim() !== "")
         )
       : undefined;
     if (!profile?.id) {
-      toast({
-        title: "No child profile",
-        description: "Sign in and select a child profile before saving the assessment.",
-        variant: "destructive",
-      });
+      setSaveError("Assessment not saved: choose your child's profile first. Your answers are still here.");
       return;
     }
     const itemResponses = Object.entries(answers)
@@ -196,25 +194,27 @@ export default function SkillAssessment() {
           response: response as number,
         };
       });
-    submitAssessment({
-      childId: profile.id,
-      domainScores: scores,
-      supportLevel,
-      recommendedComplexity,
-      itemResponses,
-      ...(freeResponseData && { freeResponseData }),
-    }).catch((e) => {
-      toast({
-        title: "Error saving assessment",
-        description: e instanceof Error ? e.message : "Could not save. Set DATABASE_URL and run npm run db:push if using a database.",
-        variant: "destructive",
+    try {
+      await submitAssessment({
+        childId: profile.id,
+        domainScores: scores,
+        supportLevel,
+        recommendedComplexity,
+        itemResponses,
+        ...(freeResponseData && { freeResponseData }),
       });
-    });
+    } catch {
+      // 2026-10-27: never say "complete" before the server has saved it; the caregiver keeps their answers.
+      setSaveError("Assessment not saved. Your answers are still here. Try again in a moment.");
+      return;
+    }
+    setLastResult({ domainScores: scores, supportLevel, recommendedComplexity });
+    setStep("results");
   };
 
   const handleNextDomain = () => {
     if (isLastDomain) {
-      finishAssessment();
+      void finishAssessment();
       return;
     }
     // Keep domainIndex on the completed domain so nextDomain stays defined for gateway.
@@ -224,7 +224,7 @@ export default function SkillAssessment() {
   /** Continue advances to the next domain; recover if gateway has no next domain. */
   const handleGatewayContinue = () => {
     if (domainIndex + 1 >= BETA_TEST_DOMAINS.length) {
-      finishAssessment();
+      void finishAssessment();
       return;
     }
     setDomainIndex((i) => i + 1);
@@ -475,6 +475,11 @@ export default function SkillAssessment() {
                   />
                 </div>
               </div>
+              {saveError && isLastDomain ? (
+                <p role="alert" className="text-sm text-destructive text-right">
+                  {saveError}
+                </p>
+              ) : null}
               <div className="flex justify-end">
                 <button
                   onClick={handleNextDomain}
