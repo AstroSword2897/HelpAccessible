@@ -12,6 +12,7 @@ import {
   syntheticAccounts,
   users,
   type SyntheticAccountRow,
+  DEFAULT_CHILD_THEME,
 } from "@shared/schema";
 import { syntheticsEnvironment } from "../../synthetics/config";
 import { syntheticCaregiverPin } from "../../synthetics/caregiverPin";
@@ -128,7 +129,7 @@ export async function provisionSyntheticPool(password: string): Promise<{ upsert
         userId,
         name: `Child ${slot.publicId}`,
         avatar: "default-avatar.png",
-        theme: "calm",
+        theme: DEFAULT_CHILD_THEME,
         complexityLevel: 1,
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
@@ -203,7 +204,7 @@ async function createDisposable(
       userId: user.id,
       name: `Child ${publicId}`,
       avatar: "default-avatar.png",
-      theme: "calm",
+      theme: DEFAULT_CHILD_THEME,
       complexityLevel: 1,
       interfaceType: "hybrid",
       sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },

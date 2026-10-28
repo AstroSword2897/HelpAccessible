@@ -2551,6 +2551,29 @@
       "criteria": [
         "RC.regression-baseline"
       ]
+    },
+    {
+      "id": "D-40",
+      "title": "A new child starts on the Playful theme (was Calm); saved choices unchanged",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Sign-up and Add child create Playful children; migration 084 sets the column default; existing children keep their theme",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/routes/registerAuthRoutes.defaultTheme.test.ts (mutation-checked); 084 applied to auxel_iter_v1",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
     }
   ]
 }

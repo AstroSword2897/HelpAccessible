@@ -84,6 +84,7 @@ import {
   requestWantsMailDebug,
   ensureMvpData,
 } from "./httpContext";
+import { DEFAULT_CHILD_THEME } from "@shared/schema";
 
 export function registerAuthRoutes(app: Express): void {
   const sessionStore = getRuntimeSessionStore();
@@ -114,7 +115,7 @@ export function registerAuthRoutes(app: Express): void {
         userId: user.id,
         name: "My child",
         avatar: "default-avatar.png",
-        theme: "calm",
+        theme: DEFAULT_CHILD_THEME,
         complexityLevel: 1,
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
@@ -481,7 +482,7 @@ export function registerAuthRoutes(app: Express): void {
         userId: req.sessionUser.id,
         name,
         avatar: "default-avatar.png",
-        theme: "calm",
+        theme: DEFAULT_CHILD_THEME,
         complexityLevel: 1,
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },

@@ -1,4 +1,4 @@
-import type { SyntheticAccountRow } from "@shared/schema";
+import { DEFAULT_CHILD_THEME, type SyntheticAccountRow } from "@shared/schema";
 import { DISPOSABLE_PUBLIC_ID_MAX, DISPOSABLE_PUBLIC_ID_MIN, SYNTHETIC_POOL, disposablePublicId } from "@shared/synthetics/pool";
 import { isSyntheticSignupEmail, syntheticEmail } from "@shared/synthetics/email";
 import type { StoredSyntheticPersona, SyntheticPoolPersona } from "@shared/synthetics/scenario";
@@ -39,7 +39,7 @@ export async function provisionSyntheticPool(store: MemoryStorage, password: str
         userId: user.id,
         name: `Child ${slot.publicId}`,
         avatar: "default-avatar.png",
-        theme: "calm",
+        theme: DEFAULT_CHILD_THEME,
         complexityLevel: 1,
         interfaceType: "hybrid",
         sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
@@ -100,7 +100,7 @@ export async function provisionDisposableSyntheticAccount(
       userId: user.id,
       name: `Child ${publicId}`,
       avatar: "default-avatar.png",
-      theme: "calm",
+      theme: DEFAULT_CHILD_THEME,
       complexityLevel: 1,
       interfaceType: "hybrid",
       sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },

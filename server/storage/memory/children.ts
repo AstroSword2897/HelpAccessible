@@ -59,6 +59,7 @@ import type {
   SkillSessionLogRow,
   CommunicationBoardSettings,
 } from "@shared/schema";
+import { DEFAULT_CHILD_THEME } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
 import { normalizeScreenTimeSettings } from "@shared/parentalControls";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
@@ -114,7 +115,7 @@ export async function createChildProfile(store: MemoryStorage, profile: InsertCh
     userId: profile.userId ?? null,
     name: profile.name,
     avatar: profile.avatar ?? "default-avatar.png",
-    theme: profile.theme ?? "calm",
+    theme: profile.theme ?? DEFAULT_CHILD_THEME,
     complexityLevel: profile.complexityLevel ?? 1,
     interfaceType: profile.interfaceType ?? "hybrid",
     sensoryPreferences:

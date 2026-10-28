@@ -168,6 +168,9 @@ export type MailMessageDirection = "inbound" | "outbound";
 export const userRoleSchema = z.enum(["caregiver", "therapist"]);
 export type UserRole = z.infer<typeof userRoleSchema>;
 
+/** A new child's tablet theme (owner decision 2026-10-28: Playful; was Calm). Saved choices are never changed. */
+export const DEFAULT_CHILD_THEME = "playful";
+
 export const users = pgTable(
   "users",
   buildUsersColumns(),
@@ -273,7 +276,7 @@ export const childProfiles = pgTable(
     userId: integer("user_id").references(() => users.id),
     name: text("name").notNull(),
     avatar: text("avatar").notNull().default("default-avatar.png"),
-    theme: text("theme").notNull().default("calm"),
+    theme: text("theme").notNull().default(DEFAULT_CHILD_THEME),
     complexityLevel: integer("complexity_level").notNull().default(1),
     interfaceType: text("interface_type").notNull().default("hybrid"),
     sensoryPreferences: jsonb("sensory_preferences")
