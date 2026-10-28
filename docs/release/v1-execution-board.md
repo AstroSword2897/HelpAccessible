@@ -106,3 +106,6 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | D-27 | Caregiver Home 'Continue setup' from the server setup record | T1 | unassigned | D-1 | 0.2/0.5/1 | — | L2 | no | not_started |
 | D-28 | Accessibility: contrast fixes; VoiceOver, Switch Control, large text on device | T1 | unassigned | 4.1 | 0.5/1/2 | — | L2 | no | not_started |
 | D-29 | Better ABC data with a BCBA: no preset severity, tag prompt, recovery time | T2 | unassigned | — | 0.5/1/2 | BCBA wording | L2 | no | not_started |
+| D-37 | The assessment says "complete" only after the server saved it; a failed save says "not saved" and keeps the answers | T2 | unassigned | — | 0.2/0.3/0.5 | — | L2 | yes | in_progress |
+| D-38 | App logs reach Loki in development (the pino bridge does not hook under tsx ES modules) | T3 | unassigned | — | 0.2/0.5/1 | — | L1 | no | not_started |
+| D-39 | Synthetic journeys can run repeatedly: screen_time, vertical_slice and intervention_complete use a fresh household each run | T1 | unassigned | — | 0.1/0.2/0.5 | — | L1 | no | in_progress |

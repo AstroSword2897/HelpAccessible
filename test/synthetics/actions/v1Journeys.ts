@@ -99,7 +99,8 @@ export async function mark_first_suggestion_done(ctx: ActionContext): Promise<vo
   const done = ctx.page.getByRole("button", { name: "Done", exact: true }).first();
   await expect(done).toBeVisible({ timeout: UI_MS });
   await done.click();
-  await expect(ctx.page.getByText(/^(Marked complete|Already logged)$/).first()).toBeVisible({ timeout: UI_MS });
+  // Toast wording since 2026-10-27 (plain caregiver copy, D-31).
+  await expect(ctx.page.getByText(/^(Marked done|Already marked done)$/).first()).toBeVisible({ timeout: UI_MS });
 }
 
 // ── crisis (crisis_sos.yaml) ─────────────────────────────────────────────────────────────────────

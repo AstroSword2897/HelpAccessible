@@ -2481,6 +2481,76 @@
       "criteria": [
         "V1.heuristic-reproducible"
       ]
+    },
+    {
+      "id": "D-37",
+      "title": "The assessment says \"complete\" only after the server saved it; a failed save says \"not saved\" and keeps the answers",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.3,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "No results before a 201; a refused save shows a plain message on the last section, answers kept, no developer instructions",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "SkillAssessment.blank.test.tsx (refused save); found by repeated synthetic runs 2026-10-27",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.records",
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-38",
+      "title": "App logs reach Loki in development (the pino bridge does not hook under tsx ES modules)",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "With OTLP on, Loki holds app log lines for service auxel; verified once against a production build too",
+      "requiredLevel": "L1",
+      "evidenceArtifact": "Loki label list and a query through Grafana",
+      "blocking": false,
+      "contingency": "Traces and metrics already reach Tempo and Prometheus",
+      "status": "not_started",
+      "criteria": [
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "D-39",
+      "title": "Synthetic journeys can run repeatedly: screen_time, vertical_slice and intervention_complete use a fresh household each run",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Three back-to-back catalog runs give the same result",
+      "requiredLevel": "L1",
+      "evidenceArtifact": "Catalog runs 4-6 on auxel_iter_v1",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "RC.regression-baseline"
+      ]
     }
   ]
 }

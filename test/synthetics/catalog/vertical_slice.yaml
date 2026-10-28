@@ -3,7 +3,8 @@
 # RAG flag on (off in V1 until §7.7 passes).
 id: caregiver.vertical_slice
 name: Vertical slice
-persona: returning
+# Disposable (2026-10-27): each run gets a fresh household, so a run never inherits the last run's state (ideas already marked done rest during their cooldown, leaving no suggestions).
+persona: disposable
 goal: Signed-in caregiver logs events, gets suggestions, applies them, gives feedback; selection unchanged and no cross-family read.
 severity: critical
 timeout_ms: 180000
