@@ -101,6 +101,40 @@ describe("adaptive reducer", () => {
 
   // 2026-10-28: help must be able to go down as well as up (docs/ADAPTIVE_UI_NOTES.md, "Help must be able to go up and
   // down"). Before this, sensory load never came down and every Talk tap added to session demand.
+  // READY-1 §4.1: the tablet groups a burst of successes into one event; the state must be exactly the same.
+  describe("grouped communication successes", () => {
+    let k = 0;
+    const success = (count?: number) =>
+      ({
+        eventId: `evt-grouped-${++k}`,
+        childId: 1,
+        schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
+        origin: "ui",
+        eventType: "COMMUNICATION_SUCCEEDED",
+        payload: { modality: "aac", ...(count === undefined ? {} : { count }) },
+      }) as never;
+    const sensory = (intensity: number) =>
+      ({ eventId: `evt-grouped-${++k}`, childId: 1, schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION, origin: "ui", eventType: "SENSORY_OVERLOAD_DETECTED", payload: { channel: "sound", intensity } }) as never;
+
+    it("one event of N equals N single events, from many starting states and for every N up to 50", () => {
+      for (const intensity of [0, 0.3, 0.6, 0.85, 1]) {
+        const start = reduceAdaptiveState(baselineState(), sensory(intensity));
+        for (let n = 1; n <= 50; n++) {
+          let singles = start;
+          for (let i = 0; i < n; i++) singles = reduceAdaptiveState(singles, success());
+          expect(reduceAdaptiveState(start, success(n))).toEqual(singles);
+        }
+      }
+    });
+
+    it("count 1 is the same as no count, and a count outside 1–50 is refused", () => {
+      const start = baselineState();
+      expect(reduceAdaptiveState(start, success(1))).toEqual(reduceAdaptiveState(start, success()));
+      expect(() => reduceAdaptiveState(start, success(0))).toThrow();
+      expect(() => reduceAdaptiveState(start, success(51))).toThrow();
+    });
+  });
+
   describe("help can come back down", () => {
     let n = 0;
     const ev = (eventType: string, payload: Record<string, unknown> = {}) =>
