@@ -166,7 +166,8 @@ export default function Configuration() {
 
   useEffect(() => {
     let cancelled = false;
-    void (async () => {
+    let warmupStarted = false;
+    const checkVoice = async () => {
       try {
         const res = await fetch(api.voiceHealth.path, { credentials: "include" });
         if (!res.ok) return;
@@ -179,7 +180,8 @@ export default function Configuration() {
           message?: string;
         };
         if (!cancelled) setVoiceHealth(body);
-        if (body.reachable) {
+        if (body.reachable && !warmupStarted) {
+          warmupStarted = true;
           void fetch(api.voiceWarmup.path, { method: api.voiceWarmup.method, credentials: "include" });
         }
       } catch {
@@ -191,9 +193,12 @@ export default function Configuration() {
           });
         }
       }
-    })();
+    };
+    void checkVoice();
+    const healthPoll = window.setInterval(() => void checkVoice(), 5_000);
     return () => {
       cancelled = true;
+      window.clearInterval(healthPoll);
     };
   }, [activeChildId, profile?.communicationBoard?.voice?.enrollmentStatus]);
 
@@ -204,17 +209,20 @@ export default function Configuration() {
     formData.communicationBoard.voice?.ttsMode ??
     profile?.communicationBoard?.voice?.ttsMode ??
     "off";
-  const voiceStatusLabel = !enrolled
-    ? "Not enrolled"
-    : voiceHealth?.configured && !voiceHealth.reachable
-      ? "Service unreachable"
+  const voiceReady = voiceHealth?.reachable === true;
+  const voiceStatusLabel = voiceHealth && !voiceHealth.configured
+    ? "Service not configured"
+    : voiceHealth && !voiceHealth.reachable
+      ? "Service starting or unavailable"
+      : !enrolled
+        ? "Not enrolled"
       : effectiveTtsMode === "server"
         ? "Enrolled (Server)"
         : "Enrolled but Browser";
   const voiceStatusTone =
     voiceStatusLabel === "Enrolled (Server)"
       ? "border-green-200 bg-green-50/70 text-green-800 dark:border-green-900 dark:bg-green-950/40 dark:text-green-300"
-      : voiceStatusLabel === "Service unreachable"
+      : voiceStatusLabel === "Service starting or unavailable" || voiceStatusLabel === "Service not configured"
         ? "border-amber-200 bg-amber-50/70 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"
         : voiceStatusLabel === "Enrolled but Browser"
           ? "border-sky-200 bg-sky-50/70 text-sky-900 dark:border-sky-900 dark:bg-sky-950/40 dark:text-sky-200"
@@ -960,7 +968,7 @@ export default function Configuration() {
                   className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${voiceStatusTone}`}
                   role="status"
                 >
-                  {voiceStatusLabel === "Service unreachable" ? (
+                  {voiceStatusLabel === "Service starting or unavailable" || voiceStatusLabel === "Service not configured" ? (
                     <AlertCircle className="w-3.5 h-3.5" />
                   ) : enrolled ? (
                     <CheckCircle2 className="w-3.5 h-3.5" />
@@ -1092,7 +1100,7 @@ export default function Configuration() {
                       <button
                         type="button"
                         onClick={() => setShowEnrollWizard(true)}
-                        disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending}
+                        disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending || !voiceReady}
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-primary text-primary text-sm font-medium hover:bg-primary/5 disabled:opacity-50"
                       >
                         <RotateCcw className="w-4 h-4" /> Re-enroll voice
@@ -1112,13 +1120,18 @@ export default function Configuration() {
                     <button
                       type="button"
                       onClick={() => setShowEnrollWizard(true)}
-                      disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending}
+                      disabled={!profile?.communicationBoard?.voice?.caregiverConsentAt || isPending || !voiceReady}
                       className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-primary text-primary-foreground text-sm font-medium disabled:opacity-50 hover:opacity-90"
                     >
                       <Wand2 className="w-4 h-4" />
                       Start voice enrollment wizard
                     </button>
                     <p className="text-xs text-muted-foreground">8 guided phrases · 2–3 minutes</p>
+                    {!voiceReady ? (
+                      <p className="w-full text-xs text-amber-800 dark:text-amber-200">
+                        Enrollment becomes available when the voice service is ready. This page checks again automatically.
+                      </p>
+                    ) : null}
                   </div>
                 )}
 

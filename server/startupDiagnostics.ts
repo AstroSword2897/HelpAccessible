@@ -5,6 +5,7 @@ import { log } from "./log";
 import { describeTransportStatus } from "./security/transportPolicy";
 import { isSyntheticsEnabled } from "./synthetics/guard";
 import { sql } from "drizzle-orm";
+import { voiceServiceBaseUrl } from "./voiceServiceRuntimeConfig";
 
 export type DatabaseBootStatus = "connected" | "in-memory" | "failed";
 
@@ -29,7 +30,7 @@ export function describeRedisStatus(): string {
 }
 
 export function describeVoiceStatus(): string {
-  const url = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  const url = voiceServiceBaseUrl();
   if (!url) return "off (no VOICE_TTS_SERVICE_URL) — browser Web Speech fallback";
   return `URL set (${url}) — cloned TTS only if that process is listening`;
 }

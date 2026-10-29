@@ -40,7 +40,7 @@ import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeleti
 import { getOutboxRelayRedis } from "./events/redisClient";
 import { runStreamRetention } from "./events/streamRetention";
 import { startLocalQwenVoice, type LocalQwenHandle } from "./localQwenVoice";
-import { configureLocalVoiceService } from "./voiceTtsProxy";
+import { configureLocalVoiceService } from "./voiceServiceRuntimeConfig";
 
 export { log };
 
@@ -147,9 +147,11 @@ app.get("/ready", readinessHandler);
   let localQwen: LocalQwenHandle = { status: "skipped", stop: async () => undefined };
   const localQwenAbort = new AbortController();
   // Voice is optional in development: initialize it beside app startup rather than blocking the UI.
-  const localQwenStartup = startLocalQwenVoice(process, {}, localQwenAbort.signal).then((handle) => {
+  const localQwenStartup = startLocalQwenVoice(process, {}, {
+    signal: localQwenAbort.signal,
+    onConfig: configureLocalVoiceService,
+  }).then((handle) => {
     localQwen = handle;
-    configureLocalVoiceService(handle.voiceService);
     return handle;
   });
 

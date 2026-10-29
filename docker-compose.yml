@@ -14,18 +14,15 @@
 
 services:
   voice:
-    profiles: ["voice"]
+    profiles: ["voice", "app"]
     build:
       context: .
-      dockerfile: voice-service/Dockerfile
+      dockerfile: voice-service/Dockerfile.qwen
     container_name: auxel-voice
     environment:
-      VOICE_DEVICE: ${VOICE_DEVICE:-cpu}
-      XTTS_MODEL: ${XTTS_MODEL:-tts_models/multilingual/multi-dataset/xtts_v2}
-      TTS_LANGUAGE: ${TTS_LANGUAGE:-en}
-      VOICE_EMBED_CACHE: ${VOICE_EMBED_CACHE:-1}
+      QWEN_TTS_BACKEND: torch
+      QWEN_TTS_MODEL: ${QWEN_TTS_MODEL:-}
       VOICE_EMBED_CACHE_DIR: /var/lib/auxel-voice/embeddings
-      VOICE_POSTPROCESS_AUDIO: ${VOICE_POSTPROCESS_AUDIO:-1}
       # Only the Node app may call /enroll, /synthesize and /warmup. The container refuses to start without it.
       VOICE_SERVICE_TOKEN: ${VOICE_SERVICE_TOKEN:-}
       COQUI_TOS_AGREED: "1"
@@ -118,11 +115,16 @@ services:
     environment:
       NODE_ENV: production
       PORT: "3000"
+      # Production never auto-starts an ML process inside Node. Use the private worker service.
+      VOICE_TTS_SERVICE_URL: http://voice:8080
+      VOICE_SERVICE_TOKEN: ${VOICE_SERVICE_TOKEN:-}
       LISTEN_HOST: "0.0.0.0"
       ALLOW_PUBLIC_BIND: "1"
       REDIS_URL: redis://redis:6379
       REDIS_PREFIX: ${REDIS_PREFIX:-auxel}
     depends_on:
+      voice:
+        condition: service_healthy
       redis:
         condition: service_healthy
       # B3: the new version starts only after its own migrations applied cleanly.

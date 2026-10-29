@@ -32,6 +32,9 @@ only workers it launches; an externally managed worker remains the developer's r
 
 Production never spawns a local model. Configure `VOICE_TTS_SERVICE_URL` with the private deployed
 GPU-service URL and provide `VOICE_SERVICE_TOKEN` through the deployment secret manager.
+The checked-in `voice-service/Dockerfile.qwen` packages that worker. The Compose `app` profile starts
+it as the private `voice` service and waits for its health check; on another hosting platform, deploy
+that image as a separate GPU service and set the Node service URL to its private address.
 
 ## Recommended local runtime
 
@@ -118,14 +121,17 @@ First run may **download multi‑GB models** — ensure disk and network.
 
 ## Container runtime
 
-The optional Compose profile builds a one-worker production-shaped image, persists model/embedding artifacts, and lets Prometheus scrape the worker over the private Compose network:
+The optional Compose profile builds a one-worker Qwen image, persists model/enrollment artifacts, and lets Prometheus scrape the worker over the private Compose network:
 
 ```bash
 docker compose --profile voice build voice
 docker compose --profile voice up -d voice prometheus grafana alertmanager
 ```
 
-If the Node app also runs in Compose, set `VOICE_TTS_SERVICE_URL=http://voice:8080`. The checked-in image defaults to CPU because accelerator runtimes are host-specific. For production GPU deployment, build on the matching NVIDIA CUDA/PyTorch base, set `VOICE_DEVICE=cuda`, retain one worker per GPU/model, and apply memory/CPU/GPU limits in the deployment platform.
+The Compose `app` profile sets `VOICE_TTS_SERVICE_URL=http://voice:8080` automatically and waits for
+the worker. The image uses CUDA when PyTorch can see an NVIDIA GPU and otherwise uses the smaller,
+slow CPU checkpoint. Expose a GPU to the container using the deployment platform's NVIDIA runtime,
+retain one worker per GPU/model, and apply memory/CPU/GPU limits in production.
 
 ## Environment
 
