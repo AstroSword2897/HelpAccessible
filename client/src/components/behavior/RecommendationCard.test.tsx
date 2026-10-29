@@ -8,6 +8,7 @@ import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
 import { GOAL_TEXT_TEMPLATES } from "@shared/behavior/carePlanPatch";
 import { RecommendationCard } from "./RecommendationCard";
+import { EVIDENCE_COPY } from "@shared/rag/evidence";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 
 const base: RankedIntervention = {
@@ -205,5 +206,60 @@ describe("ideasDoneSentence", () => {
 
   it("says nothing when no idea is shown", () => {
     expect(ideasDoneSentence([], { A: done(1) })).toBeNull();
+  });
+});
+
+// RAG-1 §2.4 (P5.8, 2026-10-28): sources sit apart from the idea; nothing is shown while RAG is off.
+describe("RecommendationCard sources (RAG-1)", () => {
+  const record = {
+    evidenceId: "syn-ok:a:1",
+    sourceId: "syn-ok",
+    sourceTitle: "Synthetic guide",
+    sourceUrl: "https://example.invalid/guide",
+    sourceSection: "Transitions",
+    passage: "A synthetic passage about showing what comes next.",
+    topic: "PRE_TRANSITION_VISUAL_SCHEDULE",
+    retrievalScore: 1,
+    publicationDate: "2024-01-01",
+    retrievedAt: "2026-10-28T00:00:00.000Z",
+    limitations: null,
+  };
+  const withEvidence = (evidence: Parameters<typeof RecommendationCard>[0]["evidence"]) =>
+    render(
+      <ul>
+        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} evidence={evidence} />
+      </ul>,
+    );
+
+  it("shows no sources area without evidence", () => {
+    renderCard({});
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+  });
+
+  it("E1: the excerpt, and the source as a link with its section and date", () => {
+    withEvidence({ rule: "E1", records: [record], cautions: [] });
+    const sources = screen.getByRole("region", { name: "Sources" });
+    expect(sources).toHaveTextContent(record.passage);
+    expect(screen.getByRole("link", { name: "Synthetic guide" })).toHaveAttribute("href", record.sourceUrl);
+    expect(sources).toHaveTextContent("Synthetic guide, Transitions (2024-01-01)");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("E2: the clinician caution is shown with the passage", () => {
+    withEvidence({ rule: "E2", records: [record], cautions: [EVIDENCE_COPY.caution, "Synthetic limitation"] });
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent(EVIDENCE_COPY.caution);
+    expect(note).toHaveTextContent("Synthetic limitation");
+  });
+
+  it("E3: says the library has nothing yet", () => {
+    withEvidence({ rule: "E3", records: [], cautions: [] });
+    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent(EVIDENCE_COPY.noSourceEvidence);
+  });
+
+  it("a non-web source address is never a link", () => {
+    withEvidence({ rule: "E1", records: [{ ...record, sourceUrl: "javascript:alert(1)" }], cautions: [] });
+    expect(screen.queryByRole("link", { name: "Synthetic guide" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent("Synthetic guide");
   });
 });

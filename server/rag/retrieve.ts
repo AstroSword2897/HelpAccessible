@@ -8,7 +8,8 @@ import { z } from "zod";
 import { interventionIdSchema, type InterventionId } from "@shared/behavior/interventionCatalog";
 import { behaviorPatternIdSchema, PATTERN_TAXONOMY_META } from "@shared/behavior/patternTaxonomy";
 import { MAX_RECORDS_PER_INTERVENTION } from "@shared/rag/evidence";
-import type { RetrievedPassage } from "@shared/rag/annotate";
+import { annotate, type RetrievedPassage } from "@shared/rag/annotate";
+import type { EvidenceSet } from "@shared/rag/evidence";
 import type { EvidenceIndex } from "./evidenceIndex";
 import { todayIso } from "./sources";
 import { logger } from "../log";
@@ -99,5 +100,24 @@ export async function retrieveEvidence(
     );
     return null;
   }
-  
+}
+
+/**
+ * RAG-1 §2.1: evidence for the ideas the BLM recommended, in its order and keyed by idea; null when retrieval failed,
+ * and the caller then omits `evidence`. The query holds each idea's id and only the taxonomy patterns behind it.
+ */
+export async function evidenceForRecommendations(
+  index: EvidenceIndex,
+  recommendations: readonly { interventionId: string; triggeredByPatterns: readonly string[] }[],
+  options: { now?: Date; budgetMs?: number } = {},
+): Promise<EvidenceSet | null> {
+  const queries = recommendations.map((r) => ({
+    interventionId: r.interventionId as InterventionId,
+    patternIds: r.triggeredByPatterns.flatMap((p) => {
+      const id = behaviorPatternIdSchema.safeParse(p);
+      return id.success ? [id.data] : [];
+    }),
+  }));
+  const retrieved = await retrieveEvidence(index, queries, options);
+  return retrieved ? annotate(recommendations.map((r) => r.interventionId), retrieved) : null;
 }

@@ -9,20 +9,24 @@ import http from "node:http";
 import type { Server } from "node:http";
 import { GOAL_TEXT_VERSION } from "@shared/behavior/carePlanPatch";
 import { storage, type MemoryStorage } from "../storage";
-import { registerBehaviorRoutes } from "./registerBehaviorRoutes";
+import { registerBehaviorRoutes, type BehaviorRouteDeps } from "./registerBehaviorRoutes";
 
 export type SessionUser = { id: number; email: string; name: string; role: "caregiver" | "therapist" };
 export type JsonResponse = { status: number; json: unknown };
 export type Request = (method: string, path: string, body?: unknown) => Promise<JsonResponse>;
 
-export async function withBehaviorApp(sessionUser: SessionUser, run: (request: Request) => Promise<void>): Promise<void> {
+export async function withBehaviorApp(
+  sessionUser: SessionUser,
+  run: (request: Request) => Promise<void>,
+  deps?: BehaviorRouteDeps,
+): Promise<void> {
   const app = express();
   app.use(express.json());
   app.use((req, _res, next) => {
     (req as express.Request & { sessionUser: SessionUser }).sessionUser = sessionUser;
     next();
   });
-  registerBehaviorRoutes(app);
+  registerBehaviorRoutes(app, deps);
   const server = await new Promise<Server>((resolve) => {
     const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });

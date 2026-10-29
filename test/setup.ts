@@ -93,7 +93,7 @@ const adaptiveFixtureState: AdaptiveStateVector = {
  * at 4 choices ADAPTIVE_DEFAULT keeps communicate, the two modes and playVoice, and the metrics
  * come from the state. test/mswFixtures.contract.test.ts checks it.
  */
-function adaptiveReadModel(childId = 1) {
+export function adaptiveReadModel(childId = 1) {
   return {
     snapshot: {
       childId,

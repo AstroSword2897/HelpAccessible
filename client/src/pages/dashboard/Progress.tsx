@@ -17,6 +17,7 @@ import {
   countByWeek,
   hardMomentsSentence,
   supportSentence,
+  tabletHardMomentsSentence,
   talkSentence,
   type ProgressWeek,
 } from "@/lib/activityLogCopy";
@@ -36,6 +37,8 @@ export default function Progress() {
   const breaks = useTabletEventsList(activeChildId, { eventType: "break_requested", limit: EVENTS_PER_KIND });
   const moreTime = useTabletEventsList(activeChildId, { eventType: "more_time_requested", limit: EVENTS_PER_KIND });
   const stops = useTabletEventsList(activeChildId, { eventType: "stop_requested", limit: EVENTS_PER_KIND });
+  // 2026-10-28 (V1-3 §3): hard moments the child reported on the board (distress tiles, pain messages).
+  const distress = useTabletEventsList(activeChildId, { eventType: "distress_reported", limit: EVENTS_PER_KIND });
 
   const weeks: ProgressWeek[] = outcomes.data?.frequencyTrend.weeks ?? [];
   const last = weeks.length - 1;
@@ -45,6 +48,7 @@ export default function Progress() {
   const hard = outcomes.data?.frequencyTrend.weeks.map((w) => w.abcCount) ?? [];
   const high = outcomes.data?.frequencyTrend.weeks.map((w) => w.highCount) ?? [];
   const calm = outcomes.data?.regulationTrend.weeks.map((w) => w.enterCount) ?? [];
+  const reported = countByWeek(distress.data ?? [], weeks, (e) => e.occurredAt as unknown as string);
   const support = {
     help_requested: countByWeek(help.data ?? [], weeks, (e) => e.occurredAt as unknown as string),
     break_requested: countByWeek(breaks.data ?? [], weeks, (e) => e.occurredAt as unknown as string),
@@ -84,16 +88,17 @@ export default function Progress() {
             <ProgressArea
               title="Hard moments"
               sentence={hardMomentsSentence(...thisAndLast(hard), high[last] ?? 0)}
-              extra={topTag ? `Most often tagged: ${topTag}.` : undefined}
+              extra={[tabletHardMomentsSentence(name, ...thisAndLast(reported)), topTag ? `Most often tagged: ${topTag}.` : null]}
               note="This counts what you logged, not everything that happened."
               why="Seeing when hard moments happen, and what comes before them, helps you and your BCBA plan for them."
               weeks={weeks}
-              chartLabel="Hard moments logged per week"
+              chartLabel="Hard moments per week, logged and said on the tablet"
               series={[
-                { key: "other", label: "Other moments", values: hard.map((n, i) => n - (high[i] ?? 0)), color: "hsl(var(--primary))" },
-                { key: "high", label: "High intensity", values: high, color: "#d97706" },
+                { key: "other", label: "Logged", values: hard.map((n, i) => n - (high[i] ?? 0)), color: "hsl(var(--primary))" },
+                { key: "high", label: "Logged, high intensity", values: high, color: "#d97706" },
+                { key: "reported", label: "Said on the tablet", values: reported, color: "#7c3aed" },
               ]}
-              totals={hard}
+              totals={hard.map((n, i) => n + (reported[i] ?? 0))}
             />
             <ProgressArea
               title="Calm breaks"
@@ -131,7 +136,8 @@ function ProgressArea({
 }: {
   title: string;
   sentence: string;
-  extra?: string;
+  /** Further sentences, one paragraph each; null entries are skipped. */
+  extra?: Array<string | null>;
   note?: string;
   why: string;
   weeks: readonly ProgressWeek[];
@@ -149,7 +155,11 @@ function ProgressArea({
     <section className="rounded-2xl border bg-card p-6 shadow-sm">
       <h2 className="text-lg font-semibold font-display">{title}</h2>
       <p className="mt-2 text-base text-foreground">{sentence}</p>
-      {extra ? <p className="mt-1 text-sm text-foreground">{extra}</p> : null}
+      {(extra ?? []).filter((line): line is string => Boolean(line)).map((line) => (
+        <p key={line} className="mt-1 text-sm text-foreground">
+          {line}
+        </p>
+      ))}
       <p className="mt-2 text-sm text-muted-foreground">Why it matters: {why}</p>
       {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
       <div className="mt-4 h-48 w-full" role="img" aria-label={description}>

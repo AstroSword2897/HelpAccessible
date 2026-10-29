@@ -3,8 +3,8 @@
 **Decision record:** ADR-015. RAG only annotates; the BLM decides. **What the card shows:** RAG-1 (E1–E3).
 **Spec:** `v1_intel` §7.1–§7.3, §7.6.
 
-## Where it stands (checked 2026-10-27)
-**RAG is built but not connected.** No caregiver sees any source evidence today:
+## Where it stands (checked 2026-10-27; connected 2026-10-28, see the next section)
+**On 2026-10-27, RAG was built but not connected.** No caregiver saw any source evidence:
 - **The BLM never calls it.** Nothing outside `server/rag/` uses retrieval or annotation. The only code that checks the
   RAG flag is the feedback route.
 - **There is nothing to retrieve.** The corpus is empty: `rag_sources` and `rag_chunks` have 0 rows in the local
@@ -15,6 +15,52 @@
 
 The owner decided on 2026-10-23 to wait: wiring and the card display (P5.6, P5.8) start when permission or the first
 BCBA sign-off arrives. Until then the code below is tested on synthetic passages only.
+
+## Connected to the recommendations and the cards (P5.6, P5.8; 2026-10-28, owner)
+The owner asked for RAG to reach the BLM's output, the recommendation cards and the other places that show ideas.
+It is now wired, still behind the `ragEvidence` flag, which stays off in V1.0.
+
+**Where it connects, and why there:**
+- **The BLM itself does not read RAG.** ADR-015 says evidence annotates and never selects, and a guard test forbids
+  `shared/behavior/**` from importing RAG. RAG therefore joins where the BLM's answer leaves the server: the
+  `GET /api/behavior/recommendations` handler (RAG-1 §3).
+- **The handler:**
+  - with the flag on, it asks for passages for each recommended idea, using only the idea's id and the patterns
+    behind it;
+  - it annotates them with E1–E3 and adds one field, `evidence`;
+  - `recommendations`, `patterns`, `suppressed`, `trace` and `metricsDigest` are unchanged with the flag on or off;
+  - with the flag off, or if retrieval fails or runs out of time, `evidence` is absent and the response is exactly
+    as before.
+- **The index:** with a database, Postgres (`rag_chunks`); without one, an empty in-memory index, so every idea is E3.
+- **The cards:** the Overview card and ABC Log's "Recommended next steps" show a "Sources" area per idea, set apart
+  from the idea and its reason:
+  - E1: the source title, section, a short excerpt and a link;
+  - E2: the same, plus "Review this with a clinician before using it" and the passage's limitations;
+  - E3: "No published source in AuXel's library covers this yet."
+
+  With no `evidence` in the response, nothing is shown, so the cards look exactly as before.
+- **Ingesting:** `npm run rag:ingest -- register|ingest|approve-tag|reject-tag|proposed ...` runs the offline tool.
+- **The weights job** runs only with the flag on (board row D-21). With it off there are no passages, so nothing can
+  be weighed.
+
+**Found by the live check, and fixed:** every Postgres search failed with a SQL syntax error (a comma lost in
+commit `0bab10a`). The fail-safe hid it: the response simply had no `evidence`. Only the in-memory index had tests.
+`test/system/rag-evidence-index.system.test.ts` now runs the Postgres index itself and fails with the old query.
+
+**How we know it works:**
+- `server/routes/registerBehaviorRoutes.evidence.test.ts`: flag off, flag on with an empty library, E1 and E2 from a
+  stub library, an index that fails, and one that can't be opened. It also checks that the client's schema keeps
+  `evidence`. 5 mutations, all killed.
+- `RecommendationCard.test.tsx` and `AbcLog.test.tsx`: what each rule shows, nothing without evidence, and a non-web
+  address is never a link. 5 mutations, all killed.
+- **Live, on the separate test environment:** a synthetic source with recorded permission, tags approved by a named
+  reviewer. Overview and ABC Log show E1, E2 and E3. The six ideas and their order are the same as with the flag off.
+
+**Still to do, and not done here:**
+- **Autism Speaks content:** nothing may be ingested until the written permission is recorded (`P5.permission`).
+  The demonstration uses a synthetic source with recorded permission, in the separate test database only.
+- **Helpful / not helpful marks** on a shown passage (RAG-3), and accepting only a passage that was actually shown.
+- **Turning the flag on in V1.0:** only after the §7.7 evaluation passes on permitted sources (A-15).
 
 ## How it is meant to work
 - **One evidence record per passage** (`shared/rag/evidence.ts`): source, section, passage, topic, score, dates and

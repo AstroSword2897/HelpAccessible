@@ -89,6 +89,12 @@ describe("Progress", () => {
         const rows: Record<string, ReturnType<typeof tabletEvent>[]> = {
           break_requested: [1, 2, 3].map((i) => tabletEvent("break_requested", `2026-10-2${i}T15:00:00.000Z`, i)),
           help_requested: [tabletEvent("help_requested", "2026-10-22T10:00:00.000Z", 10)],
+          // What the child reported on the board: 2 this week, 1 last week.
+          distress_reported: [
+            tabletEvent("distress_reported", "2026-10-21T09:00:00.000Z", 20),
+            tabletEvent("distress_reported", "2026-10-25T09:00:00.000Z", 21),
+            tabletEvent("distress_reported", "2026-10-15T09:00:00.000Z", 22),
+          ],
         };
         return HttpResponse.json(rows[type ?? ""] ?? [], { status: 200 });
       }),
@@ -125,6 +131,10 @@ describe("Progress", () => {
       screen.getByText("You logged 3 hard moments this week, down from 6 last week. 1 of them was high intensity."),
     ).toBeInTheDocument();
     expect(screen.getByText("Most often tagged: transition.")).toBeInTheDocument();
+    // 2026-10-28: hard moments the child reported on the board count too (V1-3 §3).
+    expect(
+      await screen.findByText("On the tablet, My child said they were upset or hurting 2 times this week, up from 1 last week."),
+    ).toBeInTheDocument();
     expect(screen.getByText("This counts what you logged, not everything that happened.")).toBeInTheDocument();
     expect(screen.getByText("My child used the calm break 2 times this week, down from 5 last week.")).toBeInTheDocument();
     expect(
@@ -136,7 +146,9 @@ describe("Progress", () => {
   it("each chart has a text description with every week's number", async () => {
     render(<Progress />, { wrapper: createWrapper() });
     expect(
-      await screen.findByRole("img", { name: "Hard moments logged per week: Sep 29: 2, Oct 6: 4, Oct 13: 6, Oct 20: 3" }),
+      await screen.findByRole("img", {
+        name: "Hard moments per week, logged and said on the tablet: Sep 29: 2, Oct 6: 4, Oct 13: 7, Oct 20: 5",
+      }),
     ).toBeInTheDocument();
   });
 

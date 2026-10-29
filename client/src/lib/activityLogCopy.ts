@@ -114,6 +114,7 @@ const TABLET_EVENT_LABELS: Record<TabletEventType, string> = {
   different_activity_requested: "Asked for something different",
   repeat_requested: "Asked to repeat",
   more_time_requested: "Asked for more time",
+  distress_reported: "Said they were upset or hurting",
 };
 
 export function labelForTabletEventType(eventType: TabletEventType | string): string {
@@ -197,6 +198,8 @@ const SUPPORT_REQUEST_COPY: Readonly<Record<string, string>> = {
   break_requested: "Asked for a break",
   stop_requested: "Said stop",
   more_time_requested: "Asked for more time",
+  // 2026-10-28: a distress tile or pain message on the board; the caregiver sees it with the support requests.
+  distress_reported: "Said they were upset or hurting",
 };
 
 const SUPPORT_REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -215,6 +218,8 @@ export function recentSupportRequests(
 
 // Child Progress page (owner decision 2026-10-27): plain sentences comparing this week with last week. Weeks are the
 // outcome endpoint's own (`weekStart` inclusive, `weekEnd` exclusive, calendar days), so every page agrees.
+// The newest week ends at the moment of the request, so its `weekEnd` is today: today belongs to that week
+// (2026-10-28: today's taps, requests and hard moments were all left out).
 
 export type ProgressWeek = { weekStart: string; weekEnd: string };
 
@@ -229,7 +234,9 @@ export function countByWeek<T>(
   for (const item of items) {
     const raw = dayOf(item);
     const day = typeof raw === "string" && raw.length === 10 ? raw : new Date(raw).toISOString().slice(0, 10);
-    const index = weeks.findIndex((w) => day >= w.weekStart && day < w.weekEnd);
+    const index = weeks.findIndex(
+      (w, i) => day >= w.weekStart && (day < w.weekEnd || (i === weeks.length - 1 && day === w.weekEnd)),
+    );
     if (index >= 0) totals[index] += amountOf(item);
   }
   return totals;
@@ -255,6 +262,12 @@ export function hardMomentsSentence(thisWeek: number, lastWeek: number, highThis
   const high =
     highThisWeek > 0 ? ` ${highThisWeek} of them ${highThisWeek === 1 ? "was" : "were"} high intensity.` : "";
   return `You logged ${moments} this week${againstLastWeek(thisWeek, lastWeek)}${high}`;
+}
+
+/** Hard moments the child reported on the board (distress tiles, pain messages), this week against last. */
+export function tabletHardMomentsSentence(name: string, thisWeek: number, lastWeek: number): string {
+  if (thisWeek === 0 && lastWeek === 0) return `On the tablet, ${name} hasn't said they were upset or hurting in the last two weeks.`;
+  return `On the tablet, ${name} said they were upset or hurting ${times(thisWeek)} this week${againstLastWeek(thisWeek, lastWeek)}`;
 }
 
 export function calmBreakSentence(name: string, thisWeek: number, lastWeek: number): string {

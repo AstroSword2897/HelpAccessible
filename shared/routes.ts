@@ -34,6 +34,7 @@ import { adaptiveEventEnvelopeSchema } from './adaptive/events';
 import { derivedUiContractSchema } from './adaptive/uiContract';
 import { behaviorPatternSummarySchema } from './behaviorPatterns';
 import { behaviorRecommendationsSchema } from './behavior/recommendations';
+import { evidenceSetSchema } from './rag/evidence';
 import {
   applyRecommendationsBodySchema,
   applyRecommendationsResponseSchema,
@@ -286,6 +287,11 @@ export const adaptiveReadModelSchema = z.object({
   snapshot: adaptiveStateSnapshotSchema,
   uiContract: derivedUiContractSchema,
   audit: adaptiveAuditEntrySchema.nullable(),
+  /**
+   * The latest assessment's support level (1–3), or null without one: the adaptive UI's baseline (2026-10-28). A
+   * locked tablet may read this route but not /api/skill-assessment. Optional so older servers still parse.
+   */
+  assessmentSupportLevel: z.number().int().min(1).max(3).nullable().optional(),
 });
 
 export const emailInboxListQuerySchema = z.object({
@@ -891,7 +897,8 @@ export const api = {
         .partial()
         .optional(),
       responses: {
-        200: behaviorRecommendationsSchema,
+        // RAG-1 §2.1: `evidence` only with the ragEvidence flag on; every other field is the BLM's, unchanged.
+        200: behaviorRecommendationsSchema.extend({ evidence: evidenceSetSchema.optional() }),
         404: errorSchemas.notFound,
       },
     },

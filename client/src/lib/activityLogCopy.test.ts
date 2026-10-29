@@ -9,6 +9,7 @@ import {
   hardMomentsSentence,
   supportSentence,
   talkSentence,
+  tabletHardMomentsSentence,
   labelForOutcome,
   labelForSessionEventType,
   matchesActivityFamily,
@@ -137,10 +138,12 @@ describe("progress sentences", () => {
       { day: "2026-10-12", n: 1 },
       { day: "2026-10-13", n: 4 }, // weekEnd is exclusive: week 2
       { day: "2026-10-26", n: 3 },
-      { day: "2026-10-27", n: 9 }, // after the last week
+      { day: "2026-10-27", n: 5 }, // today: the newest week ends now, so its end day counts
+      { day: "2026-10-28", n: 9 }, // after the last week
       { day: "2026-10-01", n: 9 }, // before the first week
     ];
-    expect(countByWeek(items, weeks, (i) => i.day, (i) => i.n)).toEqual([3, 4, 3]);
+    expect(countByWeek(items, weeks, (i) => i.day, (i) => i.n)).toEqual([3, 4, 8]);
+    expect(countByWeek([{ at: "2026-10-27T23:30:00.000Z" }], weeks, (i) => i.at)).toEqual([0, 0, 1]);
     expect(countByWeek([{ at: "2026-10-21T15:00:00.000Z" }], weeks, (i) => i.at)).toEqual([0, 0, 1]);
   });
 
@@ -174,5 +177,23 @@ describe("progress sentences", () => {
     ).toBe("This week Mia asked for a break 5 times, asked for help 2 times, and said stop 1 time.");
     expect(supportSentence("Mia", { help_requested: 1 })).toBe("This week Mia asked for help 1 time.");
     expect(supportSentence("Mia", {})).toBe("This week Mia didn't ask for help, a break, or more time on the tablet.");
+  });
+});
+
+// 2026-10-28: what the child reports on the board counts as a hard moment, shown beside the caregiver's logs.
+describe("hard moments the child reported on the tablet", () => {
+  it("are listed in 'From the tablet' in plain words", () => {
+    const now = new Date("2026-10-22T18:00:00.000Z");
+    const rows = recentSupportRequests([{ eventType: "distress_reported", occurredAt: "2026-10-22T17:00:00.000Z" }], now);
+    expect(rows.map((r) => r.label)).toEqual(["Said they were upset or hurting"]);
+  });
+
+  it("get a sentence comparing this week with last", () => {
+    expect(tabletHardMomentsSentence("Mia", 3, 1)).toBe(
+      "On the tablet, Mia said they were upset or hurting 3 times this week, up from 1 last week.",
+    );
+    expect(tabletHardMomentsSentence("Mia", 0, 0)).toBe(
+      "On the tablet, Mia hasn't said they were upset or hurting in the last two weeks.",
+    );
   });
 });

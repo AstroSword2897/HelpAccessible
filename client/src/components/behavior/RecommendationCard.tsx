@@ -20,6 +20,7 @@ import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { currentGoalText } from "@shared/behavior/carePlanPatch";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
+import { EVIDENCE_COPY, type EvidenceAnnotation } from "@shared/rag/evidence";
 
 type FeedbackStatus = NonNullable<RankedIntervention["feedback"]>["status"];
 
@@ -55,9 +56,11 @@ export type RecommendationCardProps = {
   rec: RankedIntervention;
   onDone: () => void;
   doneDisabled: boolean;
+  /** RAG-1: what published sources say about this idea; absent while source evidence is off. */
+  evidence?: EvidenceAnnotation;
 };
 
-export function RecommendationCard({ rec, onDone, doneDisabled }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
@@ -98,6 +101,7 @@ export function RecommendationCard({ rec, onDone, doneDisabled }: Recommendation
           {why.length > 0 ? <p className="text-sm text-foreground">Why we suggest this: {why.join("; ")}</p> : null}
           {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
           <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
+          <RecommendationSources evidence={evidence} />
         </div>
 
         {!onHold ? (
@@ -198,5 +202,70 @@ function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDo
         Done
       </button>
     </div>
+  );
+}
+
+/** Longest passage excerpt shown on a card; the full passage is at the source. */
+const MAX_EXCERPT_CHARS = 280;
+
+function excerpt(passage: string): string {
+  return passage.length <= MAX_EXCERPT_CHARS ? passage : `${passage.slice(0, MAX_EXCERPT_CHARS).trimEnd()}…`;
+}
+
+/** Only a web link is shown as a link; anything else (for example `javascript:`) is shown as the title alone. */
+function webUrl(url: string | null): string | null {
+  if (!url) return null;
+  try {
+    const { protocol } = new URL(url);
+    return protocol === "https:" || protocol === "http:" ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * RAG-1 §2.4: what published sources say about one idea (E1 citations, E2 caution, E3 "nothing yet"), set apart from
+ * the idea and its reason. Renders nothing when there is no evidence, so with RAG off the card is unchanged.
+ */
+export function RecommendationSources({ evidence }: { evidence: EvidenceAnnotation | undefined }) {
+  if (!evidence) return null;
+  return (
+    <section aria-label="Sources" className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm">
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sources</h4>
+      {evidence.rule === "E3" ? (
+        <p className="mt-1 text-muted-foreground">{EVIDENCE_COPY.noSourceEvidence}</p>
+      ) : (
+        <>
+          {evidence.cautions.length > 0 ? (
+            <div role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+              {evidence.cautions.map((caution) => (
+                <p key={caution}>{caution}</p>
+              ))}
+            </div>
+          ) : null}
+          <ul className="mt-2 space-y-2">
+            {evidence.records.map((record) => {
+              const href = webUrl(record.sourceUrl);
+              return (
+                <li key={record.evidenceId}>
+                  <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    {href ? (
+                      <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
+                        {record.sourceTitle}
+                      </a>
+                    ) : (
+                      record.sourceTitle
+                    )}
+                    {record.sourceSection ? `, ${record.sourceSection}` : ""}
+                    {record.publicationDate ? ` (${record.publicationDate})` : ""}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </section>
   );
 }

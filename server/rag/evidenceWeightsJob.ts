@@ -6,6 +6,8 @@
 import { computeEvidenceWeights, EvidenceWeighting, weightKey } from "@shared/rag/evidenceWeights";
 import { isoWeekStartOf } from "./weeks";
 import type { IStorage } from "../storage/types";
+import { isRagEvidenceEnabled } from "./ragEnabled";
+import { logger } from "../log";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // The model is checking the context of the BLM before sending over the optimization on to Autism Speaks
@@ -17,4 +19,24 @@ export async function runEvidenceWeightsJob(storage: IStorage, now: Date = new D
   const version = previous.version + 1;
   await storage.insertEvidenceWeights(version, weights);
   return { version, weights: weights.length, swingReview: weights.filter((w) => w.swingReview).length };
+}
+
+/**
+ * D-21: schedule the daily job only while source evidence is on; with it off no passage is shown, so there is nothing
+ * to weigh. Returns the timer, or null when nothing was scheduled.
+ */
+export function scheduleEvidenceWeightsJob(
+  storage: IStorage,
+  options: { enabled?: boolean; every?: typeof setInterval } = {},
+): ReturnType<typeof setInterval> | null {
+  if (!(options.enabled ?? isRagEvidenceEnabled())) return null;
+  const every = options.every ?? setInterval;
+  return every(() => {
+    runEvidenceWeightsJob(storage).catch((err: unknown) =>
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), event_type: "evidence_weights_job_failed" },
+        "evidence weights job failed",
+      ),
+    );
+  }, DAY_MS);
 }

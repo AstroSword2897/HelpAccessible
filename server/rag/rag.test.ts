@@ -4,7 +4,7 @@
  * from permitted, fresh sources; queries hold BLM ids only; a timeout or error attaches nothing.
  * The corpus is synthetic: no real source text is used.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { annotate } from "@shared/rag/annotate";
 import { EVIDENCE_COPY } from "@shared/rag/evidence";
 import { chunkTagSchema } from "@shared/rag/tags";
@@ -14,6 +14,8 @@ import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { assertSourceUsable, isSourceUsable, ragSourceInputSchema } from "./sources";
 import { evidenceIds, proposeTags, splitPassages } from "./ingest";
 import { isRagEvidenceEnabled } from "./ragEnabled";
+import { scheduleEvidenceWeightsJob } from "./evidenceWeightsJob";
+import type { IStorage } from "../storage/types";
 
 const IV = "PRE_TRANSITION_VISUAL_SCHEDULE";
 const P = "A_B_HIGH_CORRELATION";
@@ -168,5 +170,24 @@ describe("isRagEvidenceEnabled (3.10)", () => {
 
   it("reads its own flag, not Learn & Play's", () => {
     expect(isRagEvidenceEnabled(env({ NODE_ENV: "production", ENABLE_LEARN_AND_PLAY: "1" }))).toBe(false);
+  });
+});
+
+// D-21: the passage-weights job is scheduled only while source evidence is on.
+describe("scheduleEvidenceWeightsJob (D-21)", () => {
+  const storage = {} as IStorage;
+
+  it("schedules nothing with RAG off", () => {
+    const every = vi.fn();
+    expect(scheduleEvidenceWeightsJob(storage, { enabled: false, every: every as unknown as typeof setInterval })).toBeNull();
+    expect(every).not.toHaveBeenCalled();
+  });
+
+  it("schedules the job once a day with RAG on", () => {
+    const timer = {} as ReturnType<typeof setInterval>;
+    const every = vi.fn(() => timer);
+    expect(scheduleEvidenceWeightsJob(storage, { enabled: true, every: every as unknown as typeof setInterval })).toBe(timer);
+    expect(every).toHaveBeenCalledOnce();
+    expect(every).toHaveBeenCalledWith(expect.any(Function), 24 * 60 * 60 * 1000);
   });
 });

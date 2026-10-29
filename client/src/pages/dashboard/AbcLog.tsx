@@ -7,6 +7,7 @@ import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations
 import { format } from "date-fns";
 import { AlertCircle, ClipboardPlus, History, TrendingUp } from "lucide-react";
 import { RECOMMENDATION_DISCLOSURE, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { RecommendationSources } from "@/components/behavior/RecommendationCard";
 import { ABC_OCCURRED_AT_MAX_AGE_DAYS, abcOccurredAtProblem } from "@shared/routes";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 
@@ -282,6 +283,9 @@ export default function AbcLog() {
                     <div className="font-semibold text-sm">{rec.title}</div>
                     <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
                     {why.length > 0 && <p className="text-sm text-foreground mt-2">Why we suggest this: {why.join("; ")}</p>}
+                    <div className="mt-2">
+                      <RecommendationSources evidence={recommendations?.evidence?.byIntervention[rec.interventionId]} />
+                    </div>
                   </li>
                 );
               })}

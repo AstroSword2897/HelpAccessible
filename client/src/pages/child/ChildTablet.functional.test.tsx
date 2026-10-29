@@ -375,7 +375,66 @@ describe("ChildTablet user flows (functional)", () => {
       http.post("/api/tablet/events", async () =>
         HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
       ),
+      // The real server answers an adaptive event with the same child state GET returns (2026-10-28: the tablet now
+      // sends SESSION_STARTED on open, so the POST response must match this test's overload state too).
       http.get("/api/adaptive/state", () =>
+        HttpResponse.json(
+          {
+            snapshot: {
+              childId: 1,
+              schemaVersion: 2,
+              sequenceNumber: 1,
+              state: {
+                schemaVersion: 2,
+                communicationAccess: 0.3,
+                regulationStability: 0.15,
+                sensoryLoad: { sound: 0.95, visual: 0.2, haptic: 0.2 },
+                presentationPacePreset: 0.5,
+                executiveFunctionSupportNeed: 0.7,
+                interactionTolerance: 0.6,
+                transitionReadiness: 0.7,
+                sessionDemand: 0.2,
+                supports: {
+                  audioEnabled: true,
+                  vibrationEnabled: true,
+                  visualFeedbackEnabled: true,
+                  choiceLimitCap: 2,
+                },
+              },
+              lastEventId: "overload-1",
+              lastEventType: "SENSORY_OVERLOAD_DETECTED",
+              createdAtMs: 1_717_000_000_000,
+            },
+            uiContract: {
+              childId: 1,
+              schemaVersion: 2,
+              landscape: "MINIMAL_OVERLOAD",
+              interactionDensity: "low",
+              sensoryIntensity: "low",
+              allowedActions: ["communicate", "playVoice", "exitRegulationMode"],
+              forbiddenActions: ["startPrompts", "startGames", "openAsl"],
+              visibleModes: ["communicate"],
+              maxSimultaneousChoices: 2,
+              singleFocus: true,
+              transitionGate: true,
+              communicationAlwaysAvailable: true,
+              audioEnabled: true,
+              vibrationEnabled: true,
+              visualFeedbackEnabled: true,
+              metrics: {
+                sessionLoadScore: 0.9,
+                stabilityIndex: 0.2,
+                adaptationConsistencyScore: 0.6,
+                communicationSuccessRate: 0.3,
+                safetyViolationCount: 0,
+              },
+            },
+            audit: null,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.post("/api/adaptive/event", () =>
         HttpResponse.json(
           {
             snapshot: {

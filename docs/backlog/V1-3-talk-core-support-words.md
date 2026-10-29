@@ -1,6 +1,7 @@
 # V1-3: Talk always has Help, Break, Stop, No, More time and All done, and they do something
 
 **Status:** built and tested. The live tablet check and the mutation checks for §2 are still to do (board row D-15).
+§3 is board row D-42.
 
 ## 1. The words are always on Talk (2026-10-10)
 
@@ -63,6 +64,37 @@ Each word still speaks, because it's the child's voice. It also acts, and it tel
 - **The BLM:** no rule changed. The calm-break count now receives the events its definition always named. The Child
   Progress page shows calm breaks and support requests per week.
 
+## 3. Hard moments the child reports on the board are recorded (2026-10-28, owner)
+
+### The problem
+- **The distress tiles:** 20 tiles ("I'm sad", "I am in pain", "I am afraid", "I have chest pain", …) were stored as
+  an ordinary `communication_tap`, the same as "I want juice". Their only trace was a live signal to the adaptive
+  engine, which isn't kept as a record.
+- **A pain-scale message:** stored the same way.
+- **The result:** the Progress page's "Hard moments" counted only the caregiver's ABC entries. A child who told the
+  tablet they were hurting showed "You haven't logged any hard moments".
+
+### What changed
+- **A record of its own:** tapping a distress tile, or sending a pain-scale message, also records a
+  `distress_reported` tablet event with the board and tile only (no free text). The ordinary tap is still recorded,
+  and the words still speak.
+- **Can't be faked:** the server accepts `distress_reported` only for a registered distress tile or the pain-scale
+  message, so an ordinary tile can't be reported as distress.
+- **Progress:** "Hard moments" adds a line for what the child said on the tablet this week against last week, and its
+  chart shows those reports as their own bars beside the caregiver's logs.
+- **Overview:** "From the tablet" lists them as "Said they were upset or hurting".
+- **"No pain" is not a hard moment:** on the pain scale, "No pain" is still spoken and recorded as a tap, but it
+  records no `distress_reported`. The server can't check this, because the report carries no free text; the tablet
+  decides.
+- **Pain-scale wording fixed:** the composer added a second "pain" ("I have Severe pain pain", "I have No pain
+  pain"). A severity tile is now spoken as it reads ("Severe pain", "No pain"); a place or a kind of pain is still
+  "I have Head pain".
+- **Progress counts today (found by the live check):** every tablet count on Progress (Talk, requests, calm breaks,
+  hard moments) left out the current day. The newest week ends at the moment of the request, and its end day was
+  treated as outside it. Today now belongs to this week (board row D-46).
+- **Unchanged:** the BLM's rules and inputs. Whether the BLM should count these reports is a clinical decision for the
+  BCBA.
+
 ## How we know it works
 - **§1, tests that failed before the fix and pass now** (`ChildTablet.talkSupportWords.test.tsx`,
   `talkSupportWords.test.ts`, `stopWorkflow.test.ts`):
@@ -88,5 +120,17 @@ Each word still speaks, because it's the child's voice. It also acts, and it tel
   - the words inside it still speak.
 - **§2, `client/src/lib/activityLogCopy.test.ts`:** requests from the last 24 hours are listed in words, newest
   first; older ones, ordinary taps and calm-break bookkeeping are left out.
+
+- **§3, tests** (`validateTabletEvent.test.ts`, `ChildTablet.talkSupportWords.test.tsx`, `Progress.test.tsx`,
+  `activityLogCopy.test.ts`): a distress tile and a pain message are reported, an ordinary tile and "No pain" are
+  not, and the server refuses a report for a tile that isn't a distress tile. Progress shows the reports.
+- **§3, mutation checks (7, all fail a test):**
+  - any tile accepted as distress;
+  - a pain message accepted from any board;
+  - a distress tile not reported;
+  - a pain message not reported;
+  - "No pain" reported;
+  - the old pain wording;
+  - Progress reading the wrong event type.
 
 **Tap pacing:** a tap made while the previous one is still being recorded is ignored, as on board tiles.

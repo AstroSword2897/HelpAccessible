@@ -93,8 +93,12 @@ export function registerAdaptiveRoutes(app: Express): void {
       const childProfile = await storage.getChildProfile(childId);
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
-      const readModel = await getAdaptiveReadModel(storage, childId);
-      res.json(readModel);
+      const [readModel, assessment] = await Promise.all([
+        getAdaptiveReadModel(storage, childId),
+        storage.getLatestSkillAssessment(childId),
+      ]);
+      // The adaptive UI's baseline; the locked tablet can't read the assessment route itself.
+      res.json({ ...readModel, assessmentSupportLevel: assessment?.supportLevel ?? null });
     } catch (err) {
       logger.error(
         { err: err instanceof Error ? err.message : String(err), path: api.adaptive.getState.path },

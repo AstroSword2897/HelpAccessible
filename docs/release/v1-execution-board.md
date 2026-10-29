@@ -39,7 +39,7 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | P5.1 | RAG contract, flag, schema (migration + down; feedback on the deletion list) | T2 | unassigned | — | 2/3/5 | — | L2 | yes | in_progress |
 | P5.3 | Source registry and ingestion CLI; content policy | T2 | unassigned | P5.1 | 3/5/8 | — | L2 | yes | in_progress |
 | P5.5 | Retrieval, E1–E3 annotation, recommendation join with identity rules | T2 | unassigned | P5.3 | 4/6/10 | — | L2 | yes | in_progress |
-| P5.8 | EvidencePanel and feedback to help (F-2) | T2 | unassigned | P5.5, 2.4 | 3/5/8 | — | L2 | yes | not_started |
+| P5.8 | EvidencePanel and feedback to help (F-2) | T2 | unassigned | P5.5, 2.4 | 3/5/8 | — | L2 | yes | in_progress |
 | P5.9 | Eval spec, harness and run on permitted sources | T2 | unassigned | P5.5, P5.clinician | 3/5/9 | Clinician time | L3 | yes | in_progress |
 | P5.10 | Evidence-quality weights (F-3) | T2 | unassigned | P5.8 | 3/5/8 | — | L2 | yes | in_progress |
 | P5.11 | RAG-4 review packets | T2 | unassigned | P5.5 | 1/2/3 | — | L2 | no | not_started |
@@ -95,11 +95,11 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | D-30 | Skill state in the BLM (ruleset bump, wall exception, re-sign) | T2 | unassigned | — | 0.5/1/2 | First BCBA sign-off | L2 | no | blocked |
 | D-19 | Crisis side effects: claim retries, reminders as rows, failures before a row, job alerts | T2 | unassigned | — | 1/1.5/3 | — | L2 | yes | not_started |
 | D-20 | Rule-effectiveness privacy: no differencing leak, startup run, kill mutants M2/M3/M5/M9 | T2 | unassigned | 2.2 | 0.5/1/2 | — | L2 | yes | not_started |
-| D-21 | Evidence weights job runs only while RAG is on | T2 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | not_started |
+| D-21 | Evidence weights job runs only while RAG is on | T2 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | in_progress |
 | D-22 | Proof gaps: exact refusal messages, therapist link cases, cross-family child signal | T1 | unassigned | — | 0.5/1/1.5 | — | L2 | yes | not_started |
 | D-23 | Audit addendum (six auditors) and final run in the audit docs | T1 | unassigned | — | 0.5/1/2 | — | L2 | no | not_started |
 | D-24 | Local backup and restore drill | T3 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | not_started |
-| D-34 | Adaptive limits reach the Talk board (choice count, density, sensory), or are removed | T2 | unassigned | — | 0.5/1/2 | Owner decision: apply or drop | L2 | no | not_started |
+| D-34 | Adaptive limits reach the Talk board (choice count, density, sensory), or are removed | T2 | unassigned | — | 0.5/1/2 | Owner decision: apply or drop | L2 | no | in_progress |
 | D-35 | Plain words on Overview's learner journey and weekly support plan | T2 | unassigned | — | 0.5/1/2 | — | L2 | no | not_started |
 | D-36 | V1 docs rewritten plainly (crisis spec, backlog tickets, audit docs) | T1 | unassigned | — | 0.5/1/2 | — | L2 | no | in_progress |
 | D-26 | Talk UI direction: icons on support keys, message bar, fixed categories | T1 | unassigned | D-15 | 0.5/1/2 | — | L2 | no | not_started |
@@ -110,3 +110,9 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | D-38 | App logs reach Loki in development (the pino bridge does not hook under tsx ES modules) | T3 | unassigned | — | 0.2/0.5/1 | — | L1 | no | not_started |
 | D-39 | Synthetic journeys can run repeatedly: screen_time, vertical_slice and intervention_complete use a fresh household each run | T1 | unassigned | — | 0.1/0.2/0.5 | — | L1 | no | in_progress |
 | D-40 | A new child starts on the Playful theme (was Calm); saved choices unchanged | T1 | unassigned | — | 0.1/0.2/0.3 | — | L2 | no | in_progress |
+| D-41 | Adaptive help goes up and down on Talk (assessed baseline reaches a locked tablet; sensory load settles) | T1 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-42 | Hard moments the child reports on the AAC board are recorded and shown on Progress | T1 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-43 | Overview drops the 'Getting started' panel; the page moves up | T1 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-44 | RAG connected to recommendations (P5.6): evidence field from the route handler, never inside the BLM | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-45 | Postgres evidence search fixed: every search failed with a SQL syntax error (missing comma since 0bab10a) | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-46 | Progress counts today: every tablet count left out the current day | T1 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |

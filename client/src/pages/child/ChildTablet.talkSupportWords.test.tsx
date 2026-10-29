@@ -229,4 +229,34 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
 
     expect(within(row).getAllByRole("button")).toHaveLength(WORDS.length);
   });
+
+  // 2026-10-28 (V1-3 §3): a distress tile is a hard moment the child reported, recorded as its own event; an ordinary
+  // tile is not. Both still speak and are recorded as a communication tap.
+  it("a distress tile records a distress report; an ordinary tile does not", async () => {
+    await renderTalk();
+    fireEvent.click(await screen.findByRole("button", { name: /^Feelings$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Anxious/ }));
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: /Optimistic/ }));
+    await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
+    const reports = tabletEvents().filter((e) => e.eventType === "distress_reported");
+    expect(reports).toHaveLength(1);
+    expect(reports[0].payload).toEqual({ boardId: "feelings", tileId: "anxious" });
+  });
+
+  // V1-3 §3: a pain-scale message is a hard moment, "No pain" is not; a severity is spoken as it reads.
+  it("a pain message records a distress report and 'No pain' does not", async () => {
+    await renderTalk();
+    fireEvent.click(await screen.findByRole("button", { name: /^Pain Scale$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Severe pain" }));
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: "No pain" }));
+    await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
+    const taps = tabletEvents().filter((e) => e.eventType === "communication_tap");
+    expect(taps.map((t) => t.payload.text).sort()).toEqual(["No pain", "Severe pain"]);
+    expect(tabletEvents().filter((e) => e.eventType === "distress_reported").map((e) => e.payload)).toEqual([
+      { boardId: "pain-scale", tileId: "pain-composed" },
+    ]);
+    expect(speakCommunicationPhrase.mock.calls.map((c) => c[0])).toEqual(["Severe pain", "No pain"]);
+  });
 });

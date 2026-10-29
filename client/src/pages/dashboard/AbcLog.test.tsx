@@ -141,6 +141,37 @@ describe("AbcLog", () => {
       expect(screen.queryByText(/Often happens around transitions/)).toBeNull();
       expect(screen.queryByText(/A_B_HIGH_CORRELATION/)).not.toBeInTheDocument();
     });
+
+    // RAG-1 §2.4 (P5.8): with source evidence on, each idea shows its sources, apart from the idea.
+    it("shows a suggestion's sources when the response carries evidence", async () => {
+      const rec = suggestion({ eligible: true });
+      server.use(
+        http.get("/api/behavior/recommendations*", () =>
+          HttpResponse.json(
+            {
+              ...emptyRecs,
+              patterns: [pattern],
+              recommendations: [rec],
+              evidence: {
+                rulesetVersion: "rag-annotate-1",
+                byIntervention: { PRE_TRANSITION_VISUAL_SCHEDULE: { rule: "E3", records: [], cautions: [] } },
+              },
+            },
+            { status: 200 },
+          ),
+        ),
+      );
+      render(<AbcLog />, { wrapper: createWrapper() });
+      const sources = await screen.findByRole("region", { name: "Sources" });
+      expect(sources).toHaveTextContent("No published source in AuXel's library covers this yet.");
+    });
+
+    it("shows no sources area while source evidence is off", async () => {
+      respond(suggestion({ eligible: true }));
+      render(<AbcLog />, { wrapper: createWrapper() });
+      expect(await screen.findByText("Recommended next steps")).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+    });
   });
 
   // D-14: the entry keeps the time it happened; a time the server would refuse is stopped before sending; a refused

@@ -33,10 +33,7 @@ import {
   Clock,
   BrainCircuit,
   ListChecks,
-  CheckCircle2,
   LifeBuoy,
-  Circle,
-  ArrowRight,
 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { useState } from "react";
@@ -44,7 +41,7 @@ import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 export default function Overview() {
-  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
+  const { children, activeChildId, setActiveChildId } = useActiveChild();
   const applyCooldown = useActionCooldown(1000);
   const completeCooldown = useActionCooldown(1000);
   const sevenDaysAgo = subDays(new Date(), 6);
@@ -344,52 +341,6 @@ export default function Overview() {
         </div>
       )}
 
-      {children.length > 0 && (
-        <div className="mb-8 rounded-2xl border border-border/60 bg-card p-5 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Getting started</h2>
-          <ul className="mt-4 space-y-3">
-            {[
-              {
-                done: (logs?.length ?? 0) > 0,
-                label: "Try Talk on the tablet",
-                hint: "Communication taps show up here within a few seconds.",
-                href: "/child",
-              },
-              {
-                done: Boolean(assessment),
-                label: "Run the skill assessment",
-                hint: "Unlocks Learn and Play lessons tailored to your child.",
-                href: "/assessment",
-              },
-              {
-                done: (recommendations?.recommendations.length ?? 0) > 0 || (logs?.length ?? 0) >= 3,
-                label: "Review patterns and next steps",
-                hint: "Based on tablet use and ABC logs from the last 28 days.",
-                href: "/dashboard/abc-log",
-              },
-            ].map((step) => (
-              <li key={step.label}>
-                <Link
-                  href={step.href}
-                  className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/20 px-4 py-3 transition-colors hover:bg-muted/40"
-                >
-                  {step.done ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
-                  ) : (
-                    <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium text-foreground">{step.label}</div>
-                    <div className="text-sm text-muted-foreground">{step.hint}</div>
-                  </div>
-                  <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
       {reviewQueue.length > 0 && (
         <div className="mb-8 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-6">
           <h2 className="text-lg font-semibold text-foreground">Instructional review queue</h2>
@@ -596,6 +547,7 @@ export default function Overview() {
               <RecommendationCard
                 key={rec.interventionId}
                 rec={rec}
+                evidence={recommendations?.evidence?.byIntervention[rec.interventionId]}
                 doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
                 onDone={() => {
                   completeCooldown.trigger(() => {

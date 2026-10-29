@@ -826,3 +826,32 @@ describe("POST /api/behavior-events occurredAt range (D-14)", () => {
     expect(await storage.listBehaviorEvents(child.id)).toHaveLength(2);
   });
 });
+
+// 2026-10-28 (docs/ADAPTIVE_UI_NOTES.md): only a recent moment drives the live tablet. A high-intensity entry logged
+// hours later still counts for patterns, but it must not put the child's current session into sensory overload.
+describe("ABC entries and the live adaptive tablet", () => {
+  const sensoryEntry = (childId: number, occurredAt: string) => ({
+    method: "POST" as const,
+    path: "/api/behavior-events",
+    body: { childId, antecedent: "noise", behavior: "cover ears", consequence: "leave room", severity: "high", contextTags: ["noise"], occurredAt },
+  });
+
+  it("a moment from the last hour sends the sensory signal", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request(sensoryEntry(child.id, new Date(Date.now() - 10 * 60_000).toISOString()));
+      expect(res.status).toBe(201);
+    });
+    expect(applyAdaptiveEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("a moment logged three hours later is stored but sends no signal to the tablet", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request(sensoryEntry(child.id, new Date(Date.now() - 3 * 3600_000).toISOString()));
+      expect(res.status).toBe(201);
+    });
+    expect(applyAdaptiveEvent).not.toHaveBeenCalled();
+    expect(await storage.listBehaviorEvents(child.id)).toHaveLength(1);
+  });
+});

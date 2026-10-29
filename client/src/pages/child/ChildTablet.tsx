@@ -204,7 +204,9 @@ export default function ChildTablet() {
     return () => clearInterval(interval);
   }, [childId, tickScreenTime]);
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
-  const { data: uiContract } = useAdaptiveUiContract(childId);
+  const { data: uiContract, assessmentSupportLevel } = useAdaptiveUiContract(childId);
+  // 2026-10-28: the assessed level comes with the adaptive state; a locked tablet is refused the assessment route.
+  const assessedSupportLevel = assessmentSupportLevel ?? assessment?.supportLevel ?? 2;
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
   // AU-PLAY-01 (Sev-1 fix): Break/Stop/Neutral-Stop previously rendered unconditionally and
@@ -331,8 +333,19 @@ export default function ChildTablet() {
     };
   }, []);
 
+  // 2026-10-28: opening Talk for a child starts an adaptive session once, so session demand and sensory load can
+  // reset (docs/ADAPTIVE_UI_NOTES.md). The ref keeps re-renders from starting another.
+  const sessionStartedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (childId == null || sessionStartedFor.current === childId) return;
+    sessionStartedFor.current = childId;
+    void emitAdaptiveEvent({ eventType: "SESSION_STARTED", payload: {} });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per child; emitAdaptiveEvent is recreated each render
+  }, [childId]);
+
   async function emitAdaptiveEvent(
     event:
+      | { eventType: "SESSION_STARTED"; payload: Record<string, never> }
       | { eventType: "COMMUNICATION_SUCCEEDED"; payload: { modality: "aac" | "voice" } }
       | { eventType: "VOICE_PLAYBACK_REQUESTED"; payload: { provider: "browser" | "server" } }
       | { eventType: "PROMPT_STARTED"; payload: { promptKind: "lesson" | "assessment" } }
@@ -502,6 +515,11 @@ export default function ChildTablet() {
     };
 
     tabletEvents.enqueue("communication_tap", payload);
+    // 2026-10-28 (V1-3 §3): a distress tile is a hard moment the child reported; it gets its own record so the
+    // caregiver sees it (Progress, "From the tablet"). Board and tile only, no free text.
+    if (hotspot.adaptiveSignal === "distress") {
+      tabletEvents.enqueue("distress_reported", { boardId: activeBoard.id, tileId: hotspot.tileId });
+    }
     // S5-2: the session log never delays the child's voice or the next tap.
     void createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
       payload: {
@@ -584,6 +602,7 @@ export default function ChildTablet() {
   async function handlePainCompose(
     statement: string,
     parts: { location?: string; quality?: string; severity?: string },
+    reportsPain: boolean,
   ) {
     if (!activeBoard) return;
     tabletEvents.enqueue("communication_tap", {
@@ -593,6 +612,8 @@ export default function ChildTablet() {
       kind: "scale-point",
       painComposition: parts,
     });
+    // A pain message is a hard moment the child reported (V1-3 §3); "No pain" is not.
+    if (reportsPain) tabletEvents.enqueue("distress_reported", { boardId: activeBoard.id, tileId: "pain-composed" });
     void speakPhrase(statement, "painScaleCompose");
     void createLog("communication", statement, {
       payload: { text: statement, kind: "pain_scale" },
@@ -1112,7 +1133,7 @@ export default function ChildTablet() {
               // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
               isBusy={false}
               childId={childId}
-              supportLevel={assessment?.supportLevel ?? 2}
+              supportLevel={assessedSupportLevel}
               adaptiveRuntime={
                 uiContract
                   ? {
@@ -1130,7 +1151,7 @@ export default function ChildTablet() {
               onPageChange={setBoardPageIndex}
               onTileTap={(tile) => void handleBoardHotspot(tile)}
               onSupportWord={(word) => void onTalkSupportWord(word)}
-              onPainCompose={(statement, parts) => void handlePainCompose(statement, parts)}
+              onPainCompose={(statement, parts, reportsPain) => void handlePainCompose(statement, parts, reportsPain)}
               onClearMessage={() => setMessageBuffer("")}
               onSpeakMessage={() => {
                 if (!messageBuffer.trim()) return;

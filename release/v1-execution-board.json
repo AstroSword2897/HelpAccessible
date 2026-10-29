@@ -852,10 +852,10 @@
       "externalLeadTime": null,
       "acceptance": "Stalled item shows barrier passages; citations on every passage",
       "requiredLevel": "L2",
-      "evidenceArtifact": "client tests + rag_on.yaml",
+      "evidenceArtifact": "Sources area on the Overview card and ABC Log (RecommendationCard.tsx RecommendationSources); RecommendationCard.test.tsx, AbcLog.test.tsx, mutation-checked; live on the test environment with a synthetic source (E1, E2, E3)",
       "blocking": true,
-      "contingency": null,
-      "status": "not_started",
+      "contingency": "Helpful / not-helpful marks on a shown passage (RAG-3) still to do; real content waits for P5.permission",
+      "status": "in_progress",
       "criteria": [
         "V1.feedback-loop",
         "V1.rag-citations"
@@ -2237,10 +2237,10 @@
       "externalLeadTime": null,
       "acceptance": "Job not scheduled with ragEvidence off",
       "requiredLevel": "L2",
-      "evidenceArtifact": "Scheduling test",
+      "evidenceArtifact": "scheduleEvidenceWeightsJob (server/rag/evidenceWeightsJob.ts) used by server/index.ts; rag.test.ts 'scheduleEvidenceWeightsJob (D-21)', mutation-checked",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.deferred-safe"
       ]
@@ -2329,10 +2329,10 @@
       "externalLeadTime": "Owner decision: apply or drop",
       "acceptance": "Either the tablet applies maxSimultaneousChoices etc., or the contract stops computing them",
       "requiredLevel": "L2",
-      "evidenceArtifact": "Tablet tests",
+      "evidenceArtifact": "Talk applies the adaptive state as a support level (supportLevelUi, #260); 2026-10-28 fix makes it move both ways (docs/ADAPTIVE_UI_NOTES.md, reducer + tablet + route tests, live probe on the test environment)",
       "blocking": false,
-      "contingency": null,
-      "status": "not_started",
+      "contingency": "maxSimultaneousChoices is still not applied on Talk (only Learn and My World read it). Owner decision: apply it to the board, or stop computing it for Talk",
+      "status": "in_progress",
       "criteria": [
         "V1.blm-deterministic"
       ]
@@ -2568,6 +2568,144 @@
       "acceptance": "Sign-up and Add child create Playful children; migration 084 sets the column default; existing children keep their theme",
       "requiredLevel": "L2",
       "evidenceArtifact": "server/routes/registerAuthRoutes.defaultTheme.test.ts (mutation-checked); 084 applied to auxel_iter_v1",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-41",
+      "title": "Adaptive help goes up and down on Talk (assessed baseline reaches a locked tablet; sensory load settles)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Locked tablet uses the assessed level; help fades with calm communication and rises after a real sensory signal; old ABC entries don't drive the live tablet",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/ADAPTIVE_UI_NOTES.md (2026-10-28); reducer.test.ts 'help can come back down'; registerAdaptiveRoutes.supportLevel.test.ts; ChildTablet.adaptiveBaseline.test.tsx; registerBehaviorRoutes.test.ts; live probe on :5330",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-42",
+      "title": "Hard moments the child reports on the AAC board are recorded and shown on Progress",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "A distress tile or pain-scale message records distress_reported (server accepts only registered distress tiles); Progress 'Hard moments' and its chart include them; Overview lists them",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/backlog/V1-3-talk-core-support-words.md §3; validateTabletEvent.test.ts; ChildTablet.talkSupportWords.test.tsx; Progress.test.tsx; activityLogCopy.test.ts; live on :5330: two reports stored, ordinary tile and misattributed pain message refused (400), Progress shows '2 times this week'",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-43",
+      "title": "Overview drops the 'Getting started' panel; the page moves up",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "No Getting started panel on Overview; the sections below it render in the same order",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "client/src/pages/dashboard/Overview.tsx; no Overview test file exists, so checked live on :5330 (0 'Getting started', 'What to do next' moves up)",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-44",
+      "title": "RAG connected to recommendations (P5.6): evidence field from the route handler, never inside the BLM",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Flag off: no evidence and the index is not searched; flag on: every idea E1/E2/E3 and BLM fields unchanged; any failure: no evidence, still 200",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/routes/registerBehaviorRoutes.evidence.test.ts (5 tests, 5 mutations killed); docs/backlog/RAG-2 'Connected' section; live on :5330 with a synthetic permitted source",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-45",
+      "title": "Postgres evidence search fixed: every search failed with a SQL syntax error (missing comma since 0bab10a)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "The Postgres index returns approved passages from granted, current sources only, with cautions",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "test/system/rag-evidence-index.system.test.ts (fails with the old query); found by the live check: rag_retrieval_failed 'syntax error at or near ts_rank'",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-46",
+      "title": "Progress counts today: every tablet count left out the current day",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "An item dated the newest week's end day (today) counts in this week",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "client/src/lib/activityLogCopy.ts countByWeek; activityLogCopy.test.ts (the old expectation encoded the bug), mutation-checked; live: Progress went from 'hasn't said' to '2 times this week'",
       "blocking": false,
       "contingency": null,
       "status": "in_progress",

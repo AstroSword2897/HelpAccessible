@@ -1655,6 +1655,8 @@ export const tabletEventTypeSchema = z.enum([
   "different_activity_requested",
   "repeat_requested",
   "more_time_requested",
+  // 2026-10-28: the child reported distress or pain on the board (a distress tile, or the pain-scale message).
+  "distress_reported",
 ]);
 export type TabletEventType = z.infer<typeof tabletEventTypeSchema>;
 
