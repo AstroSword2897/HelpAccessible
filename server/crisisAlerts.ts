@@ -214,10 +214,12 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
   const now = Date.now();
 
   for (const row of failed) {
-    if (row.attemptCount >= EMAIL_RETRY_ATTEMPTS) continue;
+    // The attempt as listed: the claim and the send use this, never a value read later.
+    const attemptCount = row.attemptCount;
+    if (attemptCount >= EMAIL_RETRY_ATTEMPTS) continue;
 
     const lastAttempt = row.lastAttemptAt ? new Date(row.lastAttemptAt).getTime() : 0;
-    const backoff = EMAIL_RETRY_BACKOFF_MS[row.attemptCount] ?? 60_000;
+    const backoff = EMAIL_RETRY_BACKOFF_MS[attemptCount] ?? 60_000;
     if (now - lastAttempt < backoff) continue;
 
     const event = await storage.getCrisisEvent(row.crisisEventId);
@@ -236,11 +238,14 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
         "email",
         "failed_permanent",
         "Recipient no longer has access to this child",
-        row.attemptCount,
+        attemptCount,
         new Date(),
       );
       continue;
     }
+
+    // READY-1 §2: only the runner that claims this attempt sends it; any other instance skips the row.
+    if (!(await storage.claimCrisisEmailRetry(row.crisisEventId, row.recipientId, attemptCount, new Date()))) continue;
 
     const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
     void sendEmailAttempt(
@@ -252,7 +257,7 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
         childName: child.name ?? "Child",
         payload,
       },
-      row.attemptCount + 1,
+      attemptCount + 1,
     );
   }
 }

@@ -706,6 +706,10 @@ export async function insertCrisisAlertDelivery(row: Parameters<IStorage["insert
   return phase4Db.dbInsertCrisisAlertDelivery(requireDatabase(), row);
 }
 
+export async function claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date) {
+  return phase4Db.dbClaimCrisisEmailRetry(requireDatabase(), crisisEventId, recipientId, attemptCount, at);
+}
+
 export async function updateCrisisAlertDelivery(
   crisisEventId: number,
   recipientId: number,

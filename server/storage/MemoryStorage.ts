@@ -1037,6 +1037,10 @@ export class MemoryStorage implements IStorage {
     return behavior.updateCrisisAlertDelivery(this, crisisEventId, recipientId, channel, status, failureReason, attemptCount, lastAttemptAt);
   }
 
+  async claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date) {
+    return behavior.claimCrisisEmailRetry(this, crisisEventId, recipientId, attemptCount, at);
+  }
+
   async listFailedCrisisEmailDeliveries() {
     return behavior.listFailedCrisisEmailDeliveries(this);
   }

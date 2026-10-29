@@ -424,6 +424,30 @@ export async function dbInsertCrisisAlertDelivery(
   });
 }
 
+/** READY-1 §2: one conditional update; only the caller that gets the row back may send. */
+export async function dbClaimCrisisEmailRetry(
+  database: Db,
+  crisisEventId: number,
+  recipientId: number,
+  attemptCount: number,
+  at: Date,
+): Promise<boolean> {
+  const rows = await database
+    .update(crisisAlertDeliveries)
+    .set({ attemptCount: attemptCount + 1, lastAttemptAt: at })
+    .where(
+      and(
+        eq(crisisAlertDeliveries.crisisEventId, crisisEventId),
+        eq(crisisAlertDeliveries.recipientId, recipientId),
+        eq(crisisAlertDeliveries.channel, "email"),
+        eq(crisisAlertDeliveries.status, "failed"),
+        eq(crisisAlertDeliveries.attemptCount, attemptCount),
+      ),
+    )
+    .returning({ id: crisisAlertDeliveries.id });
+  return rows.length > 0;
+}
+
 export async function dbUpdateCrisisAlertDelivery(
   database: Db,
   crisisEventId: number,

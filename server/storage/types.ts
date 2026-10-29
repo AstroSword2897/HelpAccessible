@@ -598,6 +598,11 @@ export interface IStorage {
     attemptCount?: number;
     lastAttemptAt?: Date | null;
   }): Promise<void>;
+  /**
+   * READY-1 §2: claims one failed email delivery for attempt `attemptCount + 1` (bumps the count, stamps the time).
+   * True for exactly one caller; false when another runner already claimed it or its state changed.
+   */
+  claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date): Promise<boolean>;
   updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,

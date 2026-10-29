@@ -809,6 +809,23 @@ export async function insertCrisisAlertDelivery(store: MemoryStorage, row: Param
   });
 }
 
+/** READY-1 §2: see IStorage. Synchronous check and update, so one caller wins in a process. */
+export async function claimCrisisEmailRetry(
+  store: MemoryStorage,
+  crisisEventId: number,
+  recipientId: number,
+  attemptCount: number,
+  at: Date,
+): Promise<boolean> {
+  const row = store.crisisAlertDeliveriesList.find(
+    (d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId && d.channel === "email",
+  );
+  if (!row || row.status !== "failed" || row.attemptCount !== attemptCount) return false;
+  row.attemptCount = attemptCount + 1;
+  row.lastAttemptAt = at;
+  return true;
+}
+
 export async function updateCrisisAlertDelivery(store: MemoryStorage, 
   crisisEventId: number,
   recipientId: number,
