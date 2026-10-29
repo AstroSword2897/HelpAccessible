@@ -208,6 +208,18 @@ stayed at level 3 (`adaptation: increased`).
 - a route test: an old ABC entry sends no adaptive event;
 - the live probe re-run: help fades as the child communicates calmly, and rises again after a sensory signal.
 
+## Grouped successes, ordered sends, and Talk keeps every word (2026-10-29, READY-1)
+
+- **Grouped successes:** a burst of Talk taps (up to 3 s, 20 per event) is sent as one `COMMUNICATION_SUCCEEDED` with
+  a `count`. The reducer applies that many successes in a row, so the state equals the same number of single events
+  (property test). Every tap is still its own `communication_tap`.
+- **Ordered sends:** the tablet sends adaptive events one at a time, in order. A pending group goes first, before any
+  other event, on page hide, and on a change of child.
+- **Bytes per tap:** about 5.2 KB with single events, 1.1 KB grouped by 5 (`npm run bench:engines`).
+- **Talk keeps every word:** `maxSimultaneousChoices` applies to Learn and My World only. Talk adapts through the
+  support level, so words keep their places (D-34, decided in READY-1 §4.3).
+- **Proof:** see `docs/backlog/READY-1-blm-adaptive-readiness.md` §4.
+
 ## Open questions
 
 - Should pattern detections (`STABILITY_SIGNAL_RECORDED`) auto-emit from the behavior pipeline, and who owns that wiring?
