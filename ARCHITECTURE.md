@@ -6,6 +6,8 @@ This document describes the intended application architecture and how the app is
 
 **Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass. Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
 
+**V1 tracking:** every V1 task, its priority and its evidence live in one place, [`release/v1-execution-board.json`](release/v1-execution-board.json), rendered to [`docs/release/v1-execution-board.md`](docs/release/v1-execution-board.md) (`npm run render:release-control`, checked by `npm run check:evidence-ledger`). Board row ids (`D-1`…, `P5.8`) are cited below where a component changed for a V1 task.
+
 ## Table of contents
 
 1. [Current Implementation Mapping](#current-implementation-mapping)
@@ -20,7 +22,7 @@ This document describes the intended application architecture and how the app is
 
 | Architecture component | Current implementation |
 |------------------------|------------------------|
-| **AAC Communication Boards** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell). Boards render as **native tile grids** (`BoardTileGrid`: white cards + colored icon orbs; alphabet as silent letter keys + Message Bar Speak). Taps speak via TTS (board tiles) and log `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`, validated server-side via `shared/communicationBoards/`. |
+| **AAC Communication Boards** | Child Tablet → **Talk** tab → frequency-grouped dropdown (Daily Activities, Feelings, Conversational, Pain Scale, ICU, Mental Health, Simple, Alphabet/Spell). Boards render as **native tile grids** (`BoardTileGrid`: white cards + colored icon orbs; alphabet as silent letter keys + Message Bar Speak). Taps speak via TTS (board tiles) and log `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`, validated server-side via `shared/communicationBoards/`. A distress tile or a pain-scale message also logs **`distress_reported`** (board and tile only), so a hard moment the child reports is kept as its own record (D-42). Six core support words (Help, Break, Stop, No, More time, All done) are always on Talk. |
 | **Voice cloning (XTTS)** | Caregiver Configuration → consent → multi-clip enrollment wizard → Coqui XTTS latents on the voice microservice; tablet Speak uses **server** TTS when enrolled (`enrollmentId`), else **browser** Web Speech, with browser fallback if the service is down. |
 | **Pronunciation** | Layered prepare pipeline (normalize → Postgres exceptions → G2P → TTS). Server prepares on speak/stream; tablet may show Yes/Fix feedback; Configuration hosts overrides CRUD. |
 | **Crisis — Child Safety Signal** | Mental Health board safety tiles → `POST /api/crisis/child-signal` → `child_safety_signal` crisis event + caregiver alert (tile kind resolved server-side from the registry, not the client). |
@@ -31,6 +33,7 @@ This document describes the intended application architecture and how the app is
 | **Manual Routine Builder** | UI exists under Learn & Play (`RoutineEditorPage`) but is **production-hidden** with the same flag; no durable routine store. |
 | **Communication Module** | Session logs + `tablet_events` (and optional `aac.tablet_events` shadow) for AAC taps; play-comm speech/help paths; Fast Support writes `POST /api/play-comm/events/functional-support` (Postgres `048_play_comm.sql`). `POST /api/learn-and-play/functional-support-events` is 410. Profile/board settings unchanged (`enabledBoardIds`, `activeBoardId`, voice enrollment metadata). Offline tap queue in [`use-tablet-events.ts`](client/src/hooks/use-tablet-events.ts). |
 | **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
+| **Source evidence (RAG)** | Published-source passages annotate the BLM's recommendations with E1 (cited), E2 (caution) or E3 (nothing yet); they never select, order or gate an idea (ADR [015](docs/adr/015-rag-evidence-annotation.md)). Joined in the recommendations route handler, behind the `ragEvidence` flag (off in V1.0). Only approved tags on passages from sources with recorded permission are retrieved. See [Source Evidence (RAG)](#component-source-evidence-rag). |
 | **Reward System Module** | Append-only `lap_star_ledger` (migration `062`); not a full token economy or routine-reward module. |
 | **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` then `commit` (only writer of applied `instructional_decisions`). Talk cannot be hidden; choice floor; strategy registry rows are **`approved`** with dual reviewers (CI blocks draft strategies on auto-apply paths). CI: `npm run check:instructional-all`. ADR 004. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability (“why this changed”); instructional review-queue card on Overview. |
@@ -39,7 +42,7 @@ This document describes the intended application architecture and how the app is
 | **ML platform (offline + AAC baseline)** | Reserved `mlplatform` schema (migrations `036`–`038`); Python package with time-decayed communication features (`feature_pipeline.py`), HMAC `child_id_hash`, hierarchical backoff for sparse children, eval-gated tile baseline (`eval_tile_baseline.py`), and MLflow Staging promotion bars ([ADR 005](docs/adr/005-aac-inference-confidence.md)). Consumes `auxel:events` offline via Redis Streams; serves trained artifacts to **`inference-service`** (not inline in the Node request path). Training entrypoints: `train_tile_baseline.py`, `bootstrap_events_from_db.py`. See [docs/ML_PLATFORM.md](docs/ML_PLATFORM.md). |
 | **Observability / HTTPS** | Opt-in OTEL → Collector → Prometheus/Tempo/Grafana; Caddy TLS edge. **`GET /health`** = liveness (no I/O). **`GET /ready`** = Postgres (if `DATABASE_URL`) + Redis PING (if `REDIS_URL`). Alertmanager default receiver is `ops-webhook` → placeholder `http://127.0.0.1:9097/alert-sink` (does not page a human until replaced). ([docs/OBSERVABILITY.md](docs/OBSERVABILITY.md)). |
 | **Adaptive UI contract** | Event-sourced snapshots + audits; dual-write to `adaptive_events` + `adaptive_state_current`; `applyAdaptiveEvent` → instructional `commit` then `createAdaptiveStateTransition` (Postgres txn + `pg_advisory_xact_lock(childId)`). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). Unique `eventId` on audits. Read model pairs audit only when `sequenceNumber` matches. |
-| **Dashboard – Charts & Logs** | Overview (charts + recs + crisis banner + instructional review queue), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation + complexity→pace/choices disclosure), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. Learn & Play nav **hidden in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set. |
+| **Dashboard – Charts & Logs** | Overview (charts + recs with their sources + crisis banner + "From the tablet" requests + instructional review queue), Progress (plain weekly sentences), ABC Log, Logs, Configuration (profile + board packs + voice + pronunciation + complexity→pace/choices disclosure), Voice Analytics, Adaptive, Visit Packet, Diagnose, Account, Therapist. Learn & Play nav **hidden in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set. |
 
 > **Note:** The mapping above is the product-facing sketch. The **as-built** system is layered L0–L8 and documented in [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd). The **Component Registry** below is the authoritative, module-by-module breakdown.
 
@@ -58,12 +61,13 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Child Tablet
 - **Purpose:** Full-screen child-facing AAC interface with Talk (communication board packs rendered as native phrase tiles), Learn (`LearnModePanel`: assessment prompts + instructional learn-ladder candidates), and Play (`PlayModePanel`: recognition game from **skill-assessment** scores) modes; the primary producer of the tablet/session event stream. Distinct from the Learn & Play skill-tree product below. When Learn & Play UI is enabled, header Break/Stop and the Play-mode tray share the play-comm **Fast Support** path (Stop → neutral options only).
 - **Inputs:** Active `childId`, child profile (theme, complexity, board settings incl. `enabledBoardIds`/`activeBoardId`, voice enrollment / `ttsMode` / `defaultTone`), latest skill assessment, lesson prompts, the AAC board registry, the adaptive UI contract, and instructional-safety decisions (Talk must remain available).
-- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, queued on the device **per child** in `localStorage` under `auxel_tablet_event_queue_v2:<childId>`, delivered oldest first and kept until the server acknowledges them: 2xx deletes, 400/404/409/413/422 move to a counted failed store, 401/403/408/410/429/5xx/network keep and retry; an expired session pauses delivery and never leaves Talk — rules in `client/src/lib/tabletEventDelivery.ts`; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`); adaptive events (`BREAK_REQUESTED` / `STOP_REQUESTED` as before); optional NeutralStopOptions overlay; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
+- **Support level on a locked tablet (D-41):** a locked tablet is refused `GET /api/skill-assessment` by the child-mode gate, so the assessed level (1–3) comes with the adaptive state as `assessmentSupportLevel`, read through `useAdaptiveUiContract` (the tablet may read only the UI contract, enforced by `server/adaptiveBoundary.test.ts`). `supportLevelUi(baseline, runtime)` moves help at most one level up or down from it.
+- **Outputs:** Rendered tablet UI; `session_logs` (legacy) and `tablet_events` (structured, queued on the device **per child** in `localStorage` under `auxel_tablet_event_queue_v2:<childId>`, delivered oldest first and kept until the server acknowledges them: 2xx deletes, 400/404/409/413/422 move to a counted failed store, 401/403/408/410/429/5xx/network keep and retry; an expired session pauses delivery and never leaves Talk — rules in `client/src/lib/tabletEventDelivery.ts`; `communication_tap` enriched with `boardId`/`tileId`/`text`/`kind`; `distress_reported` for a distress tile or a pain message, never for "No pain"; support requests `help_requested`/`break_requested`/`stop_requested`/`more_time_requested`; `regulation_enter_requested`/`regulation_exit_requested` around the calm break view); adaptive events (`SESSION_STARTED` once each time Talk opens for a child, `BREAK_REQUESTED` / `STOP_REQUESTED` as before); optional NeutralStopOptions overlay; child safety signals (`POST /api/crisis/child-signal`); TTS playback with per-source `uiActionId` telemetry (`boardTileTap`, `messageBarSpeak`, `painScaleCompose`); optional post-speak pronunciation Yes/Fix UI.
 - **Owns:** Mode state machine, active-board state, message buffer (spell/alphabet), lesson/game round logic, the `emitAdaptiveEvent`/`createLog`/`speakPhrase` helpers, voice-service warmup on server TTS, Stop → resting + draft flush + neutral options (never `setLocation("/support")` / forced `supportMode`), and the file-local `TabButton` sub-component.
 - **Does not own:** Board tile data (registry), tile rendering (child board components), pattern analysis, adaptive policy evaluation, instructional `commit`, crisis firing, profile persistence, TTS synthesis backend, pronunciation override storage, play-comm draft IndexedDB schema (see Play-comm).
 - **Dependencies:** `use-tablet-events`, `use-session-logs`, `use-child-profile`, `use-prompts`, `use-skill-assessment`, `use-adaptive-state`, `use-instructional-safety`, `use-active-child`, `use-child-safety-signal`, `voiceTts.ts`, `@shared/communicationBoard`, `@shared/communicationBoards`, child board components, `PronunciationFeedback`; when L&P UI on: `dispatchFastSupport`, `stopWorkflow`, `NeutralStopOptions`, `FastSupportTray` (via `PlayModePanel`).
 - **Files:** `client/src/pages/child/ChildTablet.tsx`, `client/src/pages/child/tablet/LearnModePanel.tsx`, `client/src/pages/child/tablet/PlayModePanel.tsx`
-- **Tests:** `client/src/pages/child/ChildTablet.functional.test.tsx` — AAC tap → session log, Learn lock, crisis-before-TTS, mode URL sync, Talk tab/tiles remain when the adaptive contract is `MINIMAL_OVERLOAD`. `ChildTablet.headerFastSupport.test.tsx` — header Stop shows neutral options and does not leave `/child`.
+- **Tests:** `client/src/pages/child/ChildTablet.functional.test.tsx` — AAC tap → session log, Learn lock, crisis-before-TTS, mode URL sync, Talk tab/tiles remain when the adaptive contract is `MINIMAL_OVERLOAD`. `ChildTablet.headerFastSupport.test.tsx` — header Stop shows neutral options and does not leave `/child`. `ChildTablet.talkSupportWords.test.tsx` — the six support words, the calm break view, distress and pain reports ("No pain" is not one). `ChildTablet.adaptiveBaseline.test.tsx` — the assessed level is used although the assessment route is refused; `SESSION_STARTED` is sent once.
 
 #### Component: Communication Intent Model (Learn/Play)
 - **Purpose:** Data model, presets, and pure helpers for the four communication intents (need/distress/refusal/help) — icon presets, card copy, label/phrase resolution, assessment-aware ordering, and enabled/active board normalization. Used by the Play recognition game and shared board settings types (not the Talk tile packs).
@@ -126,17 +130,17 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Tests:** `client/src/components/layout/DashboardLayout.nav.test.tsx` — nested path highlight (`isNavActive`); Learn & Play nav link present only when `isLearnAndPlayUiEnabled` is true.
 
 #### Component: Overview Page
-- **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, getting-started checklist, learner-journey next steps, weekly action plan, behavior recommendations with "Add to care plan"/"Done"/"Do this" actions, and an **instructional review-queue** card for human-gated apply rows.
+- **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, "From the tablet" (the child's support requests and hard-moment reports from the last 24 hours, newest first), learner-journey next steps, weekly action plan, behavior recommendations (`RecommendationCard`, each with its **Sources** area when evidence is on) with "Add to care plan"/"Done"/"Do this" actions, and an **instructional review-queue** card for human-gated apply rows. The "Getting started" checklist was removed (owner, 2026-10-28, D-43).
 - **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state, instructional review queue.
 - **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner; review-queue display.
 - **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
 - **Does not own:** Recommendation ranking, crisis detection, instructional `commit`, durable analytics aggregates.
-- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `use-instructional-safety`, `CrisisBanner`, Recharts.
-- **Files:** `client/src/pages/dashboard/Overview.tsx`
+- **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `use-instructional-safety`, `use-tablet-events-list` + `recentSupportRequests` (`client/src/lib/activityLogCopy.ts`), `CrisisBanner`, `RecommendationCard`, Recharts.
+- **Files:** `client/src/pages/dashboard/Overview.tsx`, `client/src/components/behavior/RecommendationCard.tsx`
 - **Chart behavior:** The 7-day Communication Frequency chart prefers SQL daily aggregates (`useSessionLogDailyCounts`). If aggregates are unavailable it falls back to bucketing the expanded 7-day log page (`limit: 200`, `since` = start of window) — not the default 50-row newest-only list. (Historical bug fixed in `a4c2d04`.)
 
 #### Component: ABC Log Page
-- **Purpose:** Antecedent–Behavior–Consequence quick-log form; shows recent entries, detected patterns, and recommended interventions.
+- **Purpose:** Antecedent–Behavior–Consequence quick-log form ("When did it happen?" keeps the true time, D-14); shows recent entries, detected patterns, and recommended interventions, each with the same **Sources** area as the Overview card (`RecommendationSources`) when evidence is on.
 - **Inputs:** Active `childId`; form fields (A/B/C, severity, context tags, notes).
 - **Outputs:** `behavior_events` writes; pattern + recommendation views; query invalidation.
 - **Owns:** ABC form state, `QUICK_TAGS`.
@@ -154,10 +158,10 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/Configuration.tsx`
 
 #### Component: Child Progress Page
-- **Purpose:** Shows a caregiver how their child is doing, in plain sentences, at `/dashboard/progress`. It replaces "Adaptive Engine" in the caregiver menu (owner decision 2026-10-27). It covers four areas: Talk use, hard moments logged, calm breaks, and asking for help, a break or more time. Each area has one sentence comparing this week with last, a one-line reason it matters, and a 4-week bar chart that backs the sentence up. The hard-moments area says it counts what was logged, not everything that happened.
+- **Purpose:** Shows a caregiver how their child is doing, in plain sentences, at `/dashboard/progress`. It replaces "Adaptive Engine" in the caregiver menu (owner decision 2026-10-27). It covers four areas: Talk use, hard moments, calm breaks, and asking for help, a break or more time. Each area has one sentence comparing this week with last, a one-line reason it matters, and a 4-week bar chart that backs the sentence up. **Hard moments** shows two sources side by side: the moments the caregiver logged (ABC), and the ones the child said on the tablet (`distress_reported`, D-42), as their own bars. It says it counts what was recorded, not everything that happened.
 - **Inputs:** Active `childId`.
 - **Outputs:** Read-only sentences and charts.
-- **Owns:** Weekly bucketing of daily Talk counts and support requests into the outcome weeks.
+- **Owns:** Weekly bucketing of daily Talk counts, support requests and tablet hard-moment reports into the outcome weeks (`countByWeek`). The newest week ends at the moment of the request, so its end day (today) belongs to it; before D-46 every tablet count left today out.
 - **Does not own:** Any number's source. The weeks and hard-moment and calm-break counts come from `GET /api/behavior/outcomes` (`frequencyTrend`, `regulationTrend`). Talk counts come from session-log daily counts. Support requests come from the tablet event list.
 - **Dependencies:** `use-behavior-phase3` (`useBehaviorOutcomes`), `use-session-logs` (`useSessionLogDailyCounts`), `use-tablet-events-list`, `use-behavior-patterns` (most-used tag), `client/src/lib/activityLogCopy.ts` (the sentences), `recharts`.
 - **Files:** `client/src/pages/dashboard/Progress.tsx`
@@ -443,6 +447,8 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/adaptiveEngine.ts`
 - **Tests:** `server/adaptiveEngine.test.ts` — after `SENSORY_OVERLOAD_DETECTED`, `listInstructionalDecisions` is non-empty, `communicationAlwaysAvailable` is true, and `visibleModes` includes `"communicate"`; plus idempotency / replay / concurrent apply.
 - **Concurrency:** Same-child concurrent applies serialize via Postgres `pg_advisory_xact_lock` (or Memory per-child queue). Duplicate `eventId` → idempotent replay (`applied: false`). ABC ingest logs adaptive failures (`console.error`) without failing the ABC write.
+- **Read route (D-41):** `GET /api/adaptive/state` returns the read model plus `assessmentSupportLevel` (the latest assessment's 1–3, or null, never a made-up default), so a locked tablet gets its baseline without the assessment route. Test: `server/routes/registerAdaptiveRoutes.supportLevel.test.ts`.
+- **Only recent ABC moments drive the live tablet:** an ABC entry sends its sensory signal only when the moment happened in the last 60 minutes (`LIVE_ADAPTIVE_WINDOW_MS`, `server/routes/registerBehaviorRoutes.ts`). Older entries still count for patterns and the BLM.
 
 #### Component: Instructional Safety Adapter
 - **Purpose:** HTTP + storage adapter for instructional decisions and the human review queue. Engines **propose**; this adapter never writes `applied: true` except by calling shared `commit()`. Crisis/SOS stay **outside** `evaluate`.
@@ -536,6 +542,15 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Dependencies:** Express, `crypto`.
 - **Files:** `server/security/authMiddleware.ts`, `rateLimit.ts`, `otpSendRateLimit.ts`, `token.ts`, `password.ts`
 
+#### Component: Child-Mode Gate (locked tablet)
+- **Purpose:** While a session is in child mode (the tablet handed to the child), only an explicit allowlist of API routes can be reached, and only for the one pinned child.
+- **Inputs:** `req.childMode` (`active`, pinned `childId`), method and path, `childId` in the query, body or path.
+- **Outputs:** `next()`, or `403 CHILD_MODE_LOCKED` (counted by `recordChildModeBlocked`).
+- **Owns:** `CHILD_MODE_ALLOWED_ROUTES` (fail-closed: a new route is blocked until listed); pinning (AUTHZ-1 F-6): a read naming a stale or sibling child is rewritten to the pinned child on copies of the query/body; a write naming another child is refused; a sibling id in the path is refused; the child safety signal is pinned, never refused, so a child's alert always goes through.
+- **Does not own:** Per-route ownership checks (`assertOwnsChild` / `assertChildAccess` still run), the PIN to leave child mode (`POST /api/child-mode/exit`).
+- **Consequence for features:** data a locked tablet needs must come through an allowlisted route. Example: the assessed support level travels on `GET /api/adaptive/state` because `GET /api/skill-assessment` is not allowlisted.
+- **Files:** `server/security/childModeGate.ts` (mounted globally in `server/routes.ts`)
+
 #### Component: Email & Mail Ingestion
 - **Purpose:** Outbound transactional email (password reset, invites, crisis) with multi-provider fallback, plus inbound Mailgun webhook ingestion, stored-message sync, and object-store persistence of raw MIME.
 - **Inputs:** Recipients + templates; Mailgun webhooks + stored messages.
@@ -569,7 +584,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Consumer contract:** At-least-once — dedupe on `envelope.eventId` before side effects.
 
 #### Component: Feature Registry & Release Manifest
-- **Purpose:** One declaration of every release-controlled feature (Learn & Play and its Playtime sub-flags, assessment AI analysis) and how its flag is read, so what the release manifest reports is what the code does.
+- **Purpose:** One declaration of every release-controlled feature (Learn & Play and its Playtime sub-flags, assessment AI analysis, source evidence `ragEvidence` / `RAG_EVIDENCE`) and how its flag is read, so what the release manifest reports is what the code does.
 - **Inputs:** Environment values (`1`/`true`/`yes` on, `0`/`false`/`no` off, anything else off), the production/development distinction, the approved values in `release/v1.0.features.json`.
 - **Outputs:** `isFeatureEnabled(id, env, side)` / `resolveFeature` (server and client); `npm run release:manifest [-- --expect <file>]`, which fails when the build's defaults differ from the approved values.
 - **Owns:** The list of release-controlled features, parsing, parent/child nesting (a sub-flag is off when its parent is), production defaults (all off).
@@ -599,6 +614,22 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** SIGTERM/SIGINT stop the process in order without cutting requests: stop recurring jobs, report not ready, stop accepting, let in-flight requests finish (`SHUTDOWN_DRAIN_TIMEOUT_MS`), then stop the outbox relay, OpenTelemetry and the Postgres pool.
 - **Owns:** The ordered steps, the drain bound, the draining state behind `/ready` (503 `{status:"draining"}`). `/health` is liveness only.
 - **Files:** `server/gracefulShutdown.ts`, `server/readiness.ts`, `server/index.ts`
+
+#### Component: Source Evidence (RAG)
+- **Purpose:** Shows caregivers what published sources say about each idea the BLM recommended, without ever changing which ideas are recommended (ADR [015](docs/adr/015-rag-evidence-annotation.md); RAG-1, RAG-2; board rows P5.6/P5.8, D-44, D-45).
+- **Inputs:** The BLM's ranked interventions (`interventionId` + `triggeredByPatterns`); the evidence index; the `ragEvidence` flag.
+- **Outputs:** An optional top-level `evidence` field on `GET /api/behavior/recommendations`: `{ rulesetVersion: "rag-annotate-1", byIntervention: { [id]: { rule: "E1"|"E2"|"E3", records ≤ 3, cautions } } }`. Absent when the flag is off or anything fails; every other field is byte-for-byte the BLM's.
+- **Owns:**
+  - **Retrieval** (`server/rag/retrieve.ts`): the query is built only from BLM ids and the fixed `RETRIEVAL_VOCABULARY`, never child data or free text; 300 ms budget; a timeout or error returns null (never a partial map); `evidenceForRecommendations` adds E1–E3.
+  - **Indexes** (`server/rag/evidenceIndex.ts`): `PostgresEvidenceIndex` (full-text `rag_chunks.tsv` + approved `rag_chunk_tags`, sources `granted` and not past `review_due`, deterministic order: tag rank, text rank, evidence id) and `MemoryEvidenceIndex` with the same rules; `defaultEvidenceIndex()` picks Postgres when there is a database, else an empty corpus (all E3).
+  - **Annotation** (`shared/rag/annotate.ts`, pure): E1 cited passages, E2 adds "Review this with a clinician before using it" plus each passage's limitations, E3 "No published source in AuXel's library covers this yet."
+  - **Ingestion** (`server/rag/ingest.ts`, offline CLI only, `npm run rag:ingest -- register|ingest|approve-tag|reject-tag|proposed`): splits a permitted source by heading, proposes tags; a named person must approve each tag before it can be retrieved.
+  - **Caregiver feedback + weights** (`POST /api/behavior/evidence-feedback`, `runEvidenceWeightsJob`): 404 `FEATURE_DISABLED` while RAG is off; the daily weights job is scheduled only with RAG on (`scheduleEvidenceWeightsJob`, D-21); weights are shadow-only.
+- **Does not own:** Recommendation selection, ranking, eligibility or gating (the BLM and the gate). `shared/behavior/**` may not import RAG (guard test); the join happens in the route handler (`server/routes/registerBehaviorRoutes.ts`, injectable `BehaviorRouteDeps` for tests).
+- **UI:** `RecommendationSources` in `client/src/components/behavior/RecommendationCard.tsx`, used by the Overview card and the ABC Log list: a "Sources" region set apart from the idea; excerpt ≤ 280 characters; only `http(s)` URLs become links; nothing renders without evidence, so with RAG off the cards are unchanged.
+- **Content rule:** no source is ingested without recorded written permission (`rag_sources.permission_status = 'granted'` with a `permission_ref`). Autism Speaks content waits for `P5.permission`; source text is never hard-coded.
+- **Files:** `server/rag/*`, `shared/rag/*`, `migrations/081_rag.sql`
+- **Tests:** `server/rag/rag.test.ts`; `server/routes/registerBehaviorRoutes.evidence.test.ts` (flag off/on, E1/E2/E3, failing or unopenable index, client schema keeps `evidence`); `test/system/rag-evidence-index.system.test.ts` (the Postgres query itself; added after a SQL syntax error made every Postgres search fail silently); `RecommendationCard.test.tsx`, `AbcLog.test.tsx`.
 
 #### Component: Not-yet-wired Infrastructure
 - **Purpose:** Implemented but currently bypassed helpers — prompt cache and session-log write-behind batcher.
@@ -719,13 +750,15 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 ### L4 · Adaptive Domain (parallel track — not the recommendation audit)
 
 #### Component: Adaptive Engine (Event-Sourced UI Adaptation)
-- **Purpose:** Deterministically maps a child's event stream into a UI contract for the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. **What the tablet uses today (checked 2026-10-27):** only `visibleModes` (which tabs show) and `transitionGate` (ask before a mode switch). `maxSimultaneousChoices`, `interactionDensity`, `sensoryIntensity` and `singleFocus` are computed and shown in Configuration but not read by the Talk board (board row D-34). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
+- **Purpose:** Deterministically maps a child's event stream into a UI contract for the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. **What the tablet uses today (checked 2026-10-28):** `visibleModes` (which tabs show), `transitionGate` (ask before a mode switch), and, on Talk, a **support level**: `supportLevelUi(assessed baseline, runtime)` reads `interactionDensity`, `singleFocus`, `transitionGate` and the session metrics, and moves help at most one level from the baseline (#260; fixed to move both ways on 2026-10-28, D-41). `maxSimultaneousChoices` is still not applied on Talk (only Learn and My World read it; board row D-34, owner decision).
+**Help must be able to come back down (2026-10-28):** sensory load settles on events that show the child settling (calm-break exit −0.30, a new session −0.30, a successful communication −0.05, per channel, clamped); a child's own words (`COMMUNICATION_SUCCEEDED`, `VOICE_PLAYBACK_REQUESTED`) no longer raise `sessionDemand`; silence changes nothing (no timer). A new sensory signal raises help again. Details: [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
 - **Inputs:** Baseline (from profile), adaptive event envelopes (13 types), compiled policy engine.
 - **Outputs:** `AdaptiveStateVector`, `AdaptivePolicyEvaluation`, landscape id, `DerivedUiContract`, snapshots + audit entries.
 - **Owns:** State delta mutations, 8 policy rules, 5 landscapes with safety overrides, UI contract derivation (`communicate` always available), deterministic replay, LLM advisory-only guard. Policies must not read `interactionTolerance` (CI grep).
 - **Does not own:** Behavior patterns/recommendations, crisis decisions, instructional permission (`evaluate`/`commit`), persistence backend (server adapter owns that).
 - **Dependencies:** `constants`, `model`, `guards`, `zod` (self-contained domain).
-- **Files:** `shared/adaptive/reducer.ts`, `policies.ts`, `landscapes.ts`, `uiContract.ts`, `model.ts`, `events.ts`, `constants.ts`, `snapshots.ts`, `guards.ts`, `replay.ts`, `llm.ts`
+- **Files:** `shared/adaptive/reducer.ts`, `policies.ts`, `landscapes.ts`, `uiContract.ts`, `model.ts`, `events.ts`, `constants.ts`, `snapshots.ts`, `guards.ts`, `replay.ts`, `llm.ts`, `supportLevelUi.ts`
+- **Golden:** `server/__golden__/adaptive-ui-contract.golden.json` (18 cases; `communicate` visible in all). Regenerate only after review: `UPDATE_ADAPTIVE_GOLDEN=1 npx vitest run server/adaptiveEngine.golden.test.ts`.
 
 ---
 
@@ -1507,6 +1540,12 @@ BoardTileGrid tap
   → validateTabletEventPayload (shared/communicationBoards) — 400 on spoof/mismatch
   → persist tablet_events (+ outbox communication_tap.logged.v1)
   → Mental Health safety tile → POST /api/crisis/child-signal (kind resolved server-side)
+
+Distress tile or pain-scale message (V1-3 §3)
+  → also enqueue distress_reported { boardId, tileId }   ("No pain" excluded on the tablet)
+  → validateTabletEventPayload: only a hotspot with adaptiveSignal "distress",
+    or tileId "pain-composed" on board "pain-scale" — otherwise 400
+  → Progress "Hard moments" (Said on the tablet) + Overview "From the tablet"
 ```
 
 #### 2c. AAC service cutover (dual-run)
@@ -1574,6 +1613,26 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
        └─ INSERT snapshot + audit in one transaction
   → instructional evaluate (always applied: false) then commit (only applied: true writer)
   → getAdaptiveReadModel pairs audit only when sequences match
+
+Locked tablet (Talk)
+  → GET /api/adaptive/state → uiContract + assessmentSupportLevel (baseline)
+  → POST SESSION_STARTED once per child (resets session demand, settles sensory load)
+  → supportLevelUi(baseline, runtime) → Talk support level (±1 at most)
+```
+
+#### 6. Source evidence (RAG, behind `ragEvidence`)
+
+```
+GET /api/behavior/recommendations
+  → loadBehaviorRecommendations (BLM; unchanged)
+  → flag off → respond as before (no evidence; index never searched)
+  → flag on  → evidenceForRecommendations(defaultEvidenceIndex(), recommendations)
+       ├─ per idea: query { interventionId, taxonomy patternIds } (ids only)
+       ├─ index.search: approved tags, granted + current sources, ≤ 3 passages
+       ├─ 300 ms budget; timeout/error → null (logged rag_retrieval_failed)
+       └─ annotate → E1 / E2 / E3 per idea
+  → respond { ...recommendations, evidence }  (or without it on any failure)
+  → client parses with the route's 200 schema (keeps evidence) → Sources area on each card
 ```
 
 ---
@@ -1586,7 +1645,8 @@ POST /api/adaptive/event  OR  ABC create → applyAdaptiveEvent
 | **Caregiver** | Default role; owns children via `child_profiles.userId` |
 | **Therapist** | Invite accept (`/dashboard/therapist/accept`); `requireTherapist` + `assertTherapistAccessToChild` (active link only). Invites: `expiresInDays` 1–30 (default 3); caregiver `DELETE` revokes invite + link. No therapist **read** audit log yet. |
 | **IDOR** | `assertOwnsChild` on caregiver child-scoped routes (owner-only; therapists 403 unless a Phase-4 helper is used) |
-| **Onboarding gate** | `ProtectedRoute` → `/welcome` until `auxel_onboarding_complete_v1` + ≥1 child |
+| **Onboarding gate** | `ProtectedRoute` → `/welcome` until at least one child has a server-stamped `setup_acknowledged_at` (migration `083`, D-1; `isSetupComplete`); the same on every device, no `localStorage` flag |
+| **Child mode (locked tablet)** | Fail-closed allowlist pinned to one child (`server/security/childModeGate.ts`); leaving needs the caregiver PIN |
 | **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
 | **JSON body** | 100kb default; large only on `/api/communication/voice-enroll` and `/api/communication/voice-sample` |
 | **reCAPTCHA** | v3 on signup/login with v2 challenge fallback; **required in production** |
@@ -1610,6 +1670,9 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
 12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. See ADR 004.
 13. **AAC extraction dual-run** — `public.tablet_events` remains authoritative until soak; `aac.tablet_events` shadow must match via fail-closed dual-write; inference reorder is optional and confidence-gated; play-comm shadow uses deterministic `rankAacShadowSlots`, not ML, unless explicitly wired later. Decommission checklist: [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md).
+14. **Evidence annotates, never decides** — RAG output is attached after the BLM has answered, in the route handler; `shared/behavior/**` never imports RAG; with the flag off, or on any failure, the response is exactly the BLM's (ADR 015).
+15. **The locked tablet reaches only what it needs** — child mode is a fail-closed allowlist pinned to one child; data the tablet needs travels on an allowlisted route rather than widening the allowlist.
+16. **A child's own report is kept as a record** — a distress tile or pain message is stored as `distress_reported`, validated against the board registry, and shown to the caregiver; whether the BLM counts it is a clinical decision.
 
 ---
 
@@ -1643,6 +1706,11 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | [docs/BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md) | Behavioral Learning module inventory |
 | [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md) | Adaptive UI module inventory |
 | [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md) | Playtime (play-comm) module inventory |
+| [docs/adr/015-rag-evidence-annotation.md](docs/adr/015-rag-evidence-annotation.md) | RAG annotates, never selects |
+| [docs/backlog/RAG-1-evidence-annotation.md](docs/backlog/RAG-1-evidence-annotation.md) / [RAG-2](docs/backlog/RAG-2-corpus-and-retrieval.md) | E1–E3 contract; corpus, ingestion, retrieval, and how it is connected |
+| [docs/backlog/V1-3-talk-core-support-words.md](docs/backlog/V1-3-talk-core-support-words.md) | Talk support words, calm break, hard moments reported on the board |
+| [docs/release/v1-execution-board.md](docs/release/v1-execution-board.md) | V1 tasks, priorities and evidence (rendered from `release/v1-execution-board.json`) |
+| [docs/V1_DATA_GOVERNANCE.md](docs/V1_DATA_GOVERNANCE.md) | V1 data governance, including the setup and consent record |
 
 ---
 
@@ -1651,6 +1719,8 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Tier | Command | What it protects |
 |------|---------|------------------|
 | Unit + property | `npm test` | Behavior/adaptive engines, auth, schema, routes, pronunciation; `fast-check` |
+| Postgres system | `DATABASE_URL=<disposable db> npm run test:system` | Real Postgres paths, including the RAG evidence query, crisis delivery, account deletion, DB TLS. Never point it at a database holding real data. |
+| Boundaries | included in `npm test` | Tablet reads only the UI contract (`server/adaptiveBoundary.test.ts`); `shared/behavior/**` never imports RAG |
 | Routing regression | `npm run verify:routes` | `/health` is `{ status: "ok" }` with no `checks`; `/ready` includes `checks`; `/api` never returns SPA HTML (`server/routing.test.ts`) |
 | Instructional safety | `npm run check:instructional-all` | `commit` is the only writer; permission log is `instructional_decisions` (not `adaptive_events`); draft strategies; ML label denylist |
 | Learn & Play production gate | included in `npm test` | UI flag (`featureFlag.test.ts`); dashboard nav + unavailable page; API `FEATURE_DISABLED` (`registerLearnAndPlayRoutes.test.ts`) |
