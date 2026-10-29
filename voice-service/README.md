@@ -16,18 +16,25 @@ their Transformers dependencies are incompatible:
 - `qwen_main.py`: recommended Apple-Silicon Qwen3-TTS runtime. It uses the exact enrollment
   transcript and up to ten seconds of clean prompted speech to reduce speaker/accent drift.
 
-The main AuXel server does **not** run Python. Set:
+In development on Apple Silicon, the main AuXel server automatically starts this Python worker.
+One command starts both services:
 
 ```bash
-export VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
+npm run dev
 ```
 
-Then start this service and use **Speak → Server** mode on the tablet (after consent + voice sample upload).
+The first run creates `.venv-qwen-voice`, installs its dependencies, and downloads the model, so it
+can take several minutes. Later runs reuse that environment and model cache. If a healthy worker is
+already listening on port 8080, the app reuses it. Set `VOICE_AUTO_START_QWEN=0` to manage the local
+worker manually.
+
+Production never spawns a local model. Configure `VOICE_TTS_SERVICE_URL` with the private deployed
+GPU-service URL and provide `VOICE_SERVICE_TOKEN` through the deployment secret manager.
 
 ## Recommended local runtime (Apple Silicon)
 
-Qwen3-TTS via MLX runs locally without a paid GPU account. The first start installs an isolated
-environment and downloads the model; later starts reuse both. A service token is still required:
+Qwen3-TTS via MLX runs locally without a paid GPU account. Normally `npm run dev` handles startup
+and generates an in-process development service token. For manual worker management:
 
 ```bash
 export VOICE_SERVICE_TOKEN='replace-with-a-local-secret-at-least-16-characters'
@@ -46,6 +53,7 @@ Optional Qwen settings:
 | `QWEN_TTS_MODEL` | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | MLX Qwen checkpoint |
 | `QWEN_VOICE_VENV_DIR` | `.venv-qwen-voice` | Isolated MLX environment |
 | `VOICE_EMBED_CACHE_DIR` | `voice-service/cache/embeddings` | Enrollment reference/metadata storage |
+| `VOICE_AUTO_START_QWEN` | `1` in development | Set `0` to prevent the Node app from starting or discovering the local worker |
 
 ## Quick start (GPU machine)
 
