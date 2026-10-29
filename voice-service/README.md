@@ -13,33 +13,46 @@ Two isolated runtimes implement that contract. Keep them in separate virtual env
 their Transformers dependencies are incompatible:
 
 - `main.py`: legacy Coqui XTTS runtime and rollback path.
-- `qwen_main.py`: recommended Apple-Silicon Qwen3-TTS runtime. It uses the exact enrollment
-  transcript and up to ten seconds of clean prompted speech to reduce speaker/accent drift.
+- `qwen_main.py`: recommended cross-platform Qwen3-TTS runtime. It uses MLX on Apple Silicon and
+  the official PyTorch runtime elsewhere, while keeping the same enrollment and synthesis API.
 
-In development on Apple Silicon, the main AuXel server automatically starts this Python worker.
+In development, the main AuXel server starts this Python worker in the background.
 One command starts both services:
 
 ```bash
 npm run dev
 ```
 
-The first run creates `.venv-qwen-voice`, installs its dependencies, and downloads the model, so it
-can take several minutes. Later runs reuse that environment and model cache. If a healthy worker is
-already listening on port 8080, the app reuses it. Set `VOICE_AUTO_START_QWEN=0` to manage the local
-worker manually.
+The first run creates a backend-specific virtual environment, installs its dependencies, and
+downloads the model, so it can take several minutes. The web app remains available during this work and
+continues without cloned voice if setup fails. Later runs reuse that environment and model cache. An
+already-running worker is reused only when its Qwen identity and service token both validate. Node stops
+only workers it launches; an externally managed worker remains the developer's responsibility. Set
+`VOICE_AUTO_START_QWEN=0` to manage the local worker manually.
 
 Production never spawns a local model. Configure `VOICE_TTS_SERVICE_URL` with the private deployed
 GPU-service URL and provide `VOICE_SERVICE_TOKEN` through the deployment secret manager.
 
-## Recommended local runtime (Apple Silicon)
+## Recommended local runtime
 
-Qwen3-TTS via MLX runs locally without a paid GPU account. Normally `npm run dev` handles startup
-and generates an in-process development service token. For manual worker management:
+Normally `npm run dev` selects the backend, handles startup, and generates an internal development
+service token. For manual worker management on macOS, Linux, or Windows:
 
 ```bash
 export VOICE_SERVICE_TOKEN='replace-with-a-local-secret-at-least-16-characters'
-./scripts/start-qwen-voice-service.sh
+python scripts/start_qwen_voice_service.py
 ```
+
+Backend selection:
+
+| Host | Backend | Default checkpoint | Practical expectation |
+|------|---------|--------------------|-----------------------|
+| Apple Silicon macOS | MLX/Metal | 1.7B 8-bit | Recommended local experience |
+| Linux/Windows with NVIDIA CUDA | PyTorch/CUDA | 1.7B | Recommended non-Apple experience |
+| Intel macOS or CPU-only Linux/Windows | PyTorch/CPU | 0.6B | Functional but substantially slower |
+
+The model does not run inside a phone, tablet browser, or low-memory device. Those clients use the
+normal app while synthesis runs on the configured server or cloud GPU worker.
 
 Set the same token and `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080` on the Node app. Existing XTTS
 enrollment IDs intentionally do not resolve in Qwen, so re-enroll once through Configuration. The
@@ -50,10 +63,17 @@ Optional Qwen settings:
 
 | Variable | Default | Purpose |
 |----------|---------|---------|
-| `QWEN_TTS_MODEL` | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | MLX Qwen checkpoint |
-| `QWEN_VOICE_VENV_DIR` | `.venv-qwen-voice` | Isolated MLX environment |
+| `QWEN_TTS_MODEL` | Backend-specific | Override the checkpoint. MLX uses the 1.7B 8-bit model; CUDA uses the official 1.7B model; CPU uses the official 0.6B model. |
+| `QWEN_VOICE_VENV_DIR` | Backend-specific | Override the isolated environment path (`.venv-qwen-voice` for MLX, `.venv-qwen-voice-torch` otherwise). |
+| `QWEN_TTS_BACKEND` | `auto` | `mlx` or `torch`; normally selected from the host platform |
 | `VOICE_EMBED_CACHE_DIR` | `voice-service/cache/embeddings` | Enrollment reference/metadata storage |
 | `VOICE_AUTO_START_QWEN` | `1` in development | Set `0` to prevent the Node app from starting or discovering the local worker |
+| `VOICE_QWEN_STARTUP_TIMEOUT_MS` | `1800000` | Readiness timeout (1 second to 1 hour); progress is logged every 30 seconds |
+| `QWEN_VOICE_LAUNCHER` | `<repo>/scripts/start_qwen_voice_service.py` | Override the launcher path for unusual monorepo or bundled layouts |
+
+Auto-start credentials are held in memory and are never logged. To call the worker directly from curl or
+another local tool, set `VOICE_SERVICE_TOKEN` explicitly before starting the app and send that value in
+the `X-Auxel-Service-Token` header.
 
 ## Quick start (GPU machine)
 

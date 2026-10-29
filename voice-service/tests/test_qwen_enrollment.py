@@ -44,3 +44,31 @@ def test_delete_removes_qwen_reference_and_metadata(tmp_path, monkeypatch):
 
     assert result == {"deleted": 1, "missing": 0}
     assert not directory.exists()
+
+
+def test_torch_synthesis_uses_transcript_conditioned_voice_clone(tmp_path, monkeypatch):
+    class FakeTorchModel:
+        def __init__(self):
+            self.call = None
+
+        def generate_voice_clone(self, **kwargs):
+            self.call = kwargs
+            return [np.full(2_400, 0.1, dtype=np.float32)], 24_000
+
+    model = FakeTorchModel()
+    reference = tmp_path / "reference.wav"
+    reference.write_bytes(b"test reference")
+    monkeypatch.setattr(qwen_main, "BACKEND", "torch")
+    monkeypatch.setattr(qwen_main, "_get_model", lambda: model)
+
+    result = qwen_main._synthesize_bytes(
+        "Please put your shoes by the door.",
+        reference,
+        "My name is Alex and this is my voice.",
+        mode="buffered",
+    )
+
+    assert result.startswith(b"RIFF")
+    assert model.call["ref_audio"] == str(reference)
+    assert model.call["ref_text"] == "My name is Alex and this is my voice."
+    assert model.call["x_vector_only_mode"] is False

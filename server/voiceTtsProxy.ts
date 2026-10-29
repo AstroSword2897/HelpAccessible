@@ -35,6 +35,14 @@ const MAX_TEXT = 500;
 
 const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
 
+type VoiceServiceOverride = { url: string; token: string };
+let voiceServiceOverride: VoiceServiceOverride | undefined;
+
+/** Development startup supplies generated credentials here without rewriting process.env. */
+export function configureLocalVoiceService(config: VoiceServiceOverride | undefined): void {
+  voiceServiceOverride = config;
+}
+
 /** A deadline answers 504, so the client can tell "too slow" from "refused". */
 const DEADLINE_STATUS = 504;
 const NOT_CONFIGURED_MESSAGE = "Voice TTS service not configured (set VOICE_TTS_SERVICE_URL).";
@@ -53,13 +61,13 @@ type ProxyEvent = { eventType: VoiceSystemEventType; failureCode?: string; statu
 
 /** The voice service rejects calls without the shared service token (VERIFY-2). */
 function voiceServiceHeaders(extra?: Record<string, string>): Record<string, string> {
-  const token = process.env.VOICE_SERVICE_TOKEN?.trim();
+  const token = voiceServiceOverride?.token ?? process.env.VOICE_SERVICE_TOKEN?.trim();
   return { ...(token ? { [SERVICE_TOKEN_HEADER]: token } : {}), ...extra };
 }
 
 /** The voice-service URL for `path`, or null when VOICE_TTS_SERVICE_URL is unset. */
 function voiceServiceUrl(path: string): string | null {
-  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  const base = voiceServiceOverride?.url ?? process.env.VOICE_TTS_SERVICE_URL?.trim();
   return base ? `${base.replace(/\/$/, "")}${path}` : null;
 }
 

@@ -1,9 +1,7 @@
-"""Local Apple-Silicon Qwen3-TTS worker implementing the AuXel voice API.
+"""Cross-platform Qwen3-TTS worker implementing the AuXel voice API.
 
-This process intentionally lives beside, rather than inside, the XTTS runtime:
-Coqui and MLX require incompatible Transformers versions. The Node proxy sees
-the same HTTP contract, so a future CUDA Qwen worker can replace this one
-without changing enrollment or tablet code.
+Apple Silicon uses MLX; other hosts use the official PyTorch Qwen runtime.
+The Node proxy sees the same HTTP contract on every backend.
 """
 
 from __future__ import annotations
@@ -12,6 +10,7 @@ import hashlib
 import io
 import json
 import os
+import platform
 import secrets
 import tempfile
 import threading
@@ -27,26 +26,57 @@ from fastapi.responses import JSONResponse, Response
 from metrics import metrics
 from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
 
-SERVICE_VERSION = "0.4.0-qwen-mlx"
-MODEL_ID = os.environ.get("QWEN_TTS_MODEL", "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit")
+def _selected_backend() -> str:
+    configured = os.environ.get("QWEN_TTS_BACKEND", "auto").strip().lower()
+    if configured in {"mlx", "torch"}:
+        return configured
+    if configured != "auto":
+        raise RuntimeError("QWEN_TTS_BACKEND must be auto, mlx, or torch")
+    apple_silicon = platform.system() == "Darwin" and platform.machine().lower() in {"arm64", "aarch64"}
+    return "mlx" if apple_silicon else "torch"
+
+
+BACKEND = _selected_backend()
+SERVICE_VERSION = f"0.5.0-qwen-{BACKEND}"
 CONDITIONING_VERSION = "qwen3-icl-reference-v2"
 MAX_REFERENCE_SECONDS = 10.0
 TARGET_SAMPLE_RATE = 24_000
 
 _model = None
+_model_id = ""
+_device = "mps" if BACKEND == "mlx" else "auto"
 _model_lock = threading.Lock()
 _operation_lock = threading.Lock()
 _handles: dict[str, tuple[str, float]] = {}
 _handles_lock = threading.Lock()
 
 
+def _watch_parent_process() -> None:
+    """Exit an auto-started worker if its owning Node development process disappears."""
+    raw_parent_pid = os.environ.get("VOICE_PARENT_PID", "").strip()
+    if not raw_parent_pid:
+        return
+    try:
+        parent_pid = int(raw_parent_pid)
+    except ValueError:
+        return
+    while True:
+        time.sleep(2)
+        try:
+            os.kill(parent_pid, 0)
+        except OSError:
+            os._exit(0)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     assert_service_token_policy(configured_token(), listen_host(), os.environ)
+    if os.environ.get("VOICE_PARENT_PID", "").strip():
+        threading.Thread(target=_watch_parent_process, name="voice-parent-watch", daemon=True).start()
     yield
 
 
-app = FastAPI(title="AuXel Voice TTS (Qwen MLX)", version=SERVICE_VERSION, lifespan=_lifespan)
+app = FastAPI(title=f"AuXel Voice TTS (Qwen {BACKEND})", version=SERVICE_VERSION, lifespan=_lifespan)
 
 
 def _cache_root() -> Path:
@@ -66,22 +96,46 @@ def _enrollment_dir(enrollment_id: str) -> Path:
 
 
 def _get_model():
-    global _model
+    global _model, _model_id, _device
     if _model is not None:
         return _model
     with _model_lock:
         if _model is None:
-            from mlx_audio.tts.utils import load_model
             started = time.perf_counter()
             outcome = "success"
             try:
-                _model = load_model(MODEL_ID)
+                if BACKEND == "mlx":
+                    from mlx_audio.tts.utils import load_model
+
+                    _model_id = os.environ.get(
+                        "QWEN_TTS_MODEL",
+                        "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+                    )
+                    _device = "mps"
+                    _model = load_model(_model_id)
+                else:
+                    import torch
+                    from qwen_tts import Qwen3TTSModel
+
+                    _device = "cuda:0" if torch.cuda.is_available() else "cpu"
+                    default_model = (
+                        "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
+                        if _device.startswith("cuda")
+                        else "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
+                    )
+                    _model_id = os.environ.get("QWEN_TTS_MODEL", default_model)
+                    dtype = torch.bfloat16 if _device.startswith("cuda") else torch.float32
+                    _model = Qwen3TTSModel.from_pretrained(
+                        _model_id,
+                        device_map=_device,
+                        dtype=dtype,
+                    )
                 metrics.set_model_loaded(
-                    model=MODEL_ID,
-                    device="mps",
+                    model=_model_id,
+                    device=_device,
                     loaded=True,
                     engine_version=SERVICE_VERSION,
-                    parameter_count=1_700_000_000,
+                    parameter_count=600_000_000 if "0.6B" in _model_id else 1_700_000_000,
                 )
             except Exception:
                 outcome = "error"
@@ -198,8 +252,8 @@ def _synthesize_bytes(text: str, reference: Path, reference_text: str, *, mode: 
         started = time.perf_counter()
         outcome = "success"
         try:
-            results = list(
-                model.generate(
+            if BACKEND == "mlx":
+                results = list(model.generate(
                     text=text,
                     lang_code="English",
                     ref_audio=str(reference),
@@ -209,8 +263,24 @@ def _synthesize_bytes(text: str, reference: Path, reference_text: str, *, mode: 
                     top_k=15,
                     repetition_penalty=1.1,
                     verbose=False,
+                ))
+                chunks = [np.asarray(result.audio, dtype=np.float32) for result in results if result.audio.size]
+                sample_rate = int(results[0].sample_rate) if results else TARGET_SAMPLE_RATE
+            else:
+                wavs, sample_rate = model.generate_voice_clone(
+                    text=text,
+                    language="English",
+                    ref_audio=str(reference),
+                    ref_text=reference_text,
+                    x_vector_only_mode=False,
+                    non_streaming_mode=True,
+                    temperature=0.35,
+                    top_p=0.75,
+                    top_k=15,
+                    repetition_penalty=1.1,
+                    max_new_tokens=2048,
                 )
-            )
+                chunks = [np.asarray(wav, dtype=np.float32) for wav in wavs if np.asarray(wav).size]
         except Exception:
             outcome = "error"
             raise
@@ -223,12 +293,11 @@ def _synthesize_bytes(text: str, reference: Path, reference_text: str, *, mode: 
                 duration_seconds=finished - started,
                 queue_wait_seconds=started - queued_at,
             )
-    chunks = [np.asarray(result.audio, dtype=np.float32) for result in results if result.audio.size]
     if not chunks:
         raise RuntimeError("Qwen produced no audio")
     output = io.BytesIO()
     waveform = np.concatenate(chunks)
-    sample_rate = int(results[0].sample_rate)
+    sample_rate = int(sample_rate)
     sf.write(output, waveform, sample_rate, format="WAV", subtype="PCM_16")
     metrics.record_generated_audio(
         mode=mode,
@@ -251,17 +320,23 @@ def health():
         "ok": True,
         "service": "auxel-voice",
         "version": SERVICE_VERSION,
-        "engine": "qwen3-tts-mlx",
-        "device": "mps",
+        "engine": f"qwen3-tts-{BACKEND}",
+        "device": _device,
         "model_loaded": _model is not None,
     }
+
+
+@app.get("/auth-check", dependencies=[Depends(require_service_token)])
+def auth_check():
+    """Verify worker identity and credentials without loading the model."""
+    return {"ok": True, "service": "auxel-voice", "engine": f"qwen3-tts-{BACKEND}"}
 
 
 @app.post("/warmup", dependencies=[Depends(require_service_token)])
 def warmup():
     try:
         _get_model()
-        return {"ok": True, "model_loaded": True, "device": "mps"}
+        return {"ok": True, "model_loaded": True, "device": _device, "backend": BACKEND}
     except Exception as exc:
         raise HTTPException(status_code=503, detail=f"Warmup failed: {exc}") from exc
 

@@ -17,8 +17,12 @@ uploads/
 .venv/
 voice-service/.venv/
 .venv-voice/
+.venv-qwen-voice/
+.venv-qwen-voice-torch/
 voice-service/**/__pycache__/
 voice-service/**/*.pyc
+scripts/**/__pycache__/
+scripts/**/*.pyc
 inference-service/**/__pycache__/
 inference-service/**/*.pyc
 mlplatform/**/__pycache__/

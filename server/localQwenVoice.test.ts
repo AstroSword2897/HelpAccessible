@@ -1,18 +1,38 @@
-import { describe, expect, it } from "vitest";
-import { localQwenPlan } from "./localQwenVoice";
+import { EventEmitter } from "node:events";
+import { describe, expect, it, vi } from "vitest";
+import { localQwenPlan, startLocalQwenVoice } from "./localQwenVoice";
 
 function runtime(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = "darwin", arch = "arm64") {
-  return { env: { ...env }, platform, arch };
+  return { env: { ...env }, platform, arch, pid: 1234, cwd: () => "/repo" };
+}
+
+function response(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
+}
+
+class FakeChild extends EventEmitter {
+  exitCode: number | null = null;
+  signalCode: NodeJS.Signals | null = null;
+  kill = vi.fn((signal: NodeJS.Signals = "SIGTERM") => {
+    this.signalCode = signal;
+    this.emit("exit", null, signal);
+    return true;
+  });
 }
 
 describe("local Qwen startup policy", () => {
-  it("starts automatically for Apple Silicon development and configures internal credentials", () => {
+  it("returns credentials without mutating the environment", () => {
     const target = runtime({ NODE_ENV: "development" });
+    const original = { ...target.env };
     const plan = localQwenPlan(target);
 
-    expect(plan).toMatchObject({ action: "start", url: "http://127.0.0.1:8080" });
-    expect(target.env.VOICE_SERVICE_TOKEN).toHaveLength(64);
-    expect(target.env.VOICE_TTS_SERVICE_URL).toBe("http://127.0.0.1:8080");
+    expect(plan).toMatchObject({
+      action: "start",
+      config: { url: "http://127.0.0.1:8080" },
+      backend: "mlx",
+    });
+    expect(plan.action === "start" && plan.config.token).toHaveLength(64);
+    expect(target.env).toEqual(original);
   });
 
   it("never spawns the local model in production", () => {
@@ -23,18 +43,20 @@ describe("local Qwen startup policy", () => {
   });
 
   it("preserves an explicitly configured cloud voice service", () => {
-    expect(
-      localQwenPlan(runtime({
-        NODE_ENV: "development",
-        VOICE_TTS_SERVICE_URL: "https://voice.internal.example",
-      })),
-    ).toEqual({ action: "skip", reason: "an external voice service is configured" });
+    expect(localQwenPlan(runtime({
+      NODE_ENV: "development",
+      VOICE_TTS_SERVICE_URL: "https://voice.internal.example",
+    }))).toEqual({ action: "skip", reason: "an external voice service is configured" });
   });
 
-  it("does not attempt to run MLX on unsupported hardware", () => {
-    expect(localQwenPlan(runtime({ NODE_ENV: "development" }, "linux", "x64"))).toEqual({
-      action: "skip",
-      reason: "local Qwen MLX requires an Apple Silicon Mac",
+  it.each([
+    ["linux", "x64"],
+    ["win32", "x64"],
+    ["darwin", "x64"],
+  ] as const)("selects PyTorch on %s/%s", (platform, arch) => {
+    expect(localQwenPlan(runtime({ NODE_ENV: "development" }, platform, arch))).toMatchObject({
+      action: "start",
+      backend: "torch",
     });
   });
 
@@ -43,5 +65,100 @@ describe("local Qwen startup policy", () => {
       action: "skip",
       reason: "VOICE_AUTO_START_QWEN=0",
     });
+  });
+});
+
+describe("local Qwen worker lifecycle", () => {
+  it("reuses only a worker with the expected identity and accepted token", async () => {
+    const fetchMock = vi.fn(async (url: string | URL | Request) =>
+      String(url).endsWith("/health")
+        ? response({ service: "auxel-voice", engine: "qwen3-tts-mlx" })
+        : response({ ok: true }));
+    const spawnMock = vi.fn();
+
+    const handle = await startLocalQwenVoice(runtime({
+      NODE_ENV: "development",
+      VOICE_SERVICE_TOKEN: "a-long-enough-development-token",
+    }), { fetch: fetchMock as typeof fetch, spawn: spawnMock as never });
+
+    expect(handle.status).toBe("reused");
+    expect(handle.voiceService?.token).toBe("a-long-enough-development-token");
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("spawns, waits for readiness, passes ownership metadata, and stops its worker", async () => {
+    let healthRound = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith("/health")) {
+        healthRound += 1;
+        return healthRound === 1
+          ? response({}, 503)
+          : response({ service: "auxel-voice", engine: "qwen3-tts-torch" });
+      }
+      return healthRound === 1 ? response({}, 401) : response({ ok: true });
+    });
+    const child = new FakeChild();
+    const spawnMock = vi.fn(() => child);
+    const target = runtime({ NODE_ENV: "development" }, "linux", "x64");
+
+    const handle = await startLocalQwenVoice(target, {
+      fetch: fetchMock as typeof fetch,
+      spawn: spawnMock as never,
+      exists: () => true,
+      sleep: async () => undefined,
+    });
+
+    expect(handle.status).toBe("started");
+    expect(spawnMock).toHaveBeenCalledWith("python3", ["/repo/scripts/start_qwen_voice_service.py"], expect.objectContaining({
+      env: expect.objectContaining({ QWEN_TTS_BACKEND: "torch", VOICE_PARENT_PID: "1234" }),
+    }));
+    await handle.stop();
+    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
+  });
+
+  it("continues without voice when the launcher is missing", async () => {
+    const fetchMock = vi.fn(async () => response({}, 503));
+    const spawnMock = vi.fn();
+
+    const handle = await startLocalQwenVoice(runtime({ NODE_ENV: "development" }), {
+      fetch: fetchMock as typeof fetch,
+      spawn: spawnMock as never,
+      exists: () => false,
+    });
+
+    expect(handle.status).toBe("unavailable");
+    expect(spawnMock).not.toHaveBeenCalled();
+  });
+
+  it("returns unavailable when the child exits before becoming healthy", async () => {
+    const child = new FakeChild();
+    child.exitCode = 1;
+    const handle = await startLocalQwenVoice(runtime({ NODE_ENV: "development" }), {
+      fetch: vi.fn(async () => response({}, 503)) as typeof fetch,
+      spawn: vi.fn(() => child) as never,
+      exists: () => true,
+      sleep: async () => undefined,
+    });
+
+    expect(handle.status).toBe("unavailable");
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("stops an owned worker after the configured readiness timeout", async () => {
+    const child = new FakeChild();
+    let clock = 0;
+    const handle = await startLocalQwenVoice(runtime({
+      NODE_ENV: "development",
+      VOICE_QWEN_STARTUP_TIMEOUT_MS: "1000",
+    }), {
+      fetch: vi.fn(async () => response({}, 503)) as typeof fetch,
+      spawn: vi.fn(() => child) as never,
+      exists: () => true,
+      sleep: async () => undefined,
+      now: () => (clock += 600),
+    });
+
+    expect(handle.status).toBe("unavailable");
+    expect(child.kill).toHaveBeenCalledWith("SIGTERM");
   });
 });
