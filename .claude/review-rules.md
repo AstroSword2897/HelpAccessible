@@ -3,7 +3,7 @@
 Read by the `deep-review` plugin's reviewers. Each rule has a severity. A violation is only a finding when the rule clearly covers the changed code.
 
 ## Threat model and sensitive data
-- **Users:** caregivers, children (using a tablet in child mode) and linked therapists. Treat caregivers as possibly careless or malicious towards other families, and the child as an untrusted user of the tablet.
+- **Users:** caregivers, children (using a tablet in child mode) and linked therapists. Treat caregivers as possibly careless or malicious towards other families, and the child as an untrusted user of the tablet in the worst case scenario.
 - **Sensitive data:** child PII, behavior events and ABC free-text notes, crisis events, voice samples and embeddings, session and invite tokens, password hashes, PINs.
 - **Cross-family access is always a blocker.** Every route that takes a `childId` must check it with `assertChildAccess` or an ownership check, and child-mode routes must use the child pinned to the session, never a client-supplied id.
 
