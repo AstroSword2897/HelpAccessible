@@ -86,7 +86,11 @@ async function postEnroll(sessionUser: { id: number; email: string; name: string
 
 const enrollBody = (childId: number) => ({
   childId,
-  clips: [{ audioBase64: randomBytes(4096).toString("base64"), mimeType: "audio/wav" }],
+  clips: [{
+    audioBase64: randomBytes(4096).toString("base64"),
+    mimeType: "audio/wav",
+    transcript: "The quick brown fox jumps over the lazy dog.",
+  }],
 });
 
 describe("voice enrollment route records the final enrollment outcome (PR #189 review)", () => {

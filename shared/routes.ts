@@ -118,6 +118,8 @@ export const voiceEnrollBodySchema = z.object({
     z.object({
       audioBase64: z.string().max(VOICE_CLIP_BASE64_MAX_CHARS),
       mimeType: z.enum(['audio/webm', 'audio/mp4', 'audio/wav', 'audio/ogg']),
+      /** Exact prompted phrase spoken in this clip; transcript-conditioned models use it for identity fidelity. */
+      transcript: z.string().trim().min(1).max(300),
     }),
   ).min(1).max(12),
   defaultTone: z

@@ -13,7 +13,11 @@ import { proxyVoiceEnroll } from "./voiceTtsProxy";
 
 const enrollArgs = () => ({
   childId: randomInt(1, 1_000_000),
-  clips: [{ audioBase64: randomBytes(2048).toString("base64"), mimeType: "audio/wav" as const }],
+  clips: [{
+    audioBase64: randomBytes(2048).toString("base64"),
+    mimeType: "audio/wav" as const,
+    transcript: "The quick brown fox jumps over the lazy dog.",
+  }],
 });
 
 function respondWith(response: Response | Error) {

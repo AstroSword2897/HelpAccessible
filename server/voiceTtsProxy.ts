@@ -202,6 +202,7 @@ function enrollmentForm(clips: VoiceEnrollInput["clips"]): FormData {
     const buf = Buffer.from(clip.audioBase64, "base64");
     const ext = clip.mimeType.includes("webm") ? "webm" : clip.mimeType.includes("wav") ? "wav" : clip.mimeType.includes("ogg") ? "ogg" : "m4a";
     form.append("speaker_wav", new Blob([buf], { type: clip.mimeType }), `clip.${ext}`);
+    form.append("reference_text", clip.transcript);
   }
   return form;
 }
