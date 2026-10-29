@@ -37,6 +37,10 @@ export const derivedUiContractSchema = z.preprocess((raw) => {
   allowedActions: z.array(adaptiveActionIdSchema),
   forbiddenActions: z.array(adaptiveActionIdSchema),
   visibleModes: z.array(adaptiveModeSchema),
+  /**
+   * Choices shown at once in Learn and My World. Never applied on Talk: an AAC board keeps every word in its place
+   * (READY-1 §4.3, D-34); Talk adapts through the support level (density, focus, support row) instead.
+   */
   maxSimultaneousChoices: z.number().int().min(1).max(ADAPTIVE_MAX_SIMULTANEOUS_CHOICES),
   singleFocus: z.boolean(),
   transitionGate: z.boolean(),

@@ -216,3 +216,55 @@ describe("crisis alerts go only to people who currently have access", () => {
     expect(row.failureReason).toBe("Recipient no longer has access to this child");
   });
 });
+
+// READY-1 §2: every instance runs the retry; only the runner that claims an attempt sends it.
+describe("a crisis email retry is sent once (READY-1 §2)", () => {
+  async function failedDelivery(storage: MemoryStorage, attemptCount: number, lastAttemptAt: Date) {
+    const caregiver = await storage.createUser({ email: `retry-${attemptCount}@example.com`, passwordHash: "x", name: "Care", role: "caregiver" });
+    const child = await storage.createChildProfile({ userId: caregiver.id, name: "Kid", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+    await storage.insertCrisisAlertDelivery({ crisisEventId: event.id, recipientId: caregiver.id, channel: "email", status: "failed", attemptCount, lastAttemptAt });
+    const row = () => storage.crisisAlertDeliveriesList.find((d) => d.crisisEventId === event.id && d.channel === "email")!;
+    return { caregiver, row };
+  }
+
+  it("two runners at once send one email, as attempt n + 1", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, row } = await failedDelivery(storage, 1, new Date(Date.now() - 60 * 60_000));
+    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+
+    await Promise.all([retryFailedCrisisEmails(storage), retryFailedCrisisEmails(storage)]);
+
+    await vi.waitFor(() => expect(row().status).toBe("delivered"));
+    expect(send.mock.calls.filter(([args]) => args.to === caregiver.email)).toHaveLength(1);
+    expect(row().attemptCount).toBe(2);
+  });
+
+  it("an attempt claimed by a runner that then died is retried after the backoff, not before", async () => {
+    const storage = new MemoryStorage();
+    const { row } = await failedDelivery(storage, 1, new Date(Date.now() - 60 * 60_000));
+    // A runner claimed attempt 2 just now and stopped before sending: the row is still failed, at attempt 2.
+    expect(await storage.claimCrisisEmailRetry(row().crisisEventId, row().recipientId, 1, new Date())).toBe(true);
+    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+
+    await retryFailedCrisisEmails(storage);
+    expect(send).not.toHaveBeenCalled();
+
+    row().lastAttemptAt = new Date(Date.now() - 60 * 60_000);
+    await retryFailedCrisisEmails(storage);
+    await vi.waitFor(() => expect(row().status).toBe("delivered"));
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(row().attemptCount).toBe(3);
+  });
+
+  it("a claim fails when the attempt count moved on or the row is no longer failed", async () => {
+    const storage = new MemoryStorage();
+    const { row } = await failedDelivery(storage, 1, new Date(0));
+    const { crisisEventId, recipientId } = row();
+    expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 2, new Date())).toBe(false);
+    expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 1, new Date())).toBe(true);
+    expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 1, new Date())).toBe(false);
+    row().status = "delivered";
+    expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 2, new Date())).toBe(false);
+  });
+});

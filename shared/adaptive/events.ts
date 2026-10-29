@@ -7,6 +7,9 @@ import {
 } from "./constants";
 import { adaptiveModeSchema } from "./model";
 
+/** READY-1 §4.1: most successes one COMMUNICATION_SUCCEEDED event may carry. */
+export const MAX_COALESCED_SUCCESSES = 50;
+
 const adaptiveScalarSchema = z.number().min(ADAPTIVE_VECTOR_MIN).max(ADAPTIVE_VECTOR_MAX);
 
 export const adaptiveEventOriginSchema = z.enum(["ui", "system", "caregiver", "replay"]);
@@ -55,6 +58,8 @@ export const adaptiveEventEnvelopeSchema = z.discriminatedUnion("eventType", [
     eventType: z.literal("COMMUNICATION_SUCCEEDED"),
     payload: z.object({
       modality: z.enum(["aac", "voice"]),
+      /** READY-1 §4.1: successes the tablet grouped into this event (default 1); applied one after another. */
+      count: z.number().int().min(1).max(MAX_COALESCED_SUCCESSES).optional(),
     }),
   }),
   z.object({

@@ -10,6 +10,7 @@ import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
 import { useAdaptiveUiContract, useApplyAdaptiveEvent } from "@/hooks/use-adaptive-state";
+import { createSuccessCoalescer, type SuccessCoalescer } from "@/lib/adaptiveSuccessCoalescer";
 import { useTabletEvents } from "@/hooks/use-tablet-events";
 import { resolveActiveBoard, useAacBoards } from "@/hooks/use-aac-boards";
 import { AAC_CATALOG_VERSION } from "@shared/aac-service";
@@ -343,38 +344,91 @@ export default function ChildTablet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per child; emitAdaptiveEvent is recreated each render
   }, [childId]);
 
-  async function emitAdaptiveEvent(
-    event:
-      | { eventType: "SESSION_STARTED"; payload: Record<string, never> }
-      | { eventType: "COMMUNICATION_SUCCEEDED"; payload: { modality: "aac" | "voice" } }
-      | { eventType: "VOICE_PLAYBACK_REQUESTED"; payload: { provider: "browser" | "server" } }
-      | { eventType: "PROMPT_STARTED"; payload: { promptKind: "lesson" | "assessment" } }
-      | { eventType: "PROMPT_COMPLETED"; payload: { correct: boolean; responseTimeMs: number } }
-      | { eventType: "GAME_STARTED"; payload: {} }
-      | { eventType: "GAME_COMPLETED"; payload: { correct: boolean; responseTimeMs?: number } }
-      | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: "communicate" | "prompts" | "games" } }
-      | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
-      | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} }
-      | { eventType: "BREAK_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
-      | { eventType: "STOP_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
-      | {
-          eventType: "SENSORY_OVERLOAD_DETECTED";
+  type AdaptiveTabletEvent =
+    | { eventType: "SESSION_STARTED"; payload: Record<string, never> }
+    | { eventType: "COMMUNICATION_SUCCEEDED"; payload: { modality: "aac" | "voice"; count?: number } }
+    | { eventType: "VOICE_PLAYBACK_REQUESTED"; payload: { provider: "browser" | "server" } }
+    | { eventType: "PROMPT_STARTED"; payload: { promptKind: "lesson" | "assessment" } }
+    | { eventType: "PROMPT_COMPLETED"; payload: { correct: boolean; responseTimeMs: number } }
+    | { eventType: "GAME_STARTED"; payload: {} }
+    | { eventType: "GAME_COMPLETED"; payload: { correct: boolean; responseTimeMs?: number } }
+    | { eventType: "MODE_SWITCH_REQUESTED"; payload: { mode: "communicate" | "prompts" | "games" } }
+    | { eventType: "REGULATION_ENTER_REQUESTED"; payload: {} }
+    | { eventType: "REGULATION_EXIT_REQUESTED"; payload: {} }
+    | { eventType: "BREAK_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
+    | { eventType: "STOP_REQUESTED"; payload: { source: "talk" | "learn" | "play" | "routine" } }
+    | {
+        eventType: "SENSORY_OVERLOAD_DETECTED";
           payload: { channel: "sound" | "visual" | "haptic"; intensity: number };
-        },
-  ) {
-    if (childId == null) return;
-    try {
-      await applyAdaptive({
+        };
+
+  // READY-1 §4.1: adaptive events go to the server one at a time, in the order the child produced them.
+  const adaptiveSendChain = useRef<Promise<void>>(Promise.resolve());
+
+  function sendAdaptiveEvent(forChildId: number, event: AdaptiveTabletEvent): Promise<void> {
+    const next = adaptiveSendChain.current.then(() =>
+      applyAdaptive({
         eventId: globalThis.crypto?.randomUUID?.() ?? `adaptive-${Date.now()}`,
-        childId,
+        childId: forChildId,
         schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION,
         origin: "ui",
         eventType: event.eventType,
         payload: event.payload,
-      });
-    } catch {
-      // Adaptive updates should not block the tablet.
+      }).then(
+        () => undefined,
+        // Adaptive updates should not block the tablet.
+        () => undefined,
+      ),
+    );
+    adaptiveSendChain.current = next;
+    return next;
+  }
+
+  // READY-1 §4.1: Talk successes are grouped (up to 3 s, 20 per event) into one event with a count. The group is sent
+  // before any other adaptive event, so the order is kept, and when the page is hidden or the child changes.
+  const latestSendAdaptive = useRef(sendAdaptiveEvent);
+  latestSendAdaptive.current = sendAdaptiveEvent;
+  const successCoalescer = useRef<{ childId: number; coalescer: SuccessCoalescer } | null>(null);
+
+  function coalescerFor(forChildId: number): SuccessCoalescer {
+    if (successCoalescer.current?.childId !== forChildId) {
+      successCoalescer.current?.coalescer.flush();
+      successCoalescer.current = {
+        childId: forChildId,
+        coalescer: createSuccessCoalescer((modality, count) => {
+          void latestSendAdaptive.current(forChildId, {
+            eventType: "COMMUNICATION_SUCCEEDED",
+            payload: count > 1 ? { modality, count } : { modality },
+          });
+        }),
+      };
     }
+    return successCoalescer.current.coalescer;
+  }
+
+  useEffect(() => {
+    const flushSuccesses = () => successCoalescer.current?.coalescer.flush();
+    const onVisibility = () => {
+      if (document.visibilityState === "hidden") flushSuccesses();
+    };
+    window.addEventListener("pagehide", flushSuccesses);
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => {
+      window.removeEventListener("pagehide", flushSuccesses);
+      document.removeEventListener("visibilitychange", onVisibility);
+      flushSuccesses();
+    };
+  }, [childId]);
+
+  async function emitAdaptiveEvent(event: AdaptiveTabletEvent): Promise<void> {
+    if (childId == null) return;
+    const coalescer = coalescerFor(childId);
+    if (event.eventType === "COMMUNICATION_SUCCEEDED") {
+      coalescer.add(event.payload.modality);
+      return;
+    }
+    coalescer.flush();
+    return sendAdaptiveEvent(childId, event);
   }
 
   /** S5-2: Talk session-log writes that failed this session (diagnostics; never shown to the child). */

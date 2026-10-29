@@ -2187,10 +2187,10 @@
       "externalLeadTime": null,
       "acceptance": "Two runners send once; promtool rule tests pass",
       "requiredLevel": "L2",
-      "evidenceArtifact": "Postgres test, promtool output",
+      "evidenceArtifact": "Part 1 done (READY-1 §2): retries claimed before sending; crisisAlerts.test.ts + crisis-delivery.system.test.ts (two runners send once), 4 mutations killed",
       "blocking": true,
-      "contingency": null,
-      "status": "not_started",
+      "contingency": "Still to do: reminders as delivery rows, a failure before the row exists, job counters and alert rules",
+      "status": "in_progress",
       "criteria": [
         "V1.crisis-defined",
         "V3.monitoring"
@@ -2213,10 +2213,10 @@
       "externalLeadTime": null,
       "acceptance": "Hidden week unrecoverable; 0 surviving mutants",
       "requiredLevel": "L2",
-      "evidenceArtifact": "Test output, mutate.mjs",
+      "evidenceArtifact": "READY-1 §3: windows withheld when the remainder is a small cell; startup run with jitter; tests kill M2, M3, M5, M9 and 4 new mutations",
       "blocking": true,
       "contingency": null,
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.no-history-rewrite",
         "V1.privacy"
@@ -2329,9 +2329,9 @@
       "externalLeadTime": "Owner decision: apply or drop",
       "acceptance": "Either the tablet applies maxSimultaneousChoices etc., or the contract stops computing them",
       "requiredLevel": "L2",
-      "evidenceArtifact": "Talk applies the adaptive state as a support level (supportLevelUi, #260); 2026-10-28 fix makes it move both ways (docs/ADAPTIVE_UI_NOTES.md, reducer + tablet + route tests, live probe on the test environment)",
+      "evidenceArtifact": "Decided in READY-1 §4.3 (owner may reverse): the choice limit applies to Learn and My World only; Talk keeps every word. ChildTablet.talkKeepsEveryWord.test.tsx, mutation-checked",
       "blocking": false,
-      "contingency": "maxSimultaneousChoices is still not applied on Talk (only Learn and My World read it). Owner decision: apply it to the board, or stop computing it for Talk",
+      "contingency": "Owner to confirm the decision",
       "status": "in_progress",
       "criteria": [
         "V1.blm-deterministic"
@@ -2711,6 +2711,98 @@
       "status": "in_progress",
       "criteria": [
         "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-47",
+      "title": "A second Done while an idea rests is the same completion",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Double tap or retry records one completion, no repeated adaptive effect; simultaneous requests record one",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "registerBehaviorRoutes.complete.test.ts; intervention-completion-once.system.test.ts; 4 mutations killed",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.blm-deterministic"
+      ]
+    },
+    {
+      "id": "D-48",
+      "title": "Talk successes grouped into one adaptive event (count)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "State identical to N single events; order kept; flush on other events, page hide, child change; ~4.8x fewer bytes per tap",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "reducer property test; adaptiveSuccessCoalescer.test.ts; ChildTablet.adaptiveCoalescing.test.tsx; registerAdaptiveRoutes.groupedSuccess.test.ts; 7 mutations killed",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.blm-deterministic"
+      ]
+    },
+    {
+      "id": "D-49",
+      "title": "Load evidence for the BLM and adaptive engine (npm run bench:engines)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Numbers recorded at 500-15,000 events, 50 households, 50 tapping children, bursts, bytes per tap",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scripts/bench-engines.{sh,ts}; first run 2026-10-29 (scratchpad v1runs/bench-engines.md); re-run after the cache fix pending",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.blm-deterministic"
+      ]
+    },
+    {
+      "id": "D-50",
+      "title": "Clearing a child's cached recommendations works again",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "invalidatePipelineCache removes that child's keys only",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "pipeline-cache-invalidation.system.test.ts (real Redis); 2 mutations killed",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.blm-deterministic"
       ]
     }
   ]

@@ -836,6 +836,14 @@ export class MemoryStorage implements IStorage {
     return behavior.recordInterventionCompletion(this, childId, completion);
   }
 
+  async recordInterventionCompletionOnce(
+    childId: number,
+    completion: Omit<InsertInterventionCompletion, "childId">,
+    restMs: number,
+  ) {
+    return behavior.recordInterventionCompletionOnce(this, childId, completion, restMs);
+  }
+
   async getLastCompletionsByChild(childId: number): Promise<Record<string, Date>> {
     return behavior.getLastCompletionsByChild(this, childId);
   }
@@ -1027,6 +1035,10 @@ export class MemoryStorage implements IStorage {
     lastAttemptAt?: Date | null,
   ) {
     return behavior.updateCrisisAlertDelivery(this, crisisEventId, recipientId, channel, status, failureReason, attemptCount, lastAttemptAt);
+  }
+
+  async claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date) {
+    return behavior.claimCrisisEmailRetry(this, crisisEventId, recipientId, attemptCount, at);
   }
 
   async listFailedCrisisEmailDeliveries() {

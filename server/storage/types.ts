@@ -466,6 +466,15 @@ export interface IStorage {
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
   ): Promise<InterventionCompletion>;
+  /**
+   * READY-1 §1: records the completion unless one of the same idea lies within `restMs` of it (either side); then
+   * returns that one as a duplicate and writes nothing. Atomic per child and idea.
+   */
+  recordInterventionCompletionOnce(
+    childId: number,
+    completion: Omit<InsertInterventionCompletion, "childId">,
+    restMs: number,
+  ): Promise<{ completion: InterventionCompletion; duplicate: boolean }>;
   getLastCompletionsByChild(childId: number): Promise<Record<string, Date>>;
   getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]>;
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
@@ -589,6 +598,11 @@ export interface IStorage {
     attemptCount?: number;
     lastAttemptAt?: Date | null;
   }): Promise<void>;
+  /**
+   * READY-1 §2: claims one failed email delivery for attempt `attemptCount + 1` (bumps the count, stamps the time).
+   * True for exactly one caller; false when another runner already claimed it or its state changed.
+   */
+  claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date): Promise<boolean>;
   updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,

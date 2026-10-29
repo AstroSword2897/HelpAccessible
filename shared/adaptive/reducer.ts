@@ -61,10 +61,13 @@ export function reduceAdaptiveState(
       break;
     // 2026-10-28 (docs/ADAPTIVE_UI_NOTES.md): a child's own words are not task demand, and calm communication is a
     // sign of settling. Before, every tap raised sessionDemand and nothing in V1 lowered it, so help could never fade.
+    // READY-1 §4.1: a grouped event is `count` successes in a row, so the state is what as many single events give.
     case "COMMUNICATION_SUCCEEDED":
-      next.communicationAccess = withDelta(next.communicationAccess, 0.08);
-      next.regulationStability = withDelta(next.regulationStability, 0.03);
-      settleSensoryLoad(next, SENSORY_SETTLE_ON_COMMUNICATION);
+      for (let i = 0; i < (event.payload.count ?? 1); i++) {
+        next.communicationAccess = withDelta(next.communicationAccess, 0.08);
+        next.regulationStability = withDelta(next.regulationStability, 0.03);
+        settleSensoryLoad(next, SENSORY_SETTLE_ON_COMMUNICATION);
+      }
       break;
     case "VOICE_PLAYBACK_REQUESTED":
       break;

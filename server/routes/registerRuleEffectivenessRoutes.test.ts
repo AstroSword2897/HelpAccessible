@@ -6,14 +6,16 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest
 import { server as mswServer } from "../../test/setup";
 import { MemoryStorage } from "../storage/MemoryStorage";
 import { registerRuleEffectivenessRoutes } from "./registerRuleEffectivenessRoutes";
+import type { IStorage } from "../storage/types";
+import { closedWeeklyRows, isoWeekStart, latestClosedWeek, type ChildInput, type WeeklyRow } from "@shared/behavior/ruleEffectiveness";
 
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
 afterEach(() => vi.unstubAllEnvs());
 
-async function get(token?: string) {
+async function get(token?: string, storage: IStorage = new MemoryStorage()) {
   const app = express();
-  registerRuleEffectivenessRoutes(app, new MemoryStorage());
+  registerRuleEffectivenessRoutes(app, storage);
   const srv = app.listen(0);
   try {
     const { port } = srv.address() as AddressInfo;
@@ -46,5 +48,68 @@ describe("GET /api/behavior/rule-effectiveness (plan 2.2)", () => {
     expect(res.body).toMatchObject({ weeks: [], windows: [], flags: [] });
     expect(res.body.denominators).toHaveProperty("stallRate");
     expect(String(res.body.wording)).toMatch(/associated with/);
+  });
+});
+
+// D-20: the route releases weeks and windows only through the small-cell rules (kills M2 and M3), and never a
+// window from which a withheld week could be recovered.
+describe("what the operator route releases (D-20)", () => {
+  const DAY = 864e5;
+  const RULE = "A_B_HIGH_CORRELATION→PRE_TRANSITION_VISUAL_SCHEDULE";
+  const IV = "PRE_TRANSITION_VISUAL_SCHEDULE";
+  // Weeks inside the current window, from the real clock (the route uses it).
+  const end = latestClosedWeek(new Date());
+  const weekA = new Date(Date.parse(`${end}T10:00:00Z`) - 7 * DAY);
+  const weekB = new Date(Date.parse(`${end}T10:00:00Z`));
+  const kid = (id: number, appliedAt: Date, household = 100 + id): ChildInput => ({
+    childId: id,
+    householdId: household,
+    items: [{ childId: id, householdId: household, ruleId: RULE, interventionId: IV, patternId: "A_B_HIGH_CORRELATION", rulesetVersion: "blm-ruleset-2", appliedAt, reviewDate: new Date(appliedAt.getTime() + 14 * DAY) }],
+    completions: [],
+    snapshots: [{ snapshotAt: appliedAt, patternIds: ["A_B_HIGH_CORRELATION"], recommendationIds: [IV], rulesetVersion: "blm-ruleset-2" }],
+    highSeverityAt: [],
+  });
+  const stub = (children: ChildInput[], weeks: WeeklyRow[]) =>
+    ({
+      listRuleEffectivenessWeeks: async () => weeks,
+      listRuleEffectivenessFlags: async () => [],
+      listRuleEffectivenessInputs: async () => children,
+    }) as unknown as IStorage;
+  const asOperator = async (children: ChildInput[], weeks: WeeklyRow[]) => {
+    vi.stubEnv("OPERATOR_API_TOKEN", "operator-secret-123");
+    const res = await get("operator-secret-123", stub(children, weeks));
+    expect(res.status).toBe(200);
+    return res.body as { weeks: Array<Record<string, unknown>>; windows: Array<Record<string, unknown>> };
+  };
+
+  it("a stored week under the minimum is released without counts or rates (M2)", async () => {
+    const children = Array.from({ length: 3 }, (_, i) => kid(i, weekA));
+    const body = await asOperator(children, closedWeeklyRows(children, [RULE], new Date()));
+    expect(body.weeks).toHaveLength(1);
+    expect(body.weeks[0]).toMatchObject({ suppressed: true, counts: null, rates: null });
+    expect(body.weeks[0]).not.toHaveProperty("applied");
+  });
+
+  it("an ineligible window releases no counts (M3)", async () => {
+    const children = Array.from({ length: 12 }, (_, i) => kid(i, weekA));
+    const body = await asOperator(children, closedWeeklyRows(children, [RULE], new Date()));
+    expect(body.windows[0]).toMatchObject({ eligible: false, withheld: "ineligible", counts: null, rates: null });
+  });
+
+  it("a window is withheld when its released weeks would reveal a withheld one", async () => {
+    const children = [...Array.from({ length: 20 }, (_, i) => kid(i, weekA)), kid(500, weekB), kid(501, weekB)];
+    const weeks = closedWeeklyRows(children, [RULE], new Date());
+    expect(weeks.map((w) => [w.appliedWeek, w.applied])).toEqual([
+      [isoWeekStart(weekA), 20],
+      [isoWeekStart(weekB), 2],
+    ]);
+    const body = await asOperator(children, weeks);
+    expect(body.windows[0]).toMatchObject({ eligible: true, withheld: "differencing", counts: null, rates: null });
+  });
+
+  it("a window whose weeks are all released is released with its counts", async () => {
+    const children = Array.from({ length: 20 }, (_, i) => kid(i, weekA));
+    const body = await asOperator(children, closedWeeklyRows(children, [RULE], new Date()));
+    expect(body.windows[0]).toMatchObject({ eligible: true, withheld: null, counts: { applied: 20, households: 20 } });
   });
 });

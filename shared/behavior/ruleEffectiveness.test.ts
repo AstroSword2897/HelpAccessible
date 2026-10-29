@@ -6,7 +6,9 @@ import {
   isWeekClosed,
   latestClosedWeek,
   releaseWeek,
+  releaseWindow,
   trailingWindow,
+  windowRemainder,
   windowTriggers,
   type ChildInput,
 } from "./ruleEffectiveness";
@@ -123,5 +125,68 @@ describe("trailing windows and clinician review triggers", () => {
   it("households in a window are distinct across weeks, not summed", () => {
     const kids = Array.from({ length: 20 }, (_, i) => child(i, { household: i % 4 }));
     expect(trailingWindow(kids, "blm-ruleset-2", RULE, end, NOW)).toMatchObject({ households: 4, eligible: false });
+  });
+});
+
+// D-20: tests that kill the surviving mutations M5 and M9, and the differencing probe inverted.
+describe("review date and apply_rate (D-20: M9, M5)", () => {
+  it("a try after the review date is neither practising nor a reason to clear stalled (M9)", () => {
+    const late = { ...child(1), completions: [{ interventionId: IV, completedAt: new Date(APPLIED.getTime() + 20 * DAY) }] };
+    const [row] = closedWeeklyRows([late], [RULE], NOW);
+    expect(row).toMatchObject({ practising: 0, pastReview: 1, stalled: 1 });
+  });
+
+  it("apply_rate fires at 10 % with at least 50 recommended, and not above 10 % (M5)", () => {
+    const end = latestClosedWeek(NOW);
+    const applied = Array.from({ length: 20 }, (_, i) => child(i, { tried: true }));
+    const shownOnly = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...child(1000 + i), items: [], highSeverityAt: [] }));
+    const at = trailingWindow([...applied, ...shownOnly(180)], "blm-ruleset-2", RULE, end, NOW);
+    const above = trailingWindow([...applied, ...shownOnly(179)], "blm-ruleset-2", RULE, end, NOW);
+    expect(at).toMatchObject({ recommended: 200, applied: 20, eligible: true });
+    expect(windowTriggers(at)).toContain("apply_rate");
+    expect(windowTriggers(above)).not.toContain("apply_rate");
+  });
+});
+
+describe("a released window never reveals a withheld week (D-20)", () => {
+  const end = latestClosedWeek(NOW);
+  const WEEK_B = new Date("2026-08-11T10:00:00Z"); // week 2026-08-10, inside the window ending 2026-09-07
+  const inWeekB = (id: number, household: number) => {
+    const c = child(id, { household });
+    return { ...c, items: [{ ...c.items[0], appliedAt: WEEK_B, reviewDate: new Date(WEEK_B.getTime() + 14 * DAY) }] };
+  };
+  const weekA = Array.from({ length: 20 }, (_, i) => child(i)); // 20 items, 20 households: released
+  const window = (kids: ChildInput[]) => trailingWindow(kids, "blm-ruleset-2", RULE, end, NOW);
+  const remainder = (kids: ChildInput[], released: string[]) =>
+    windowRemainder(kids, "blm-ruleset-2", RULE, end, new Set(released), NOW);
+
+  it("withholds the window when the released weeks leave a small withheld week behind", () => {
+    const kids = [...weekA, inWeekB(500, 500), inWeekB(501, 501), inWeekB(502, 502)];
+    const released = closedWeeklyRows(kids, [RULE], NOW).filter((r) => !releaseWeek(r).suppressed).map((r) => r.appliedWeek);
+    expect(released).toEqual(["2026-08-03"]);
+    expect(remainder(kids, released)).toEqual({ applied: 3, households: 3 });
+    expect(releaseWindow(window(kids), remainder(kids, released))).toMatchObject({ eligible: true, withheld: "differencing", counts: null, rates: null });
+  });
+
+  it("withholds it when the remainder has enough items but fewer than 5 households", () => {
+    const kids = [...weekA, ...Array.from({ length: 10 }, (_, i) => inWeekB(600 + i, 600 + (i % 4)))];
+    const r = remainder(kids, ["2026-08-03"]);
+    expect(r).toEqual({ applied: 10, households: 4 });
+    expect(releaseWindow(window(kids), r).withheld).toBe("differencing");
+  });
+
+  it("releases it when every week in it is released", () => {
+    const kids = [...weekA, ...Array.from({ length: 10 }, (_, i) => inWeekB(700 + i, 700 + i))];
+    const released = closedWeeklyRows(kids, [RULE], NOW).filter((r) => !releaseWeek(r).suppressed).map((r) => r.appliedWeek);
+    expect(released.sort()).toEqual(["2026-08-03", "2026-08-10"]);
+    const out = releaseWindow(window(kids), remainder(kids, released));
+    expect(out).toMatchObject({ withheld: null, counts: { applied: 30, households: 30 } });
+    expect(out.rates).not.toBeNull();
+  });
+
+  it("an ineligible window releases nothing but that it is too small", () => {
+    const kids = Array.from({ length: 19 }, (_, i) => child(i));
+    expect(releaseWindow(window(kids), remainder(kids, []))).toMatchObject({ eligible: false, withheld: "ineligible", counts: null, rates: null });
   });
 });

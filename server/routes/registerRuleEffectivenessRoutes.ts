@@ -8,7 +8,7 @@
  */
 import { timingSafeEqual } from "node:crypto";
 import type { Express, Request, Response } from "express";
-import { latestClosedWeek, releaseWeek, RuleEffectiveness } from "@shared/behavior/ruleEffectiveness";
+import { latestClosedWeek, releaseWeek, releaseWindow, RuleEffectiveness, windowRemainder } from "@shared/behavior/ruleEffectiveness";
 import { storage as defaultStorage } from "../storage";
 import type { IStorage } from "../storage/types";
 import { currentWindows, inputsSince } from "../behavior/ruleEffectivenessJob";
@@ -35,17 +35,21 @@ export function registerRuleEffectivenessRoutes(app: Express, storage: IStorage 
       storage.listRuleEffectivenessFlags(),
       storage.listRuleEffectivenessInputs(inputsSince(now)),
     ]);
-    const windows = currentWindows(children, now).map((w) => ({
-      rulesetVersion: w.rulesetVersion,
-      ruleId: w.ruleId,
-      windowEnd: w.windowEnd,
-      eligible: w.eligible,
-      // Small cells: an ineligible window releases nothing but the fact that it is too small.
-      counts: w.eligible
-        ? { recommended: w.recommended, applied: w.applied, pastReview: w.pastReview, mature: w.mature, households: w.households, notYetMature: w.applied - w.mature }
-        : null,
-      rates: w.rates,
-    }));
+    const releasedWeeks = weeks.map(releaseWeek);
+    // D-20: per rule key, the weeks whose counts are released; a window is withheld when subtracting them would
+    // reveal a small cell. An ineligible window releases nothing but the fact that it is too small.
+    const releasedByKey = new Map<string, Set<string>>();
+    for (const week of releasedWeeks) {
+      if (week.suppressed) continue;
+      const key = `${week.rulesetVersion}|${week.ruleId}`;
+      releasedByKey.set(key, (releasedByKey.get(key) ?? new Set<string>()).add(week.appliedWeek));
+    }
+    const windows = currentWindows(children, now).map((w) =>
+      releaseWindow(
+        w,
+        windowRemainder(children, w.rulesetVersion, w.ruleId, w.windowEnd, releasedByKey.get(`${w.rulesetVersion}|${w.ruleId}`) ?? new Set(), now),
+      ),
+    );
     res.json({
       schemaVersion: "1.0.0",
       generatedAt: now.toISOString(),
@@ -64,7 +68,7 @@ export function registerRuleEffectivenessRoutes(app: Express, storage: IStorage 
         minMaturePerWindow: RuleEffectiveness.minMaturePerWindow,
         minHouseholdsPerWindow: RuleEffectiveness.minHouseholdsPerWindow,
       },
-      weeks: weeks.map(releaseWeek),
+      weeks: releasedWeeks,
       windows,
       flags: flags.map((f) => ({
         rulesetVersion: f.rulesetVersion,

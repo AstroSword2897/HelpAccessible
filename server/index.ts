@@ -8,7 +8,7 @@ import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
 import { remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails } from "./crisisAlerts";
-import { runRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
+import { runRuleEffectivenessJob, scheduleRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
 import { scheduleEvidenceWeightsJob } from "./rag/evidenceWeightsJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
 import { log, logger } from "./log";
@@ -303,7 +303,8 @@ app.get("/ready", readinessHandler);
               "rule effectiveness job failed",
             ),
           );
-      recurringJobs.push(setInterval(runRuleEffectiveness, 24 * 60 * 60 * 1000));
+      // D-20: once shortly after startup (jittered), then daily.
+      recurringJobs.push(...scheduleRuleEffectivenessJob(runRuleEffectiveness));
 
       // Plan 5.F F-3: daily passage weights from caregiver marks (shadow; never reorders recommendations).
       // D-21: only with source evidence on (scheduleEvidenceWeightsJob).

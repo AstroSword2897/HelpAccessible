@@ -293,6 +293,27 @@ export async function recordInterventionCompletion(store: MemoryStorage,
   return row;
 }
 
+/** READY-1 §1: see IStorage. Synchronous between the check and the push, so it is atomic in one process. */
+export async function recordInterventionCompletionOnce(
+  store: MemoryStorage,
+  childId: number,
+  completion: Omit<InsertInterventionCompletion, "childId">,
+  restMs: number,
+): Promise<{ completion: InterventionCompletion; duplicate: boolean }> {
+  const at = (completion.completedAt ?? new Date()).getTime();
+  const recent = store.interventionCompletionsList
+    .filter(
+      (r) =>
+        r.childId === childId &&
+        r.interventionId === completion.interventionId &&
+        Math.abs(new Date(r.completedAt as Date).getTime() - at) <= restMs,
+    )
+    .sort((a, b) => new Date(b.completedAt as Date).getTime() - new Date(a.completedAt as Date).getTime())[0];
+  if (recent) return { completion: recent, duplicate: true };
+  const row = await recordInterventionCompletion(store, childId, { ...completion, completedAt: new Date(at) });
+  return { completion: row, duplicate: false };
+}
+
 export async function getLastCompletionsByChild(store: MemoryStorage, childId: number): Promise<Record<string, Date>> {
   const result: Record<string, Date> = {};
   for (const r of store.interventionCompletionsList) {
@@ -786,6 +807,23 @@ export async function insertCrisisAlertDelivery(store: MemoryStorage, row: Param
     lastAttemptAt: row.lastAttemptAt ?? null,
     createdAt: new Date(),
   });
+}
+
+/** READY-1 §2: see IStorage. Synchronous check and update, so one caller wins in a process. */
+export async function claimCrisisEmailRetry(
+  store: MemoryStorage,
+  crisisEventId: number,
+  recipientId: number,
+  attemptCount: number,
+  at: Date,
+): Promise<boolean> {
+  const row = store.crisisAlertDeliveriesList.find(
+    (d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId && d.channel === "email",
+  );
+  if (!row || row.status !== "failed" || row.attemptCount !== attemptCount) return false;
+  row.attemptCount = attemptCount + 1;
+  row.lastAttemptAt = at;
+  return true;
 }
 
 export async function updateCrisisAlertDelivery(store: MemoryStorage, 

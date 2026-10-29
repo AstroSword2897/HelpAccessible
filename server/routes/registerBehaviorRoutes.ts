@@ -100,6 +100,9 @@ import {
   ensureMvpData,
 } from "./httpContext";
 
+/** READY-1 §1: the shortest rest after Done, for an idea no rule gives a cooldown; covers a double tap or a retry. */
+const DOUBLE_DONE_WINDOW_MS = 60_000;
+
 /** How recent an ABC moment must be to send its sensory signal to the live adaptive tablet. */
 const LIVE_ADAPTIVE_WINDOW_MS = 60 * 60 * 1000;
 
@@ -529,39 +532,40 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         }
       }
 
-      const before = await storage.getCompletionsSince(childId, new Date(0));
-      const completion = await storage.recordInterventionCompletion(childId, {
-        interventionId: parsed.data.interventionId,
-        completedAt,
-        source: parsed.data.source,
-        carePlanItemId: parsed.data.carePlanItemId ?? null,
-        notes: parsed.data.notes ?? null,
-      });
-
-      try {
-        await applyInterventionAdaptiveEffects(storage, childId, parsed.data.interventionId, {
-          reconcileAdaptiveBaseline,
-          applyAdaptiveEvent,
-        });
-      } catch (e) {
-        console.error("[behavior/interventions/complete] adaptive bridge failed (non-fatal)", e);
-      }
-
-      await invalidatePipelineCache(childId).catch(() => undefined);
-
-      const isDuplicate = before.some(
-        (r) =>
-          r.interventionId === parsed.data.interventionId &&
-          new Date(r.completedAt as Date).getTime() === completedAt.getTime(),
-      );
-
+      // READY-1 §1: the idea rests for its cooldown after Done; a second Done in that time is the same completion.
       const matchingRules = Object.values(PATTERN_INTERVENTION_MAP)
         .flat()
         .filter((r) => r.interventionId === parsed.data.interventionId);
       const maxCooldownHours = matchingRules.reduce((max, r) => Math.max(max, r.cooldownHours), 0);
+      const restMs = Math.max(maxCooldownHours * 3_600_000, DOUBLE_DONE_WINDOW_MS);
+      const { completion, duplicate: isDuplicate } = await storage.recordInterventionCompletionOnce(
+        childId,
+        {
+          interventionId: parsed.data.interventionId,
+          completedAt,
+          source: parsed.data.source,
+          carePlanItemId: parsed.data.carePlanItemId ?? null,
+          notes: parsed.data.notes ?? null,
+        },
+        restMs,
+      );
+
+      if (!isDuplicate) {
+        try {
+          await applyInterventionAdaptiveEffects(storage, childId, parsed.data.interventionId, {
+            reconcileAdaptiveBaseline,
+            applyAdaptiveEvent,
+          });
+        } catch (e) {
+          console.error("[behavior/interventions/complete] adaptive bridge failed (non-fatal)", e);
+        }
+        await invalidatePipelineCache(childId).catch(() => undefined);
+      }
+
+      const recordedAt = new Date(completion.completedAt as Date);
       const cooldownExpiresAt =
         maxCooldownHours > 0
-          ? new Date(completedAt.getTime() + maxCooldownHours * 3_600_000).toISOString()
+          ? new Date(recordedAt.getTime() + maxCooldownHours * 3_600_000).toISOString()
           : undefined;
 
       return res.json(

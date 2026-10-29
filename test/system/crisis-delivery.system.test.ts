@@ -26,7 +26,7 @@ vi.mock("../../server/observability/metrics", async (importOriginal) => ({
   recordCrisisAlertDelivery: (...args: unknown[]) => recordCrisisAlertDelivery(...args),
 }));
 
-const { deliverCrisisAlert, sendEmailAttempt, EMAIL_RETRY_ATTEMPTS } = await import("../../server/crisisAlerts");
+const { deliverCrisisAlert, sendEmailAttempt, EMAIL_RETRY_ATTEMPTS, retryFailedCrisisEmails } = await import("../../server/crisisAlerts");
 const { evaluateCrisisTriggers } = await import("../../server/crisisEngine");
 
 async function makeCaregiverAndChild() {
@@ -132,6 +132,34 @@ describeSystem("crisis alert delivery and evaluation (Postgres)", () => {
     });
     const retryQueue = await storage.listFailedCrisisEmailDeliveries();
     expect(retryQueue.some((r) => r.crisisEventId === event.id)).toBe(false);
+  });
+
+  // READY-1 §2: the audit reproduced two sends from two runners at once; the claim makes it one.
+  it("two instances retrying the same failed email at once send it once", async () => {
+    sendCrisisAlertEmail.mockImplementation(() => new Promise((r) => setTimeout(() => r({ ok: true }), 150)));
+    const { caregiver, child } = await makeCaregiverAndChild();
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+    await storage.insertCrisisAlertDelivery({
+      crisisEventId: event.id,
+      recipientId: caregiver.id,
+      channel: "email",
+      status: "failed",
+      attemptCount: 1,
+      lastAttemptAt: new Date(Date.now() - 60 * 60_000),
+    });
+
+    await Promise.all([retryFailedCrisisEmails(storage), retryFailedCrisisEmails(storage)]);
+
+    await vi.waitFor(async () => {
+      const rows = await storage.listCrisisAlertDeliveriesForRecipient(event.id, caregiver.id);
+      expect(rows.find((r) => r.channel === "email")?.status).toBe("delivered");
+    });
+    expect(sendCrisisAlertEmail.mock.calls.filter(([args]) => (args as { to: string }).to === caregiver.email)).toHaveLength(1);
+    const [email] = await db!
+      .select()
+      .from(crisisAlertDeliveries)
+      .where(and(eq(crisisAlertDeliveries.crisisEventId, event.id), eq(crisisAlertDeliveries.channel, "email")));
+    expect(email.attemptCount).toBe(2);
   });
 
   it("evaluating a child with no signals on Postgres records outcome none", async () => {

@@ -79,3 +79,22 @@ export async function runRuleEffectivenessJob(
   );
   return storage.recordRuleEffectiveness(weeks, flags);
 }
+
+/** D-20: the longest random delay before the startup run, so instances started together don't all run at once. */
+export const STARTUP_JITTER_MAX_MS = 10 * 60 * 1000;
+
+/**
+ * D-20: runs the job once shortly after startup (a random delay up to STARTUP_JITTER_MAX_MS), then daily. Before
+ * this it ran only every 24 hours, so a deployment more often than daily meant it never ran. Returns both timers so
+ * shutdown can stop them; the storage lock already makes overlapping runs safe.
+ */
+export function scheduleRuleEffectivenessJob(
+  run: () => void,
+  options: { random?: () => number; after?: typeof setTimeout; every?: typeof setInterval } = {},
+): Array<ReturnType<typeof setInterval>> {
+  const random = options.random ?? Math.random;
+  const after = options.after ?? setTimeout;
+  const every = options.every ?? setInterval;
+  const startup = after(run, Math.floor(random() * STARTUP_JITTER_MAX_MS));
+  return [startup as unknown as ReturnType<typeof setInterval>, every(run, DAY_MS)];
+}

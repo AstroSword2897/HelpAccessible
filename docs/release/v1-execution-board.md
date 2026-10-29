@@ -93,8 +93,8 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | D-16 | 'What's next' first-then card on Talk (A-16) | T2 | unassigned | — | 1/1/2 | Owner approves A-16 in docs/v1_intel §18 | L2 | yes | blocked |
 | D-18 | Grafana with synthetic data | T3 | unassigned | — | 0.5/1/2 | Owner starts Docker Desktop | L1 | no | blocked |
 | D-30 | Skill state in the BLM (ruleset bump, wall exception, re-sign) | T2 | unassigned | — | 0.5/1/2 | First BCBA sign-off | L2 | no | blocked |
-| D-19 | Crisis side effects: claim retries, reminders as rows, failures before a row, job alerts | T2 | unassigned | — | 1/1.5/3 | — | L2 | yes | not_started |
-| D-20 | Rule-effectiveness privacy: no differencing leak, startup run, kill mutants M2/M3/M5/M9 | T2 | unassigned | 2.2 | 0.5/1/2 | — | L2 | yes | not_started |
+| D-19 | Crisis side effects: claim retries, reminders as rows, failures before a row, job alerts | T2 | unassigned | — | 1/1.5/3 | — | L2 | yes | in_progress |
+| D-20 | Rule-effectiveness privacy: no differencing leak, startup run, kill mutants M2/M3/M5/M9 | T2 | unassigned | 2.2 | 0.5/1/2 | — | L2 | yes | in_progress |
 | D-21 | Evidence weights job runs only while RAG is on | T2 | unassigned | — | 0.1/0.2/0.5 | — | L2 | yes | in_progress |
 | D-22 | Proof gaps: exact refusal messages, therapist link cases, cross-family child signal | T1 | unassigned | — | 0.5/1/1.5 | — | L2 | yes | not_started |
 | D-23 | Audit addendum (six auditors) and final run in the audit docs | T1 | unassigned | — | 0.5/1/2 | — | L2 | no | not_started |
@@ -116,3 +116,7 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | D-44 | RAG connected to recommendations (P5.6): evidence field from the route handler, never inside the BLM | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
 | D-45 | Postgres evidence search fixed: every search failed with a SQL syntax error (missing comma since 0bab10a) | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
 | D-46 | Progress counts today: every tablet count left out the current day | T1 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-47 | A second Done while an idea rests is the same completion | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-48 | Talk successes grouped into one adaptive event (count) | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-49 | Load evidence for the BLM and adaptive engine (npm run bench:engines) | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |
+| D-50 | Clearing a child's cached recommendations works again | T2 | unassigned | — | 0.2/0.5/1 | — | L2 | no | in_progress |

@@ -47,10 +47,12 @@ function getRedis(): Redis | null {
   return redisClient;
 }
 
+// C-2 F6: a new rule set never reads results cached under the old one.
+const PIPELINE_KEY_PREFIX = `${REDIS_PREFIX}:${RULESET_VERSION}`;
+
 export function pipelineCacheKeyForInput(input: PipelineInput): string {
   return buildPipelineCacheKey({
-    // C-2 F6: a new rule set never reads results cached under the old one.
-    prefix: `${REDIS_PREFIX}:${RULESET_VERSION}`,
+    prefix: PIPELINE_KEY_PREFIX,
     childId: input.childId,
     behaviorDataRevision: input.behaviorDataRevision ?? 0,
     windowDays: input.windowDays ?? 28,
@@ -104,7 +106,9 @@ export async function invalidatePipelineCache(childId: number): Promise<void> {
   if (!redis) return;
   try {
     if (redis.status !== "ready") await redis.connect();
-    const pattern = `${REDIS_PREFIX}:pipeline:${childId}:*`;
+    // READY-1: the same prefix the keys are written under. Before, this omitted the rule-set segment, matched no key,
+    // and left a child's cached recommendations in place until they expired.
+    const pattern = `${PIPELINE_KEY_PREFIX}:pipeline:${childId}:*`;
     let cursor = "0";
     do {
       const [next, keys] = await redis.scan(cursor, "MATCH", pattern, "COUNT", 50);
