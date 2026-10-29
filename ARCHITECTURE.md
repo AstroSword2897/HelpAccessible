@@ -116,7 +116,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Caregiver Dashboard
 
 #### Component: Dashboard Shell
-- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link). Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
+- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link). The menu shows "Progress" (`/dashboard/progress`), not "Adaptive Engine". Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
 - **Inputs:** `children` prop (page body); auth/DEV flags for conditional nav; Learn & Play UI flag.
 - **Outputs:** Navigation chrome wrapping every `/dashboard/*` page.
 - **Owns:** Nav link set, sidebar/mobile menu behavior, Learn & Play link gating.
@@ -153,7 +153,17 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Dependencies:** `use-child-profile`, `use-adaptive-state`, `use-voice-sample-delete`, `use-skill-assessment`, `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `@shared/communicationBoard`, `@shared/communicationBoards`, `@shared/instructional-safety/instructionalSupport`.
 - **Files:** `client/src/pages/dashboard/Configuration.tsx`
 
+#### Component: Child Progress Page
+- **Purpose:** Shows a caregiver how their child is doing, in plain sentences, at `/dashboard/progress`. It replaces "Adaptive Engine" in the caregiver menu (owner decision 2026-10-27). It covers four areas: Talk use, hard moments logged, calm breaks, and asking for help, a break or more time. Each area has one sentence comparing this week with last, a one-line reason it matters, and a 4-week bar chart that backs the sentence up. The hard-moments area says it counts what was logged, not everything that happened.
+- **Inputs:** Active `childId`.
+- **Outputs:** Read-only sentences and charts.
+- **Owns:** Weekly bucketing of daily Talk counts and support requests into the outcome weeks.
+- **Does not own:** Any number's source. The weeks and hard-moment and calm-break counts come from `GET /api/behavior/outcomes` (`frequencyTrend`, `regulationTrend`). Talk counts come from session-log daily counts. Support requests come from the tablet event list.
+- **Dependencies:** `use-behavior-phase3` (`useBehaviorOutcomes`), `use-session-logs` (`useSessionLogDailyCounts`), `use-tablet-events-list`, `use-behavior-patterns` (most-used tag), `client/src/lib/activityLogCopy.ts` (the sentences), `recharts`.
+- **Files:** `client/src/pages/dashboard/Progress.tsx`
+
 #### Component: Adaptive Explainability Page
+- **Not in the caregiver menu (owner decision 2026-10-27).** The page stays in the code and at `/dashboard/adaptive` for staff and debugging. Caregivers see the Child Progress Page instead.
 - **Purpose:** Transparency view into the adaptive engine — current landscape, **session load** (`sessionLoadScore`), choice count, UI contract, deterministic policy trace, recent event history, and **committed instructional decisions** (not raw vectors). Does not name cognitive constructs (`presentationPacePreset` is the pace field; CI bans construct names).
 - **Inputs:** Active `childId`.
 - **Outputs:** Read-only metric cards, contract grid, policy trace, event history list, instructional-decision list.
@@ -235,12 +245,12 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `client/src/pages/dashboard/TherapistAccept.tsx`
 
 #### Component: Crisis Banner
-- **Purpose:** Renders the topmost open crisis event as a color-coded alert with Acknowledge / Resolve / Escalate actions; renders nothing when no open events.
+- **Purpose:** Renders the most important open crisis event as a color-coded alert with Acknowledge / Resolve / Escalate actions, and lists the others under "N more alerts" so a critical alert is never hidden behind a newer one (D-4; the server orders by severity, then person-raised, then newest). Every alert carries "AuXel is not an emergency or monitoring service." and never tells anyone to call 911; a pattern alert names its pattern in plain words (owner decision 2026-10-27). Renders nothing when no open events.
 - **Inputs:** `childId` prop.
 - **Outputs:** Alert UI, crisis-transition mutations.
 - **Owns:** Confirm-flow sub-UI state.
 - **Does not own:** Crisis detection, delivery, event storage.
-- **Dependencies:** `use-crisis-events` (polling + transitions), `@shared/behavior/crisisDeliveryCopy`.
+- **Dependencies:** `use-crisis-events` (polling + transitions), `@shared/behavior/crisisCopy` (`CRISIS_EMERGENCY_LINE`), `@shared/behavior/crisisDeliveryCopy`.
 - **Files:** `client/src/components/CrisisBanner.tsx`
 
 #### Component: Learn & Play UI (skill-tree product)
@@ -453,7 +463,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Files:** `server/crisisEngine.ts`
 
 #### Component: Crisis Alert Delivery
-- **Purpose:** Delivers crisis alerts by email with retry/backoff and tracks per-recipient delivery status; retries failed emails on cron.
+- **Purpose:** Delivers crisis alerts by email with retry/backoff and tracks per-recipient delivery status; retries failed emails on cron. Before each retry it re-checks that the recipient still has access to the child (an expired or revoked therapist link ends as `failed_permanent`, D-9), and a failed attempt records the provider's reason with addresses masked (MAIL-1).
 - **Inputs:** `CrisisEvent`, `storage`.
 - **Outputs:** `deliverCrisisAlert`, `retryFailedCrisisEmails`, retry constants.
 - **Owns:** Retry schedule (`[0, 60s, 5m, 30m]`), delivery-record updates.
@@ -698,10 +708,10 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 #### Component: Behavior API Schemas & Crisis Copy
 - **Purpose:** Wire-contract Zod schemas for Phase 3 (apply/complete/outcomes) and Phase 4 (therapist/crisis) endpoints, plus human-readable crisis banner + delivery copy.
 - **Inputs:** API request/response bodies; crisis trigger/severity + delivery summary.
-- **Outputs:** Phase 3/4 schemas + version constants; `crisisEventTitle`/`Description`, `crisisDeliveryStatusLine`, `crisisSosToastCopy`.
+- **Outputs:** Phase 3/4 schemas + version constants; `crisisEventTitle`/`Description`, `CRISIS_EMERGENCY_LINE` ("AuXel is not an emergency or monitoring service."; never "call 911"), pattern alerts that name each pattern with `patternPlainName` from `patternTaxonomy` (never ids or clinical labels), `crisisDeliveryStatusLine` ("Email: not sent" when no email was queued, never "sending…"), `crisisSosToastCopy`.
 - **Owns:** Behavior/crisis wire shapes and copy strings.
 - **Does not own:** Business logic, delivery, detection.
-- **Dependencies:** `zod`, `shared/schema`, `interventionCatalog`.
+- **Dependencies:** `zod`, `shared/schema`, `interventionCatalog`, `patternTaxonomy` (`patternPlainName`).
 - **Files:** `shared/behavior/phase3Schemas.ts`, `phase4Schemas.ts`, `crisisCopy.ts`, `crisisDeliveryCopy.ts`
 
 ---
@@ -709,7 +719,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 ### L4 · Adaptive Domain (parallel track — not the recommendation audit)
 
 #### Component: Adaptive Engine (Event-Sourced UI Adaptation)
-- **Purpose:** Deterministically maps a child's event stream into a UI contract that shapes the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
+- **Purpose:** Deterministically maps a child's event stream into a UI contract for the tablet — landscape, density, sensory intensity, allowed actions — via a reducer → policy → landscape → contract chain. **What the tablet uses today (checked 2026-10-27):** only `visibleModes` (which tabs show) and `transitionGate` (ask before a mode switch). `maxSimultaneousChoices`, `interactionDensity`, `sensoryIntensity` and `singleFocus` are computed and shown in Configuration but not read by the Talk board (board row D-34). State uses `presentationPacePreset` / `sessionLoadScore` (v1 snapshots remap in `compat/v1State.ts`). **Not** reinforcement learning; **not** the behavior recommendation audit trail. Landscape apply is a **candidate** until instructional `evaluate`/`commit`.
 - **Inputs:** Baseline (from profile), adaptive event envelopes (13 types), compiled policy engine.
 - **Outputs:** `AdaptiveStateVector`, `AdaptivePolicyEvaluation`, landscape id, `DerivedUiContract`, snapshots + audit entries.
 - **Owns:** State delta mutations, 8 policy rules, 5 landscapes with safety overrides, UI contract derivation (`communicate` always available), deterministic replay, LLM advisory-only guard. Policies must not read `interactionTolerance` (CI grep).
@@ -1034,9 +1044,9 @@ The answers below are grouped by the same layers as the Component Registry above
 #### Crisis Alert Delivery — `server/crisisAlerts.ts`, `server/crisisEmail.ts`
 1. **Why:** Deliver fired crisis alerts by email with retry, and track delivery status.
 2. **Called by:** `registerPhase4Routes.ts` (`deliverCrisisAlert`), `index.ts` cron (`retryFailedCrisisEmails`).
-3. **Calls:** `crisisEmail` → `passwordResetEmail`/Mailgun transport, `storage`, `phase4StorageCore`.
+3. **Calls:** `crisisEmail` → `sendTransactionalEmail` in `passwordResetEmail` (Mailgun, then SMTP, then Resend; E2E-007), `storage`, `phase4StorageCore`.
 4. **Owns:** Retry schedule `[0, 60s, 5m, 30m]` and per-recipient delivery records.
-5. **Fails:** Each attempt records failure; exhausted attempts are flagged and picked up by the failed-email retry cron.
+5. **Fails:** Each attempt records failure with the provider's reason (addresses masked); exhausted attempts are flagged and picked up by the failed-email retry cron, which drops recipients who no longer have access to the child.
 
 #### Phase 4 Middleware & Storage Core — `server/phase4Middleware.ts`, `server/phase4StorageCore.ts`
 1. **Why:** Enforce role-based access (caregiver/therapist) and provide the therapist/crisis SQL layer.
@@ -1194,8 +1204,8 @@ Canonical closed-loop map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARN
 #### Behavior/Crisis Schemas & Copy — `shared/behavior/{phase3Schemas,phase4Schemas,crisisCopy,crisisDeliveryCopy}.ts`
 1. **Why:** Define Phase 3/4 wire contracts and human-readable crisis copy.
 2. **Called by:** `shared/routes.ts`, `crisisEngine`, `CrisisBanner`, `use-crisis-events`.
-3. **Calls:** `zod`, `shared/schema`, `interventionCatalog`.
-4. **Owns:** Behavior/crisis wire shapes + banner/delivery copy strings.
+3. **Calls:** `zod`, `shared/schema`, `interventionCatalog`, `patternTaxonomy` (type only).
+4. **Owns:** Behavior/crisis wire shapes + banner/delivery copy strings, including the not-an-emergency line (no "call 911") and the plain pattern names on pattern alerts.
 5. **Fails:** Schema parse failure → 400 at the boundary; copy functions always return a safe default string.
 
 ---

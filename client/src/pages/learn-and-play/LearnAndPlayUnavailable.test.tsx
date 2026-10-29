@@ -21,13 +21,13 @@ describe("LearnAndPlayUnavailable", () => {
     expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
   });
 
-  it("shows the same heading on Play URLs without dashboard chrome", () => {
+  // A child on a locked tablet sees this on a /play link: plain words and always the way back to Talk (V1 invariant).
+  it("on Play URLs tells the child plainly and links back to Talk, without dashboard chrome", () => {
     render(<LearnAndPlayUnavailable variant="play" />);
 
-    expect(
-      screen.getByRole("heading", { name: /Learn & Play is not available/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText(/stored durably/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Games are not on right now" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to Talk" })).toHaveAttribute("href", "/child");
+    expect(screen.queryByText(/stored durably/i)).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Overview$/, ...hidden })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Launch Tablet/i, ...hidden })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Launch Play/i, ...hidden })).not.toBeInTheDocument();

@@ -98,6 +98,7 @@ import type {
 import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
+import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
@@ -222,6 +223,8 @@ export class MemoryStorage implements IStorage {
   > = [];
   ruleEffectivenessFlagsList: import("@shared/schema").RuleEffectivenessFlagRow[] = [];
   nextRuleEffectivenessFlagId = 1;
+  evidenceFeedbackList: Array<import("./types").NewEvidenceFeedback & { createdAt: Date }> = [];
+  evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -860,6 +863,26 @@ export class MemoryStorage implements IStorage {
     return ruleEffectiveness.listRuleEffectivenessFlags(this);
   }
 
+  async recordEvidenceFeedback(row: Parameters<IStorage["recordEvidenceFeedback"]>[0]) {
+    return evidenceFeedbackMem.recordEvidenceFeedback(this, row);
+  }
+
+  async countEvidenceFeedbackSince(householdId: number, since: Date) {
+    return evidenceFeedbackMem.countEvidenceFeedbackSince(this, householdId, since);
+  }
+
+  async listEvidenceMarksSince(weekStart: string) {
+    return evidenceFeedbackMem.listEvidenceMarksSince(this, weekStart);
+  }
+
+  async latestEvidenceWeights() {
+    return evidenceFeedbackMem.latestEvidenceWeights(this);
+  }
+
+  async insertEvidenceWeights(version: number, weights: Parameters<IStorage["insertEvidenceWeights"]>[1]) {
+    return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
+  }
+
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
     return behavior.insertOutcomeSnapshot(this, childId, snapshot);
   }
@@ -1198,6 +1221,12 @@ export class MemoryStorage implements IStorage {
 
   async provisionSyntheticPool(password: string) {
     return synthetics.provisionSyntheticPool(this, password);
+  }
+  async provisionDisposableSyntheticAccount(password: string) {
+    return synthetics.provisionDisposableSyntheticAccount(this, password);
+  }
+  async listSyntheticSweepCandidates(signupMinAgeMs: number) {
+    return synthetics.listSyntheticSweepCandidates(this, signupMinAgeMs);
   }
   async leaseSyntheticAccount(persona: Parameters<IStorage["leaseSyntheticAccount"]>[0]) {
     return synthetics.leaseSyntheticAccount(this, persona);

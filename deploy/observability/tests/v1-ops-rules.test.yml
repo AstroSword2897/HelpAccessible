@@ -1,0 +1,244 @@
+# promtool test rules deploy/observability/tests/v1-ops-rules.test.yml
+# 3.6 (V1 plan Part 3): Talk series present whenever Talk is used, and Talk server failures; privacy counters
+# that must stay 0 (including their first appearance, which increase() alone misses); outbox and deletion age.
+# Each alert has a firing case and a quiet case. Annotations are copied from the rules; the cases are the test.
+rule_files:
+- ../prometheus-rules.yml
+evaluation_interval: 1m
+tests:
+- name: Talk traffic with no Talk series fires after 30m
+  interval: 1m
+  input_series:
+  - series: auxel_http_server_request_duration_seconds_count{http_route="/api/tablet/events",http_request_method="POST",http_response_status_code="200"}
+    values: 0+5x60
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: TalkMetricsAbsent
+    exp_alerts: []
+  - eval_time: 45m
+    alertname: TalkMetricsAbsent
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#talkmetricsabsent
+        summary: Talk requests arrive but Talk metrics are missing
+        description: 'Tablets are posting Talk taps or session logs, but auxel_talk_operations_total does not exist, so Talk failures would be invisible. Check the Talk metrics middleware and the collector
+          pipeline.
+
+          '
+- name: 'Talk series present: quiet'
+  interval: 1m
+  input_series:
+  - series: auxel_http_server_request_duration_seconds_count{http_route="/api/tablet/events",http_request_method="POST",http_response_status_code="200"}
+    values: 0+5x60
+  - series: auxel_talk_operations_total{operation="tap",outcome="success"}
+    values: 0+5x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: TalkMetricsAbsent
+    exp_alerts: []
+- name: 'no Talk traffic and no Talk series (quiet night after a restart): quiet'
+  interval: 1m
+  input_series:
+  - series: auxel_http_server_request_duration_seconds_count{http_route="/api/children",http_request_method="GET",http_response_status_code="200"}
+    values: 0+5x60
+  alert_rule_test:
+  - eval_time: 45m
+    alertname: TalkMetricsAbsent
+    exp_alerts: []
+- name: 10% of Talk requests failing on the server fires
+  interval: 1m
+  input_series:
+  - series: auxel_talk_operations_total{operation="tap",outcome="success"}
+    values: 0+90x40
+  - series: auxel_talk_operations_total{operation="tap",outcome="failure"}
+    values: 0+10x40
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: TalkServerFailures
+    exp_alerts: []
+  - eval_time: 30m
+    alertname: TalkServerFailures
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#talkserverfailures
+        summary: More than 5% of Talk requests fail on the server
+        description: 'Talk taps or session logs are answered with 5xx. Tablets keep them queued (S5-1), but they are not being saved. Threshold proposed (owner confirms).
+
+          '
+- name: 1% failing, rejected (4xx) requests, and no traffic are quiet
+  interval: 1m
+  input_series:
+  - series: auxel_talk_operations_total{operation="tap",outcome="success"}
+    values: 0+99x40
+  - series: auxel_talk_operations_total{operation="tap",outcome="failure"}
+    values: 0+1x40
+  - series: auxel_talk_operations_total{operation="log",outcome="rejected"}
+    values: 0+50x40
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: TalkServerFailures
+    exp_alerts: []
+- name: the first prohibited quarantine use ever fires (new series)
+  interval: 1m
+  input_series:
+  - series: auxel_quarantine_prohibited_use_total{consumer="replay"}
+    values: _x10 1x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: QuarantineProhibitedUse
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: QuarantineProhibitedUse
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations: &id001
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#quarantineprohibiteduse
+        summary: A quarantined record was used
+        description: 'A consumer read a quarantined (routine-generated) trial that must never be replayed or counted. Must stay 0 (S5-3).
+
+          '
+- name: a later quarantine use fires; a flat zero is quiet
+  interval: 1m
+  input_series:
+  - series: auxel_quarantine_prohibited_use_total{consumer="trials"}
+    values: 0x30 1x10
+  - series: auxel_quarantine_prohibited_use_total{consumer="world_ledger"}
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: QuarantineProhibitedUse
+    exp_alerts: []
+  - eval_time: 35m
+    alertname: QuarantineProhibitedUse
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations: *id001
+- name: the first unkeyed hash ever fires; a flat zero is quiet
+  interval: 1m
+  input_series:
+  - series: auxel_telemetry_unkeyed_hash_total
+    values: _x10 1x10
+  alert_rule_test:
+  - eval_time: 5m
+    alertname: TelemetryUnkeyedHash
+    exp_alerts: []
+  - eval_time: 15m
+    alertname: TelemetryUnkeyedHash
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#telemetryunkeyedhash
+        summary: Telemetry hashed an id without the secret key
+        description: "An id was hashed with the public placeholder key, so it can be reversed by anyone who has the code. Must stay 0 (OBS-1 \xA72.5).\n"
+- name: unkeyed hash counter flat at zero is quiet
+  interval: 1m
+  input_series:
+  - series: auxel_telemetry_unkeyed_hash_total
+    values: '0x40'
+  alert_rule_test:
+  - eval_time: 30m
+    alertname: TelemetryUnkeyedHash
+    exp_alerts: []
+- name: outbox age growing past 10 minutes warns, past an hour pages
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_oldest_age_seconds
+    values: 0+60x90
+  alert_rule_test:
+  - eval_time: 15m
+    alertname: OutboxOldestAgeHigh
+    exp_alerts: []
+  - eval_time: 25m
+    alertname: OutboxOldestAgeHigh
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxoldestagehigh
+        summary: An outbox event has waited more than 10 minutes
+        description: 'The oldest unpublished outbox row is over 10 minutes old even if the queue is short. Threshold proposed (owner confirms).
+
+          '
+  - eval_time: 55m
+    alertname: OutboxOldestAgeCritical
+    exp_alerts: []
+  - eval_time: 70m
+    alertname: OutboxOldestAgeCritical
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxoldestagecritical
+        summary: An outbox event has waited more than an hour
+        description: 'Domain events have not reached Redis for over an hour. Threshold proposed (owner confirms).
+
+          '
+- name: a young outbox is quiet
+  interval: 1m
+  input_series:
+  - series: auxel_outbox_oldest_age_seconds
+    values: 30x60
+  alert_rule_test:
+  - eval_time: 50m
+    alertname: OutboxOldestAgeHigh
+    exp_alerts: []
+  - eval_time: 50m
+    alertname: OutboxOldestAgeCritical
+    exp_alerts: []
+- name: deletion pending more than a day warns per store; more than a week pages
+  interval: 1m
+  input_series:
+  - series: auxel_deletion_oldest_pending_seconds{store="object_store"}
+    values: 90000x30
+  - series: auxel_deletion_oldest_pending_seconds{store="voice_embeddings"}
+    values: 700000x30
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: DeletionPendingTooLong
+    exp_alerts:
+    - exp_labels:
+        severity: warning
+        store: object_store
+      exp_annotations: &id002
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#deletionpendingtoolong
+        summary: Part of an account deletion has waited more than a day
+        description: 'An object or voice embedding of a deleted account is still waiting for its hourly sweeper after 24 hours. Threshold proposed (owner confirms).
+
+          '
+    - exp_labels:
+        severity: warning
+        store: voice_embeddings
+      exp_annotations: *id002
+  - eval_time: 20m
+    alertname: DeletionPendingCritical
+    exp_alerts:
+    - exp_labels:
+        severity: critical
+        store: voice_embeddings
+      exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#deletionpendingcritical
+        summary: Part of an account deletion has waited more than a week
+        description: 'A deleted family''s object or voice embedding still exists after 7 days. Threshold proposed (owner confirms).
+
+          '
+- name: recent or no pending deletions are quiet
+  interval: 1m
+  input_series:
+  - series: auxel_deletion_oldest_pending_seconds{store="object_store"}
+    values: 3600x30
+  - series: auxel_deletion_oldest_pending_seconds{store="voice_embeddings"}
+    values: '0x30'
+  alert_rule_test:
+  - eval_time: 20m
+    alertname: DeletionPendingTooLong
+    exp_alerts: []
+  - eval_time: 20m
+    alertname: DeletionPendingCritical
+    exp_alerts: []

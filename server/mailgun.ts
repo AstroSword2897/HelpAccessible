@@ -201,6 +201,9 @@ export function resetMailgunWebhookTokensForTests(): void {
   seenWebhookTokens.clear();
 }
 
+/** MAIL-1: longest wait for Mailgun to accept one message. */
+export const MAILGUN_SEND_TIMEOUT_MS = 15_000;
+
 export async function sendMailgunMessage(args: {
   from: string;
   to: string;
@@ -251,13 +254,24 @@ export async function sendMailgunMessage(args: {
         Authorization: mailgunAuthHeader(apiKey),
       },
       body,
+      // MAIL-1: a hung request must not hold up a crisis alert; it fails as request_failed and the retry applies.
+      signal: AbortSignal.timeout(MAILGUN_SEND_TIMEOUT_MS),
     });
 
-    const data = (await res.json().catch(() => null)) as { id?: unknown; message?: unknown } | null;
+    // Mailgun answers JSON ({ id, message }) or, for some refusals (401/403 "Forbidden"), plain text.
+    const raw = await res.text().catch(() => "");
+    let data: { id?: unknown; message?: unknown } | null = null;
+    try {
+      data = raw ? (JSON.parse(raw) as { id?: unknown; message?: unknown }) : null;
+    } catch {
+      data = null;
+    }
     const providerMessageId = getString(data?.id);
     const detail = getString(data?.message);
 
     if (!res.ok) {
+      // MAIL-1: keep the status and Mailgun's own words, so a sandbox refusal (403) or a wrong region (401/404) shows.
+      const said = detail ?? (raw.trim().slice(0, 200) || null);
       return {
         ok: false,
         failureReason: "provider_rejected",
@@ -265,7 +279,7 @@ export async function sendMailgunMessage(args: {
         rejected: [args.to],
         providerMessageId,
         providerLastEvent: null,
-        detail: detail ?? `Mailgun rejected the request with status ${res.status}.`,
+        detail: said ? `Mailgun HTTP ${res.status}: ${said}` : `Mailgun HTTP ${res.status}`,
       };
     }
 

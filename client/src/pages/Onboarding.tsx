@@ -8,7 +8,6 @@ import { useToast } from "@/hooks/use-toast";
 import { authApi } from "@shared/routes";
 import { ChevronDown, Loader2, TabletSmartphone } from "lucide-react";
 
-const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
 type NextAction = "/child" | "/assessment" | "/dashboard/config" | "/dashboard";
 
@@ -104,11 +103,12 @@ export default function Onboarding() {
       const childId = await ensureChildProfile();
       const desiredChildName = childName.trim();
       const currentChildName = profile?.name ?? activeChild?.name ?? "";
-      if (desiredChildName && desiredChildName !== currentChildName) {
-        await updateChildProfile.mutateAsync({ childId, name: desiredChildName });
-      }
-
-      try { window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1"); } catch { /* restricted browser */ }
+      // D-1: the server records setup (named + responsibility confirmed); nothing is decided in the browser.
+      await updateChildProfile.mutateAsync({
+        childId,
+        ...(desiredChildName && desiredChildName !== currentChildName ? { name: desiredChildName } : {}),
+        acknowledgeSetup: true,
+      });
       await refetch();
       window.location.href = destination;
     } catch (err) {
@@ -238,14 +238,20 @@ export default function Onboarding() {
                 <button
                   type="button"
                   onClick={async () => {
+                    // D-1: skipping details still needs the responsibility confirmation, like Continue.
+                    if (!responsibilityChecked) {
+                      toast({ variant: "destructive", title: "Please confirm", description: "Check the consent box to continue." });
+                      return;
+                    }
                     setSaving(true);
                     try {
                       // Even when skipping, we need at least one child profile so the main app isn't blank.
-                      await ensureChildProfile();
-                      window.localStorage.setItem(ONBOARDING_COMPLETE_KEY, "1");
+                      const childId = await ensureChildProfile();
+                      await updateChildProfile.mutateAsync({ childId, acknowledgeSetup: true });
                       await refetch();
+                      // Shown only after the server saved it; says what was saved, nothing more.
                       toast({
-                        title: "Setup saved",
+                        title: "Child added",
                         description: "You can finish details anytime from your dashboard.",
                       });
                       window.location.href = "/dashboard";

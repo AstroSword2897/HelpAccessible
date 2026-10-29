@@ -5,6 +5,7 @@ import {
   resetMailgunWebhookTokensForTests,
   extractMailgunProviderMessageId,
   listMailgunStoredMessages,
+  sendMailgunMessage,
   verifyMailgunWebhookSignature,
 } from "./mailgun";
 import { createHmac } from "crypto";
@@ -243,5 +244,42 @@ describe("Mailgun webhook freshness and replay (AUDIT-2 AUX-AUD-06)", () => {
       });
       expect(await storage.createEmailDeliveryEvent({ provider: "mailgun", providerEventId: id, eventType: "delivered", payload: {} })).toBeUndefined();
     });
+  });
+});
+
+describe("sendMailgunMessage keeps why Mailgun refused (MAIL-1)", () => {
+  const send = () => sendMailgunMessage({ from: "AuXel <noreply@mg.example.com>", to: "parent@example.com", subject: "s", html: "<p>h</p>", text: "t" });
+
+  beforeEach(() => {
+    process.env.MAILGUN_API_KEY = "key-test";
+    process.env.MAILGUN_DOMAIN = "mg.example.com";
+  });
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
+  it("a plain-text refusal keeps the status and the text (sandbox and wrong-key refusals look like this)", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("Forbidden", { status: 403 }));
+    const result = await send();
+    expect(result).toMatchObject({ ok: false, failureReason: "provider_rejected", detail: "Mailgun HTTP 403: Forbidden" });
+  });
+
+  it("a JSON refusal keeps the status and Mailgun's message (a wrong region gives 'Domain not found')", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ message: "Domain not found" }), { status: 404 }));
+    const result = await send();
+    expect(result).toMatchObject({ ok: false, failureReason: "provider_rejected", detail: "Mailgun HTTP 404: Domain not found" });
+  });
+
+  it("the request carries a deadline, and a timeout is reported as request_failed", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(Object.assign(new Error("The operation was aborted due to timeout"), { name: "TimeoutError" }));
+    const result = await send();
+    expect(fetchSpy.mock.calls[0]?.[1]?.signal).toBeInstanceOf(AbortSignal);
+    expect(result).toMatchObject({ ok: false, failureReason: "request_failed" });
+  });
+
+  it("an accepted message is unchanged", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "<m1@mg>", message: "Queued. Thank you." }), { status: 200 }));
+    expect(await send()).toMatchObject({ ok: true, providerMessageId: "<m1@mg>", detail: "Queued. Thank you." });
   });
 });

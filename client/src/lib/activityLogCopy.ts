@@ -114,6 +114,7 @@ const TABLET_EVENT_LABELS: Record<TabletEventType, string> = {
   different_activity_requested: "Asked for something different",
   repeat_requested: "Asked to repeat",
   more_time_requested: "Asked for more time",
+  distress_reported: "Said they were upset or hurting",
 };
 
 export function labelForTabletEventType(eventType: TabletEventType | string): string {
@@ -189,4 +190,107 @@ export function formatTabletEvent(
   }
 
   return { label, description: label };
+}
+
+/** V1-3 §7: what the child asked for with a support word, in words for the caregiver. */
+const SUPPORT_REQUEST_COPY: Readonly<Record<string, string>> = {
+  help_requested: "Asked for help",
+  break_requested: "Asked for a break",
+  stop_requested: "Said stop",
+  more_time_requested: "Asked for more time",
+  // 2026-10-28: a distress tile or pain message on the board; the caregiver sees it with the support requests.
+  distress_reported: "Said they were upset or hurting",
+};
+
+const SUPPORT_REQUEST_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** The child's support requests in the last 24 hours, newest first (Overview "From the tablet"). */
+export function recentSupportRequests(
+  events: ReadonlyArray<{ eventType: string; occurredAt: string | Date }>,
+  now: Date = new Date(),
+): { label: string; at: Date }[] {
+  return events
+    .filter((e) => e.eventType in SUPPORT_REQUEST_COPY)
+    .map((e) => ({ label: SUPPORT_REQUEST_COPY[e.eventType], at: new Date(e.occurredAt) }))
+    .filter(({ at }) => now.getTime() - at.getTime() <= SUPPORT_REQUEST_WINDOW_MS && at.getTime() <= now.getTime())
+    .sort((a, b) => b.at.getTime() - a.at.getTime());
+}
+
+// Child Progress page (owner decision 2026-10-27): plain sentences comparing this week with last week. Weeks are the
+// outcome endpoint's own (`weekStart` inclusive, `weekEnd` exclusive, calendar days), so every page agrees.
+// The newest week ends at the moment of the request, so its `weekEnd` is today: today belongs to that week
+// (2026-10-28: today's taps, requests and hard moments were all left out).
+
+export type ProgressWeek = { weekStart: string; weekEnd: string };
+
+/** Totals per week: each item lands in the week its calendar day (UTC, as the server buckets) falls in. */
+export function countByWeek<T>(
+  items: readonly T[],
+  weeks: readonly ProgressWeek[],
+  dayOf: (item: T) => string | Date,
+  amountOf: (item: T) => number = () => 1,
+): number[] {
+  const totals = weeks.map(() => 0);
+  for (const item of items) {
+    const raw = dayOf(item);
+    const day = typeof raw === "string" && raw.length === 10 ? raw : new Date(raw).toISOString().slice(0, 10);
+    const index = weeks.findIndex(
+      (w, i) => day >= w.weekStart && (day < w.weekEnd || (i === weeks.length - 1 && day === w.weekEnd)),
+    );
+    if (index >= 0) totals[index] += amountOf(item);
+  }
+  return totals;
+}
+
+const times = (n: number) => `${n} ${n === 1 ? "time" : "times"}`;
+
+/** ", up from 21 last week." / ". Last week there were none." */
+function againstLastWeek(thisWeek: number, lastWeek: number): string {
+  if (lastWeek === 0) return ". Last week there were none.";
+  if (thisWeek === lastWeek) return ", the same as last week.";
+  return `, ${thisWeek > lastWeek ? "up" : "down"} from ${lastWeek} last week.`;
+}
+
+export function talkSentence(name: string, thisWeek: number, lastWeek: number): string {
+  if (thisWeek === 0 && lastWeek === 0) return `${name} hasn't used Talk in the last two weeks.`;
+  return `${name} used Talk ${times(thisWeek)} this week${againstLastWeek(thisWeek, lastWeek)}`;
+}
+
+export function hardMomentsSentence(thisWeek: number, lastWeek: number, highThisWeek: number): string {
+  if (thisWeek === 0 && lastWeek === 0) return "You haven't logged any hard moments in the last two weeks.";
+  const moments = `${thisWeek} hard ${thisWeek === 1 ? "moment" : "moments"}`;
+  const high =
+    highThisWeek > 0 ? ` ${highThisWeek} of them ${highThisWeek === 1 ? "was" : "were"} high intensity.` : "";
+  return `You logged ${moments} this week${againstLastWeek(thisWeek, lastWeek)}${high}`;
+}
+
+/** Hard moments the child reported on the board (distress tiles, pain messages), this week against last. */
+export function tabletHardMomentsSentence(name: string, thisWeek: number, lastWeek: number): string {
+  if (thisWeek === 0 && lastWeek === 0) return `On the tablet, ${name} hasn't said they were upset or hurting in the last two weeks.`;
+  return `On the tablet, ${name} said they were upset or hurting ${times(thisWeek)} this week${againstLastWeek(thisWeek, lastWeek)}`;
+}
+
+export function calmBreakSentence(name: string, thisWeek: number, lastWeek: number): string {
+  if (thisWeek === 0 && lastWeek === 0) return `${name} hasn't used the calm break in the last two weeks.`;
+  return `${name} used the calm break ${times(thisWeek)} this week${againstLastWeek(thisWeek, lastWeek)}`;
+}
+
+const SUPPORT_REQUEST_VERB: Readonly<Record<string, string>> = {
+  help_requested: "asked for help",
+  break_requested: "asked for a break",
+  more_time_requested: "asked for more time",
+  stop_requested: "said stop",
+};
+
+export const SUPPORT_REQUEST_TYPES = Object.keys(SUPPORT_REQUEST_VERB);
+
+/** This week's support requests, each kind with its count, most first. */
+export function supportSentence(name: string, countsThisWeek: Readonly<Record<string, number>>): string {
+  const parts = SUPPORT_REQUEST_TYPES.map((type) => ({ type, n: countsThisWeek[type] ?? 0 }))
+    .filter((p) => p.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .map((p) => `${SUPPORT_REQUEST_VERB[p.type]} ${times(p.n)}`);
+  if (parts.length === 0) return `This week ${name} didn't ask for help, a break, or more time on the tablet.`;
+  const list = parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]}`;
+  return `This week ${name} ${list}.`;
 }

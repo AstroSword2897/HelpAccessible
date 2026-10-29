@@ -19,8 +19,9 @@ export function isLoopbackHost(host: string): boolean {
   return h === "localhost" || h === "::1" || /^127(\.\d{1,3}){3}$/.test(h);
 }
 
+/** The one server-side meaning of "production" (D-12): also used by the feature registry. Case and spaces ignored. */
 export function isProductionEnv(env: Record<string, string | undefined>): boolean {
-  return env.AUXEL_ENV?.trim().toLowerCase() === "production" || env.NODE_ENV === "production";
+  return env.AUXEL_ENV?.trim().toLowerCase() === "production" || env.NODE_ENV?.trim().toLowerCase() === "production";
 }
 
 export function assertServiceTokenPolicy(input: {

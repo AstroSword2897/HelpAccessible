@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import type { UpdateChildProfileRequest } from "@shared/schema";
 import { storage } from "../storage";
 import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 import { z } from "zod";
@@ -126,8 +127,10 @@ export function registerChildProfileRoutes(app: Express): void {
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
-      const { childId: _ignoredChildId, ...restInput } = input;
-      const payload = { ...restInput };
+      const { childId: _ignoredChildId, acknowledgeSetup, ...restInput } = input;
+      const payload: UpdateChildProfileRequest = { ...restInput };
+      // D-1: only the server records setup, when the child's owner confirms it.
+      if (acknowledgeSetup) payload.setupAcknowledgedAt = new Date();
       if (input.communicationBoard !== undefined) {
         payload.communicationBoard = normalizeCommunicationBoard(input.communicationBoard);
       }

@@ -6,15 +6,24 @@ import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
 import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
 import { format } from "date-fns";
 import { AlertCircle, ClipboardPlus, History, TrendingUp } from "lucide-react";
-import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
+import { RECOMMENDATION_DISCLOSURE, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { RecommendationSources } from "@/components/behavior/RecommendationCard";
+import { ABC_OCCURRED_AT_MAX_AGE_DAYS, abcOccurredAtProblem } from "@shared/routes";
+import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 
 const QUICK_TAGS = ["transition", "noise", "demand", "denied", "fatigue", "hunger", "sensory", "social"] as const;
+
+/** D-14: the value a datetime-local field takes (local time, minutes). */
+const toLocalInputValue = (d: Date) => format(d, "yyyy-MM-dd'T'HH:mm");
+const HOUR_MS = 60 * 60 * 1000;
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export default function AbcLog() {
   const { children, activeChildId, setActiveChildId } = useActiveChild();
   const { data: events, isLoading } = useBehaviorEvents(activeChildId);
   const { data: patterns } = useBehaviorPatterns(activeChildId);
   const { data: recommendations } = useBehaviorRecommendations(activeChildId);
+  const shownRecommendations = visibleRecommendations(recommendations?.recommendations ?? []);
   const create = useCreateBehaviorEvent();
 
   const [antecedent, setAntecedent] = useState("");
@@ -23,6 +32,10 @@ export default function AbcLog() {
   const [severity, setSeverity] = useState<"low" | "medium" | "high">("medium");
   const [tags, setTags] = useState<string[]>([]);
   const [notes, setNotes] = useState("");
+  // D-14: when it happened; empty means now (the time of saving).
+  const [when, setWhen] = useState("");
+  const [whenProblem, setWhenProblem] = useState<string | null>(null);
+  const saveProblem = whenProblem ?? (create.isError ? `Entry not saved: ${create.error.message}` : null);
 
   const canSubmit = antecedent.trim() && behavior.trim() && consequence.trim();
 
@@ -38,8 +51,8 @@ export default function AbcLog() {
               ABC quick log
             </h1>
             <p className="text-muted-foreground mt-1">
-              Capture antecedent → behavior → consequence in ~30–60 seconds. This is for caregiver tracking and clinician preparation,
-              not diagnosis.
+              Write down a hard moment in about a minute: what happened before, what your child did, and what happened after
+              (A, B and C). It helps you and your child&apos;s BCBA see what keeps happening. It is not a diagnosis.
             </p>
           </div>
 
@@ -77,7 +90,7 @@ export default function AbcLog() {
 
           <div className="grid gap-4 md:grid-cols-3">
             <div>
-              <label className="text-sm font-medium text-foreground">Antecedent (trigger)</label>
+              <label className="text-sm font-medium text-foreground">Before</label>
               <textarea
                 value={antecedent}
                 onChange={(e) => setAntecedent(e.target.value)}
@@ -86,7 +99,7 @@ export default function AbcLog() {
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground">Behavior</label>
+              <label className="text-sm font-medium text-foreground">What your child did</label>
               <textarea
                 value={behavior}
                 onChange={(e) => setBehavior(e.target.value)}
@@ -95,7 +108,7 @@ export default function AbcLog() {
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground">Consequence (what followed)</label>
+              <label className="text-sm font-medium text-foreground">After</label>
               <textarea
                 value={consequence}
                 onChange={(e) => setConsequence(e.target.value)}
@@ -141,6 +154,47 @@ export default function AbcLog() {
           </div>
 
           <div className="mt-4">
+            <label htmlFor="abc-when" className="text-sm font-medium text-foreground">When did it happen?</label>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <input
+                id="abc-when"
+                type="datetime-local"
+                value={when}
+                max={toLocalInputValue(new Date())}
+                min={toLocalInputValue(new Date(Date.now() - ABC_OCCURRED_AT_MAX_AGE_DAYS * 24 * HOUR_MS))}
+                onChange={(e) => {
+                  setWhen(e.target.value);
+                  setWhenProblem(null);
+                }}
+                className="h-11 rounded-xl border bg-background px-3 text-foreground"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  setWhen("");
+                  setWhenProblem(null);
+                }}
+                className={`h-9 rounded-full border px-3 text-sm ${
+                  when === "" ? "bg-primary/10 text-primary border-primary/30" : "bg-background text-foreground border-border"
+                }`}
+              >
+                Now
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWhen(toLocalInputValue(new Date(Date.now() - HOUR_MS)));
+                  setWhenProblem(null);
+                }}
+                className="h-9 rounded-full border border-border bg-background px-3 text-sm text-foreground"
+              >
+                1 hour ago
+              </button>
+            </div>
+            <p className="mt-1 text-xs text-muted-foreground">Leave empty if it just happened.</p>
+          </div>
+
+          <div className="mt-4">
             <label className="text-sm font-medium text-foreground">Notes (optional)</label>
             <textarea
               value={notes}
@@ -156,6 +210,13 @@ export default function AbcLog() {
               disabled={!canSubmit || create.isPending || activeChildId == null}
               onClick={() => {
                 if (activeChildId == null) return;
+                const occurredAt = when ? new Date(when) : new Date();
+                const problem = abcOccurredAtProblem(occurredAt);
+                if (problem) {
+                  create.reset();
+                  setWhenProblem(problem);
+                  return;
+                }
                 create.mutate(
                   {
                     childId: activeChildId,
@@ -165,7 +226,7 @@ export default function AbcLog() {
                     severity,
                     contextTags: tags,
                     notes: notes.trim() || undefined,
-                    occurredAt: new Date(),
+                    occurredAt,
                   },
                   {
                     onSuccess: () => {
@@ -175,6 +236,7 @@ export default function AbcLog() {
                       setSeverity("medium");
                       setTags([]);
                       setNotes("");
+                      setWhen("");
                     },
                   },
                 );
@@ -193,27 +255,40 @@ export default function AbcLog() {
                 setSeverity("medium");
                 setTags([]);
                 setNotes("");
+                setWhen("");
+                setWhenProblem(null);
+                create.reset();
               }}
             >
               Clear
             </button>
           </div>
+          {saveProblem && (
+            <p role="alert" className="mt-3 text-sm text-destructive">
+              {saveProblem}
+            </p>
+          )}
         </section>
 
-        {(recommendations?.recommendations.length ?? 0) > 0 && (
+        {/* SIGN-2: only suggestions a parent may see (A-12, A-13); the reason in plain words, never pattern ids. */}
+        {shownRecommendations.length > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
             <h2 className="font-display font-semibold text-lg mb-2">Recommended next steps</h2>
             <p className="text-sm text-muted-foreground mb-4">{RECOMMENDATION_DISCLOSURE}</p>
             <ul className="space-y-3">
-              {recommendations!.recommendations.slice(0, 3).map((rec) => (
-                <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                  <div className="font-semibold text-sm">{rec.title}</div>
-                  <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
-                  <p className="text-xs text-muted-foreground mt-2">
-                    Rule trace: {rec.triggeredByPatterns.join(", ")}
-                  </p>
-                </li>
-              ))}
+              {shownRecommendations.slice(0, 3).map((rec) => {
+                const why = [...new Set(rec.triggeredByPatterns.map(patternPlainName))];
+                return (
+                  <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
+                    <div className="font-semibold text-sm">{rec.title}</div>
+                    <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
+                    {why.length > 0 && <p className="text-sm text-foreground mt-2">Why we suggest this: {why.join("; ")}</p>}
+                    <div className="mt-2">
+                      <RecommendationSources evidence={recommendations?.evidence?.byIntervention[rec.interventionId]} />
+                    </div>
+                  </li>
+                );
+              })}
             </ul>
           </section>
         )}
@@ -225,13 +300,13 @@ export default function AbcLog() {
               Detected patterns
             </h2>
             <p className="text-sm text-muted-foreground mb-4">
-              Stable pattern IDs from {patterns.abcEventCount} ABC entries in the last {patterns.windowDays} days.
+              Found in {patterns.abcEventCount} ABC entries from the last {patterns.windowDays} days.
             </p>
             <ul className="space-y-3">
               {patterns.detectedPatterns.map((p) => (
                 <li key={`${p.patternId}-${p.evidence.instanceKey ?? ""}`} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                  <div className="text-xs font-mono text-muted-foreground">{p.patternId}</div>
-                  <div className="font-semibold text-sm mt-1">{p.title}</div>
+                  {/* SIGN-2: plain words only; the pattern id is internal and never shown. */}
+                  <div className="font-semibold text-sm">{capitalize(patternPlainName(p.patternId))}</div>
                   <p className="text-sm text-muted-foreground mt-1">{p.summary}</p>
                 </li>
               ))}
@@ -256,15 +331,15 @@ export default function AbcLog() {
                   </div>
                   <div className="mt-2 grid gap-2 md:grid-cols-3 text-sm">
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">A</div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Before</div>
                       <div className="text-foreground">{e.antecedent}</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">B</div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your child</div>
                       <div className="text-foreground">{e.behavior}</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">C</div>
+                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">After</div>
                       <div className="text-foreground">{e.consequence}</div>
                     </div>
                   </div>

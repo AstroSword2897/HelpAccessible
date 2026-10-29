@@ -35,6 +35,8 @@ describe("reconcileAdaptiveStateWithBaseline", () => {
       deriveAdaptiveStateFromBaseline(baseline).presentationPacePreset,
       2,
     );
-    expect(reconciled.supports.choiceLimitCap).toBe(4);
+    // #260: the choice limit is config-driven (5 - assessed support level), so it is refreshed from the baseline,
+    // not kept from the live state. Before #260 the derived value happened to equal the live 4.
+    expect(reconciled.supports.choiceLimitCap).toBe(deriveAdaptiveStateFromBaseline(baseline).supports.choiceLimitCap);
   });
 });

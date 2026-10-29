@@ -1,11 +1,20 @@
 # Crisis banner and alerts in V1 (plan 2.5; A-1, A-14; v1_intel §3)
 
-The crisis banner and the crisis engine are both in V1. This document is the behaviour they must have. Code that
-disagrees with it is a defect.
+The crisis banner and the crisis engine are both in V1. This is how they must behave. Code that disagrees with this
+document is a defect.
 
 ## What AuXel says it is, and is not
-- Every crisis alert, in the app and by email, carries this line: "AuXel is not an emergency service. If anyone is
-  in danger, call 911 or your local emergency number." (`CRISIS_EMERGENCY_LINE`, `shared/behavior/crisisCopy.ts`).
+- Every crisis alert, in the app and by email, carries this line: "AuXel is not an emergency or monitoring service."
+  (`CRISIS_EMERGENCY_LINE`, `shared/behavior/crisisCopy.ts`).
+- **The app never says "call 911" (owner decision, 2026-10-27).** The earlier line added "If anyone is in danger,
+  call 911 or your local emergency number." to every alert, including "A pattern worth a look". That turned a
+  look-back at logged moments into an emergency instruction. Any emergency-number wording needs a new owner decision.
+  It would have to be shown only where a person raised the alert, and it would need a regional number.
+- **A pattern alert says which pattern.** It names each pattern in plain words, for example "after a hard moment,
+  your child takes a while to start communicating on the tablet again". It never shows the internal pattern id or the
+  engine's clinical label ("antecedent → behavior correlation"). The plain names live in `PATTERN_PLAIN_NAMES`
+  (`shared/behavior/patternTaxonomy.ts`), and suggestion cards and the ABC Log use the same names. There is one per
+  pattern id, so a new pattern can't ship without one.
 - AuXel never claims to predict, detect or monitor a crisis. It reports what a person pressed, and patterns in what
   caregivers logged. Copy says what happened, in plain words. It never shows internal ids (pattern, intervention,
   board) and never blames ("neglect").
@@ -36,6 +45,10 @@ disagrees with it is a defect.
   - Up to 4 attempts, with backoff 0, 1, 5 and 30 minutes (`EMAIL_RETRY_*`, `server/crisisAlerts.ts`).
   - After the 4th failure the delivery is `failed_permanent`, and the banner says "Email: could not be sent. Check
     the email address in settings" (never "will retry").
+  - **An email that was never queued is "not sent", never "sending" (2026-10-27).** A recipient can have an address
+    but no email delivery row, as in a synthetic household. The delivery summary is then `not_sent`, and the banner
+    says "Email: not sent". Before this it said "Email: sending…" for good, a status for a message that would never
+    go out.
 - **Reminder:** an alert still unacknowledged after 15 minutes (critical) or 60 minutes (urgent) gets exactly one
   reminder email to every recipient, subject "Reminder: …". It is claimed atomically, so it is sent once even with
   several server instances. Warning-level alerts get no reminder; they stay on the banner.
@@ -46,6 +59,7 @@ disagrees with it is a defect.
 
 ```
 raised (open) ──acknowledge──▶ acknowledged ──escalate──▶ escalated
+     │ └─────────────── escalate ("Get help"; also records the acknowledgement) ──────▶ escalated
      │                               │                         │
      └──────────── resolve ──────────┴────────── resolve ──────┴──▶ resolved
 open, unacknowledged 15/60 min ──▶ one reminder email (state unchanged)
@@ -54,11 +68,23 @@ any open alert + a new press of the same kind (not a recent unacknowledged one) 
 
 | State | Caregiver sees | Caregiver can |
 |---|---|---|
-| open | The full banner: title, plain description, delivery line, emergency line | Acknowledge, Mark resolved, Get help |
-| acknowledged | The compact banner: title, delivery line, emergency line | Mark resolved, Get help (records who they are contacting) |
+| open | The full banner: title, plain description, delivery line, "not an emergency or monitoring service" line | Acknowledge, Mark resolved, Get help |
+| acknowledged | The compact banner: title, delivery line, "not an emergency or monitoring service" line | Mark resolved, Get help (records who they are contacting) |
 | escalated | The compact banner, plus "Escalated — handoff recorded." | Mark resolved |
 | resolved | Nothing on the banner (the event stays in history) | — |
 
+- "Get help" works from the open state (D-3, 2026-10-23). The table always offered it there, but the state machine
+  refused it (409), so a caregiver asking for help in the first moments of an alert saw "Failed". Escalating an open
+  alert also records who acknowledged it, so the record shows it was seen.
+- With several open alerts, the banner leads with the most important one (D-4, 2026-10-23): critical before urgent
+  before warning, then an SOS or the child's safety tile before an engine alert, then newest. The others are listed
+  under "N more alerts" and can be brought forward; every listed alert is marked seen. A newer warning can never hide
+  an older critical alert.
+- An engine alert raised by an SOS's own follow-up evaluation is delivered like any other (D-8). It used to be stored
+  with no delivery, and later sweeps skip an alert that is already open.
+- Alerts go only to people with access now (D-9): the caregiver, and therapists whose link is active and not past
+  its expiry. A retry to someone whose access ended after the first attempt is not sent; it is closed as
+  `failed_permanent` with "Recipient no longer has access to this child". Reminders re-read the current recipients.
 - Only the child's caregiver can acknowledge, escalate or resolve (403 otherwise).
 - A linked therapist receives the alert and can view it and mark it seen, but cannot change it. Their
   acknowledgement would quieten the caregiver's banner, and their resolve would close it, before the caregiver had
@@ -73,6 +99,15 @@ any open alert + a new press of the same kind (not a recent unacknowledged one) 
   - an escalated SOS is superseded and a new one goes out;
   - resolving an SOS creates no suppression;
   - resolving an engine alert does.
-- `shared/behavior/crisisCopy.test.ts`: no ids, and no "neglect", in caregiver copy.
+- `shared/behavior/crisisCopy.test.ts`:
+  - no ids and no "neglect" in caregiver copy;
+  - a pattern alert names each pattern in plain words;
+  - no title or description mentions 911 or calling;
+  - every pattern id has a plain name.
+- `client/src/components/CrisisBanner.test.tsx`: the full and compact banners show the line and no 911.
+- `server/crisisEmail.transport.test.ts`: the email carries the line and no 911.
+- `server/crisisRoutes.test.ts`: a synthetic household's alert reports `not_sent`, with no email row.
+- Mutation-checked (2026-10-27): putting 911 back, dropping the pattern names, echoing an unknown id, or reporting
+  `pending` for an unqueued email each fails a test.
 - The reminder's at-most-once claim was probed on MemoryStorage and on Postgres (local, 2026-10-17).
 - Still to come: `crisis_sos.yaml` on staging (plan 1.3), with synthetic delivery suppressed (1.3c).

@@ -10,7 +10,7 @@
 import { sql, type SQL } from "drizzle-orm";
 import type { RetrievedPassage } from "@shared/rag/annotate";
 import type { TagKind } from "@shared/rag/tags";
-import { requireDatabase } from "../storage/helpers";
+import { isDatabaseConfigured, requireDatabase } from "../storage/helpers";
 import { isSourceUsable } from "./sources";
 
 export type IndexQuery = {
@@ -129,10 +129,10 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
     const result = await db.execute(sql`
       SELECT c.evidence_id, c.source_id, s.title AS source_title, coalesce(c.source_url, s.url) AS source_url,
              c.section, c.passage, c.publication_date, c.limitations,
-             CASE 
+             CASE
                WHEN bool_or(${direct}) THEN ${q.interventionId}
                ELSE (array_agg(t.value ORDER BY t.value) FILTER (WHERE ${viaPattern}))[1]
-             END AS topic
+             END AS topic,
              ${rank} AS text_rank,
              bool_or(t.kind = 'caution' AND t.value = ${q.interventionId}) AS caution,
              ${tagRank} AS tag_rank
@@ -162,4 +162,9 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
       },
     }));
   }
+}
+
+/** The index the recommendations route searches: Postgres when there is a database, else an empty corpus (all E3). */
+export function defaultEvidenceIndex(): EvidenceIndex {
+  return isDatabaseConfigured ? new PostgresEvidenceIndex() : new MemoryEvidenceIndex([], []);
 }

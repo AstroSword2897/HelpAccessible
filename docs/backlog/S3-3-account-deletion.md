@@ -356,3 +356,11 @@ either foreign keys or a deletion lock that writes check.
 **Tests (red first):** `deleteAccount.test.ts`: sessions are revoked once before and once after the
 rows go; a request carrying a session for a deleted user is refused (`httpContext` test); the
 route logs `account_deleted` with the pending count (`registerAuthRoutes` test).
+
+### Consolidation (2026-10-14): VERIFY-2's table
+
+VERIFY-2 (migration 074) adds `voice_enrollments`, one row per child. With both PRs in one branch the
+system test's drift guard failed twice ("unclassified tables: voice_enrollments"; "every table with a
+child_id column is deleted by child"). The table cascades from the child, so its rows would have gone
+with the profile anyway; it is now listed with the other child-keyed tables so the list and the guard
+agree.

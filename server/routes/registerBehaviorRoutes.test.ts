@@ -773,3 +773,85 @@ describe("closed-loop smoke", () => {
     });
   });
 });
+
+// D-14: an ABC entry keeps the time it happened, inside the range a pattern can use; anything else is refused and
+// nothing is stored.
+describe("POST /api/behavior-events occurredAt range (D-14)", () => {
+  const HOUR = 3600_000;
+  const DAY = 24 * HOUR;
+  const post = (request: Parameters<Parameters<typeof withBehaviorApp>[1]>[0], childId: number, occurredAt: string) =>
+    request({
+      method: "POST",
+      path: "/api/behavior-events",
+      body: { childId, antecedent: "transition", behavior: "cried", consequence: "comforted", severity: "low", occurredAt },
+    });
+
+  it("stores a moment logged later with the time it happened", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    const twoHoursAgo = new Date(Date.now() - 2 * HOUR).toISOString();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await post(request, child.id, twoHoursAgo);
+      expect(res.status).toBe(201);
+    });
+    const [row] = await storage.listBehaviorEvents(child.id);
+    expect(new Date(row.occurredAt).toISOString()).toBe(twoHoursAgo);
+  });
+
+  it("refuses a time in the future and stores nothing", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await post(request, child.id, new Date(Date.now() + HOUR).toISOString());
+      expect(res.status).toBe(400);
+      expect(res.json).toEqual({ message: "That time is in the future. Choose when it happened.", field: "occurredAt" });
+    });
+    expect(await storage.listBehaviorEvents(child.id)).toEqual([]);
+  });
+
+  it("refuses a time older than 90 days and stores nothing", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await post(request, child.id, new Date(Date.now() - 91 * DAY).toISOString());
+      expect(res.status).toBe(400);
+      expect(res.json).toEqual({ message: "That time is more than 90 days ago.", field: "occurredAt" });
+    });
+    expect(await storage.listBehaviorEvents(child.id)).toEqual([]);
+  });
+
+  it("accepts the edges: 2 minutes ahead (clock drift) and 89 days ago", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      expect((await post(request, child.id, new Date(Date.now() + 2 * 60_000).toISOString())).status).toBe(201);
+      expect((await post(request, child.id, new Date(Date.now() - 89 * DAY).toISOString())).status).toBe(201);
+    });
+    expect(await storage.listBehaviorEvents(child.id)).toHaveLength(2);
+  });
+});
+
+// 2026-10-28 (docs/ADAPTIVE_UI_NOTES.md): only a recent moment drives the live tablet. A high-intensity entry logged
+// hours later still counts for patterns, but it must not put the child's current session into sensory overload.
+describe("ABC entries and the live adaptive tablet", () => {
+  const sensoryEntry = (childId: number, occurredAt: string) => ({
+    method: "POST" as const,
+    path: "/api/behavior-events",
+    body: { childId, antecedent: "noise", behavior: "cover ears", consequence: "leave room", severity: "high", contextTags: ["noise"], occurredAt },
+  });
+
+  it("a moment from the last hour sends the sensory signal", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request(sensoryEntry(child.id, new Date(Date.now() - 10 * 60_000).toISOString()));
+      expect(res.status).toBe(201);
+    });
+    expect(applyAdaptiveEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it("a moment logged three hours later is stored but sends no signal to the tablet", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request(sensoryEntry(child.id, new Date(Date.now() - 3 * 3600_000).toISOString()));
+      expect(res.status).toBe(201);
+    });
+    expect(applyAdaptiveEvent).not.toHaveBeenCalled();
+    expect(await storage.listBehaviorEvents(child.id)).toHaveLength(1);
+  });
+});

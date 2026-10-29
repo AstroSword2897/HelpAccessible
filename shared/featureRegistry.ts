@@ -8,6 +8,7 @@
  *  - outside production: unset keeps the development default; invalid is off;
  *  - a feature whose parent is off is off.
  */
+import { isProductionEnv as isServerProductionEnv } from "./service-auth/policy";
 
 export type FlagValue = "on" | "off" | "unset" | "invalid";
 
@@ -18,7 +19,8 @@ export type ReleaseFeatureId =
   | "lapKidOnboarding"
   | "lapIllustratedWorld"
   | "lapGameFeel"
-  | "assessmentAiAnalysis";
+  | "assessmentAiAnalysis"
+  | "ragEvidence";
 
 export interface ReleaseFeature {
   id: ReleaseFeatureId;
@@ -55,6 +57,16 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
     developmentDefault: false,
     v1_0: false,
   },
+  {
+    // RAG evidence annotation (ADR-015, plan Part 5). Required in V1 (A-15), but switched on in the V1.0
+    // manifest only once the §7.7 evaluation passes on its permitted sources; until then it is off.
+    id: "ragEvidence",
+    label: "Source evidence on recommendations (RAG, annotate only)",
+    serverEnv: "RAG_EVIDENCE",
+    clientEnv: "VITE_RAG_EVIDENCE",
+    developmentDefault: false,
+    v1_0: false,
+  },
 ];
 
 const ON = new Set(["1", "true", "yes"]);
@@ -84,7 +96,8 @@ export function getReleaseFeature(id: ReleaseFeatureId): ReleaseFeature {
 }
 
 export function isProductionEnv(env: FeatureEnv, side: FeatureSide): boolean {
-  return side === "client" ? env.PROD === true : env.NODE_ENV === "production";
+  // D-12: the server uses the same rule as storage, TLS and sign-off (AUXEL_ENV or NODE_ENV says production).
+  return side === "client" ? env.PROD === true : isServerProductionEnv(env as Record<string, string | undefined>);
 }
 
 /** The variable a side reads; a client-only lookup of a server-only feature reads nothing. */

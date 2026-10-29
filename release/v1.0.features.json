@@ -6,5 +6,6 @@
   "lapKidOnboarding": false,
   "lapIllustratedWorld": false,
   "lapGameFeel": false,
-  "assessmentAiAnalysis": false
+  "assessmentAiAnalysis": false,
+  "ragEvidence": false
 }

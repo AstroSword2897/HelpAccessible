@@ -14,12 +14,11 @@ import {
 } from "lucide-react";
 import { AppLogoLockup } from "@/components/AppLogo";
 import { motion } from "framer-motion";
-import { useAuth } from "@/hooks/use-auth";
+import { isSetupComplete, useAuth } from "@/hooks/use-auth";
 import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useChildModeStatus, useExitChildMode } from "@/hooks/use-child-mode";
 import { PinExitModal } from "@/pages/child/tablet/PinExitModal";
 
-const ONBOARDING_COMPLETE_KEY = "auxel_onboarding_complete_v1";
 
 export default function Home() {
   const [, setLocation] = useLocation();
@@ -28,8 +27,8 @@ export default function Home() {
   const { data: childMode } = useChildModeStatus();
   const { mutateAsync: exitChildMode } = useExitChildMode();
   const [showDashboardPin, setShowDashboardPin] = useState(false);
-  const onboardingComplete =
-    (() => { try { return window.localStorage.getItem(ONBOARDING_COMPLETE_KEY) === "1"; } catch { return false; } })();
+  // D-1: from the server's setup record, the same on every device.
+  const onboardingComplete = isSetupComplete(children);
   const canOpenDashboard = onboardingComplete && children.length > 0;
   // Honor Configuration → "Require this PIN to leave the child tablet" (pinLockEnabled).
   // Fail closed while parental controls are still loading / unknown.

@@ -52,3 +52,40 @@ what the server holds in memory.
 ## 4. Open
 
 - The deadline and size values, to confirm from a staging measurement.
+
+## 5. Design and responsibilities (2026-10-17, before code)
+
+**Status:** in progress on `fix/voice-1-proxy-hardening` (from `dev`). Rebased onto `dev` once S3-4 (#246) merges,
+since both touch `server/voiceTtsProxy.ts`.
+
+| Unit | Responsibility | Does not |
+|---|---|---|
+| `server/voiceUpstream.ts` (new) | The limits in one place (`VOICE_LIMITS`); reading an answer up to a byte cap; reading an error body up to 4 KiB; telling a deadline from other fetch failures; wrapping a stream with idle and overall limits and reporting how it ended | Know about children, storage, routes or telemetry storage |
+| `server/voiceTtsProxy.ts` | Each voice-service call: builds the request, sets its deadline, maps the outcome to the caller's answer and to telemetry | Read bodies without a cap; time streams itself |
+| `server/observability/voiceStreamMetrics.ts` (new) | Stream metrics: `voice.stream.first_byte` (ms), `voice.stream.duration` (ms), `voice.stream.bytes`, each labelled `outcome` = `completed`, `failed` or `client_closed` | Carry text, audio, child or enrollment ids |
+
+**Telemetry, adjusted from §2.3 to the existing event vocabulary** (no schema change): a stream records
+`request_completed` when it **ends**, with `latencyMs` = the whole delivery, or `stream_failed` with
+`stream_headers_timeout`, `stream_idle_timeout`, `stream_total_timeout` or `stream_upstream_error`. Time to first byte
+and byte counts go to the metrics above. A client that disconnects is not a service failure: metric outcome
+`client_closed`, no system event. Buffered calls record `*_timeout` (`enroll_timeout`, `synthesize_timeout`,
+`enrollment_handle_timeout`) instead of the generic fetch failure, `response_too_large` and `bad_content_type`
+when §2.2 rejects an answer.
+
+**Governance:** Tier B. No child data, schema or migration change; no new external call. The route-level
+authorization (§1 #4) is pinned by route tests that count `fetch` calls.
+
+## 6. Evidence (2026-10-17)
+
+| Requirement | Code | Test | Result |
+|---|---|---|---|
+| §2.1 deadlines; a deadline answers **504** (decided here so the client can tell "too slow" from "refused") | `voiceUpstream.ts` `VOICE_LIMITS`, `attempt`; `voiceTtsProxy.ts` `request*` | `voiceTtsProxy.limits.test.ts` (synthesis, enroll, stream headers) | red on `dev` (hung), green |
+| §2.2 synthesis cap, 4 KiB error read, `audio/*` only | `readCapped`, `readErrorText`, `isAudioContentType` | same file (byte-counting stub) | red (1 MiB read; non-audio accepted), green |
+| §2.3 stream idle and overall limits; completion at the end | `GuardedVoiceStream`, `streamEndReporter` | same file (stalling, trickling, complete) | red (no limits; completed at headers), green |
+| §5 stream metrics, `outcome` label only | `observability/voiceStreamMetrics.ts` | `voiceStreamMetrics.test.ts` | red (missing), green |
+| §3 test 7: 403 before any voice call | routes unchanged (confirmed safe) | `routes/voiceRoutes.authorization.test.ts` (6 routes + owner control) | green; removing the speak route's ownership check fails it |
+
+**Mutation check:** removing the synthesis deadline, the error-body cap, the idle clock or the content-type check
+each fails exactly one test. **Suites:** unit 4970 pass; the only failures are the 3 Talk client tests already
+failing on `dev`. **Combination:** merged with `fix/s3-4-deletion-gaps`, two import-line conflicts and this doc;
+resolved, typecheck clean, 81 voice, deletion and observability tests pass.

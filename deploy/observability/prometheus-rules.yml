@@ -12,6 +12,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#highhttperrorrate
           summary: High HTTP 5xx error rate
           description: More than 5% of HTTP requests are 5xx over 5m (local threshold; tune for prod).
 
@@ -25,6 +26,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#highhttplatency
           summary: High HTTP P95 latency
           description: HTTP P95 latency exceeds 2s for 5m.
 
@@ -36,6 +38,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxqueuegrowth
           summary: Outbox queue depth elevated
           description: Eligible unpublished outbox rows exceed 100 for 10m.
 
@@ -45,6 +48,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxpublishfailures
           summary: Outbox publish failures
           description: Sustained outbox publish failure rate.
 
@@ -54,6 +58,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxstuck
           summary: Stuck outbox rows present
           description: Unpublished rows with attempt_count >= maxAttempts.
 
@@ -65,6 +70,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxrelaysilent
           summary: Outbox relay appears silent
           description: No outbox.batches increase for 10m while redis.publisher_up is 1.
 
@@ -74,6 +80,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#redispublisherunreachable
           summary: Outbox Redis publisher client unreachable
           description: >
             redis.publisher_up is 0 for 5m. This measures the outbox relay's Redis client PING only —
@@ -88,6 +95,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevalerrors
           summary: Crisis evaluation span errors
           description: crisis.evaluate spans reporting errors (may be absent until span metrics enabled).
 
@@ -102,6 +110,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaluationssilent
           summary: Crisis engine has not evaluated in 6h despite API traffic
           description: >
             crisis.evaluations flat for 6h while the API served requests. ABC creates and the
@@ -116,9 +125,11 @@ groups:
           sum(increase(auxel_crisis_alert_delivery_total{outcome="failed_permanent"}[15m])) > 0
           or sum(auxel_crisis_alert_delivery_total{outcome="failed_permanent"}
                  unless auxel_crisis_alert_delivery_total{outcome="failed_permanent"} offset 15m) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisalertdeliveryfailedpermanent
           summary: A crisis alert email could not be delivered
           description: >
             A crisis alert email failed on every retry, so a caregiver or therapist may not know a
@@ -130,9 +141,11 @@ groups:
           sum(increase(auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"}[15m])) > 0
           or sum(auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"}
                  unless auxel_crisis_evaluation_duration_ms_milliseconds_count{outcome="error"} offset 15m) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaluationfailing
           summary: Crisis evaluation is failing
           description: >
             crisis.evaluate threw, so a crisis may go undetected for that child. Unlike
@@ -147,6 +160,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#adaptivesnapshotconflicts
           summary: Adaptive snapshot write conflicts elevated
           description: >
             Sustained adaptive_state_current conflicts. pg_advisory_xact_lock(childId) should make
@@ -160,6 +174,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#adaptivereducerstalled
           summary: Adaptive events ingested but no snapshot written
           description: >
             adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m.
@@ -170,9 +185,11 @@ groups:
     rules:
       - alert: InstructionalSafetyCriticalApplied
         expr: sum(increase(auxel_instructional_safety_critical_applied_total[15m])) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalsafetycriticalapplied
           summary: Safety-critical instructional decision applied
           description: >
             A safety-critical landscape was committed. Follow the instructional halt runbook and
@@ -180,17 +197,21 @@ groups:
 
       - alert: InstructionalSafetyCriticalHaltActive
         expr: sum(increase(auxel_instructional_safety_critical_halt_active_total[15m])) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalsafetycriticalhaltactive
           summary: Instructional safety-critical halt active
           description: Critical halt engaged; instructional commits are being refused. See the halt runbook.
 
       - alert: InstructionalAdverseLandscapeFlip
         expr: sum(increase(auxel_instructional_adverse_landscape_flip_total[30m])) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionaladverselandscapeflip
           summary: Adverse landscape flip recorded
           description: >
             An applied landscape was reversed after an adverse outcome check. Treat as a child-impact
@@ -202,6 +223,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionaltalkinvariantreject
           summary: Talk-availability invariant rejecting decisions
           description: >
             Something is repeatedly proposing a landscape that would remove Talk. The invariant is
@@ -213,14 +235,17 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalchoicefloorreject
           summary: Choice-floor invariant rejecting decisions
           description: Repeated candidates below the choice floor; check policy inputs and profile complexity.
 
       - alert: InstructionalPilotHaltActive
         expr: sum(increase(auxel_instructional_pilot_halt_active_total[30m])) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalpilothaltactive
           summary: Instructional pilot halt active
           description: Pilot halt engaged for at least one cohort; see the pilot halt runbook.
 
@@ -232,6 +257,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#otelexporterfailures
           summary: OpenTelemetry collector export failures
           description: Collector failed to export spans or metrics to a backend.
 
@@ -248,6 +274,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#auxelappmetricsabsent
           summary: AuXel domain metrics never reached Prometheus
           description: >
             otel-collector is up but one or more app counters are absent.
@@ -270,6 +297,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineerrorrate
           summary: Behavior pipeline error rate above 5%
           description: >
             Compute exceptions exceeded 5% of pipeline runs for 10m.
@@ -285,6 +313,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelinelatencyhigh
           summary: Behavior pipeline cache-miss p95 above 2.5s
           description: >
             Staging budget is cache-miss p95 < 2500ms. Confirm BEHAVIOR_WINDOW_LOADER,
@@ -309,6 +338,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorcachehitratiolow
           summary: Behavior pipeline cache hit ratio below 50%
           description: >
             Expected hit ratio is high for repeated caregiver reads of the same child/window.
@@ -320,6 +350,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behavioreventstruncatedelevated
           summary: Pipeline event loads are truncating
           description: >
             Truncation is informational (ranking unchanged). Profile 7/28/90d counts
@@ -334,6 +365,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorshadowloaderdiff
           summary: Window loader shadow disagrees with legacy
           description: >
             Do not flip BEHAVIOR_WINDOW_LOADER=active. Compare pattern sets and top-3
@@ -345,6 +377,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorcacheredisunavailable
           summary: Behavior pipeline Redis cache errors
           description: >
             Cache get/set/invalidate is failing; requests recompute (soft cache).
@@ -361,6 +394,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorapplyduplicatespike
           summary: Care-plan apply duplicate rate above 30%
           description: >
             Client UUID retries vs real double-submit. 409 is expected for the same key.
@@ -372,6 +406,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaltruncatedinput
           summary: Crisis evaluations ran on truncated pipeline input
           description: >
             Crisis remains coupled to recommendations (tech debt). Truncation does not
@@ -385,6 +420,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#voiceservicedown
           summary: Voice service is unreachable
           description: Prometheus has been unable to scrape the voice worker for 2 minutes.
 
@@ -397,6 +433,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#voicehigherrorrate
           summary: Voice request error rate is elevated
           description: More than 5% of completed voice requests have failed for 5 minutes.
 
@@ -410,6 +447,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#voiceslowtimetofirstaudio
           summary: Voice streaming startup is slow
           description: Voice time-to-first-audio p95 has exceeded 5 seconds for 10 minutes.
 
@@ -423,6 +461,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#voiceinferenceslowerthanrealtime
           summary: Voice inference is slower than real time
           description: Voice real-time-factor p95 has exceeded 2 for 15 minutes; check accelerator saturation and queueing.
 
@@ -432,6 +471,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#voicemodeloperationerrors
           summary: Voice model operations are failing
           description: Conditioning or synthesis model operations have failed continuously for 5 minutes.
 
@@ -446,6 +486,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#syntheticcriticalworkflowfailing
           summary: Critical synthetic workflow failing
           description: Workflow {{ $labels.workflow }} failed at least twice recently. Open AuXel Synthetics and Loki {service="auxel-synthetics"}.
 
@@ -466,6 +507,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#syntheticauthfailurerate
           summary: Synthetic authentication appears blocked
           description: More than half of synthetic runs are BLOCKED (captcha/password/provisioner).
 
@@ -486,6 +528,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#syntheticfailrateelevated
           summary: Synthetic failure rate above 10%
           description: Browser synthetics fail rate exceeded 10% over 1h.
 
@@ -499,6 +542,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#syntheticlatencyregression
           summary: Synthetic P95 journey duration exceeds 30s
           description: Investigate staging /ready, tablet, or API 5xx during synthetic runs.
 
@@ -510,6 +554,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#syntheticrunnersilent
           summary: Synthetic runner heartbeat missing
           description: Runs existed in the last 2h but none in 20m. Check GitHub Actions synthetics workflow.
 
@@ -529,6 +574,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimeinteractivelatencyhigh
           summary: Playtime time-to-interactive P95 above 4s
           description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 
@@ -543,6 +589,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimelowfpsratio
           summary: Playtime fps-below-30 ratio above 15%
           description: Rollback trigger. Set LAP_ILLUSTRATED_WORLD_PERCENT=0 and triage per playtime-visual-rollback runbook.
 
@@ -552,6 +599,7 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimethemeresolutionfallbacks
           summary: Playtime theme resolution falling back
           description: Children may see the wrong world. Check theme-resolution API and storage before blaming art.
 
@@ -563,6 +611,7 @@ groups:
         labels:
           severity: critical
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#playtimerumsilent
           summary: Playtime RUM samples stopped
           description: RUM down is a rollback trigger - no numbers means no rollout. Set LAP_ILLUSTRATED_WORLD_PERCENT=0.
 
@@ -581,5 +630,120 @@ groups:
         labels:
           severity: warning
         annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#childmodeblockedspike
           summary: Child-mode sessions are hitting caregiver routes
           description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
+
+  # 3.6 (V1 plan Part 3): Talk is a non-waivable invariant; its series must exist whenever Talk is used.
+  - name: auxel.talk
+    rules:
+      - alert: TalkMetricsAbsent
+        expr: |
+          absent(auxel_talk_operations_total)
+          and on() sum(rate(auxel_http_server_request_duration_seconds_count{http_route=~"/api/tablet/events|/api/session-logs",http_request_method="POST"}[30m])) > 0
+        for: 30m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#talkmetricsabsent
+          summary: Talk requests arrive but Talk metrics are missing
+          description: >
+            Tablets are posting Talk taps or session logs, but auxel_talk_operations_total does not exist, so
+            Talk failures would be invisible. Check the Talk metrics middleware and the collector pipeline.
+
+      - alert: TalkServerFailures
+        expr: |
+          (
+            sum(rate(auxel_talk_operations_total{outcome="failure"}[10m]))
+            /
+            clamp_min(sum(rate(auxel_talk_operations_total[10m])), 0.001)
+          ) > 0.05
+          and on() sum(rate(auxel_talk_operations_total[10m])) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#talkserverfailures
+          summary: More than 5% of Talk requests fail on the server
+          description: >
+            Talk taps or session logs are answered with 5xx. Tablets keep them queued (S5-1), but they are not
+            being saved. Threshold proposed (owner confirms).
+
+  # 3.6: privacy and data lifecycle. Each counter expr also catches a series that did not exist 15m earlier:
+  # increase() misses a counter's first appearance, which for these is the first occurrence ever.
+  - name: auxel.privacy
+    rules:
+      - alert: QuarantineProhibitedUse
+        expr: |
+          sum(increase(auxel_quarantine_prohibited_use_total[15m])) > 0
+          or sum(auxel_quarantine_prohibited_use_total unless auxel_quarantine_prohibited_use_total offset 15m) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#quarantineprohibiteduse
+          summary: A quarantined record was used
+          description: >
+            A consumer read a quarantined (routine-generated) trial that must never be replayed or counted.
+            Must stay 0 (S5-3).
+
+      - alert: TelemetryUnkeyedHash
+        expr: |
+          sum(increase(auxel_telemetry_unkeyed_hash_total[15m])) > 0
+          or sum(auxel_telemetry_unkeyed_hash_total unless auxel_telemetry_unkeyed_hash_total offset 15m) > 0
+        for: 0m  # fires on the first evaluation: one occurrence is already the incident
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#telemetryunkeyedhash
+          summary: Telemetry hashed an id without the secret key
+          description: >
+            An id was hashed with the public placeholder key, so it can be reversed by anyone who has the
+            code. Must stay 0 (OBS-1 §2.5).
+
+      - alert: OutboxOldestAgeHigh
+        expr: max(auxel_outbox_oldest_age_seconds) > 600
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxoldestagehigh
+          summary: An outbox event has waited more than 10 minutes
+          description: >
+            The oldest unpublished outbox row is over 10 minutes old even if the queue is short. Threshold
+            proposed (owner confirms).
+
+      - alert: OutboxOldestAgeCritical
+        expr: max(auxel_outbox_oldest_age_seconds) > 3600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxoldestagecritical
+          summary: An outbox event has waited more than an hour
+          description: >
+            Domain events have not reached Redis for over an hour. Threshold proposed (owner confirms).
+
+      - alert: DeletionPendingTooLong
+        expr: max by (store) (auxel_deletion_oldest_pending_seconds) > 86400
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#deletionpendingtoolong
+          summary: Part of an account deletion has waited more than a day
+          description: >
+            An object or voice embedding of a deleted account is still waiting for its hourly sweeper after
+            24 hours. Threshold proposed (owner confirms).
+
+      - alert: DeletionPendingCritical
+        expr: max by (store) (auxel_deletion_oldest_pending_seconds) > 604800
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#deletionpendingcritical
+          summary: Part of an account deletion has waited more than a week
+          description: >
+            A deleted family's object or voice embedding still exists after 7 days. Threshold proposed (owner
+            confirms).

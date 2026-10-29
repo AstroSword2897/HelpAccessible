@@ -33,6 +33,7 @@ type Props = {
   onPainCompose: (
     statement: string,
     parts: { location?: string; quality?: string; severity?: string },
+    reportsPain: boolean,
   ) => void;
   onClearMessage: () => void;
   onSpeakMessage: () => void;
@@ -116,7 +117,7 @@ export function TalkModePanel({
           <PainScaleComposer
             board={activeBoard}
             disabled={isBusy}
-            onCompose={(statement, parts) => onPainCompose(statement, parts)}
+            onCompose={onPainCompose}
           />
         ) : (
           <div className="flex-1 min-h-0">

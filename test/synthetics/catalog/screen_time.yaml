@@ -2,7 +2,8 @@
 # usable while locked (review rule 1). The assertion work is in assert_screen_time_locked_and_grant.
 id: caregiver.screen_time
 name: Screen-time lock and grant
-persona: returning
+# Disposable (2026-10-27): each run gets a fresh household, so a run never inherits the last run's state (today's PIN grant would keep Playtime unlocked).
+persona: disposable
 goal: A zero-minute daily cap locks Playtime only; Talk stays usable while locked; PIN grant lifts the lock.
 severity: major
 timeout_ms: 150000

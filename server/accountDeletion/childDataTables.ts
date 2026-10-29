@@ -58,7 +58,7 @@ export const CHILD_ID_TABLES: readonly KeyedTable[] = [
   { schema: "public", table: "repair_events" },
   { schema: "public", table: "session_logs" },
   { schema: "public", table: "tablet_events" },
-  { schema: "public", table: "voice_enrollments" },
+  { schema: "public", table: "voice_enrollments" }, // VERIFY-2, migration 074: one row per child
   { schema: "public", table: "voice_usage_events" },
 ] as const;
 
@@ -104,6 +104,8 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "voice_system_events", // system events, no child or user column
   "schema_migrations", // migration ledger (scripts/migrate.sh); absent where migrations ran by hand
   "pending_object_deletions", // object keys awaiting deletion after an account is gone; no account column
+  "account_deletions", // S3-4 tombstone: ids of deleted accounts and their children; must outlive them
+  "pending_voice_deletions", // S3-4: voice-service embeddings awaiting deletion; content hashes, no account column
   "rag_sources", // RAG-2: evidence sources and their permission; no account data
   "rag_chunks", // RAG-2: source passages; no account data
   "rag_chunk_tags", // RAG-2: passage tags and who approved them; no account data

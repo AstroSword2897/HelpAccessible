@@ -13,35 +13,44 @@ export type AvatarPreset = {
 };
 
 /**
- * Curated DiceBear presets spanning distinct silhouettes/moods:
- * 2 friendly human, 2 calm/soft, 2 playful, 2 bold/quirky, 1 robot, 1 abstract.
+ * Curated presets spanning distinct silhouettes/moods, bundled with the app (D-2): no request leaves for an outside
+ * host, the child's name is never in a URL, and Talk looks the same offline. Ids are what profiles store, so they stay
+ * as they were; three presets moved to CC0 styles (see client/public/THIRD_PARTY_LICENSES.md).
  */
 export const TABLET_AVATAR_PRESETS: AvatarPreset[] = [
-  { id: "avataaars:kai", label: "Kai", src: "https://api.dicebear.com/7.x/avataaars/svg?seed=kai" },
-  { id: "avataaars:mira", label: "Mira", src: "https://api.dicebear.com/7.x/avataaars/svg?seed=mira" },
-  { id: "lorelei:nova", label: "Nova", src: "https://api.dicebear.com/7.x/lorelei/svg?seed=nova" },
-  { id: "micah:sage", label: "Sage", src: "https://api.dicebear.com/7.x/micah/svg?seed=sage" },
-  { id: "fun-emoji:sunny", label: "Sunny", src: "https://api.dicebear.com/7.x/fun-emoji/svg?seed=sunny" },
-  { id: "big-ears:pip", label: "Pip", src: "https://api.dicebear.com/7.x/big-ears/svg?seed=pip" },
-  { id: "adventurer:rex", label: "Rex", src: "https://api.dicebear.com/7.x/adventurer/svg?seed=rex" },
-  { id: "pixel-art:zig", label: "Zig", src: "https://api.dicebear.com/7.x/pixel-art/svg?seed=zig" },
-  { id: "bottts:aria", label: "Aria", src: "https://api.dicebear.com/7.x/bottts/svg?seed=aria" },
-  { id: "shapes:orbit", label: "Orbit", src: "https://api.dicebear.com/7.x/shapes/svg?seed=orbit" },
+  { id: "avataaars:kai", label: "Kai", src: "/avatars/thumbs-kai.svg" },
+  { id: "avataaars:mira", label: "Mira", src: "/avatars/lorelei-mira.svg" },
+  { id: "lorelei:nova", label: "Nova", src: "/avatars/lorelei-nova.svg" },
+  { id: "micah:sage", label: "Sage", src: "/avatars/micah-sage.svg" },
+  { id: "fun-emoji:sunny", label: "Sunny", src: "/avatars/fun-emoji-sunny.svg" },
+  { id: "big-ears:pip", label: "Pip", src: "/avatars/big-ears-pip.svg" },
+  { id: "adventurer:rex", label: "Rex", src: "/avatars/adventurer-rex.svg" },
+  { id: "pixel-art:zig", label: "Zig", src: "/avatars/pixel-art-zig.svg" },
+  { id: "bottts:aria", label: "Aria", src: "/avatars/pixel-art-aria.svg" },
+  { id: "shapes:orbit", label: "Orbit", src: "/avatars/shapes-orbit.svg" },
 ];
 
+/** Soft fills, each with dark text above 4.5:1 contrast. */
+const INITIAL_FILLS = ["#BAE6FD", "#BBF7D0", "#FDE68A", "#DDD6FE", "#FBCFE8", "#FED7AA"];
+
+/**
+ * D-2: an avatar drawn on the device from the first letter only: no network, and the name itself never leaves the
+ * page (only its first letter is drawn).
+ */
+function localInitialAvatar(name: string): string {
+  const letter = (name.trim().match(/\p{L}/u)?.[0] ?? "★").toUpperCase();
+  const fill = INITIAL_FILLS[letter.codePointAt(0)! % INITIAL_FILLS.length];
+  const svg =
+    `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><circle cx="32" cy="32" r="32" fill="${fill}"/>` +
+    `<text x="32" y="42" text-anchor="middle" font-family="sans-serif" font-size="30" font-weight="700" fill="#0F172A">${letter}</text></svg>`;
+  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+}
+
 export function avatarSrcForProfile(avatar: string | null | undefined, fallbackName: string): string {
-  if (avatar) {
-    const preset = TABLET_AVATAR_PRESETS.find((p) => p.id === avatar);
-    if (preset) return preset.src;
-    if (avatar.startsWith("http")) return avatar;
-    if (avatar.includes(":")) {
-      const [style, seed] = avatar.split(":");
-      if (style && seed) {
-        return `https://api.dicebear.com/7.x/${style}/svg?seed=${encodeURIComponent(seed)}`;
-      }
-    }
-  }
-  return `https://api.dicebear.com/7.x/bottts/svg?seed=${encodeURIComponent(fallbackName || "Child")}`;
+  const preset = avatar ? TABLET_AVATAR_PRESETS.find((p) => p.id === avatar) : undefined;
+  if (preset) return preset.src;
+  // Anything else (empty, the default value, a legacy style:seed pick, a stored remote URL) is drawn locally.
+  return localInitialAvatar(fallbackName);
 }
 
 type AvatarPickerProps = {

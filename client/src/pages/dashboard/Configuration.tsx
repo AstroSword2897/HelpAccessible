@@ -36,6 +36,7 @@ import type {
 } from "@shared/schema";
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
 import { describeAllowedWindow, isValidHHMM } from "@shared/parentalControls";
+import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
   "communication",
@@ -618,7 +619,8 @@ export default function Configuration() {
             </div>
           </div>
 
-          <PlaytimeSettingsCard childId={activeChildId} childName={formData.name} />
+          {/* 3.10: Playtime is off in V1; its settings are not offered when the flag is off. */}
+          {isLearnAndPlayUiEnabled() && <PlaytimeSettingsCard childId={activeChildId} childName={formData.name} />}
 
           {/* Experience Card */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">

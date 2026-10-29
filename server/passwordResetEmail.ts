@@ -400,6 +400,7 @@ async function deliver(
   subject: string,
   htmlInner: string,
   text: string,
+  mailgun: { tags: string[]; purpose: string } = { tags: ["password_reset"], purpose: "password_reset" },
 ): Promise<PasswordResetMailResult> {
   const html = wrapUtf8EmailHtml(htmlInner);
 
@@ -410,8 +411,8 @@ async function deliver(
       subject,
       html,
       text,
-      tags: ["password_reset"],
-      variables: { purpose: "password_reset" },
+      tags: mailgun.tags,
+      variables: { purpose: mailgun.purpose },
     });
     return result.ok
       ? {
@@ -468,6 +469,35 @@ function requireFrom(): string | null {
     return null;
   }
   return from;
+}
+
+/**
+ * Any transactional email (crisis alerts, therapist invites) through the same transport choice as password reset:
+ * Mailgun, then SMTP, then Resend. Before this, crisis and invite emails went only through Mailgun, so a deployment
+ * with SMTP sent password codes but never a crisis alert (Workstream B, E2E-007).
+ */
+export async function sendTransactionalEmail(args: {
+  to: string;
+  subject: string;
+  htmlInner: string;
+  text: string;
+  purpose: string;
+  tags: string[];
+}): Promise<PasswordResetMailResult> {
+  const from = process.env.EMAIL_FROM?.trim();
+  if (!from) {
+    return {
+      ok: false,
+      provider: "none",
+      failureReason: "missing_from",
+      accepted: [],
+      rejected: [],
+      providerMessageId: null,
+      providerLastEvent: null,
+      detail: "EMAIL_FROM is not configured.",
+    };
+  }
+  return deliver(args.to, from, args.subject, args.htmlInner, args.text, { tags: args.tags, purpose: args.purpose });
 }
 
 /** Legacy magic-link email (still available for ops / future use). */

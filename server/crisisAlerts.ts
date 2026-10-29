@@ -53,7 +53,8 @@ async function trySend(ctx: EmailAttemptContext): Promise<string | null> {
       severity: ctx.crisisEvent.severity,
       triggerPayload: ctx.payload,
     });
-    return result.ok ? null : "Email delivery failed";
+    // MAIL-1: keep the provider's reason (masked, bounded), not just "failed".
+    return result.ok ? null : `Email delivery failed: ${result.failure ?? "unknown reason"}`;
   } catch (e) {
     return String(e);
   }
@@ -225,6 +226,21 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
     const child = await storage.getChildProfile(event.childId);
     const recipient = await storage.getUserById(row.recipientId);
     if (!child || !recipient?.email) continue;
+
+    // D-9: retry only to someone who still has access (a link revoked or expired since the first attempt does not).
+    const current = await crisisRecipients(event, storage);
+    if (!current?.recipients.some((r) => r.id === row.recipientId)) {
+      await storage.updateCrisisAlertDelivery(
+        event.id,
+        row.recipientId,
+        "email",
+        "failed_permanent",
+        "Recipient no longer has access to this child",
+        row.attemptCount,
+        new Date(),
+      );
+      continue;
+    }
 
     const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
     void sendEmailAttempt(

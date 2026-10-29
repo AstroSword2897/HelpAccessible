@@ -10,6 +10,8 @@ import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+// D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
+import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 
 const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/voiceTts", async () => {
@@ -20,7 +22,8 @@ vi.mock("@/lib/voiceTts", async () => {
 const { toast } = vi.hoisted(() => ({ toast: vi.fn() }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast }), toast }));
 
-const QUEUE = "auxel_tablet_event_queue_v1";
+// The queue is per child (S5-1 §7); this test renders child 1.
+const QUEUE = "auxel_tablet_event_queue_v2:1";
 
 function createWrapper() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
@@ -37,7 +40,7 @@ async function talkRow() {
   render(<ChildTablet />, { wrapper: createWrapper() });
   const row = await screen.findByRole("group", { name: "Say it fast" });
   await waitFor(() => {
-    expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+    expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
   });
   return row;
 }

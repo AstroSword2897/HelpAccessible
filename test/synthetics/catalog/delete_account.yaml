@@ -1,0 +1,17 @@
+# Plan 1.3 / S3-3: delete the account in the app; signing in afterwards is refused. Runs on a throwaway account (1.3d).
+id: caregiver.delete_account
+name: Delete my account
+persona: disposable
+goal: Account → Delete my account with password and DELETE removes the account, so it can no longer sign in.
+severity: critical
+timeout_ms: 120000
+schedule: hourly
+spec_refs: ["docs/backlog/S3-3-account-deletion.md", "plan 1.3, 1.3d"]
+steps:
+  - action: login
+  - action: delete_account_ui
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: login_refused }

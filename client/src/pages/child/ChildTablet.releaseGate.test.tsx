@@ -11,6 +11,8 @@ import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+// D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
+import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 
 const flags = { lapEnabled: false };
 vi.mock("@/lib/learn-and-play/featureFlag", () => ({
@@ -44,7 +46,7 @@ function createWrapper() {
 async function renderTablet() {
   render(<ChildTablet />, { wrapper: createWrapper() });
   await waitFor(() => {
-    expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+    expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
   });
 }
 

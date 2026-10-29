@@ -5,6 +5,8 @@
  * - At most 30 marks per household per day (429 beyond).
  * - Synthetic-monitoring accounts are accepted and never recorded, so they cannot skew weights.
  * Marks feed only the passage weights (in shadow); they never touch recommendations.
+ * - With `ragEvidence` off no passage is shown, so the endpoint is closed: 404 FEATURE_DISABLED, nothing read or
+ *   written (RAG-F1, AUDIT-027).
  */
 import type { Express, Request, Response } from "express";
 import { z } from "zod";
@@ -16,6 +18,7 @@ import type { IStorage } from "../storage/types";
 import { requireCaregiver } from "../phase4Middleware";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { isoWeekStartOf } from "../rag/weeks";
+import { isRagEvidenceEnabled } from "../rag/ragEnabled";
 import { requireAuth } from "./httpContext";
 
 export const evidenceFeedbackBodySchema = z
@@ -29,8 +32,15 @@ export const evidenceFeedbackBodySchema = z
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export function registerEvidenceFeedbackRoutes(app: Express, storage: IStorage = defaultStorage): void {
+export function registerEvidenceFeedbackRoutes(
+  app: Express,
+  storage: IStorage = defaultStorage,
+  ragEnabled: () => boolean = isRagEvidenceEnabled,
+): void {
   app.post("/api/behavior/evidence-feedback", async (req: Request, res: Response) => {
+    if (!ragEnabled()) {
+      return res.status(404).json({ error: { code: "FEATURE_DISABLED", message: "Source evidence is not enabled" } });
+    }
     if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
     const parsed = evidenceFeedbackBodySchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });

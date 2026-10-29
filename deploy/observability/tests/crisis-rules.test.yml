@@ -23,6 +23,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisalertdeliveryfailedpermanent
               summary: A crisis alert email could not be delivered
               description: "A crisis alert email failed on every retry, so a caregiver or therapist may not know a crisis fired. Check the email provider and crisis_alert_deliveries rows with status failed_permanent, and reach the recipient another way.\n"
 
@@ -38,6 +39,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisalertdeliveryfailedpermanent
               summary: A crisis alert email could not be delivered
               description: "A crisis alert email failed on every retry, so a caregiver or therapist may not know a crisis fired. Check the email provider and crisis_alert_deliveries rows with status failed_permanent, and reach the recipient another way.\n"
 
@@ -75,6 +77,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaluationfailing
               summary: Crisis evaluation is failing
               description: "crisis.evaluate threw, so a crisis may go undetected for that child. Unlike CrisisEvalErrors this does not depend on span metrics. Check the server error logs for the evaluation failure.\n"
 

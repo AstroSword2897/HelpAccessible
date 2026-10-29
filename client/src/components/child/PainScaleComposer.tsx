@@ -3,10 +3,17 @@ import type { AacBoard } from "@shared/communicationBoards";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
 import type { CSSProperties } from "react";
 
+/** The pain-scale tile that says the child is not hurting (V1-3 §3: never a hard moment). */
+export const NO_PAIN_TILE_ID = "no-pain";
+
 type PainScaleComposerProps = {
   board: AacBoard;
   disabled?: boolean;
-  onCompose: (statement: string, parts: { location?: string; quality?: string; severity?: string }) => void;
+  onCompose: (
+    statement: string,
+    parts: { location?: string; quality?: string; severity?: string },
+    reportsPain: boolean,
+  ) => void;
 };
 
 export function PainScaleComposer({ board, disabled, onCompose }: PainScaleComposerProps) {
@@ -18,12 +25,10 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
   }, [board.hotspots]);
 
   function speakSelection(location?: string, quality?: string, severity?: string) {
-    const parts = [quality, severity, location].filter(Boolean);
-    const statement =
-      parts.length > 0
-        ? `I have ${parts.join(", ")} pain`
-        : "I am in pain";
-    onCompose(statement, { location, quality, severity });
+    // A severity label already says "pain" ("Severe pain", "No pain"), so it is spoken as it reads.
+    const statement = severity ?? (location || quality ? `I have ${location ?? quality} pain` : "I am in pain");
+    const noPainLabel = byCategory.severity.find((h) => h.tileId === NO_PAIN_TILE_ID)?.label;
+    onCompose(statement, { location, quality, severity }, severity == null || severity !== noPainLabel);
   }
 
   return (

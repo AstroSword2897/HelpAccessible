@@ -27,11 +27,16 @@ export function useAdaptiveState(childId: number | null | undefined) {
   });
 }
 
+/**
+ * What the tablet may read: the derived UI contract, plus the assessed support level that is its baseline
+ * (a locked tablet can't read the assessment itself; docs/ADAPTIVE_UI_NOTES.md, 2026-10-28).
+ */
 export function useAdaptiveUiContract(childId: number | null | undefined) {
   const query = useAdaptiveState(childId);
   return {
     ...query,
     data: query.data?.uiContract ?? null,
+    assessmentSupportLevel: query.data?.assessmentSupportLevel ?? null,
   };
 }
 

@@ -6,7 +6,8 @@ import { sessionMiddleware } from "./httpContext";
 import { childModeGate } from "../security/childModeGate";
 import { getRuntimeSessionStore } from "../sessionStore";
 
-export type JsonResponse = { status: number; json: Record<string, unknown> };
+/** `setCookie`: the response's Set-Cookie headers, for tests of session rotation. */
+export type JsonResponse = { status: number; json: Record<string, unknown>; setCookie?: string[] };
 
 /**
  * A real (not faked) session — mounts the actual sessionMiddleware + childModeGate, so tests
@@ -59,7 +60,7 @@ export async function withRealSessionApp(
               json = { raw: text.slice(0, 80) };
             }
           }
-          resolve({ status: res.statusCode ?? 0, json });
+          resolve({ status: res.statusCode ?? 0, json, setCookie: res.headers["set-cookie"] ?? [] });
         });
       });
       req.on("error", reject);

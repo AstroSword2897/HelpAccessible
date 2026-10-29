@@ -14,7 +14,7 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
 import { ragChunks, ragChunkTags, ragSources } from "@shared/schema";
-import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
+import { RETRIEVAL_VOCABULARY } from "./retrieve";
 import { chunkTagSchema, type TagKind } from "@shared/rag/tags";
 import { requireDatabase } from "../storage/helpers";
 import { assertSourceUsable, ragSourceInputSchema, todayIso } from "./sources";
@@ -68,11 +68,11 @@ export function evidenceIds(sourceId: string, passages: readonly Passage[]): str
   });
 }
 
-/** Proposed intervention tags: the passage mentions at least two words of the intervention's title. A person decides. */
+/** Proposed intervention tags: the passage mentions at least two words of its retrieval vocabulary. A person decides. */
 export function proposeTags(passage: Passage): { kind: TagKind; value: string }[] {
   const text = `${passage.section ?? ""} ${passage.passage}`.toLowerCase();
-  return Object.entries(INTERVENTION_CATALOG).flatMap(([id, entry]) => {
-    const words = [...new Set(entry.title.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
+  return Object.entries(RETRIEVAL_VOCABULARY).flatMap(([id, vocabulary]) => {
+    const words = [...new Set(vocabulary.toLowerCase().match(/[a-z]{4,}/g) ?? [])];
     const hits = words.filter((w) => text.includes(w)).length;
     return hits >= 2 ? [{ kind: "intervention" as const, value: id }] : [];
   });
