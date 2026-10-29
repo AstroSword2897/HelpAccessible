@@ -127,6 +127,23 @@ board.**
 **What changes:** a test that Talk renders every tile of a board even when the contract allows 2 choices, and the
 contract's documentation says where the limit applies.
 
+## 5. Clearing a child's cached recommendations works again (found by the benchmark, 2026-10-29)
+
+**The problem:**
+- Recommendation results are cached in Redis under `<prefix>:<rule set>:pipeline:<child>:…`. The rule-set segment
+  was added in C-2 (`cba95d9`).
+- `invalidatePipelineCache` still scanned `<prefix>:pipeline:<child>:*`, so it matched no key and removed nothing.
+- Most writes also change the key (they bump the child's data revision), so they were unaffected. A learner-profile
+  edit, and taps sent through the AAC service, change no key. Their recommendations stayed stale until the cache
+  expired (10 minutes).
+
+**Intended behaviour:**
+- Invalidation scans the same prefix the keys are written under. Both use one constant, so they can't drift apart.
+- It removes that child's results and leaves every other child's.
+
+**Proof:** `test/system/pipeline-cache-invalidation.system.test.ts` against real Redis. It fails with the old pattern
+and with a pattern that clears every child.
+
 ## Governance
 
 - **The BLM wall is unchanged.** Nothing here edits `shared/behavior/engine/*`, `interventionRules.ts`,
