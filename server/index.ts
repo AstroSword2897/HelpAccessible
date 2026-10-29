@@ -39,6 +39,7 @@ import { sweepPendingObjectDeletions } from "./accountDeletion/pendingObjectDele
 import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeletions";
 import { getOutboxRelayRedis } from "./events/redisClient";
 import { runStreamRetention } from "./events/streamRetention";
+import { startLocalQwenVoice, type LocalQwenHandle } from "./localQwenVoice";
 
 export { log };
 
@@ -142,6 +143,14 @@ app.get("/health", (_req, res) => {
 app.get("/ready", readinessHandler);
 
 (async () => {
+  let localQwen: LocalQwenHandle;
+  try {
+    localQwen = await startLocalQwenVoice();
+  } catch (err) {
+    console.error(`Local Qwen startup failed: ${err instanceof Error ? err.message : String(err)}`);
+    process.exit(1);
+  }
+
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
@@ -350,6 +359,7 @@ app.get("/ready", readinessHandler);
           intervals: recurringJobs,
           log: (message) => log(message, "shutdown"),
           steps: [
+            { name: "local Qwen worker", run: () => localQwen.stop() },
             { name: "outbox relay", run: () => relay.stop() },
             {
               name: "opentelemetry",
