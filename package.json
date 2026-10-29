@@ -30,6 +30,7 @@
     "check:evidence-ledger": "tsx scripts/release-control.ts",
     "render:release-control": "tsx scripts/release-control.ts --render",
     "rag:ingest": "tsx server/rag/ingest.ts",
+    "bench:engines": "bash scripts/bench-engines.sh",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",
     "blm:signoff-packet": "tsx scripts/blm-signoff-packet.ts",
