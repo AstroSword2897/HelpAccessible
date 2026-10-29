@@ -1,19 +1,20 @@
-import { randomBytes } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { logger } from "./log";
 import type { VoiceServiceConfig } from "./voiceServiceRuntimeConfig";
 
 const LOCAL_QWEN_URL = "http://127.0.0.1:8080";
 const DEFAULT_STARTUP_TIMEOUT_MS = 30 * 60 * 1000;
 const PROGRESS_INTERVAL_MS = 30_000;
+const LOCAL_DEVELOPMENT_TOKEN = "auxel-local-qwen-loopback-development-token-v1";
 
 type Runtime = {
   env: NodeJS.ProcessEnv;
   platform: NodeJS.Platform;
   arch: string;
   pid: number;
+  argv: string[];
   cwd(): string;
 };
 
@@ -58,7 +59,12 @@ export function localQwenPlan(runtime: Runtime): LocalQwenPlan {
   if (!isLocalVoiceUrl(runtime.env.VOICE_TTS_SERVICE_URL)) {
     return { action: "skip", reason: "an external voice service is configured" };
   }
-  const token = runtime.env.VOICE_SERVICE_TOKEN?.trim() || randomBytes(32).toString("hex");
+  const configuredToken = runtime.env.VOICE_SERVICE_TOKEN?.trim();
+  const bindHost = runtime.env.VOICE_BIND_HOST?.trim() || runtime.env.LISTEN_HOST?.trim() || "127.0.0.1";
+  if (!configuredToken && !["127.0.0.1", "localhost", "::1"].includes(bindHost)) {
+    return { action: "skip", reason: "VOICE_SERVICE_TOKEN is required when local Qwen binds beyond loopback" };
+  }
+  const token = configuredToken || LOCAL_DEVELOPMENT_TOKEN;
   const url = runtime.env.VOICE_TTS_SERVICE_URL?.trim() || LOCAL_QWEN_URL;
   const backend = runtime.platform === "darwin" && runtime.arch === "arm64" ? "mlx" : "torch";
   return { action: "start", config: { url, token }, backend };
@@ -104,6 +110,25 @@ function startupTimeout(raw: string | undefined): number {
   return Math.min(Math.floor(parsed), 60 * 60 * 1000);
 }
 
+function launcherCandidates(runtime: Runtime): string[] {
+  const configured = runtime.env.QWEN_VOICE_LAUNCHER?.trim();
+  if (configured) return [resolve(runtime.cwd(), configured)];
+
+  const entryPoint = runtime.argv[1]?.trim();
+  const packageJson = runtime.env.npm_package_json?.trim();
+  const roots = [
+    runtime.env.AUXEL_REPO_ROOT?.trim(),
+    runtime.env.CLAUDE_PROJECT_DIR?.trim(),
+    runtime.env.GITHUB_WORKSPACE?.trim(),
+    runtime.env.npm_config_local_prefix?.trim(),
+    packageJson ? dirname(packageJson) : undefined,
+    runtime.env.INIT_CWD?.trim(),
+    entryPoint ? resolve(dirname(entryPoint), "..") : undefined,
+    runtime.cwd(),
+  ].filter((root): root is string => Boolean(root));
+  return [...new Set(roots.map((root) => resolve(root, "scripts", "start_qwen_voice_service.py")))];
+}
+
 export type LocalQwenHandle = {
   status: "skipped" | "started" | "reused" | "unavailable";
   voiceService?: VoiceServiceConfig;
@@ -136,10 +161,13 @@ export async function startLocalQwenVoice(
     return { status: "reused", voiceService: plan.config, stop: async () => undefined };
   }
 
-  const launcher = runtime.env.QWEN_VOICE_LAUNCHER?.trim()
-    || resolve(runtime.cwd(), "scripts", "start_qwen_voice_service.py");
-  if (!deps.exists(launcher)) {
-    logger.warn({ event_type: "local_qwen_unavailable", launcher }, "local Qwen launcher was not found; continuing without voice");
+  const attemptedLaunchers = launcherCandidates(runtime);
+  const launcher = attemptedLaunchers.find((candidate) => deps.exists(candidate));
+  if (!launcher) {
+    logger.warn(
+      { event_type: "local_qwen_unavailable", attempted_launchers: attemptedLaunchers },
+      "local Qwen launcher was not found; continuing without voice",
+    );
     return { status: "unavailable", stop: async () => undefined };
   }
 
@@ -173,11 +201,16 @@ export async function startLocalQwenVoice(
   while (deps.now() < deadline) {
     if (options.signal?.aborted) break;
     const currentError = currentSpawnError();
-    if (currentError || child.exitCode != null || child.signalCode != null) break;
     if (await isHealthy(plan.config, plan.backend, deps.fetch)) {
       logger.info({ event_type: "local_qwen_ready", url: plan.config.url }, "local Qwen worker is ready");
-      return { status: "started", voiceService: plan.config, stop: () => stopChild(child) };
+      const ownsHealthyWorker = child.exitCode == null && child.signalCode == null && !currentError;
+      return {
+        status: ownsHealthyWorker ? "started" : "reused",
+        voiceService: plan.config,
+        stop: ownsHealthyWorker ? () => stopChild(child) : async () => undefined,
+      };
     }
+    if (currentError || child.exitCode != null || child.signalCode != null) break;
     if (deps.now() >= nextProgressLog) {
       logger.info(
         { event_type: "local_qwen_waiting", elapsed_seconds: Math.round((deps.now() - startedAt) / 1000) },

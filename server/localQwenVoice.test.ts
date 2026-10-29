@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { localQwenPlan, startLocalQwenVoice } from "./localQwenVoice";
 
 function runtime(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = "darwin", arch = "arm64") {
-  return { env: { ...env }, platform, arch, pid: 1234, cwd: () => "/repo" };
+  return { env: { ...env }, platform, arch, pid: 1234, argv: ["node", "/repo/server/index.ts"], cwd: () => "/repo" };
 }
 
 function response(body: unknown, status = 200): Response {
@@ -31,8 +31,18 @@ describe("local Qwen startup policy", () => {
       config: { url: "http://127.0.0.1:8080" },
       backend: "mlx",
     });
-    expect(plan.action === "start" && plan.config.token).toHaveLength(64);
+    expect(plan.action === "start" && plan.config.token).toMatch(/^auxel-local-qwen-loopback/);
     expect(target.env).toEqual(original);
+  });
+
+  it("uses the same loopback credential across concurrent development app instances", () => {
+    const first = localQwenPlan(runtime({ NODE_ENV: "development" }));
+    const second = localQwenPlan(runtime({ NODE_ENV: "development" }, "darwin", "arm64"));
+
+    expect(first.action).toBe("start");
+    expect(second.action).toBe("start");
+    expect(first.action === "start" && second.action === "start" && first.config.token)
+      .toBe(second.action === "start" ? second.config.token : "");
   });
 
   it("never spawns the local model in production", () => {
@@ -64,6 +74,16 @@ describe("local Qwen startup policy", () => {
     expect(localQwenPlan(runtime({ NODE_ENV: "development", VOICE_AUTO_START_QWEN: "0" }))).toEqual({
       action: "skip",
       reason: "VOICE_AUTO_START_QWEN=0",
+    });
+  });
+
+  it("requires an explicit token when the worker binds beyond loopback", () => {
+    expect(localQwenPlan(runtime({
+      NODE_ENV: "development",
+      VOICE_BIND_HOST: "0.0.0.0",
+    }))).toEqual({
+      action: "skip",
+      reason: "VOICE_SERVICE_TOKEN is required when local Qwen binds beyond loopback",
     });
   });
 });
@@ -116,6 +136,44 @@ describe("local Qwen worker lifecycle", () => {
     expect(child.kill).toHaveBeenCalledWith("SIGTERM");
   });
 
+  it("finds the repository launcher when an IDE runs the app from a scratch cwd", async () => {
+    let healthRound = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith("/health")) {
+        healthRound += 1;
+        return healthRound === 1
+          ? response({}, 503)
+          : response({ service: "auxel-voice", engine: "qwen3-tts-mlx" });
+      }
+      return healthRound === 1 ? response({}, 401) : response({ ok: true });
+    });
+    const child = new FakeChild();
+    const spawnMock = vi.fn(() => child);
+    const scratchRuntime = {
+      ...runtime({
+        NODE_ENV: "development",
+        CLAUDE_PROJECT_DIR: "/Users/nani/HelpAccessible",
+      }),
+      argv: ["node", "/private/tmp/claude/scratchpad/preview.ts"],
+      cwd: () => "/private/tmp/claude/scratchpad",
+    };
+
+    const handle = await startLocalQwenVoice(scratchRuntime, {
+      fetch: fetchMock as typeof fetch,
+      spawn: spawnMock as never,
+      exists: (candidate) => candidate === "/Users/nani/HelpAccessible/scripts/start_qwen_voice_service.py",
+      sleep: async () => undefined,
+    });
+
+    expect(handle.status).toBe("started");
+    expect(spawnMock).toHaveBeenCalledWith(
+      "python3",
+      ["/Users/nani/HelpAccessible/scripts/start_qwen_voice_service.py"],
+      expect.any(Object),
+    );
+    await handle.stop();
+  });
+
   it("continues without voice when the launcher is missing", async () => {
     const fetchMock = vi.fn(async () => response({}, 503));
     const spawnMock = vi.fn();
@@ -143,6 +201,32 @@ describe("local Qwen worker lifecycle", () => {
     });
 
     expect(handle.status).toBe("unavailable");
+    expect(child.kill).not.toHaveBeenCalled();
+  });
+
+  it("reuses a concurrently started worker when its own child loses the port race", async () => {
+    let healthRound = 0;
+    const fetchMock = vi.fn(async (url: string | URL | Request) => {
+      if (String(url).endsWith("/health")) {
+        healthRound += 1;
+        return healthRound === 1
+          ? response({}, 503)
+          : response({ service: "auxel-voice", engine: "qwen3-tts-mlx" });
+      }
+      return healthRound === 1 ? response({}, 401) : response({ ok: true });
+    });
+    const child = new FakeChild();
+    child.exitCode = 1;
+
+    const handle = await startLocalQwenVoice(runtime({ NODE_ENV: "development" }), {
+      fetch: fetchMock as typeof fetch,
+      spawn: vi.fn(() => child) as never,
+      exists: () => true,
+      sleep: async () => undefined,
+    });
+
+    expect(handle.status).toBe("reused");
+    await handle.stop();
     expect(child.kill).not.toHaveBeenCalled();
   });
 
