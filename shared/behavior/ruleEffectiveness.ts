@@ -262,6 +262,74 @@ export function trailingWindow(
   return { ...c, rulesetVersion, ruleId, windowEnd, eligible, rates: eligible ? ratesOf(c) : null };
 }
 
+/**
+ * D-20: what a window adds to the weeks already released for the same rule key: its items in weeks that are not
+ * released (withheld as small, or not stored yet). Subtracting the released weeks from the window gives exactly this,
+ * so if it is a small cell, the window must not be released either. Households are distinct, from the inputs.
+ */
+export function windowRemainder(
+  children: ChildInput[],
+  rulesetVersion: string,
+  ruleId: string,
+  windowEnd: string,
+  releasedWeeks: ReadonlySet<string>,
+  now: Date,
+): { applied: number; households: number } {
+  const endMs = weekStartMs(windowEnd);
+  const startMs = endMs - (RuleEffectiveness.windowWeeks - 1) * 7 * DAY_MS;
+  let applied = 0;
+  const houses = new Set<number>();
+  for (const child of children) {
+    for (const item of child.items) {
+      if (item.ruleId !== ruleId || versionOf(item.rulesetVersion) !== rulesetVersion) continue;
+      const week = isoWeekStart(item.appliedAt);
+      const ms = weekStartMs(week);
+      if (ms < startMs || ms > endMs || !isWeekClosed(week, now) || releasedWeeks.has(week)) continue;
+      applied += 1;
+      houses.add(child.householdId);
+    }
+  }
+  return { applied, households: houses.size };
+}
+
+export type WindowCounts = Pick<WeekCounts, "recommended" | "applied" | "pastReview" | "mature" | "households"> & {
+  notYetMature: number;
+};
+
+export type ReleasedWindow = {
+  rulesetVersion: string;
+  ruleId: string;
+  windowEnd: string;
+  eligible: boolean;
+  /** Why counts and rates are absent: the window is too small, or releasing it would reveal a withheld week. */
+  withheld: "ineligible" | "differencing" | null;
+  counts: WindowCounts | null;
+  rates: Rates | null;
+};
+
+/** D-20: an eligible window is released only when its remainder after the released weeks is empty or not small. */
+export function releaseWindow(w: TrailingWindow, remainder: { applied: number; households: number }): ReleasedWindow {
+  const base = { rulesetVersion: w.rulesetVersion, ruleId: w.ruleId, windowEnd: w.windowEnd, eligible: w.eligible };
+  if (!w.eligible) return { ...base, withheld: "ineligible", counts: null, rates: null };
+  const smallRemainder =
+    remainder.applied > 0 &&
+    (remainder.applied < RuleEffectiveness.minAppliedPerWeek || remainder.households < RuleEffectiveness.minHouseholdsPerWeek);
+  if (smallRemainder) return { ...base, withheld: "differencing", counts: null, rates: null };
+  return {
+    ...base,
+    withheld: null,
+    counts: {
+      recommended: w.recommended,
+      applied: w.applied,
+      pastReview: w.pastReview,
+      mature: w.mature,
+      households: w.households,
+      notYetMature: w.applied - w.mature,
+    },
+    rates: w.rates,
+  };
+}
+
 export type FlagTrigger = "stall_rate" | "adverse_rate" | "apply_rate";
 
 /** 2.2b: the triggers a window meets. An ineligible window (small cells) never flags. */

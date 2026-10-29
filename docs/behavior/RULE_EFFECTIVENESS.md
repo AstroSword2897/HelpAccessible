@@ -47,6 +47,11 @@ every response and report:
 (The plan said to null the counts when storing them. Storing them and suppressing on release keeps trailing windows
 computable, and nobody can recover an individual from what is released.)
 
+**No differencing (D-20, 2026-10-29).** A window minus the weeks released for the same rule gives the window's items in
+withheld weeks. When that remainder holds 1–9 applied items, or fewer than 5 distinct households, the window's counts
+and rates are withheld too (`withheld: "differencing"`). An ineligible window says `withheld: "ineligible"`.
+(`windowRemainder` and `releaseWindow` in `shared/behavior/ruleEffectiveness.ts`.)
+
 ## Clinician review triggers (2.2b; the owner confirms the numbers)
 A rule key is flagged when, over its trailing 8 closed weeks, the window is eligible (above) and any of these holds:
 - `stall_rate` ≥ 50 %;
@@ -54,6 +59,10 @@ A rule key is flagged when, over its trailing 8 closed weeks, the window is elig
 - `apply_rate` ≤ 10 % with `recommended` ≥ 50.
 
 A flag is recorded once per (rule key, trigger, window end). Nothing changes automatically.
+
+**When the job runs:** once after startup, at a random delay of up to 10 minutes, then daily
+(`scheduleRuleEffectivenessJob`). Before D-20 it ran only every 24 hours, so a deployment more often than daily meant
+it never ran. A storage lock makes overlapping runs safe.
 
 ## Clinician actions (2.2c)
 Each is recorded on the flag (status, reviewer, decision, date):

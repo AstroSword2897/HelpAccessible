@@ -1,8 +1,8 @@
 /** @vitest-environment node */
 /** Plan 2.2: the daily job writes a closed week once and never rewrites it; apply stamps the rule-set version. */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "../storage/MemoryStorage";
-import { runRuleEffectivenessJob } from "./ruleEffectivenessJob";
+import { runRuleEffectivenessJob, scheduleRuleEffectivenessJob, STARTUP_JITTER_MAX_MS } from "./ruleEffectivenessJob";
 
 const DAY = 864e5;
 
@@ -48,5 +48,23 @@ describe("rule-effectiveness job (plan 2.2)", () => {
     await familyThatApplied(s, 9); // late data for a new week: the stored week stays as it was
     expect(await runRuleEffectivenessJob(s, later)).toMatchObject({ weeksInserted: 0 });
     expect((await s.listRuleEffectivenessWeeks()).filter((w) => w.appliedWeek === first[0].appliedWeek)).toEqual(first);
+  });
+});
+
+// D-20: a daily-only timer never fires when deployments are more often than daily.
+describe("scheduleRuleEffectivenessJob (D-20)", () => {
+  it("runs once after a random startup delay under 10 minutes, then daily", () => {
+    const run = vi.fn();
+    const after = vi.fn(() => ({}) as ReturnType<typeof setTimeout>);
+    const every = vi.fn(() => ({}) as ReturnType<typeof setInterval>);
+    const timers = scheduleRuleEffectivenessJob(run, {
+      random: () => 0.5,
+      after: after as unknown as typeof setTimeout,
+      every: every as unknown as typeof setInterval,
+    });
+    expect(timers).toHaveLength(2);
+    expect(after).toHaveBeenCalledWith(run, STARTUP_JITTER_MAX_MS / 2);
+    expect(STARTUP_JITTER_MAX_MS).toBe(10 * 60 * 1000);
+    expect(every).toHaveBeenCalledWith(run, 24 * 60 * 60 * 1000);
   });
 });
