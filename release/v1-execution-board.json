@@ -2774,7 +2774,7 @@
       "externalLeadTime": null,
       "acceptance": "Numbers recorded at 500-15,000 events, 50 households, 50 tapping children, bursts, bytes per tap",
       "requiredLevel": "L2",
-      "evidenceArtifact": "scripts/bench-engines.{sh,ts}; first run 2026-10-29 (scratchpad v1runs/bench-engines.md); re-run after the cache fix pending",
+      "evidenceArtifact": "docs/behavior/LOAD.md (2026-10-29, M3 Pro, both loaders): every budget met; scripts/bench-engines.{sh,ts}",
       "blocking": false,
       "contingency": null,
       "status": "in_progress",
