@@ -214,7 +214,8 @@ export const sosBodySchema = z
 
 export const crisisDeliverySummarySchema = z.object({
   inApp: z.enum(["pending", "delivered"]),
-  email: z.enum(["pending", "delivered", "failed", "failed_permanent", "not_configured"]),
+  // not_sent: the recipient has an address but no email was queued (a synthetic household); never shown as "sending".
+  email: z.enum(["pending", "delivered", "failed", "failed_permanent", "not_configured", "not_sent"]),
 });
 
 export const crisisEventSchema = z.object({

@@ -22,6 +22,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaluationssilent
               summary: Crisis engine has not evaluated in 6h despite API traffic
               description: "crisis.evaluations flat for 6h while the API served requests. ABC creates and the 6-hourly sweep should both increment it. A silent crisis engine looks identical to \"no crises\" — check server/crisisEngine.ts wiring and the cron before assuming calm. Tune the window to real traffic volume after first live scrape.\n"
 
@@ -37,6 +38,7 @@ tests:
           - exp_labels:
               severity: critical
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaluationssilent
               summary: Crisis engine has not evaluated in 6h despite API traffic
               description: "crisis.evaluations flat for 6h while the API served requests. ABC creates and the 6-hourly sweep should both increment it. A silent crisis engine looks identical to \"no crises\" — check server/crisisEngine.ts wiring and the cron before assuming calm. Tune the window to real traffic volume after first live scrape.\n"
 

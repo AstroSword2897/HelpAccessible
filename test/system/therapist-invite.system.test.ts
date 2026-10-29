@@ -45,7 +45,6 @@ describeSystem("therapist invite takeover regression (Postgres + real session st
     } as Parameters<MemoryStorage["createUser"]>[0]);
     const { token, tokenHash } = generateInviteToken();
     const invite = await storage.createTherapistInvite({
-      token,
       tokenHash,
       caregiverId: caregiver.id,
       childId: child.id,

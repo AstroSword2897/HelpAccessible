@@ -1,6 +1,6 @@
 # BLM sign-off packet: blm-ruleset-2
 
-Generated 2026-10-18 by `scripts/blm-signoff-packet.ts`. 19 live pattern→intervention pairs.
+Generated 2026-10-27 by `scripts/blm-signoff-packet.ts`. 19 live pattern→intervention pairs.
 
 Each pair is switched on for families only after a BCBA signs it here and the owner records it in
 `release/blm-signoffs.json` (plan 2.1, A-12). A sign-off counts for this rule-set version only, at strength
@@ -19,8 +19,8 @@ Rule id `A_B_HIGH_CORRELATION→PRE_TRANSITION_VISUAL_SCHEDULE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Use a transition visual before changes": Show a simple first-then or countdown before the known trigger.
-- Goal: Use a visual schedule or first-then board before known transitions to reduce antecedent-driven escape behavior.
+- "Show what's coming before a change": Before a change you know is coming, show a picture schedule, a first-then card, or a countdown.
+- Goal: Before a change you know is coming, show a picture schedule or a first-then card, so your child knows what happens next and has less reason to try to avoid it.
 
 **Evidence map claim**
 - Strength Strong; source Geiger et al. (2010) — function-based treatments for escape-maintained behavior; FCT meta-analyses (`geiger2010_fct_escape`)
@@ -57,8 +57,8 @@ Rule id `A_B_HIGH_CORRELATION→PAIR_ESCAPE_LOOP_WITH_REQUESTING`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Pair the trigger moment with a request phrase": Before the known trigger, prompt one tablet request phrase.
-- Goal: Prompt the child to use the tablet to request a break before the identified escape trigger occurs.
+- "Practice asking for a break before hard moments": Just before the moment that usually turns hard, help your child tap a phrase to ask for a break.
+- Goal: Just before the moment that usually turns hard, prompt your child to use the tablet to ask for a break.
 
 **Evidence map claim**
 - Strength Strong; source Geiger et al. (2010) — function-based treatments for escape-maintained behavior; FCT meta-analyses (`geiger2010_fct_escape`)
@@ -95,8 +95,8 @@ Rule id `A_B_HIGH_CORRELATION_ESCALATING→PRE_TRANSITION_VISUAL_SCHEDULE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Use a transition visual before changes": Show a simple first-then or countdown before the known trigger.
-- Goal: Use a visual schedule or first-then board before known transitions to reduce antecedent-driven escape behavior.
+- "Show what's coming before a change": Before a change you know is coming, show a picture schedule, a first-then card, or a countdown.
+- Goal: Before a change you know is coming, show a picture schedule or a first-then card, so your child knows what happens next and has less reason to try to avoid it.
 
 **Evidence map claim**
 - Strength Strong; source Same as A_B_HIGH_CORRELATION; escalating severity warrants proactive regulation (`geiger2010_fct_escape`)
@@ -133,8 +133,8 @@ Rule id `A_B_HIGH_CORRELATION_ESCALATING→PREPARE_QUIET_SPACE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Prepare a quiet recovery space": Identify a low-sensory spot to use after high-intensity moments.
-- Goal: Identify and prepare a low-sensory recovery space the child can reliably access after high-severity episodes.
+- "Set up a quiet spot": Pick a calm, low-noise place your child can go to after a hard moment.
+- Goal: Set up a quiet, low-noise spot your child can always get to after a hard moment.
 
 **Evidence map claim**
 - Strength Strong; source Same as A_B_HIGH_CORRELATION; escalating severity warrants proactive regulation (`geiger2010_fct_escape`)
@@ -171,8 +171,8 @@ Rule id `A_B_HIGH_CORRELATION_ESCALATING→PAIR_ESCAPE_LOOP_WITH_REQUESTING`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Pair the trigger moment with a request phrase": Before the known trigger, prompt one tablet request phrase.
-- Goal: Prompt the child to use the tablet to request a break before the identified escape trigger occurs.
+- "Practice asking for a break before hard moments": Just before the moment that usually turns hard, help your child tap a phrase to ask for a break.
+- Goal: Just before the moment that usually turns hard, prompt your child to use the tablet to ask for a break.
 
 **Evidence map claim**
 - Strength Strong; source Same as A_B_HIGH_CORRELATION; escalating severity warrants proactive regulation (`geiger2010_fct_escape`)
@@ -209,8 +209,8 @@ Rule id `SEVERITY_RISING→REDUCE_TABLET_COMPLEXITY`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Reduce tablet complexity for now": Lower simultaneous choices in Configuration to match current regulation.
-- Goal: Reduce simultaneous tablet choices to 2–3 options during elevated behavior periods.
+- "Show fewer choices on the tablet for now": In Configuration, lower how many buttons the tablet shows at once while things are harder.
+- Goal: While things are harder, show only 2 or 3 choices on the tablet at a time.
 
 **Evidence map claim**
 - Strength Moderate; source Demand reduction and antecedent modification (BACB practice guidelines) (`bcba_demand_reduction`)
@@ -247,8 +247,8 @@ Rule id `SEVERITY_RISING→ENABLE_REGULATION_MODE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Offer regulation mode on the tablet": Use regulation/calm mode when early signs appear, before escalation.
-- Goal: Offer regulation mode before escalation occurs; establish it as a predictable, calm pathway.
+- "Offer the calm break on the tablet": When you see the first signs of a hard moment, open the calm break before it builds.
+- Goal: Offer the calm break on the tablet before things get hard, so your child learns it is always there.
 
 **Evidence map claim**
 - Strength Moderate; source Demand reduction and antecedent modification (BACB practice guidelines) (`bcba_demand_reduction`)
@@ -285,8 +285,8 @@ Rule id `SEVERITY_RISING→LOG_ABC_WITH_CONTEXT_TAGS`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Log ABC with context tags": Capture antecedent, behavior, consequence, and tags after the next episode.
-- Goal: Log each behavioral episode with antecedent, behavior, consequence, and context tags within 30 minutes of occurrence.
+- "Log the next hard moment, with tags": After the next hard moment, write what happened before, what your child did, what happened after, and add tags.
+- Goal: Within 30 minutes of a hard moment, log what happened before, what your child did, what happened after, and add tags.
 
 **Evidence map claim**
 - Strength Moderate; source Demand reduction and antecedent modification (BACB practice guidelines) (`bcba_demand_reduction`)
@@ -323,8 +323,8 @@ Rule id `SEVERITY_EASING→CELEBRATE_STEADY_COMMUNICATION`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Reinforce steady communication": Acknowledge successful Talk use; keep phrases visible and rewarding.
-- Goal: Acknowledge and reinforce successful Talk button use with a preferred item, activity, or verbal praise.
+- "Praise Talk use": When your child uses Talk, respond right away and praise it. Keep their phrases easy to find.
+- Goal: When your child uses a Talk button, respond right away with praise, a favorite item, or an activity they like.
 
 **Evidence map claim**
 - Strength Moderate; source Differential reinforcement of alternative behavior (DRA) (`reinforcement_differential`)
@@ -361,8 +361,8 @@ Rule id `HIGH_CONTEXT_TAG_LOAD→REVIEW_SENSORY_ENVIRONMENT`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Review sensory environment": Check sound, lighting, and demand level around tagged triggers.
-- Goal: Conduct a structured review of sound, light, and demand levels in contexts associated with identified triggers.
+- "Check noise, light, and what's being asked": In the places your tags point to, check the noise, the light, and how much is being asked of your child.
+- Goal: In the places where hard moments happen, check the noise, the light, and how much is being asked of your child, and lower what you can.
 
 **Evidence map claim**
 - Strength Emerging; source Sensory integration / environmental modification literature (`sensory_assessment`)
@@ -399,8 +399,8 @@ Rule id `HIGH_CONTEXT_TAG_LOAD→LOG_ABC_WITH_CONTEXT_TAGS`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Log ABC with context tags": Capture antecedent, behavior, consequence, and tags after the next episode.
-- Goal: Log each behavioral episode with antecedent, behavior, consequence, and context tags within 30 minutes of occurrence.
+- "Log the next hard moment, with tags": After the next hard moment, write what happened before, what your child did, what happened after, and add tags.
+- Goal: Within 30 minutes of a hard moment, log what happened before, what your child did, what happened after, and add tags.
 
 **Evidence map claim**
 - Strength Emerging; source Sensory integration / environmental modification literature (`sensory_assessment`)
@@ -437,8 +437,8 @@ Rule id `LOW_RECOVERY_RATE→PREPARE_QUIET_SPACE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Prepare a quiet recovery space": Identify a low-sensory spot to use after high-intensity moments.
-- Goal: Identify and prepare a low-sensory recovery space the child can reliably access after high-severity episodes.
+- "Set up a quiet spot": Pick a calm, low-noise place your child can go to after a hard moment.
+- Goal: Set up a quiet, low-noise spot your child can always get to after a hard moment.
 
 **Evidence map claim**
 - Strength Moderate; source Post-incident regulation and communication re-engagement (`recovery_regulation`)
@@ -475,8 +475,8 @@ Rule id `LOW_RECOVERY_RATE→ENABLE_REGULATION_MODE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Offer regulation mode on the tablet": Use regulation/calm mode when early signs appear, before escalation.
-- Goal: Offer regulation mode before escalation occurs; establish it as a predictable, calm pathway.
+- "Offer the calm break on the tablet": When you see the first signs of a hard moment, open the calm break before it builds.
+- Goal: Offer the calm break on the tablet before things get hard, so your child learns it is always there.
 
 **Evidence map claim**
 - Strength Moderate; source Post-incident regulation and communication re-engagement (`recovery_regulation`)
@@ -513,8 +513,8 @@ Rule id `LOW_RECOVERY_RATE→PRACTICE_COMMUNICATION_PHRASES`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Practice Talk phrases on the tablet": Open the child tablet and use 2–3 Talk buttons during calm moments.
-- Goal: Practice 2–3 Talk button phrases during calm, low-demand moments each day to build functional communication.
+- "Practice Talk phrases on the tablet": At a calm moment, open the tablet and use 2 or 3 Talk buttons together with your child.
+- Goal: Each day, at a calm moment, practice 2 or 3 Talk phrases with your child, so they can use them when they need them.
 
 **Evidence map claim**
 - Strength Moderate; source Post-incident regulation and communication re-engagement (`recovery_regulation`)
@@ -551,8 +551,8 @@ Rule id `HIGH_PROMPT_DEPENDENCY→START_SHORT_LEARN_LESSON`
 - Not suggested while these patterns are active: SEVERITY_RISING
 
 **What the parent is told**
-- "Complete one short Learn cycle": Start Learn and finish one short practice round.
-- Goal: Complete at least one full Learn cycle per session to build prompt-completion momentum.
+- "Finish one short Learn lesson": Start Learn and finish one short practice round.
+- Goal: In each tablet session, finish at least one short Learn lesson from start to end.
 - Not shown in V1: it needs Learn & Play, which is off (A-13).
 
 **Evidence map claim**
@@ -590,8 +590,8 @@ Rule id `HIGH_PROMPT_DEPENDENCY→REDUCE_TABLET_COMPLEXITY`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Reduce tablet complexity for now": Lower simultaneous choices in Configuration to match current regulation.
-- Goal: Reduce simultaneous tablet choices to 2–3 options during elevated behavior periods.
+- "Show fewer choices on the tablet for now": In Configuration, lower how many buttons the tablet shows at once while things are harder.
+- Goal: While things are harder, show only 2 or 3 choices on the tablet at a time.
 
 **Evidence map claim**
 - Strength Moderate; source Prompt fading and errorless learning (`prompt_fading`)
@@ -628,8 +628,8 @@ Rule id `ENGAGEMENT_STEADY→CELEBRATE_STEADY_COMMUNICATION`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Reinforce steady communication": Acknowledge successful Talk use; keep phrases visible and rewarding.
-- Goal: Acknowledge and reinforce successful Talk button use with a preferred item, activity, or verbal praise.
+- "Praise Talk use": When your child uses Talk, respond right away and praise it. Keep their phrases easy to find.
+- Goal: When your child uses a Talk button, respond right away with praise, a favorite item, or an activity they like.
 
 **Evidence map claim**
 - Strength Moderate; source Differential reinforcement (`reinforcement_differential`)
@@ -666,8 +666,8 @@ Rule id `REGULATION_REQUESTS_FREQUENT→ENABLE_REGULATION_MODE`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Offer regulation mode on the tablet": Use regulation/calm mode when early signs appear, before escalation.
-- Goal: Offer regulation mode before escalation occurs; establish it as a predictable, calm pathway.
+- "Offer the calm break on the tablet": When you see the first signs of a hard moment, open the calm break before it builds.
+- Goal: Offer the calm break on the tablet before things get hard, so your child learns it is always there.
 
 **Evidence map claim**
 - Strength Moderate; source Self-regulation and co-regulation strategies (`self_regulation`)
@@ -704,8 +704,8 @@ Rule id `REGULATION_REQUESTS_FREQUENT→REVIEW_SENSORY_ENVIRONMENT`
 - Not suggested while these patterns are active: none
 
 **What the parent is told**
-- "Review sensory environment": Check sound, lighting, and demand level around tagged triggers.
-- Goal: Conduct a structured review of sound, light, and demand levels in contexts associated with identified triggers.
+- "Check noise, light, and what's being asked": In the places your tags point to, check the noise, the light, and how much is being asked of your child.
+- Goal: In the places where hard moments happen, check the noise, the light, and how much is being asked of your child, and lower what you can.
 
 **Evidence map claim**
 - Strength Moderate; source Self-regulation and co-regulation strategies (`self_regulation`)

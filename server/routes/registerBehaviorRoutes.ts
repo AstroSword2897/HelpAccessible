@@ -83,6 +83,12 @@ import { assessLearnerJourney } from "../journeyEngine";
 import { invalidatePipelineCache } from "../behaviorPipelineCache";
 import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
 import { requireCaregiver } from "../phase4Middleware";
+import { isRagEvidenceEnabled } from "../rag/ragEnabled";
+import { defaultEvidenceIndex, type EvidenceIndex } from "../rag/evidenceIndex";
+import { evidenceForRecommendations } from "../rag/retrieve";
+import { logger } from "../log";
+import type { EvidenceSet } from "@shared/rag/evidence";
+import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import {
   requireAuth,
   resolveRequestedChildId,
@@ -94,7 +100,33 @@ import {
   ensureMvpData,
 } from "./httpContext";
 
-export function registerBehaviorRoutes(app: Express): void {
+/** How recent an ABC moment must be to send its sensory signal to the live adaptive tablet. */
+const LIVE_ADAPTIVE_WINDOW_MS = 60 * 60 * 1000;
+
+/** RAG-1 §3: source evidence joins the BLM's answer here, never inside the BLM. Injected so tests can switch it. */
+export type BehaviorRouteDeps = { ragEnabled: () => boolean; evidenceIndex: () => EvidenceIndex };
+const DEFAULT_DEPS: BehaviorRouteDeps = { ragEnabled: () => isRagEvidenceEnabled(), evidenceIndex: defaultEvidenceIndex };
+
+/**
+ * Evidence for the recommended ideas, or null on any failure, including an index that can't be opened: the response
+ * then carries none (RAG-1 §2.1).
+ */
+async function evidenceOrNull(
+  openIndex: () => EvidenceIndex,
+  recommendations: readonly RankedIntervention[],
+): Promise<EvidenceSet | null> {
+  try {
+    return await evidenceForRecommendations(openIndex(), recommendations);
+  } catch (err) {
+    logger.warn(
+      { err: err instanceof Error ? err.message : String(err), event_type: "rag_evidence_failed" },
+      "source evidence failed; recommendations returned without it",
+    );
+    return null;
+  }
+}
+
+export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = DEFAULT_DEPS): void {
   // —— Behavior events (ABC/FBA logging) ——
   app.get(api.behaviorEvents.list.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
@@ -140,7 +172,10 @@ export function registerBehaviorRoutes(app: Express): void {
       // Verification-tagged events must not drive adaptive UI or crisis delivery.
       if (!isBlmVerificationEvent(row)) {
         try {
-          if (behaviorEventInScope(row, { kind: "intensity_episode" })) {
+          // 2026-10-28: only a recent moment drives the live tablet (docs/ADAPTIVE_UI_NOTES.md). An older entry still
+          // counts for patterns, but it must not push the child's current session into sensory overload.
+          const recentEnough = Date.now() - new Date(row.occurredAt as Date).getTime() <= LIVE_ADAPTIVE_WINDOW_MS;
+          if (recentEnough && behaviorEventInScope(row, { kind: "intensity_episode" })) {
             const tags = new Set((row.contextTags ?? []) as string[]);
             const channel = tags.has("noise") ? "sound" : tags.has("sensory") ? "visual" : "sound";
             const intensity =
@@ -263,7 +298,10 @@ export function registerBehaviorRoutes(app: Express): void {
       const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays, {
         includeEngineTrace: includeTrace,
       });
-      res.json(recommendations);
+      const evidence = deps.ragEnabled()
+        ? await evidenceOrNull(deps.evidenceIndex, recommendations.recommendations)
+        : null;
+      res.json(evidence ? { ...recommendations, evidence } : recommendations);
     } catch (err) {
       console.error("[behavior/recommendations]", err);
       res.status(500).json({ message: "Internal Server Error" });

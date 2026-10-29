@@ -78,7 +78,7 @@ import type {
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import type { AdaptiveEventRecord } from "@shared/adaptive/events";
 import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import type { SyntheticPersona } from "@shared/synthetics/scenario";
+import type { SyntheticPoolPersona } from "@shared/synthetics/scenario";
 
 /** Cursor pagination: ORDER BY occurred_at DESC, id DESC. Exclusive cursor. */
 export type BehaviorEventListOptions = {
@@ -98,6 +98,16 @@ export type NewRuleEffectivenessFlag = {
   trigger: "stall_rate" | "adverse_rate" | "apply_rate";
   windowEnd: string;
   metricsJson: Record<string, number | null>;
+};
+
+/** Plan 5.F F-3: one caregiver mark on a passage. */
+export type NewEvidenceFeedback = {
+  childId: number;
+  householdId: number;
+  evidenceId: string;
+  interventionId: string;
+  helpful: boolean;
+  weekStart: string;
 };
 
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
@@ -153,7 +163,11 @@ export interface IStorage {
   getChildProfilesByUserId(userId: number): Promise<ChildProfile[]>;
 
   provisionSyntheticPool(password: string): Promise<{ upserted: number }>;
-  leaseSyntheticAccount(persona: SyntheticPersona): Promise<SyntheticAccountRow | undefined>;
+  /** 1.3d: one caregiver with a child, leased, at the first free id in SU-900..SU-999. */
+  provisionDisposableSyntheticAccount(password: string): Promise<{ publicId: string; email: string; userId: number }>;
+  /** 1.3d: disposable accounts no journey holds, and per-run signup accounts at least `signupMinAgeMs` old. */
+  listSyntheticSweepCandidates(signupMinAgeMs: number): Promise<number[]>;
+  leaseSyntheticAccount(persona: SyntheticPoolPersona): Promise<SyntheticAccountRow | undefined>;
   releaseSyntheticAccount(publicId: string): Promise<void>;
   getSyntheticAccountByUserId(userId: number): Promise<SyntheticAccountRow | undefined>;
   getSyntheticAccountByPublicId(publicId: string): Promise<SyntheticAccountRow | undefined>;
@@ -457,6 +471,16 @@ export interface IStorage {
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;
   listOutcomeSnapshots(childId: number, limit?: number): Promise<OutcomeSnapshot[]>;
 
+  /** Plan 2.2: every rule-effectiveness input since `since`, uncapped (docs/behavior/RULE_EFFECTIVENESS.md). */
+  listRuleEffectivenessInputs(since: Date): Promise<import("@shared/behavior/ruleEffectiveness").ChildInput[]>;
+  /** Plan 2.2: insert-only; existing weeks and flags are left as they are. `locked: false` when another run holds it. */
+  recordRuleEffectiveness(
+    weeks: import("@shared/behavior/ruleEffectiveness").WeeklyRow[],
+    flags: NewRuleEffectivenessFlag[],
+  ): Promise<{ locked: boolean; weeksInserted: number; flagsInserted: number }>;
+  /** Plan 2.2: stored closed weeks, the highest revision of each. */
+  listRuleEffectivenessWeeks(): Promise<import("@shared/behavior/ruleEffectiveness").WeeklyRow[]>;
+  listRuleEffectivenessFlags(): Promise<import("@shared/schema").RuleEffectivenessFlagRow[]>;
   /** Plan 5.F F-3: one mark per household, passage and week (a later mark that week replaces it). */
   recordEvidenceFeedback(row: NewEvidenceFeedback): Promise<void>;
   countEvidenceFeedbackSince(householdId: number, since: Date): Promise<number>;
@@ -492,8 +516,8 @@ export interface IStorage {
     options?: { limit?: number },
   ): Promise<import("@shared/schema").SkillSessionLogRow[]>;
 
+  /** SEC-2: takes the token's hash only; the token itself is never stored. */
   createTherapistInvite(row: {
-    token: string;
     tokenHash: string;
     caregiverId: number;
     childId: number;

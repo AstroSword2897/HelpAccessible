@@ -141,3 +141,35 @@ describeSystem("crisis alert delivery and evaluation (Postgres)", () => {
     expect(recordCrisisEvaluationDuration).toHaveBeenCalledWith(expect.any(Number), "none");
   });
 });
+
+// D-9 (1.7a audit F-A): on Postgres too, an expired therapist link is not access for crisis alerts.
+describeSystem("crisis recipients exclude expired therapist links (Postgres)", () => {
+  beforeAll(() => {
+    process.env.NODE_ENV = "test";
+    setStorageForTests(new DatabaseStorage());
+  });
+  afterAll(() => resetStorageForTests());
+
+  it("getLinkedTherapistsForChild returns the current therapist and not the expired one", async () => {
+    const { caregiver, child } = await makeCaregiverAndChild();
+    const stamp = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+    const therapist = async (label: string, expiresAt: Date) => {
+      const user = await storage.createUser({ email: `${label}-${stamp}@example.com`, passwordHash: "h", name: label, role: "therapist" });
+      const invite = await storage.createTherapistInvite({
+        tokenHash: `${label}-${stamp}`.padEnd(64, "0"),
+        caregiverId: caregiver.id,
+        childId: child.id,
+        inviteeEmail: user.email,
+        expiresAt: new Date(Date.now() + 86_400_000),
+      });
+      await storage.createTherapistChildLink({ therapistId: user.id, childId: child.id, caregiverId: caregiver.id, inviteId: invite.id, expiresAt });
+      return user;
+    };
+    const current = await therapist("current", new Date(Date.now() + 86_400_000));
+    const expired = await therapist("expired", new Date(Date.now() - 86_400_000));
+
+    const ids = (await storage.getLinkedTherapistsForChild(child.id)).map((u) => u.id);
+    expect(ids).toContain(current.id);
+    expect(ids).not.toContain(expired.id);
+  });
+});

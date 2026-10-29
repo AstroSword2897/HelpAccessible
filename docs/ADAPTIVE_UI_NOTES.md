@@ -161,6 +161,53 @@ Key invariant test: after `SENSORY_OVERLOAD_DETECTED`, Talk remains in `visibleM
 
 ---
 
+## Help must be able to go up and down (fix, 2026-10-28)
+
+**What was wrong (measured live on a locked tablet, the separate test environment, child SU-002):** #260 wired the
+support level into Talk, but in real use the level could only ever be "maximum help", and never moved:
+1. **The assessed level never reached the tablet.** A locked tablet gets 403 on `GET /api/skill-assessment` (it isn't
+   on the child-mode allowlist), so `supportLevel` silently fell back to 2 for every child.
+2. **Sensory load never came down.** `SENSORY_OVERLOAD_DETECTED` sets `sensoryLoad[channel]`, and nothing lowered it.
+   One event at ≥ 0.85 kept the gate choosing `MINIMAL_OVERLOAD` (density low), so `supportLevelUi` always added help.
+   The usual source is a high-intensity ABC entry with a sound or sensory tag, which sends intensity 0.85.
+3. **A child's own words counted as strain.** Every Talk tap raised `sessionDemand` (+0.02 per success, +0.03 per
+   playback). With Learn & Play off, nothing in V1 lowered it, so it climbed to 1.0. "Fade help" (load ≤ 0.5) was
+   impossible, and the more a child communicated, the further away fading got.
+4. **The tablet never sent `SESSION_STARTED`,** the event that resets session demand.
+5. **Old ABC entries drove the live tablet.** A moment logged days later still pushed "sensory overload" into the
+   child's current session.
+
+Measured: after 30 successful communications, success was 1.00 and stability went from 0.23 to 0.53, yet the board
+stayed at level 3 (`adaptation: increased`).
+
+**What it does now:**
+- **The baseline:** `GET /api/adaptive/state` includes `assessmentSupportLevel` (the latest assessment's 1–3, or
+  null). A locked tablet may read that route. The tablet uses it as the baseline and doesn't call the assessment route.
+- **Sensory load comes back down** on events that show the child settling. Each lowers every channel, by these steps:
+  - calm-break exit (`REGULATION_EXIT_REQUESTED`): −0.30;
+  - a new session (`SESSION_STARTED`): −0.30;
+  - a successful communication: −0.05.
+
+  A new distress tile or ABC sensory entry raises it again, so help still increases when there's a real signal.
+  Silence changes nothing: there's no timer.
+- **Own words aren't demand:** `COMMUNICATION_SUCCEEDED` and `VOICE_PLAYBACK_REQUESTED` no longer raise
+  `sessionDemand`.
+- **The tablet sends `SESSION_STARTED`** once each time Talk opens for a child.
+- **Only recent moments:** an ABC entry sends its sensory signal to the adaptive engine only when the moment happened
+  in the last 60 minutes. Older entries still count for patterns and the BLM.
+
+**Unchanged:**
+- the policy thresholds;
+- the one-step-at-most rule in `supportLevelUi`;
+- `communicationAlwaysAvailable`;
+- the BLM and clinical logic.
+
+**Proof:**
+- reducer tests for each decay and demand change;
+- tablet tests: `SESSION_STARTED` is sent, and the assessed level from adaptive state is used;
+- a route test: an old ABC entry sends no adaptive event;
+- the live probe re-run: help fades as the child communicates calmly, and rises again after a sensory signal.
+
 ## Open questions
 
 - Should pattern detections (`STABILITY_SIGNAL_RECORDED`) auto-emit from the behavior pipeline, and who owns that wiring?

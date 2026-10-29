@@ -10,6 +10,7 @@ import * as voiceEnrollments from "./db/voiceEnrollments";
 import * as adaptive from "./db/adaptive";
 import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
+import * as ruleEffectiveness from "./db/ruleEffectiveness";
 import * as evidenceFeedbackDb from "./db/evidenceFeedback";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
@@ -32,6 +33,8 @@ export class DatabaseStorage implements IStorage {
   createChildProfile = children.createChildProfile;
   getChildProfilesByUserId = children.getChildProfilesByUserId;
   provisionSyntheticPool = synthetics.provisionSyntheticPool;
+  provisionDisposableSyntheticAccount = synthetics.provisionDisposableSyntheticAccount;
+  listSyntheticSweepCandidates = synthetics.listSyntheticSweepCandidates;
   leaseSyntheticAccount = synthetics.leaseSyntheticAccount;
   releaseSyntheticAccount = synthetics.releaseSyntheticAccount;
   getSyntheticAccountByUserId = synthetics.getSyntheticAccountByUserId;
@@ -146,6 +149,10 @@ export class DatabaseStorage implements IStorage {
   getLastCompletionsByChild = behavior.getLastCompletionsByChild;
   getCompletionsSince = behavior.getCompletionsSince;
   insertOutcomeSnapshot = behavior.insertOutcomeSnapshot;
+  listRuleEffectivenessInputs = ruleEffectiveness.listRuleEffectivenessInputs;
+  recordRuleEffectiveness = ruleEffectiveness.recordRuleEffectiveness;
+  listRuleEffectivenessWeeks = ruleEffectiveness.listRuleEffectivenessWeeks;
+  listRuleEffectivenessFlags = ruleEffectiveness.listRuleEffectivenessFlags;
   recordEvidenceFeedback = evidenceFeedbackDb.recordEvidenceFeedback;
   countEvidenceFeedbackSince = evidenceFeedbackDb.countEvidenceFeedbackSince;
   listEvidenceMarksSince = evidenceFeedbackDb.listEvidenceMarksSince;

@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { ACTIONS, assertBackend, type ActionContext } from "../actions";
 import { loadCatalog } from "../runner/loadCatalog";
-import { leaseAccount, releaseAccount } from "../runner/lease";
+import { endLease, leaseAccount, type Lease } from "../runner/lease";
 import { logSyntheticEvent, recordSyntheticRun, startSyntheticsTelemetry, shutdownSyntheticsTelemetry } from "../runner/telemetry";
 import { foldVerdict, type AssertionFailure } from "../runner/verdict";
 import { attachJourneyWatch } from "../runner/watch";
@@ -32,7 +32,7 @@ for (const scenario of catalog) {
     let blockedReason: string | undefined;
     let infraError: string | undefined;
     let timedOut = false;
-    let leasePublicId: string | undefined;
+    let lease: Lease | undefined;
     const watch = attachJourneyWatch(page);
 
     try {
@@ -40,8 +40,7 @@ for (const scenario of catalog) {
       if (!ready.ok()) {
         infraError = `staging /ready ${ready.status()}`;
       } else {
-        const lease = await leaseAccount(env, scenario.persona);
-        leasePublicId = lease.publicId;
+        lease = await leaseAccount(env, scenario.persona, runId);
         const ctx: ActionContext = {
           page,
           request,
@@ -49,6 +48,7 @@ for (const scenario of catalog) {
           lease,
           scenario,
           runId,
+          scratch: {},
         };
         for (const step of scenario.steps) {
           const fn = ACTIONS[step.action];
@@ -71,7 +71,7 @@ for (const scenario of catalog) {
       else if (kind === "blocked") blockedReason = message;
       else if (!infraError) failures.push({ layer: "ui", expected: "step success", actual: message });
     } finally {
-      if (leasePublicId) await releaseAccount(env, leasePublicId);
+      if (lease) await endLease(env, lease);
     }
 
     // Evaluated whether or not a step failed, so a 5xx that broke a step is reported with it.
@@ -100,7 +100,7 @@ for (const scenario of catalog) {
     recordSyntheticRun({ workflow, severity: scenario.severity, verdict, durationMs });
     logSyntheticEvent({
       test_id: scenario.id,
-      synthetic_user: leasePublicId ?? null,
+      synthetic_user: lease?.publicId ?? null,
       scenario: scenario.goal,
       verdict,
       duration_ms: durationMs,

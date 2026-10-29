@@ -27,6 +27,12 @@ describe("signedRuleIds", () => {
   it.each([{ strength: "Emerging" }, { signedBy: "" }, { signedOn: "17/10/2026" }])("rejects an invalid sign-off: %o", (bad) => {
     expect(() => signedRuleIds({ version: 1, signoffs: [entry(bad)] }, "blm-ruleset-2")).toThrow();
   });
+
+  // D-11 (A-12 audit F3): a revocation written as a field used to be stripped, leaving the pair signed. Any field the
+  // schema does not know makes the file invalid, so the loader counts nothing as signed (fail closed).
+  it.each([{ revoked: true }, { revokedOn: "2026-11-01" }, { status: "retired" }])("an unknown field fails closed: %o", (extra) => {
+    expect(() => signedRuleIds({ version: 1, signoffs: [{ ...entry(), ...extra }] }, "blm-ruleset-2")).toThrow();
+  });
 });
 
 describe("signoffEnforced", () => {
@@ -35,8 +41,22 @@ describe("signoffEnforced", () => {
     [{ AUXEL_ENV: "staging", NODE_ENV: "production" }, false],
     [{ NODE_ENV: "production" }, true],
     [{ NODE_ENV: "development" }, false],
+    // E2E-010 / AUDIT-003: an unknown AUXEL_ENV fails closed, even when NODE_ENV says otherwise.
+    [{ AUXEL_ENV: "prod", NODE_ENV: "production" }, true],
+    [{ AUXEL_ENV: "Production ", NODE_ENV: "production" }, true],
+    [{ AUXEL_ENV: "live" }, true],
+    [{ AUXEL_ENV: "test", NODE_ENV: "production" }, false],
+    [{ AUXEL_ENV: "  ", NODE_ENV: "production" }, true],
   ])("%o → %s", (env, expected) => {
     expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(expected);
+  });
+
+  it("an unsigned pair is not eligible when AUXEL_ENV holds an unknown value", () => {
+    const decision = withSignoff({ eligible: true, applied: true, reason: "ok" } as never, "P→I", {
+      signed: new Set(),
+      enforced: signoffEnforced({ AUXEL_ENV: "prod", NODE_ENV: "production" } as NodeJS.ProcessEnv),
+    });
+    expect(decision).toMatchObject({ eligible: false, applied: false, reason: "unsigned_rule" });
   });
 });
 

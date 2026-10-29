@@ -22,56 +22,65 @@ export const INTERVENTION_CATALOG: Record<
     caregiverAction: string;
     /** Deep link or dashboard path the caregiver should use. */
     href: string;
+    /**
+     * The step happens with the child, away from the app (no screen in V1 does it). The card then offers no
+     * "Do this" link, which would send the parent somewhere that cannot do the step; the action text is the step.
+     */
+    offline?: true;
   }
 > = {
   PRE_TRANSITION_VISUAL_SCHEDULE: {
-    title: "Use a transition visual before changes",
-    caregiverAction: "Show a simple first-then or countdown before the known trigger.",
+    title: "Show what's coming before a change",
+    caregiverAction: "Before a change you know is coming, show a picture schedule, a first-then card, or a countdown.",
     href: "/dashboard/config",
+    offline: true,
   },
   REDUCE_TABLET_COMPLEXITY: {
-    title: "Reduce tablet complexity for now",
-    caregiverAction: "Lower simultaneous choices in Configuration to match current regulation.",
+    title: "Show fewer choices on the tablet for now",
+    caregiverAction: "In Configuration, lower how many buttons the tablet shows at once while things are harder.",
     href: "/dashboard/config",
   },
   PRACTICE_COMMUNICATION_PHRASES: {
     title: "Practice Talk phrases on the tablet",
-    caregiverAction: "Open the child tablet and use 2–3 Talk buttons during calm moments.",
+    caregiverAction: "At a calm moment, open the tablet and use 2 or 3 Talk buttons together with your child.",
     href: "/child",
   },
   START_SHORT_LEARN_LESSON: {
-    title: "Complete one short Learn cycle",
+    title: "Finish one short Learn lesson",
     caregiverAction: "Start Learn and finish one short practice round.",
     href: "/child",
   },
   ENABLE_REGULATION_MODE: {
-    title: "Offer regulation mode on the tablet",
-    caregiverAction: "Use regulation/calm mode when early signs appear, before escalation.",
+    title: "Offer the calm break on the tablet",
+    caregiverAction: "When you see the first signs of a hard moment, open the calm break before it builds.",
     href: "/child",
   },
   PREPARE_QUIET_SPACE: {
-    title: "Prepare a quiet recovery space",
-    caregiverAction: "Identify a low-sensory spot to use after high-intensity moments.",
+    title: "Set up a quiet spot",
+    caregiverAction: "Pick a calm, low-noise place your child can go to after a hard moment.",
     href: "/dashboard/abc-log",
+    offline: true,
   },
   LOG_ABC_WITH_CONTEXT_TAGS: {
-    title: "Log ABC with context tags",
-    caregiverAction: "Capture antecedent, behavior, consequence, and tags after the next episode.",
+    title: "Log the next hard moment, with tags",
+    caregiverAction: "After the next hard moment, write what happened before, what your child did, what happened after, and add tags.",
     href: "/dashboard/abc-log",
   },
   REVIEW_SENSORY_ENVIRONMENT: {
-    title: "Review sensory environment",
-    caregiverAction: "Check sound, lighting, and demand level around tagged triggers.",
+    title: "Check noise, light, and what's being asked",
+    caregiverAction: "In the places your tags point to, check the noise, the light, and how much is being asked of your child.",
     href: "/dashboard/config",
+    offline: true,
   },
   CELEBRATE_STEADY_COMMUNICATION: {
-    title: "Reinforce steady communication",
-    caregiverAction: "Acknowledge successful Talk use; keep phrases visible and rewarding.",
+    title: "Praise Talk use",
+    caregiverAction: "When your child uses Talk, respond right away and praise it. Keep their phrases easy to find.",
     href: "/child",
+    offline: true,
   },
   PAIR_ESCAPE_LOOP_WITH_REQUESTING: {
-    title: "Pair the trigger moment with a request phrase",
-    caregiverAction: "Before the known trigger, prompt one tablet request phrase.",
+    title: "Practice asking for a break before hard moments",
+    caregiverAction: "Just before the moment that usually turns hard, help your child tap a phrase to ask for a break.",
     href: "/child",
   },
 };

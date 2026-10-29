@@ -24,6 +24,7 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#childmodeblockedspike
               summary: Child-mode sessions are hitting caregiver routes
               description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
 
@@ -39,6 +40,7 @@ tests:
           - exp_labels:
               severity: warning
             exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#childmodeblockedspike
               summary: Child-mode sessions are hitting caregiver routes
               description: CHILD_MODE_LOCKED 403s above 0.2/s for 10m. See docs/runbooks/child-mode-incident.md.
 

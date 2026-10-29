@@ -22,6 +22,18 @@ describe("resolveFeature (S3-1)", () => {
     expect(resolveFeature("learnAndPlay", prod({ ENABLE_LEARN_AND_PLAY: "maybe" }))).toEqual({ enabled: false, source: "invalid" });
   });
 
+  // D-12 (3.10 audit F2): the registry used NODE_ENV only, while storage, TLS and sign-off also treat
+  // AUXEL_ENV=production as production. A deployment marked production either way keeps unreleased features off.
+  it.each([
+    { AUXEL_ENV: "production" },
+    { AUXEL_ENV: " Production " },
+    { NODE_ENV: "Production" },
+  ])("production by %o: unset features are off, as with NODE_ENV=production", (env) => {
+    expect(resolveFeature("learnAndPlay", env)).toEqual({ enabled: false, source: "default" });
+    expect(resolveFeature("lapThemeResolver", env).enabled).toBe(false);
+    expect(resolveFeature("lapCaregiverOverride", env).enabled).toBe(false);
+  });
+
   it("outside production: unset keeps the development default; invalid is off", () => {
     expect(resolveFeature("learnAndPlay", dev({}))).toEqual({ enabled: true, source: "default" });
     expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "0" }))).toEqual({ enabled: false, source: "env" });

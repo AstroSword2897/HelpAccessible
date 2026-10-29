@@ -1,0 +1,15 @@
+# Plan 1.3: BLOCKED when no voice service is configured (the recorder step is not automated yet).
+id: caregiver.voice_enrollment
+name: Voice enrollment
+persona: returning
+goal: The voice wizard enrolls a recorded clip with the voice service.
+severity: major
+timeout_ms: 120000
+schedule: nightly
+spec_refs: ["plan 1.3"]
+steps:
+  - action: login
+  - action: voice_enrollment
+assertions:
+  http_5xx: 0
+  console_errors: 0

@@ -93,7 +93,8 @@ describe("SkillAssessment blank after Next domain", () => {
     expect(screen.getByRole("button", { name: /Continue to/i })).toBeInTheDocument();
   });
 
-  it("survives free response + Next domain + Continue across all domains to results", async () => {
+  // Walks all six domains through the UI; under full-suite load it needs more than the 5 s default.
+  it("survives free response + Next domain + Continue across all domains to results", { timeout: 20_000 }, async () => {
     render(<SkillAssessment />, { wrapper: createWrapper() });
     fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
 
@@ -126,5 +127,28 @@ describe("SkillAssessment blank after Next domain", () => {
       ).toBeTruthy();
     });
     expect(screen.getByText(/Domain scores/i)).toBeInTheDocument();
+  });
+
+  // 2026-10-27 (found by the repeated synthetic runs): the results said "Assessment complete" before the server had
+  // saved anything. A caregiver must never be told it is complete when the save failed.
+  it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 20_000 }, async () => {
+    server.use(
+      http.post("/api/skill-assessment", () => HttpResponse.json({ message: "Database unavailable" }, { status: 500 })),
+    );
+    render(<SkillAssessment />, { wrapper: createWrapper() });
+    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
+    for (let d = 0; d < 6; d++) {
+      await screen.findByText(new RegExp(`Domain ${d + 1} of`, "i"));
+      await answerAllVisibleScaleQuestions();
+      fireEvent.click(screen.getByRole("button", { name: d === 5 ? /See results/i : /Next domain/i }));
+      if (d < 5) fireEvent.click(await screen.findByRole("button", { name: /Continue to/i }));
+    }
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Assessment not saved. Your answers are still here. Try again in a moment.",
+    );
+    expect(screen.queryByText(/Assessment complete/i)).toBeNull();
+    expect(screen.getByText(/Domain 6 of/i)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /See results/i })).not.toBeDisabled();
+    expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);
   });
 });

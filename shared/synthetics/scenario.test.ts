@@ -38,13 +38,27 @@ describe("synthetic scenario schema", () => {
     ]);
   });
 
-  it("rejects SOS actions", () => {
-    const parsed = syntheticScenarioSchema.parse({
-      id: "bad.sos",
-      persona: "returning",
-      goal: "Must not fire crisis from synthetics",
-      steps: [{ action: "trigger_sos" }],
-    });
-    expect(() => assertScenarioActionsAllowed(parsed)).toThrow(/denied action/);
+  // SYN-2: a synthetic SOS is allowed because a synthetic household's alerts are recorded and shown in app, never
+  // emailed (1.3c, server/crisisAlerts.ts); invites stay denied; deleting an account is only for throwaway personas.
+  const scenario = (persona: string, action: string) =>
+    syntheticScenarioSchema.parse({ id: "guard.case", persona, goal: "guard case for the scenario rules", steps: [{ action }] });
+
+  it("allows the synthetic SOS, whose alerts are never emailed", () => {
+    expect(() => assertScenarioActionsAllowed(scenario("returning", "trigger_sos"))).not.toThrow();
+  });
+
+  it("still rejects therapist invites", () => {
+    expect(() => assertScenarioActionsAllowed(scenario("returning", "send_therapist_invite"))).toThrow(/denied action/);
+  });
+
+  it("rejects deleting a pool account", () => {
+    expect(() => assertScenarioActionsAllowed(scenario("power_user", "delete_account_ui"))).toThrow(/allowed only for personas disposable, fresh_signup/);
+  });
+
+  it("every catalog journey passes the rules", async () => {
+    const { loadCatalog } = await import("../../test/synthetics/runner/loadCatalog");
+    const catalog = loadCatalog(undefined);
+    expect(catalog.length).toBeGreaterThanOrEqual(39);
+    for (const s of catalog) expect(() => assertScenarioActionsAllowed(s), s.id).not.toThrow();
   });
 });

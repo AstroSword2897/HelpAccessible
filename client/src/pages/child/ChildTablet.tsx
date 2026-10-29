@@ -57,6 +57,7 @@ import {
   type NeutralStopOption,
 } from "@shared/learn-and-play/play-comm";
 import { NeutralStopOptions } from "@/components/learn-and-play/play-comm/NeutralStopOptions";
+import { TalkSupportRow } from "./tablet/TalkSupportRow";
 import "@/components/learn-and-play/learn-and-play.css";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { dispatchFastSupport } from "@/lib/learn-and-play/play-comm/dispatchFastSupport";
@@ -203,7 +204,9 @@ export default function ChildTablet() {
     return () => clearInterval(interval);
   }, [childId, tickScreenTime]);
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
-  const { data: uiContract } = useAdaptiveUiContract(childId);
+  const { data: uiContract, assessmentSupportLevel } = useAdaptiveUiContract(childId);
+  // 2026-10-28: the assessed level comes with the adaptive state; a locked tablet is refused the assessment route.
+  const assessedSupportLevel = assessmentSupportLevel ?? assessment?.supportLevel ?? 2;
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
   // AU-PLAY-01 (Sev-1 fix): Break/Stop/Neutral-Stop previously rendered unconditionally and
@@ -330,8 +333,19 @@ export default function ChildTablet() {
     };
   }, []);
 
+  // 2026-10-28: opening Talk for a child starts an adaptive session once, so session demand and sensory load can
+  // reset (docs/ADAPTIVE_UI_NOTES.md). The ref keeps re-renders from starting another.
+  const sessionStartedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (childId == null || sessionStartedFor.current === childId) return;
+    sessionStartedFor.current = childId;
+    void emitAdaptiveEvent({ eventType: "SESSION_STARTED", payload: {} });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once per child; emitAdaptiveEvent is recreated each render
+  }, [childId]);
+
   async function emitAdaptiveEvent(
     event:
+      | { eventType: "SESSION_STARTED"; payload: Record<string, never> }
       | { eventType: "COMMUNICATION_SUCCEEDED"; payload: { modality: "aac" | "voice" } }
       | { eventType: "VOICE_PLAYBACK_REQUESTED"; payload: { provider: "browser" | "server" } }
       | { eventType: "PROMPT_STARTED"; payload: { promptKind: "lesson" | "assessment" } }
@@ -507,6 +521,11 @@ export default function ChildTablet() {
     };
 
     tabletEvents.enqueue("communication_tap", payload);
+    // 2026-10-28 (V1-3 §3): a distress tile is a hard moment the child reported; it gets its own record so the
+    // caregiver sees it (Progress, "From the tablet"). Board and tile only, no free text.
+    if (hotspot.adaptiveSignal === "distress") {
+      tabletEvents.enqueue("distress_reported", { boardId: activeBoard.id, tileId: hotspot.tileId });
+    }
     // S5-2: the session log never delays the child's voice or the next tap.
     void createLog("communication", `${activeBoard.title}: ${hotspot.speak}`, {
       payload: {
@@ -589,6 +608,7 @@ export default function ChildTablet() {
   async function handlePainCompose(
     statement: string,
     parts: { location?: string; quality?: string; severity?: string },
+    reportsPain: boolean,
   ) {
     if (!activeBoard) return;
     tabletEvents.enqueue("communication_tap", {
@@ -598,6 +618,8 @@ export default function ChildTablet() {
       kind: "scale-point",
       painComposition: parts,
     });
+    // A pain message is a hard moment the child reported (V1-3 §3); "No pain" is not.
+    if (reportsPain) tabletEvents.enqueue("distress_reported", { boardId: activeBoard.id, tileId: "pain-composed" });
     void speakPhrase(statement, "painScaleCompose");
     void createLog("communication", statement, {
       payload: { text: statement, kind: "pain_scale" },
@@ -683,6 +705,8 @@ export default function ChildTablet() {
         payload: { source },
       });
     }
+    // V1-3 §7: Break gives the child an actual break (the calm view), not just a toast.
+    if (action === "break_requested") openCalmBreak(source);
     if (action === "stop_requested") {
       const stop = applyStopRequested();
       setInteractionState(stop.interactionState);
@@ -770,12 +794,30 @@ export default function ChildTablet() {
     });
   }
 
+  /**
+   * V1-3 §7: the calm break view. Logged as calm mode on the tablet (the BLM's regulation count) and sent to the
+   * adaptive engine. Talk is never blocked: the view keeps Help, No and All done, and closing it returns to the board.
+   */
+  function openCalmBreak(source: "talk" | "learn" | "play" | "routine") {
+    if (supportOverlayOpen) return;
+    setSupportOverlayOpen(true);
+    tabletEvents.enqueue("regulation_enter_requested", { source });
+    void emitAdaptiveEvent({ eventType: "REGULATION_ENTER_REQUESTED", payload: {} });
+  }
+
+  function closeCalmBreak() {
+    setSupportOverlayOpen(false);
+    tabletEvents.enqueue("regulation_exit_requested", {});
+    void emitAdaptiveEvent({ eventType: "REGULATION_EXIT_REQUESTED", payload: {} });
+    announce("Ready for more");
+  }
+
   function onNeutralStopChoose(option: NeutralStopOption) {
     const resolved = resolveNeutralStopOption(option);
     setInteractionState(resolved.interactionState);
     setShowNeutralStop(false);
     if (resolved.openSupportOverlay) {
-      setSupportOverlayOpen(true);
+      openCalmBreak("talk");
     }
     if (resolved.navigateTo) {
       setLocation(resolved.navigateTo);
@@ -1097,7 +1139,7 @@ export default function ChildTablet() {
               // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
               isBusy={false}
               childId={childId}
-              supportLevel={assessment?.supportLevel ?? 2}
+              supportLevel={assessedSupportLevel}
               adaptiveRuntime={
                 uiContract
                   ? {
@@ -1115,7 +1157,7 @@ export default function ChildTablet() {
               onPageChange={setBoardPageIndex}
               onTileTap={(tile) => void handleBoardHotspot(tile)}
               onSupportWord={(word) => void onTalkSupportWord(word)}
-              onPainCompose={(statement, parts) => void handlePainCompose(statement, parts)}
+              onPainCompose={(statement, parts, reportsPain) => void handlePainCompose(statement, parts, reportsPain)}
               onClearMessage={() => setMessageBuffer("")}
               onSpeakMessage={() => {
                 if (!messageBuffer.trim()) return;
@@ -1182,18 +1224,22 @@ export default function ChildTablet() {
       <NeutralStopOptions visible={showNeutralStop} onChoose={onNeutralStopChoose} />
       {supportOverlayOpen ? (
         <div
-          className="play-comm-shell__support-takeover"
+          className="play-comm-shell__support-takeover flex flex-col items-center justify-center gap-6 text-center"
           role="dialog"
           aria-modal="true"
+          aria-label="Break time"
           data-testid="explicit-support-overlay"
         >
-          <p>Support</p>
+          <p className="play-comm-neutral-stop__title">Break time. Take a slow breath.</p>
+          {/* The child can still say what they need during a break. */}
+          <TalkSupportRow disabled={false} only={["help", "no", "all_done"]} onSelect={(word) => void onTalkSupportWord(word)} />
           <button
             type="button"
             className="play-comm-neutral-stop__btn"
-            onClick={() => setSupportOverlayOpen(false)}
+            data-testid="calm-break-ready"
+            onClick={closeCalmBreak}
           >
-            Close
+            Ready for more
           </button>
         </div>
       ) : null}

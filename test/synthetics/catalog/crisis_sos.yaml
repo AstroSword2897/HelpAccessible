@@ -1,0 +1,20 @@
+# Plan 1.3 / 2.5: the child presses Not safe; the caregiver sees the banner and acknowledges it. A synthetic
+# household's alert is recorded and shown in app, never emailed (1.3c).
+id: caregiver.crisis_sos
+name: Child safety signal reaches the caregiver
+persona: power_user
+goal: The child's Not safe tile raises an alert the caregiver sees with the emergency line, acknowledges and resolves.
+severity: critical
+timeout_ms: 150000
+schedule: hourly
+spec_refs: ["docs/crisis/CRISIS_BANNER_V1.md", "plan 1.3, 1.3c, 2.5"]
+steps:
+  - action: login
+  - action: press_child_sos
+  - action: exit_child_mode
+  - action: acknowledge_and_resolve_crisis
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: crisis_event_acknowledged }

@@ -852,10 +852,10 @@
       "externalLeadTime": null,
       "acceptance": "Stalled item shows barrier passages; citations on every passage",
       "requiredLevel": "L2",
-      "evidenceArtifact": "client tests + rag_on.yaml",
+      "evidenceArtifact": "Sources area on the Overview card and ABC Log (RecommendationCard.tsx RecommendationSources); RecommendationCard.test.tsx, AbcLog.test.tsx, mutation-checked; live on the test environment with a synthetic source (E1, E2, E3)",
       "blocking": true,
-      "contingency": null,
-      "status": "not_started",
+      "contingency": "Helpful / not-helpful marks on a shown passage (RAG-3) still to do; real content waits for P5.permission",
+      "status": "in_progress",
       "criteria": [
         "V1.feedback-loop",
         "V1.rag-citations"
@@ -1425,6 +1425,1292 @@
       "status": "not_started",
       "criteria": [
         "V1.customization"
+      ]
+    },
+    {
+      "id": "E2E-007",
+      "title": "Crisis and invite emails use the same transport as password reset (Mailgun, then SMTP, then Resend)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "A crisis alert reaches a recipient over SMTP when Mailgun is not configured",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "E2E-009",
+      "title": "Changing the password signs out every other session",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Other sessions get 401 after a change; the changer gets a new session",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "E2E-010",
+      "title": "Sign-off is enforced in every environment that is not explicitly non-production",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "An unknown AUXEL_ENV enforces sign-off",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "E2E-011",
+      "title": "Rate limits use the client address Express trusts, not a spoofable header",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "A forged X-Forwarded-For does not reset the limit",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V3.backend-authz"
+      ]
+    },
+    {
+      "id": "V1-5",
+      "title": "Pinch-zoom allowed (accessibility)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Viewport has no maximum-scale or user-scalable=no",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "VERIFY-3",
+      "title": "A malformed session cookie gets 401 JSON, never 500 with a stack trace",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "auth-service answers 401 JSON for a malformed cookie",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V3.backend-authz"
+      ]
+    },
+    {
+      "id": "RAG-F1",
+      "title": "Evidence feedback endpoint is off while RAG is off",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "404 FEATURE_DISABLED with ragEvidence off",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.deferred-safe"
+      ]
+    },
+    {
+      "id": "SIGN-2",
+      "title": "ABC Log hides suggestions the sign-off gate refused; reasons in plain words",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "No unsigned or feature-off idea on the ABC Log; no pattern ids",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "MAIL-1",
+      "title": "A failed email records the provider's reason (addresses masked)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Delivery row shows 'Mailgun HTTP <status>: <message>'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "H2",
+      "title": "'Do this' only links where the step can be done; offline steps say so",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Offline steps show 'Do this with your child, away from the app.'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-1",
+      "title": "Setup can't be skipped or falsely reported saved (server setup record)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "New account goes to /welcome on every device until acknowledged; client can't set the record",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.records"
+      ]
+    },
+    {
+      "id": "D-2",
+      "title": "No child data or request to outside hosts (local avatars and fonts)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Zero third-party requests on the tablet and dashboard; child's name in no URL",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.privacy",
+        "V1.talk-independent"
+      ]
+    },
+    {
+      "id": "D-3",
+      "title": "'Get help' works on a new alert",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Open alert escalates with 200 and records the acknowledgement",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "D-4",
+      "title": "A critical alert is never hidden behind a newer one",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Critical first; others under 'N more alerts'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "D-8",
+      "title": "The engine alert raised by an SOS is delivered",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "SOS-triggered engine alert has in-app and email rows",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "D-9",
+      "title": "No crisis email to an expired or revoked therapist",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Expired link gets no rows; retry re-checks access",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.therapist-authz",
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "D-11",
+      "title": "A recorded revocation can't leave a pair signed (strict sign-off file)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Unknown field in an entry makes 0 pairs signed",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.signed-pairs-only"
+      ]
+    },
+    {
+      "id": "D-12",
+      "title": "One meaning of 'production' (NODE_ENV or AUXEL_ENV)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "AUXEL_ENV=production alone gives the V1 manifest",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "RC.prod-defaults"
+      ]
+    },
+    {
+      "id": "D-13",
+      "title": "A suggestion card never implies it was saved ('Suggested goal' vs 'Your goal')",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "New idea reads 'Suggested goal'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-14",
+      "title": "An ABC entry keeps the time it happened (not future, at most 90 days back)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "'1 hour ago' stored an hour back; future refused with a message, nothing stored",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.records"
+      ]
+    },
+    {
+      "id": "D-15",
+      "title": "Support keys act: Break and 'Open support' open the calm view; caregiver sees requests",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Calm view, regulation enter/exit logged, Overview 'From the tablet'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": "Still to do: mutation checks and the live tablet check",
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-31",
+      "title": "Plain words for caregivers: suggestion cards, goals (v1.1.0), reasons, ABC Log, journey summary",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "No clinical terms or ids on caregiver screens; reason always shown",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": "The BCBA reviews the new goal wording in the sign-off packet",
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux",
+        "V3.no-clinical-claims"
+      ]
+    },
+    {
+      "id": "D-32",
+      "title": "Child Progress page replaces 'Adaptive Engine' in the caregiver menu",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Four areas, each a this-week sentence, why it matters, a 4-week chart; engine page kept at /dashboard/adaptive",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-33",
+      "title": "Crisis alerts: never 'call 911'; a pattern alert names its pattern; 'Email: not sent' when none was queued",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "No 911 in any alert or email; plain pattern names; no false 'sending'",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Local L1 (2026-10-27): unit 5,527+ pass, Postgres system 88 pass; uncommitted on integrate/v1-batch",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "D-6",
+      "title": "Commit the batch, one commit per ticket",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 1
+      },
+      "externalLeadTime": "Owner go-ahead to commit",
+      "acceptance": "git log lists each ticket; suites pass on the final commit",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Commit SHAs",
+      "blocking": true,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "RC.traceable"
+      ]
+    },
+    {
+      "id": "D-5",
+      "title": "The fixes reach dev and main (PR, review, merge)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-6",
+        "0.0"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner review",
+      "acceptance": "Manual sibling-isolation case passes on a fresh dev database",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "PR link, CI run, manual case output",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.therapist-authz",
+        "V3.backend-authz"
+      ]
+    },
+    {
+      "id": "D-10",
+      "title": "Crisis email reaches real caregivers (verified sending domain, webhook key)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner: Mailgun domain, DNS, sending key, webhook signing key",
+      "acceptance": "A test alert is accepted, then delivered through the webhook",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "email_deliveries and email_delivery_events rows (masked)",
+      "blocking": true,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "V1.crisis-defined"
+      ]
+    },
+    {
+      "id": "D-16",
+      "title": "'What's next' first-then card on Talk (A-16)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner approves A-16 in docs/v1_intel §18",
+      "acceptance": "Set on one device, shown on the tablet; no completion state",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Tests and screenshots",
+      "blocking": true,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-18",
+      "title": "Grafana with synthetic data",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner starts Docker Desktop",
+      "acceptance": "Dashboards populated; Loki has app logs; one alert fires on a forced failure",
+      "requiredLevel": "L1",
+      "evidenceArtifact": "Dashboard screenshots",
+      "blocking": false,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "D-30",
+      "title": "Skill state in the BLM (ruleset bump, wall exception, re-sign)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "First BCBA sign-off",
+      "acceptance": "Skill state reaches recommendations under a new ruleset version",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Ruleset fingerprint and sign-off",
+      "blocking": false,
+      "contingency": null,
+      "status": "blocked",
+      "criteria": [
+        "V1.blm-deterministic"
+      ]
+    },
+    {
+      "id": "D-19",
+      "title": "Crisis side effects: claim retries, reminders as rows, failures before a row, job alerts",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 1,
+        "likely": 1.5,
+        "pessimistic": 3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Two runners send once; promtool rule tests pass",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Postgres test, promtool output",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.crisis-defined",
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "D-20",
+      "title": "Rule-effectiveness privacy: no differencing leak, startup run, kill mutants M2/M3/M5/M9",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "2.2"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Hidden week unrecoverable; 0 surviving mutants",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Test output, mutate.mjs",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.no-history-rewrite",
+        "V1.privacy"
+      ]
+    },
+    {
+      "id": "D-21",
+      "title": "Evidence weights job runs only while RAG is on",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Job not scheduled with ragEvidence off",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "scheduleEvidenceWeightsJob (server/rag/evidenceWeightsJob.ts) used by server/index.ts; rag.test.ts 'scheduleEvidenceWeightsJob (D-21)', mutation-checked",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.deferred-safe"
+      ]
+    },
+    {
+      "id": "D-22",
+      "title": "Proof gaps: exact refusal messages, therapist link cases, cross-family child signal",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 1.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Each new test fails under its auditor mutation",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Test output",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V3.backend-authz"
+      ]
+    },
+    {
+      "id": "D-23",
+      "title": "Audit addendum (six auditors) and final run in the audit docs",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Findings mapped to task ids",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/audit/repository-critical-defect-audit.md",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "SEC.findings"
+      ]
+    },
+    {
+      "id": "D-24",
+      "title": "Local backup and restore drill",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Good restore passes; corrupted one fails",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Drill output",
+      "blocking": true,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "OPS.drills"
+      ]
+    },
+    {
+      "id": "D-34",
+      "title": "Adaptive limits reach the Talk board (choice count, density, sensory), or are removed",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "Owner decision: apply or drop",
+      "acceptance": "Either the tablet applies maxSimultaneousChoices etc., or the contract stops computing them",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Talk applies the adaptive state as a support level (supportLevelUi, #260); 2026-10-28 fix makes it move both ways (docs/ADAPTIVE_UI_NOTES.md, reducer + tablet + route tests, live probe on the test environment)",
+      "blocking": false,
+      "contingency": "maxSimultaneousChoices is still not applied on Talk (only Learn and My World read it). Owner decision: apply it to the board, or stop computing it for Talk",
+      "status": "in_progress",
+      "criteria": [
+        "V1.blm-deterministic"
+      ]
+    },
+    {
+      "id": "D-35",
+      "title": "Plain words on Overview's learner journey and weekly support plan",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "No clinical metric names on Overview (prompt rate, novel settings, 'requiring substantial support')",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Overview tests",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux",
+        "V3.no-clinical-claims"
+      ]
+    },
+    {
+      "id": "D-36",
+      "title": "V1 docs rewritten plainly (crisis spec, backlog tickets, audit docs)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Each doc says the problem, the decision and the proof, without hedging",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Docs diff",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "RC.traceable"
+      ]
+    },
+    {
+      "id": "D-26",
+      "title": "Talk UI direction: icons on support keys, message bar, fixed categories",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-15"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Existing tablet tests plus icon and message-bar assertions; Lighthouse ≥ 95",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Tests, Lighthouse",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-27",
+      "title": "Caregiver Home 'Continue setup' from the server setup record",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "D-1"
+      ],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Home shows the right next step on every device",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Home test",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-28",
+      "title": "Accessibility: contrast fixes; VoiceOver, Switch Control, large text on device",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [
+        "4.1"
+      ],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": null,
+      "acceptance": "Lighthouse 0 contrast failures; device checklist recorded",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "Lighthouse, checklist",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-29",
+      "title": "Better ABC data with a BCBA: no preset severity, tag prompt, recovery time",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.5,
+        "likely": 1,
+        "pessimistic": 2
+      },
+      "externalLeadTime": "BCBA wording",
+      "acceptance": "BCBA wording recorded; rule changes re-signed",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "BCBA notes",
+      "blocking": false,
+      "contingency": null,
+      "status": "not_started",
+      "criteria": [
+        "V1.heuristic-reproducible"
+      ]
+    },
+    {
+      "id": "D-37",
+      "title": "The assessment says \"complete\" only after the server saved it; a failed save says \"not saved\" and keeps the answers",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.3,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "No results before a 201; a refused save shows a plain message on the last section, answers kept, no developer instructions",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "SkillAssessment.blank.test.tsx (refused save); found by repeated synthetic runs 2026-10-27",
+      "blocking": true,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.records",
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-38",
+      "title": "App logs reach Loki in development (the pino bridge does not hook under tsx ES modules)",
+      "track": "T3",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "With OTLP on, Loki holds app log lines for service auxel; verified once against a production build too",
+      "requiredLevel": "L1",
+      "evidenceArtifact": "Loki label list and a query through Grafana",
+      "blocking": false,
+      "contingency": "Traces and metrics already reach Tempo and Prometheus",
+      "status": "not_started",
+      "criteria": [
+        "V3.monitoring"
+      ]
+    },
+    {
+      "id": "D-39",
+      "title": "Synthetic journeys can run repeatedly: screen_time, vertical_slice and intervention_complete use a fresh household each run",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.5
+      },
+      "externalLeadTime": null,
+      "acceptance": "Three back-to-back catalog runs give the same result",
+      "requiredLevel": "L1",
+      "evidenceArtifact": "Catalog runs 4-6 on auxel_iter_v1",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "RC.regression-baseline"
+      ]
+    },
+    {
+      "id": "D-40",
+      "title": "A new child starts on the Playful theme (was Calm); saved choices unchanged",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.1,
+        "likely": 0.2,
+        "pessimistic": 0.3
+      },
+      "externalLeadTime": null,
+      "acceptance": "Sign-up and Add child create Playful children; migration 084 sets the column default; existing children keep their theme",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/routes/registerAuthRoutes.defaultTheme.test.ts (mutation-checked); 084 applied to auxel_iter_v1",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-41",
+      "title": "Adaptive help goes up and down on Talk (assessed baseline reaches a locked tablet; sensory load settles)",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Locked tablet uses the assessed level; help fades with calm communication and rises after a real sensory signal; old ABC entries don't drive the live tablet",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/ADAPTIVE_UI_NOTES.md (2026-10-28); reducer.test.ts 'help can come back down'; registerAdaptiveRoutes.supportLevel.test.ts; ChildTablet.adaptiveBaseline.test.tsx; registerBehaviorRoutes.test.ts; live probe on :5330",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-42",
+      "title": "Hard moments the child reports on the AAC board are recorded and shown on Progress",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "A distress tile or pain-scale message records distress_reported (server accepts only registered distress tiles); Progress 'Hard moments' and its chart include them; Overview lists them",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "docs/backlog/V1-3-talk-core-support-words.md §3; validateTabletEvent.test.ts; ChildTablet.talkSupportWords.test.tsx; Progress.test.tsx; activityLogCopy.test.ts; live on :5330: two reports stored, ordinary tile and misattributed pain message refused (400), Progress shows '2 times this week'",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-43",
+      "title": "Overview drops the 'Getting started' panel; the page moves up",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "No Getting started panel on Overview; the sections below it render in the same order",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "client/src/pages/dashboard/Overview.tsx; no Overview test file exists, so checked live on :5330 (0 'Getting started', 'What to do next' moves up)",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-44",
+      "title": "RAG connected to recommendations (P5.6): evidence field from the route handler, never inside the BLM",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "Flag off: no evidence and the index is not searched; flag on: every idea E1/E2/E3 and BLM fields unchanged; any failure: no evidence, still 200",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "server/routes/registerBehaviorRoutes.evidence.test.ts (5 tests, 5 mutations killed); docs/backlog/RAG-2 'Connected' section; live on :5330 with a synthetic permitted source",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-45",
+      "title": "Postgres evidence search fixed: every search failed with a SQL syntax error (missing comma since 0bab10a)",
+      "track": "T2",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "The Postgres index returns approved passages from granted, current sources only, with cautions",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "test/system/rag-evidence-index.system.test.ts (fails with the old query); found by the live check: rag_retrieval_failed 'syntax error at or near ts_rank'",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
+      ]
+    },
+    {
+      "id": "D-46",
+      "title": "Progress counts today: every tablet count left out the current day",
+      "track": "T1",
+      "owner": null,
+      "backup": null,
+      "dependsOn": [],
+      "estimateDays": {
+        "optimistic": 0.2,
+        "likely": 0.5,
+        "pessimistic": 1
+      },
+      "externalLeadTime": null,
+      "acceptance": "An item dated the newest week's end day (today) counts in this week",
+      "requiredLevel": "L2",
+      "evidenceArtifact": "client/src/lib/activityLogCopy.ts countByWeek; activityLogCopy.test.ts (the old expectation encoded the bug), mutation-checked; live: Progress went from 'hasn't said' to '2 times this week'",
+      "blocking": false,
+      "contingency": null,
+      "status": "in_progress",
+      "criteria": [
+        "V1.everyday-ux"
       ]
     }
   ]

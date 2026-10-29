@@ -118,7 +118,6 @@ describe("therapist invite + isolation", () => {
     } as any);
     const { token, tokenHash } = generateInviteToken();
     const invite = await storage.createTherapistInvite({
-      token,
       tokenHash,
       caregiverId: caregiver.id,
       childId: child1.id,

@@ -16,7 +16,11 @@ const newUser = (s: MemoryStorage, email: string, role = "caregiver") =>
 const newChild = (s: MemoryStorage, userId: number) =>
   s.createChildProfile({ userId, name: "K", avatar: "a", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
 
-async function withApp(s: MemoryStorage, run: (post: (user: User, body: unknown) => Promise<number>) => Promise<void>) {
+async function withApp(
+  s: MemoryStorage,
+  run: (post: (user: User, body: unknown) => Promise<number>) => Promise<void>,
+  ragEnabled = true,
+) {
   let current: User | undefined;
   const app = express();
   app.use(express.json());
@@ -24,7 +28,7 @@ async function withApp(s: MemoryStorage, run: (post: (user: User, body: unknown)
     (req as express.Request & { sessionUser?: User }).sessionUser = current;
     next();
   });
-  registerEvidenceFeedbackRoutes(app, s);
+  registerEvidenceFeedbackRoutes(app, s, () => ragEnabled);
   const srv = app.listen(0);
   const { port } = srv.address() as AddressInfo;
   try {
@@ -41,6 +45,40 @@ async function withApp(s: MemoryStorage, run: (post: (user: User, body: unknown)
 const mark = (childId: number, n = 1, helpful = true) => ({ childId, evidenceId: `syn-ok:a:${n}`, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", helpful });
 
 describe("POST /api/behavior/evidence-feedback (5.F F-3)", () => {
+  it("is closed while ragEvidence is off: 404 FEATURE_DISABLED and nothing recorded (RAG-F1)", async () => {
+    const s = new MemoryStorage();
+    const owner = await newUser(s, "o@example.invalid");
+    const child = await newChild(s, owner.id);
+    await withApp(s, async (post) => expect(await post(owner, mark(child.id))).toBe(404), false);
+    expect(await s.listEvidenceMarksSince("2000-01-01")).toEqual([]);
+  });
+
+  it("with the default flag reader and no RAG_EVIDENCE set, the endpoint is closed", async () => {
+    const s = new MemoryStorage();
+    const owner = await newUser(s, "o@example.invalid");
+    const child = await newChild(s, owner.id);
+    const app = express();
+    app.use(express.json());
+    app.use((req, _res, next) => {
+      (req as express.Request & { sessionUser?: User }).sessionUser = owner;
+      next();
+    });
+    registerEvidenceFeedbackRoutes(app, s);
+    const srv = app.listen(0);
+    try {
+      const { port } = srv.address() as AddressInfo;
+      const res = await fetch(`http://127.0.0.1:${port}/api/behavior/evidence-feedback`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(mark(child.id)),
+      });
+      expect(res.status).toBe(404);
+      expect(await res.json()).toEqual({ error: { code: "FEATURE_DISABLED", message: "Source evidence is not enabled" } });
+    } finally {
+      srv.close();
+    }
+    expect(await s.listEvidenceMarksSince("2000-01-01")).toEqual([]);
+  });
   it("records the owner's mark; a second mark that week replaces it", async () => {
     const s = new MemoryStorage();
     const owner = await newUser(s, "o@example.invalid");

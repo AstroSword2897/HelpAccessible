@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "./storage";
-import { deliverCrisisAlert, EMAIL_RETRY_ATTEMPTS, remindUnacknowledgedCrisisAlerts, sendEmailAttempt } from "./crisisAlerts";
+import { deliverCrisisAlert, EMAIL_RETRY_ATTEMPTS, remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails, sendEmailAttempt } from "./crisisAlerts";
 import * as crisisEmail from "./crisisEmail";
 
 afterEach(() => vi.restoreAllMocks());
@@ -133,5 +133,86 @@ describe("synthetic households (1.3c)", () => {
     await deliverCrisisAlert(event, storage);
     const channels = (await storage.listCrisisAlertDeliveriesForRecipient(event.id, real.caregiver.id)).map((d) => d.channel).sort();
     expect(channels).toEqual(["email", "in_app"]);
+  });
+});
+
+describe("a failed crisis email records the provider's reason (MAIL-1)", () => {
+  const originalEnv = { ...process.env };
+  afterEach(() => {
+    process.env = { ...originalEnv };
+  });
+
+  it("stores Mailgun's refusal, with the recipient address masked", async () => {
+    process.env.MAILGUN_API_KEY = "key-test";
+    process.env.MAILGUN_DOMAIN = "sandbox0123456789abcdef.mailgun.org";
+    process.env.EMAIL_FROM = "AuXel <noreply@sandbox0123456789abcdef.mailgun.org>";
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ message: "parent@example.com is not an authorized recipient of this sandbox domain" }), { status: 403 }),
+    );
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await family(storage, "parent@example.com");
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+    await storage.insertCrisisAlertDelivery({ crisisEventId: event.id, recipientId: caregiver.id, channel: "email", status: "pending", attemptCount: 0 });
+
+    await sendEmailAttempt({ crisisEvent: event, storage, recipientId: caregiver.id, to: caregiver.email!, childName: child.name, payload: {} }, 1);
+
+    // The stored row itself (the list API returns only channel and status).
+    const rows = (storage as unknown as { crisisAlertDeliveriesList: { crisisEventId: number; channel: string; status: string; failureReason: string | null }[] })
+      .crisisAlertDeliveriesList;
+    const email = rows.find((d) => d.crisisEventId === event.id && d.channel === "email");
+    expect(email?.status).toBe("failed");
+    expect(email?.failureReason).toBe(
+      "Email delivery failed: mailgun provider_rejected: Mailgun HTTP 403: <email> is not an authorized recipient of this sandbox domain",
+    );
+    expect(email?.failureReason).not.toContain("parent@example.com");
+  });
+});
+
+// D-9 (1.7a audit F-A): someone whose access to the child has ended never receives the child's alert.
+describe("crisis alerts go only to people who currently have access", () => {
+  const rows = (s: MemoryStorage) =>
+    (s as unknown as { crisisAlertDeliveriesList: { crisisEventId: number; recipientId: number; channel: string; status: string; failureReason: string | null }[] })
+      .crisisAlertDeliveriesList;
+  const links = (s: MemoryStorage) =>
+    (s as unknown as { therapistChildLinksList: { therapistId: number; childId: number; status: string }[] }).therapistChildLinksList;
+
+  async function withTherapists(storage: MemoryStorage) {
+    const { caregiver, child } = await family(storage);
+    const current = await storage.createUser({ email: "current@example.com", passwordHash: "x", name: "T1", role: "therapist" });
+    const expired = await storage.createUser({ email: "expired@example.com", passwordHash: "x", name: "T2", role: "therapist" });
+    await storage.createTherapistChildLink({ therapistId: current.id, childId: child.id, caregiverId: caregiver.id, inviteId: 1, expiresAt: new Date(Date.now() + 86_400_000) });
+    await storage.createTherapistChildLink({ therapistId: expired.id, childId: child.id, caregiverId: caregiver.id, inviteId: 2, expiresAt: new Date(Date.now() - 86_400_000) });
+    return { caregiver, child, current, expired };
+  }
+
+  it("an expired link gets no delivery and no email; the caregiver and a current therapist do", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child, current, expired } = await withTherapists(storage);
+    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+
+    await deliverCrisisAlert(event, storage);
+    await vi.waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+
+    const recipients = new Set(rows(storage).filter((r) => r.crisisEventId === event.id).map((r) => r.recipientId));
+    expect(recipients).toEqual(new Set([caregiver.id, current.id]));
+    expect(send.mock.calls.map((c) => c[0].to).sort()).toEqual(["current@example.com", "parent@example.com"]);
+    expect(recipients.has(expired.id)).toBe(false);
+  });
+
+  it("a retry to a therapist whose link was revoked after the first attempt is not sent, and is closed", async () => {
+    const storage = new MemoryStorage();
+    const { child, current } = await withTherapists(storage);
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+    await storage.insertCrisisAlertDelivery({ crisisEventId: event.id, recipientId: current.id, channel: "email", status: "failed", attemptCount: 1, lastAttemptAt: new Date(0) });
+    links(storage).find((l) => l.therapistId === current.id)!.status = "revoked";
+    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+
+    await retryFailedCrisisEmails(storage);
+
+    expect(send).not.toHaveBeenCalled();
+    const row = rows(storage).find((r) => r.crisisEventId === event.id && r.recipientId === current.id)!;
+    expect(row.status).toBe("failed_permanent");
+    expect(row.failureReason).toBe("Recipient no longer has access to this child");
   });
 });

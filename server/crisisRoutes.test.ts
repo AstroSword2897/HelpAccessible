@@ -8,9 +8,17 @@ import { MemoryStorage, resetStorageForTests } from "./storage";
 import { registerPhase4Routes } from "./registerPhase4Routes";
 import * as crisisAlerts from "./crisisAlerts";
 import { SUPPRESSION_AFTER_RESOLUTION } from "./crisisEngine";
+import * as crisisEngine from "./crisisEngine";
+
+// D-8: pass-through, so the SOS follow-up evaluation can be observed; every other test runs the real engine.
+vi.mock("./crisisEngine", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./crisisEngine")>();
+  return { ...actual, runCrisisEvaluationForChild: vi.fn(actual.runCrisisEvaluationForChild) };
+});
 import { SUPERSEDED_NOTE } from "./crisisHumanSignal";
 import * as behaviorPhase3 from "./behaviorPhase3";
 import * as crisisEmail from "./crisisEmail";
+import { syntheticEmail } from "@shared/synthetics/email";
 
 type JsonRequest = {
   method: string;
@@ -156,7 +164,38 @@ describe("POST /api/crisis/sos", () => {
       expect(summary.inApp).toBe("pending");
       // Rows exist after await deliverCrisisAlert (not not_configured); email may be delivered if send mock succeeds.
       expect(summary.email).not.toBe("not_configured");
+      expect(summary.email).not.toBe("not_sent");
     });
+  });
+
+  it('a synthetic household\'s alert reports email "not_sent", never "pending" (no email is queued)', async () => {
+    vi.restoreAllMocks();
+    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
+    const storage = new MemoryStorage();
+    const caregiver = await storage.createUser({
+      email: syntheticEmail("SU-950"),
+      passwordHash: "x",
+      name: "Synthetic",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } });
+      expect(res.status).toBe(201);
+      expect(res.json.deliverySummary).toEqual({ inApp: "pending", email: "not_sent" });
+    });
+    const eventId = (await storage.listCrisisEventsForChild(child.id))[0]?.id;
+    const rows = eventId ? await storage.listCrisisAlertDeliveriesForRecipient(eventId, caregiver.id) : [];
+    expect(rows.map((r) => r.channel)).toEqual(["in_app"]);
+    expect(send).not.toHaveBeenCalled();
   });
 
   it("returns isDuplicate when an open SOS exists", async () => {
@@ -378,6 +417,27 @@ describe("GET /api/crisis/events", () => {
   });
 });
 
+// D-4 (crisis audit F2): the banner shows the first open alert; a newer warning must never hide an older critical one.
+describe("GET /api/crisis/events orders open alerts by importance", () => {
+  it("critical first, then person-raised, then newest; a newer warning comes after an older child safety signal", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const safety = await storage.insertCrisisEvent({ childId: child.id, triggerType: "child_safety_signal", severity: "critical", triggerPayload: {} });
+    const pattern = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "urgent", triggerPayload: {} });
+    const sos = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "urgent", triggerPayload: {} });
+    const warning = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "warning", triggerPayload: {} });
+    // Fired in this order: safety (oldest) … warning (newest).
+    const t0 = Date.now() - 60_000;
+    for (const [i, e] of [safety, pattern, sos, warning].entries()) (e as { firedAt: Date }).firedAt = new Date(t0 + i * 1000);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "GET", path: `/api/crisis/events?childId=${child.id}` });
+      expect(res.status).toBe(200);
+      expect((res.json.open as Array<{ id: number }>).map((e) => e.id)).toEqual([safety.id, sos.id, pattern.id, warning.id]);
+    });
+  });
+});
+
 describe("GET /api/crisis/health", () => {
   it("returns ok status when there are no open events or delivery failures", async () => {
     const storage = new MemoryStorage();
@@ -499,7 +559,8 @@ describe("crisis transitions", () => {
     });
   });
 
-  it("returns 409 when escalating from open", async () => {
+  // D-3 (crisis audit F1): the banner offers "Get help" on an open alert; it used to answer 409 "Failed".
+  it("escalates open → escalated ('Get help' in the first moments) and records the acknowledgement", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
     const event = await storage.insertCrisisEvent({
@@ -515,6 +576,24 @@ describe("crisis transitions", () => {
         path: `/api/crisis/events/${event.id}/escalate`,
         body: { handoffTo: "Partner" },
       });
+      expect(res.status).toBe(200);
+      expect(res.json.newStatus).toBe("escalated");
+    });
+    const stored = (await storage.getCrisisEvent(event.id))!;
+    expect(stored.status).toBe("escalated");
+    expect(stored.escalatedBy).toBe(caregiver.id);
+    expect(stored.acknowledgedBy).toBe(caregiver.id);
+    expect(stored.acknowledgedAt).toBeInstanceOf(Date);
+  });
+
+  it("still refuses to escalate a resolved alert (409 INVALID_TRANSITION)", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "urgent", triggerPayload: {} });
+    await storage.updateCrisisEventStatus(event.id, { status: "resolved", resolvedAt: new Date(), resolvedBy: caregiver.id });
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: `/api/crisis/events/${event.id}/escalate`, body: { handoffTo: "Partner" } });
       expect(res.status).toBe(409);
       expect((res.json.error as { code: string }).code).toBe("INVALID_TRANSITION");
     });
@@ -649,5 +728,30 @@ describe("POST /api/crisis/events/:id/viewed", () => {
 
     const deliveries = await storage.listCrisisAlertDeliveriesForRecipient(event.id, caregiver.id);
     expect(deliveries.find((d) => d.channel === "in_app")?.status).toBe("delivered");
+  });
+});
+
+// D-8 (crisis audit F3): an engine alert raised by the SOS's own follow-up evaluation must be delivered; it used to
+// be inserted with no delivery, and later sweeps skip an alert that is already open.
+describe("POST /api/crisis/sos follow-up evaluation", () => {
+  it("runs the follow-up evaluation with delivery, so any alert it raises reaches the caregiver", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    const evaluate = vi.mocked(crisisEngine.runCrisisEvaluationForChild);
+    evaluate.mockClear();
+    evaluate.mockImplementationOnce(async () => 0);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } });
+      expect(res.status).toBe(201);
+    });
+
+    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledWith(storage, child.id, "manual_sos", expect.any(Function)));
+    // The callback the route passed delivers the engine's alert like any other.
+    const onEvent = evaluate.mock.calls.find((c) => c[2] === "manual_sos")![3] as (e: unknown) => Promise<void>;
+    const engineAlert = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "urgent", triggerPayload: {} });
+    vi.mocked(crisisAlerts.deliverCrisisAlert).mockClear();
+    await onEvent(engineAlert);
+    expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(expect.objectContaining({ id: engineAlert.id }), storage);
   });
 });

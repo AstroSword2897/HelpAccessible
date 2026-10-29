@@ -148,6 +148,34 @@ export const PATTERN_TAXONOMY_META: Record<
   REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Frequent regulation mode use" },
 };
 
+/**
+ * What each pattern means, in a caregiver's words, on every caregiver screen: pattern alerts, suggestion cards and the
+ * ABC Log (owner decision 2026-10-27). Never the pattern id or the clinical label above. One entry per id, so a new
+ * pattern can't ship without one.
+ */
+export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
+  A_B_HIGH_CORRELATION: "the same thing often happens right before a hard moment",
+  A_B_HIGH_CORRELATION_ESCALATING: "the same thing often happens right before a hard moment, and those moments are getting more intense",
+  SEVERITY_RISING: "more of the moments you logged were high intensity",
+  SEVERITY_EASING: "fewer of the moments you logged were high intensity",
+  HIGH_CONTEXT_TAG_LOAD: "one of your context tags often comes with high-intensity moments",
+  LOW_RECOVERY_RATE: "after a hard moment, your child takes a while to start communicating on the tablet again",
+  HIGH_PROMPT_DEPENDENCY: "lessons are often started but not finished",
+  ENGAGEMENT_GAP: "the moments you logged and the tablet use happened at different times",
+  INTERACTION_DATA_GAP: "the moments you logged and the tablet use happened at different times",
+  ENGAGEMENT_STEADY: "your child is communicating steadily on the tablet",
+  REGULATION_REQUESTS_FREQUENT: "your child often asks for a break on the tablet",
+};
+
+const UNKNOWN_PATTERN_NAME = "a pattern in the moments you logged";
+
+/** The plain name for a pattern id; an unknown or missing id gets a neutral phrase, never the id itself. */
+export function patternPlainName(id: unknown): string {
+  return typeof id === "string" && Object.hasOwn(PATTERN_PLAIN_NAMES, id)
+    ? PATTERN_PLAIN_NAMES[id as BehaviorPatternId]
+    : UNKNOWN_PATTERN_NAME;
+}
+
 /** Legacy IDs stored in historical snapshots — map to current taxonomy on read. */
 export const LEGACY_PATTERN_ID_ALIASES: Record<string, BehaviorPatternId> = {
   A_B_ESCAPE_LOOP: "A_B_HIGH_CORRELATION",

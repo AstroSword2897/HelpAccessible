@@ -1,7 +1,7 @@
 /**
  * Prints the release manifest for the current environment (S3-1; docs/v1_intel §13).
  * Server flags come from process.env as given. Client flags come from the same env's VITE_* values,
- * read as a production build reads them when NODE_ENV=production (that's what `vite build` embeds).
+ * read as a production build reads them when the deployment is production (NODE_ENV or AUXEL_ENV) (that's what `vite build` embeds).
  *
  *   npm run release:manifest                                          # print
  *   npm run release:manifest -- --expect release/v1.0.features.json   # exit 1 on any difference
@@ -9,6 +9,7 @@
 import { execSync } from "node:child_process";
 import fs from "node:fs";
 import { buildReleaseManifest, compareWithExpected } from "../shared/releaseManifest";
+import { isProductionEnv } from "../shared/service-auth/policy";
 
 function currentCommit(): string {
   try {
@@ -37,7 +38,8 @@ const manifest = buildReleaseManifest({
   commit: currentCommit(),
   generatedAt: new Date().toISOString(),
   serverEnv: process.env,
-  clientEnv: { ...process.env, PROD: process.env.NODE_ENV === "production" },
+  // D-12: a deployment marked production by NODE_ENV or AUXEL_ENV ships a production client build (vite build).
+  clientEnv: { ...process.env, PROD: isProductionEnv(process.env) },
 });
 console.log(JSON.stringify(manifest, null, 2));
 

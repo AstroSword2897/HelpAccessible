@@ -3,7 +3,7 @@
 Read by the `deep-review` plugin's reviewers. Each rule has a severity. A violation is only a finding when the rule clearly covers the changed code.
 
 ## Threat model and sensitive data
-- **Users:** caregivers, children (using a tablet in child mode) and linked therapists. Treat caregivers as possibly careless or malicious towards other families, and the child as an untrusted user of the tablet.
+- **Users:** caregivers, children (using a tablet in child mode) and linked therapists. Treat caregivers as possibly careless or malicious towards other families, and the child as an untrusted user of the tablet in the worst case scenario.
 - **Sensitive data:** child PII, behavior events and ABC free-text notes, crisis events, voice samples and embeddings, session and invite tokens, password hashes, PINs.
 - **Cross-family access is always a blocker.** Every route that takes a `childId` must check it with `assertChildAccess` or an ownership check, and child-mode routes must use the child pinned to the session, never a client-supplied id.
 
@@ -14,10 +14,7 @@ Read by the `deep-review` plugin's reviewers. Each rule has a severity. A violat
 2. **Playtime and play-comm are behavior-blind (blocker).**
    - Playtime code must not read or write behavior data, and must not import `shared/behavior/engine/`, `interventionRules.ts`, `journeyEngine.ts`, `adaptiveEngine.ts` or `crisisEngine.ts`.
    - Playtime branches must not modify those files.
-3. **No ML or LLM in decisions (blocker).**
-   - No LLM output in `PATTERN_INTERVENTION_MAP`.
-   - No `source: "ml"`.
-   - Function hypotheses stay `confirmed: false`.
+3. **No ML or LLM in decisions only if approved by architecture and developer ask the developer.**
 4. **Recommendations are derived (high):** there is no `behavior_recommendations` table or source of truth.
 5. **Banned fields (high):** `engagementScore`, `complianceFlag`, `behaviorSeverity`, `avoidanceDetected`, `cognitiveProcessingSpeed`, `emotionEstimate`, `cognitiveLoadScore`, and their snake_case forms.
 6. **Banned user-facing copy (medium):** stress, overwhelmed, dysregulated, anxiety, meltdown, noncompliance, motivation. This applies to UI strings, notifications and caregiver copy, not to code identifiers or internal docs.

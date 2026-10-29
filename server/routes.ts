@@ -54,6 +54,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerSessionTabletRoutes(app);
   registerBehaviorRoutes(app);
   registerRuleEffectivenessRoutes(app);
+  registerEvidenceFeedbackRoutes(app);
   if (isAssessmentViaService() && getAssessmentServiceUrl()) {
     registerAssessmentProxyRoutes(app);
   } else {

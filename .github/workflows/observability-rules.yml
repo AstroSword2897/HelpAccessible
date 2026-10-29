@@ -12,6 +12,15 @@ on:
       - "voice-service/metrics.py"
       - "scripts/ci-dashboard-queries.*"
       - "scripts/ci-install-promtool.sh"
+      # 3.4-3.8 and 4.4: runbooks, the metric registry and its check, the collector scrubber, the egress check.
+      - "server/observability/**"
+      - "docs/observability/metric-registry.json"
+      - "deploy/runbooks/alerts.md"
+      - "deploy/egress-allowlist.json"
+      - "scripts/check-metric-labels.*"
+      - "scripts/check-alert-rules.test.ts"
+      - "scripts/egress-check.*"
+      - "scripts/ci-install-otelcol.sh"
   push:
     branches: [main, master]
     paths:
@@ -22,6 +31,15 @@ on:
       - "voice-service/metrics.py"
       - "scripts/ci-dashboard-queries.*"
       - "scripts/ci-install-promtool.sh"
+      # 3.4-3.8 and 4.4: runbooks, the metric registry and its check, the collector scrubber, the egress check.
+      - "server/observability/**"
+      - "docs/observability/metric-registry.json"
+      - "deploy/runbooks/alerts.md"
+      - "deploy/egress-allowlist.json"
+      - "scripts/check-metric-labels.*"
+      - "scripts/check-alert-rules.test.ts"
+      - "scripts/egress-check.*"
+      - "scripts/ci-install-otelcol.sh"
 
 permissions:
   contents: read
@@ -31,6 +49,9 @@ env:
   # SHA-256 of prometheus-3.15.0.linux-amd64.tar.gz, from the release's sha256sums.txt (2026-10-07).
   # Pinned here rather than read at install time; change both values together.
   PROMETHEUS_SHA256: "2a542df32eac02ee17b9d844fb2aa1de00dafa5476579ba8a3ba862e9d572ea0"
+  OTELCOL_VERSION: "0.114.0"
+  # SHA-256 of otelcol-contrib_0.114.0_linux_amd64.tar.gz, from the release's checksums file (2026-10-20).
+  OTELCOL_SHA256: "6a2f42f8a4d25129441ebf32f0be99729d9a3a2a26380dee6ed31b16d2edd5b1"
 
 jobs:
   rules:
@@ -64,3 +85,31 @@ jobs:
         run: PROMTOOL=./promtool node scripts/ci-dashboard-queries.mjs
       - name: Validator self-test
         run: PROMTOOL=$PWD/promtool bash scripts/ci-dashboard-queries.test.sh
+      # 4.4: every metric is registered, its label keys declared, and none forbidden.
+      - name: Metric labels
+        run: npx tsx scripts/check-metric-labels.ts
+      # 3.5, 3.6, 3.8: V1 dashboards show missing data; every alert has for:, severity and a runbook section.
+      - name: Dashboard, alert-runbook, metric-label and egress tests
+        run: npx vitest run deploy/observability/tests/v1-dashboards.test.ts scripts/check-alert-rules.test.ts scripts/check-metric-labels.test.ts scripts/egress-check.test.ts
+
+  # 3.7: the collector itself drops forbidden label keys; run it on real data points.
+  collector:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install otelcol-contrib (pinned checksum)
+        run: bash scripts/ci-install-otelcol.sh
+      - name: Validate the collector configuration
+        run: ./otelcol-contrib validate --config=deploy/observability/otel-collector.yaml
+      - name: Label scrubber on the real collector
+        run: npx vitest run deploy/observability/tests/collector-scrub.test.ts
+        env:
+          OTELCOL_CONTRIB: ${{ github.workspace }}/otelcol-contrib
+          REQUIRE_OTELCOL: "1"

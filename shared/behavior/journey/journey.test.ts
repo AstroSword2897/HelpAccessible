@@ -3,7 +3,7 @@ import { DEFAULT_ANALYTICS_CONFIG } from "../analytics/config";
 import { deriveFunctionHypothesis } from "./functionHypothesis";
 import { computeSkillStateMap } from "./skillState";
 import { evaluateAllProgressionGates } from "./progression";
-import { generatePersonalizedFeedback, selectNextSteps } from "./feedback";
+import { buildWindowSummary, generatePersonalizedFeedback, selectNextSteps } from "./feedback";
 import { buildLearnerJourneyResult } from "./index";
 import type { LearnerProfile, SkillSessionLog, SkillState, SkillTarget } from "./types";
 import type { Inference } from "../analytics/types";
@@ -385,5 +385,21 @@ describe("journey functionHypothesis engagement unknown", () => {
     );
     expect(result.hypothesis).toBe("unknown");
     expect(result.ruleId).toBe(null);
+  });
+});
+
+// 2026-10-27: the average counts days since the first Talk tap in the window, not the whole window, so the sentence
+// must not claim "over the last 28 days" (2 taps in one day read as "2.0 taps per day over the last 28 days").
+describe("window summary: Talk average", () => {
+  it("says what the average is over, in plain words", () => {
+    const text = buildWindowSummary({
+      inferences: [],
+      metrics: { tabletEngagement: { avgCommunicationsPerDay: 2 } } as never,
+      skillStateMap: new Map(),
+      warnings: [],
+      windowDays: 28,
+    });
+    expect(text).toBe("Since the first Talk tap in the last 28 days, your child has averaged 2.0 taps a day.");
+    expect(text).not.toMatch(/per day over the last/);
   });
 });

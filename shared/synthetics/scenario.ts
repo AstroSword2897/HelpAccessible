@@ -1,19 +1,30 @@
 import { z } from "zod";
 
-export const SYNTHETIC_PERSONAS = ["new_caregiver", "returning", "power_user"] as const;
+/**
+ * Pool personas are provisioned once and leased; `disposable` accounts are made per run and deleted by the
+ * journey (1.3d); `fresh_signup` has no account at all: the runner makes a reserved address per run (1.3a).
+ */
+export const SYNTHETIC_POOL_PERSONAS = ["new_caregiver", "returning", "power_user", "therapist"] as const;
+export const SYNTHETIC_PERSONAS = [...SYNTHETIC_POOL_PERSONAS, "disposable", "fresh_signup"] as const;
 export type SyntheticPersona = (typeof SYNTHETIC_PERSONAS)[number];
+export type SyntheticPoolPersona = (typeof SYNTHETIC_POOL_PERSONAS)[number];
+/** Personas a `synthetic_accounts` row can hold (migration 082). */
+export type StoredSyntheticPersona = SyntheticPoolPersona | "disposable";
 
 export const SYNTHETIC_SCHEDULES = ["every_15m", "hourly", "nightly", "on_deploy"] as const;
 export type SyntheticSchedule = (typeof SYNTHETIC_SCHEDULES)[number];
 
 export const SYNTHETIC_SEVERITIES = ["critical", "major", "exploratory"] as const;
 
-const DENIED_ACTIONS = [
-  "sos",
-  "crisis",
-  "delete_account",
-  "therapist_invite",
-] as const;
+/** Never allowed: synthetic accounts are refused invites, and an invite token travels only by email. */
+const DENIED_ACTIONS = ["therapist_invite"] as const;
+/**
+ * Allowed only for these personas, so a journey can never delete a pool account. Crisis actions (`sos`, `crisis`)
+ * are allowed for every persona: a synthetic household's alerts are recorded and shown in app, never emailed (1.3c).
+ */
+const PERSONA_ONLY_ACTIONS: Record<string, readonly SyntheticPersona[]> = {
+  delete_account: ["disposable", "fresh_signup"],
+};
 
 export const SYNTHETIC_TESTERS = [
   "functional",
@@ -64,6 +75,15 @@ export const syntheticScenarioSchema = z.object({
         "parental_controls_ok",
         "adaptive_state_ok",
         "tablet_events_no_duplicate_client_ids",
+        // Plan 1.3 (test/synthetics/actions/v1Journeys.ts V1_BACKEND_CHECKS).
+        "care_plan_item_exists",
+        "intervention_completion_exists",
+        "crisis_event_acknowledged",
+        "login_refused",
+        "old_password_refused",
+        "therapist_link_exists",
+        "user_exists",
+        "assessment_saved",
       ]),
     })).optional(),
   }).default({ http_5xx: 0, console_errors: 0 }),
@@ -76,6 +96,11 @@ export function assertScenarioActionsAllowed(scenario: SyntheticScenario): void 
     const name = step.action.toLowerCase();
     if (DENIED_ACTIONS.some((denied) => name.includes(denied))) {
       throw new Error(`Scenario ${scenario.id} uses denied action ${step.action}`);
+    }
+    for (const [action, personas] of Object.entries(PERSONA_ONLY_ACTIONS)) {
+      if (name.includes(action) && !personas.includes(scenario.persona)) {
+        throw new Error(`Scenario ${scenario.id} uses ${step.action}, allowed only for personas ${personas.join(", ")}`);
+      }
     }
   }
 }

@@ -74,7 +74,8 @@ describe("useCreateBehaviorEvent", () => {
         behavior: "cover ears",
         consequence: "quiet",
         severity: "medium",
-        occurredAt: new Date("2026-05-28T12:00:00.000Z"),
+        // D-14: the time must be inside the accepted range (not future, at most 90 days old), so it is relative.
+        occurredAt: new Date(Date.now() - 60 * 60 * 1000),
       });
     });
 

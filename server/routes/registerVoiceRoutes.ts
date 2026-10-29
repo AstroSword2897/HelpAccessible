@@ -216,11 +216,21 @@ export function registerVoiceRoutes(app: Express): void {
   app.post(api.voiceEnroll.path, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
-      const input = api.voiceEnroll.input.parse(req.body);
-      const childId = await resolveRequestedChildId(req, input.childId);
+      // Authorize the requested child before validating clips. Besides avoiding unnecessary
+      // audio parsing, this prevents malformed enrollment data from revealing route behavior
+      // for a child owned by another household.
+      const childRequest = z
+        .object({ childId: z.number().int().positive().optional() })
+        .passthrough()
+        .safeParse(req.body);
+      if (!childRequest.success) {
+        return res.status(400).json({ message: childRequest.error.errors[0]?.message ?? "Invalid input" });
+      }
+      const childId = await resolveRequestedChildId(req, childRequest.data.childId);
       const existing = await storage.getChildProfile(childId);
       if (!existing) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, existing.userId, res)) return;
+      const input = api.voiceEnroll.input.parse(req.body);
 
       const board = normalizeCommunicationBoard(existing.communicationBoard);
       if (!board.voice?.caregiverConsentAt) {

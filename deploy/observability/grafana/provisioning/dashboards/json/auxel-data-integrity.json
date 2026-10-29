@@ -1,0 +1,218 @@
+{
+  "annotations": {
+    "list": []
+  },
+  "description": "3.5: deletion, outbox age, quarantine and rule effectiveness. Missing series show 'No data'.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "panels": [
+    {
+      "type": "timeseries",
+      "title": "Account deletions by stage (per hour)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (state) (increase(auxel_deletion_jobs_total[1h]))",
+          "legendFormat": "{{state}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Oldest pending deletion by store",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 0
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "s"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max by (store) (auxel_deletion_oldest_pending_seconds)",
+          "legendFormat": "{{store}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Store acknowledgements by outcome (per hour)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (store, outcome) (increase(auxel_deletion_store_ack_total[1h]))",
+          "legendFormat": "{{store}} {{outcome}}",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Outbox: oldest waiting row, depth, stuck",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 8
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "max(auxel_outbox_oldest_age_seconds)",
+          "legendFormat": "oldest age (s)",
+          "refId": "A"
+        },
+        {
+          "expr": "max(auxel_outbox_queue_depth)",
+          "legendFormat": "queue depth",
+          "refId": "B"
+        },
+        {
+          "expr": "max(auxel_outbox_stuck_count)",
+          "legendFormat": "stuck",
+          "refId": "C"
+        }
+      ]
+    },
+    {
+      "type": "stat",
+      "title": "Quarantined records used (must stay 0)",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 0,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum by (consumer) (auxel_quarantine_prohibited_use_total)",
+          "legendFormat": "{{consumer}}",
+          "refId": "A"
+        }
+      ],
+      "description": "The counter appears on the first prohibited use; 'No data' means none recorded since the process started."
+    },
+    {
+      "type": "timeseries",
+      "title": "Care-plan apply duplicate ratio",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 8,
+        "y": 16
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "noValue": "No data",
+          "unit": "percentunit"
+        },
+        "overrides": []
+      },
+      "targets": [
+        {
+          "expr": "sum(rate(auxel_behavior_apply_duplicate_total[15m])) / sum(rate(auxel_behavior_apply_total[15m]))",
+          "legendFormat": "duplicate ratio",
+          "refId": "A"
+        }
+      ]
+    },
+    {
+      "type": "text",
+      "title": "Rule effectiveness (2.2)",
+      "gridPos": {
+        "h": 8,
+        "w": 8,
+        "x": 16,
+        "y": 16
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "Rule effectiveness is a daily read-only batch, not a metric. Read it through the operator route or the report CLI (`docs/behavior/RULE_EFFECTIVENESS.md`). A failed run logs `event_type=rule_effectiveness_job_failed`."
+      }
+    }
+  ],
+  "schemaVersion": 39,
+  "tags": [
+    "auxel",
+    "v1"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-24h",
+    "to": "now"
+  },
+  "timezone": "browser",
+  "title": "AuXel data integrity",
+  "uid": "auxel-data-integrity",
+  "version": 1
+}

@@ -9,6 +9,8 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import ChildTablet from "./ChildTablet";
+// D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
+import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 import { server } from "../../../../test/setup";
 import { clearFlowLogs, logFlowEvent, writeFlowSummary } from "../../../../test/lib/flowLogger";
 import { activeBoardStorageKey } from "./tablet/constants";
@@ -149,7 +151,7 @@ describe("ChildTablet user flows (functional)", () => {
     });
     // Wait until child profile query settled — otherwise createLog bails (no childId) and no POST runs
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     expect(screen.getByTestId("tablet-live-region")).toBeInTheDocument();
     logFlowEvent({
@@ -213,7 +215,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
 
@@ -277,7 +279,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(/My child/i);
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
     await waitFor(() => {
       expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
@@ -308,9 +310,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     fireEvent.click(screen.getByRole("button", { name: /mental health/i }));
@@ -353,9 +353,7 @@ describe("ChildTablet user flows (functional)", () => {
     render(<ChildTablet />, { wrapper: createWrapper() });
 
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     fireEvent.click(screen.getByRole("button", { name: /playtime/i }));
@@ -382,7 +380,66 @@ describe("ChildTablet user flows (functional)", () => {
       http.post("/api/tablet/events", async () =>
         HttpResponse.json({ accepted: 1, deduped: 0 }, { status: 201 }),
       ),
+      // The real server answers an adaptive event with the same child state GET returns (2026-10-28: the tablet now
+      // sends SESSION_STARTED on open, so the POST response must match this test's overload state too).
       http.get("/api/adaptive/state", () =>
+        HttpResponse.json(
+          {
+            snapshot: {
+              childId: 1,
+              schemaVersion: 2,
+              sequenceNumber: 1,
+              state: {
+                schemaVersion: 2,
+                communicationAccess: 0.3,
+                regulationStability: 0.15,
+                sensoryLoad: { sound: 0.95, visual: 0.2, haptic: 0.2 },
+                presentationPacePreset: 0.5,
+                executiveFunctionSupportNeed: 0.7,
+                interactionTolerance: 0.6,
+                transitionReadiness: 0.7,
+                sessionDemand: 0.2,
+                supports: {
+                  audioEnabled: true,
+                  vibrationEnabled: true,
+                  visualFeedbackEnabled: true,
+                  choiceLimitCap: 2,
+                },
+              },
+              lastEventId: "overload-1",
+              lastEventType: "SENSORY_OVERLOAD_DETECTED",
+              createdAtMs: 1_717_000_000_000,
+            },
+            uiContract: {
+              childId: 1,
+              schemaVersion: 2,
+              landscape: "MINIMAL_OVERLOAD",
+              interactionDensity: "low",
+              sensoryIntensity: "low",
+              allowedActions: ["communicate", "playVoice", "exitRegulationMode"],
+              forbiddenActions: ["startPrompts", "startGames", "openAsl"],
+              visibleModes: ["communicate"],
+              maxSimultaneousChoices: 2,
+              singleFocus: true,
+              transitionGate: true,
+              communicationAlwaysAvailable: true,
+              audioEnabled: true,
+              vibrationEnabled: true,
+              visualFeedbackEnabled: true,
+              metrics: {
+                sessionLoadScore: 0.9,
+                stabilityIndex: 0.2,
+                adaptationConsistencyScore: 0.6,
+                communicationSuccessRate: 0.3,
+                safetyViolationCount: 0,
+              },
+            },
+            audit: null,
+          },
+          { status: 200 },
+        ),
+      ),
+      http.post("/api/adaptive/event", () =>
         HttpResponse.json(
           {
             snapshot: {
@@ -466,9 +523,7 @@ describe("ChildTablet user flows (functional)", () => {
       expect(screen.getByRole("button", { name: /help me please/i })).toBeInTheDocument();
     });
     await waitFor(() => {
-      expect(decodeURIComponent(screen.getByAltText("Avatar").getAttribute("src") ?? "")).toMatch(
-        /My child/i,
-      );
+      expect(screen.getByAltText("Avatar").getAttribute("src")).toBe(avatarSrcForProfile(null, "My child"));
     });
 
     expect(screen.getByRole("button", { name: /^talk$/i })).toBeInTheDocument();

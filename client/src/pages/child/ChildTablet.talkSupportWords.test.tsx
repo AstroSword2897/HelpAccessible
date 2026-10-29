@@ -32,7 +32,8 @@ vi.mock("@/lib/voiceTts", async () => {
   };
 });
 
-const TABLET_QUEUE_KEY = "auxel_tablet_event_queue_v1";
+// The queue is per child (S5-1 §7); this test renders child 1.
+const TABLET_QUEUE_KEY = "auxel_tablet_event_queue_v2:1";
 const WORDS = ["Help", "Break", "Stop", "No", "More time", "All done"];
 
 type TabletEvent = { eventType: string; payload: Record<string, unknown> };
@@ -130,6 +131,8 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
           ["break_requested", "talk"],
           ["help_requested", "talk"],
           ["more_time_requested", "talk"],
+          // V1-3 §7: Break opens the calm break view, logged as calm mode for the BLM's regulation count.
+          ["regulation_enter_requested", "talk"],
         ]);
       expect(
         events
@@ -159,6 +162,47 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     expect(screen.getByRole("group", { name: "Say it fast" })).toBeInTheDocument();
   });
 
+  // V1-3 §7 (owner decision 2026-10-22): the words speak AND act.
+  it("Break gives a real break: a calm view logged as calm mode, where the child can still talk", async () => {
+    const row = await renderTalk();
+
+    fireEvent.click(within(row).getByRole("button", { name: "Break" }));
+
+    const calm = await screen.findByRole("dialog", { name: "Break time" });
+    await waitFor(() =>
+      expect(tabletEvents().filter((e) => e.eventType === "regulation_enter_requested").map((e) => e.payload.source)).toEqual(["talk"]),
+    );
+    // Communication stays available during the break.
+    expect(within(calm).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["Help", "No", "All done", "Ready for more"]);
+    speakCommunicationPhrase.mockClear();
+    fireEvent.click(within(calm).getByRole("button", { name: "No" }));
+    await waitFor(() => expect(speakCommunicationPhrase.mock.calls[0]?.[0]).toBe("No"));
+  });
+
+  it("'Ready for more' ends the break, logs leaving calm mode, and returns to the same Talk board", async () => {
+    const row = await renderTalk();
+    fireEvent.click(within(row).getByRole("button", { name: "Break" }));
+    const calm = await screen.findByRole("dialog", { name: "Break time" });
+
+    fireEvent.click(within(calm).getByRole("button", { name: "Ready for more" }));
+
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Break time" })).not.toBeInTheDocument());
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "regulation_exit_requested")).toBe(true));
+    expect(screen.getByRole("group", { name: "Say it fast" })).toBeInTheDocument();
+    expect(window.location.pathname).toBe("/child");
+  });
+
+  it("Stop → 'Open support' opens the same calm break view (it used to be an empty 'Support' box)", async () => {
+    const row = await renderTalk();
+    fireEvent.click(within(row).getByRole("button", { name: "Stop" }));
+    const options = await screen.findByTestId("neutral-stop-options");
+
+    fireEvent.click(within(options).getByText("Open support"));
+
+    expect(await screen.findByRole("dialog", { name: "Break time" })).toBeInTheDocument();
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "regulation_enter_requested")).toBe(true));
+  });
+
   it("stays on Talk when only the child's Playtime setting is off", async () => {
     flags.lapEnabled = true;
     server.use(
@@ -184,5 +228,35 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     const row = await renderTalk();
 
     expect(within(row).getAllByRole("button")).toHaveLength(WORDS.length);
+  });
+
+  // 2026-10-28 (V1-3 §3): a distress tile is a hard moment the child reported, recorded as its own event; an ordinary
+  // tile is not. Both still speak and are recorded as a communication tap.
+  it("a distress tile records a distress report; an ordinary tile does not", async () => {
+    await renderTalk();
+    fireEvent.click(await screen.findByRole("button", { name: /^Feelings$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /Anxious/ }));
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: /Optimistic/ }));
+    await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
+    const reports = tabletEvents().filter((e) => e.eventType === "distress_reported");
+    expect(reports).toHaveLength(1);
+    expect(reports[0].payload).toEqual({ boardId: "feelings", tileId: "anxious" });
+  });
+
+  // V1-3 §3: a pain-scale message is a hard moment, "No pain" is not; a severity is spoken as it reads.
+  it("a pain message records a distress report and 'No pain' does not", async () => {
+    await renderTalk();
+    fireEvent.click(await screen.findByRole("button", { name: /^Pain Scale$/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Severe pain" }));
+    await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    fireEvent.click(await screen.findByRole("button", { name: "No pain" }));
+    await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
+    const taps = tabletEvents().filter((e) => e.eventType === "communication_tap");
+    expect(taps.map((t) => t.payload.text).sort()).toEqual(["No pain", "Severe pain"]);
+    expect(tabletEvents().filter((e) => e.eventType === "distress_reported").map((e) => e.payload)).toEqual([
+      { boardId: "pain-scale", tileId: "pain-composed" },
+    ]);
+    expect(speakCommunicationPhrase.mock.calls.map((c) => c[0])).toEqual(["Severe pain", "No pain"]);
   });
 });

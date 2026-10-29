@@ -73,15 +73,16 @@ describe("CrisisBanner", () => {
     expect(screen.getByText("Help requested now.")).toBeInTheDocument();
   });
 
-  it("says AuXel is not an emergency service, in the full and the compact banner (2.5)", async () => {
+  it("says AuXel is not an emergency or monitoring service, and never says call 911, in the full and the compact banner", async () => {
     crisisState = { ...crisisState, open: [openEvent] };
     const { unmount } = render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
-    await waitFor(() => expect(screen.getByText(/not an emergency service/)).toBeInTheDocument());
-    expect(screen.getByText(/call 911 or your local emergency number/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByText("AuXel is not an emergency or monitoring service.")).toBeInTheDocument());
+    expect(document.body.textContent).not.toMatch(/911/);
     unmount();
     crisisState = { ...crisisState, open: [{ ...openEvent, status: "acknowledged" }] };
     render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
-    await waitFor(() => expect(screen.getByText(/not an emergency service/)).toBeInTheDocument());
+    await waitFor(() => expect(screen.getByText("AuXel is not an emergency or monitoring service.")).toBeInTheDocument());
+    expect(document.body.textContent).not.toMatch(/911/);
   });
 
   it("calls acknowledge on button click", async () => {
@@ -167,5 +168,36 @@ describe("CrisisBanner", () => {
     await waitFor(() => screen.getByRole("alert"));
     expect(screen.queryByText("Help requested now.")).toBeNull();
     expect(screen.getByRole("button", { name: /mark resolved/i })).toBeInTheDocument();
+  });
+});
+
+// D-4 (crisis audit F2): every open alert stays visible; none hides behind another.
+describe("CrisisBanner with several open alerts", () => {
+  const safety = { ...openEvent, id: 21, triggerType: "child_safety_signal", severity: "critical" as const, title: "Your child pressed Not safe", description: "Check on your child now." };
+  const warning = { ...openEvent, id: 22, triggerType: "pattern_threshold", severity: "warning" as const, title: "More hard moments this week", description: "A pattern to review." };
+
+  it("leads with the first (most important) alert and lists the others, each marked seen", async () => {
+    const viewed: string[] = [];
+    server.use(
+      http.post("/api/crisis/events/:id/viewed", ({ params }) => {
+        viewed.push(String(params.id));
+        return HttpResponse.json({ schemaVersion: "1.0.0", eventId: Number(params.id), viewed: true }, { status: 200 });
+      }),
+    );
+    crisisState = { ...crisisState, open: [safety, warning] };
+    render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
+
+    expect(await screen.findByText("Your child pressed Not safe")).toBeInTheDocument();
+    expect(screen.getByText("1 more alert")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "More hard moments this week" })).toBeInTheDocument();
+    await waitFor(() => expect(viewed.sort()).toEqual(["21", "22"]));
+  });
+
+  it("tapping another alert brings it forward with its own actions", async () => {
+    crisisState = { ...crisisState, open: [safety, warning] };
+    render(<CrisisBanner childId={1} />, { wrapper: createWrapper() });
+    fireEvent.click(await screen.findByRole("button", { name: "More hard moments this week" }));
+    expect(await screen.findByText("A pattern to review.")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Your child pressed Not safe" })).toBeInTheDocument();
   });
 });

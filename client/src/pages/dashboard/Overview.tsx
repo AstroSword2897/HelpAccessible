@@ -20,6 +20,9 @@ import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
 import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
 import { RecommendationCard } from "@/components/behavior/RecommendationCard";
+import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
+import { recentSupportRequests } from "@/lib/activityLogCopy";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
@@ -30,10 +33,7 @@ import {
   Clock,
   BrainCircuit,
   ListChecks,
-  CheckCircle2,
   LifeBuoy,
-  Circle,
-  ArrowRight,
 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { useState } from "react";
@@ -41,7 +41,7 @@ import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 export default function Overview() {
-  const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
+  const { children, activeChildId, setActiveChildId } = useActiveChild();
   const applyCooldown = useActionCooldown(1000);
   const completeCooldown = useActionCooldown(1000);
   const sevenDaysAgo = subDays(new Date(), 6);
@@ -60,18 +60,21 @@ export default function Overview() {
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
-  // Plan 2.1 (A-12): in production an unsigned idea is refused by the gate; parents are not shown it at all.
-  // A-13: nor an idea that needs a feature switched off in this release (it could not be followed).
-  const hiddenReasons: ReadonlySet<string | undefined> = new Set(["unsigned_rule", "feature_off"]);
+  // Plan 2.1 (A-12), A-13: refused unsigned and feature-off ideas are not shown to parents (SIGN-2: one rule for every page).
   const allRecommendations = recommendations?.recommendations ?? [];
-  const shownRecommendations = allRecommendations.filter((rec) => !(rec.eligible === false && hiddenReasons.has(rec.reason)));
-  const awaitingClinicalReview =
-    shownRecommendations.length === 0 &&
-    allRecommendations.some((rec) => rec.eligible === false && rec.reason === "unsigned_rule");
+  const shownRecommendations = visibleRecommendations(allRecommendations);
+  const awaitingClinicalReview = isAwaitingClinicalReview(allRecommendations, shownRecommendations);
+  const { data: recentTabletEvents } = useTabletEventsList(activeChildId, { limit: 100 });
+  const supportRequests = recentSupportRequests(recentTabletEvents ?? []);
   const { data: journey, isLoading: journeyLoading } = useLearnerJourney(activeChildId);
   const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
   const decideReview = useDecideInstructionalReview(activeChildId);
   const { data: outcomes } = useBehaviorOutcomes(activeChildId);
+  // The card list shows the first 3; the sentence counts exactly those.
+  const ideasDone = ideasDoneSentence(
+    shownRecommendations.slice(0, 3).map((r) => r.interventionId),
+    outcomes?.adherence7d.byIntervention ?? {},
+  );
   const applyRecommendations = useApplyCarePlanRecommendations();
   const completeIntervention = useCompleteIntervention();
   const { toast } = useToast();
@@ -323,46 +326,15 @@ export default function Overview() {
 
       {activeChildId != null && <CrisisBanner childId={activeChildId} />}
 
-      {children.length > 0 && (
-        <div className="mb-8 rounded-2xl border border-border/60 bg-card p-5 shadow-sm">
-          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">Getting started</h2>
-          <ul className="mt-4 space-y-3">
-            {[
-              {
-                done: (logs?.length ?? 0) > 0,
-                label: "Try Talk on the tablet",
-                hint: "Communication taps show up here within a few seconds.",
-                href: "/child",
-              },
-              {
-                done: Boolean(assessment),
-                label: "Run the skill assessment",
-                hint: "Unlocks Learn and Play lessons tailored to your child.",
-                href: "/assessment",
-              },
-              {
-                done: (recommendations?.recommendations.length ?? 0) > 0 || (logs?.length ?? 0) >= 3,
-                label: "Review patterns and next steps",
-                hint: "Based on tablet use and ABC logs from the last 28 days.",
-                href: "/dashboard/abc-log",
-              },
-            ].map((step) => (
-              <li key={step.label}>
-                <Link
-                  href={step.href}
-                  className="flex items-start gap-3 rounded-xl border border-border/50 bg-muted/20 px-4 py-3 transition-colors hover:bg-muted/40"
-                >
-                  {step.done ? (
-                    <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" aria-hidden />
-                  ) : (
-                    <Circle className="mt-0.5 h-5 w-5 shrink-0 text-muted-foreground" aria-hidden />
-                  )}
-                  <div className="min-w-0 flex-1">
-                    <div className="font-medium text-foreground">{step.label}</div>
-                    <div className="text-sm text-muted-foreground">{step.hint}</div>
-                  </div>
-                  <ArrowRight className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" aria-hidden />
-                </Link>
+      {/* V1-3 §7: what the child asked for with a support word (not a crisis alert: the safety tile is). */}
+      {supportRequests.length > 0 && (
+        <div className="mb-8 rounded-2xl border border-border/60 bg-card p-5 shadow-sm" role="status" aria-label="From the tablet">
+          <h2 className="text-sm font-semibold uppercase tracking-wide text-muted-foreground">From the tablet</h2>
+          <ul className="mt-3 space-y-2 text-sm text-foreground">
+            {supportRequests.slice(0, 5).map((r, i) => (
+              <li key={`${r.label}-${r.at.getTime()}-${i}`} className="flex justify-between gap-4">
+                <span>{r.label}</span>
+                <span className="text-muted-foreground">{format(r.at, "h:mm a")}</span>
               </li>
             ))}
           </ul>
@@ -526,17 +498,8 @@ export default function Overview() {
               <p className="text-sm text-muted-foreground mt-1">
                 {RECOMMENDATION_DISCLOSURE}
               </p>
-              {outcomes && (
-                <p className="text-sm text-muted-foreground mt-2">
-                  7-day adherence:{" "}
-                  <span className="font-semibold text-foreground">
-                    {Math.round(outcomes.adherence7d.rate * 100)}%
-                  </span>
-                  {outcomes.adherence7d.dataQualityNote ? (
-                    <span className="block text-xs mt-1">{outcomes.adherence7d.dataQualityNote}</span>
-                  ) : null}
-                </p>
-              )}
+              {/* Owner decision 2026-10-27: a sentence about the ideas shown, not "7-day adherence: N%". */}
+              {outcomes && ideasDone ? <p className="text-sm text-foreground mt-2">{ideasDone}</p> : null}
             </div>
             <button
               type="button"
@@ -584,7 +547,7 @@ export default function Overview() {
               <RecommendationCard
                 key={rec.interventionId}
                 rec={rec}
-                patternTitles={Object.fromEntries(recommendations.patterns.map((p) => [p.patternId, p.title]))}
+                evidence={recommendations?.evidence?.byIntervention[rec.interventionId]}
                 doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
                 onDone={() => {
                   completeCooldown.trigger(() => {
@@ -594,10 +557,10 @@ export default function Overview() {
                       {
                         onSuccess: (data) => {
                           toast({
-                            title: data.isDuplicate ? "Already logged" : "Marked complete",
+                            title: data.isDuplicate ? "Already marked done" : "Marked done",
                             description: data.cooldownExpiresAt
-                              ? `Cooldown until ${new Date(data.cooldownExpiresAt).toLocaleString()}`
-                              : "Recommendations will refresh on next load.",
+                              ? `We won't suggest this again until ${format(new Date(data.cooldownExpiresAt), "EEE, MMM d")}.`
+                              : "Your suggestions update the next time this page loads.",
                           });
                         },
                         onError: (e) => {

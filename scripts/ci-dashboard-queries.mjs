@@ -18,7 +18,7 @@
  *        PROMTOOL (default "promtool" on PATH)
  */
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import ts from "typescript";
@@ -134,7 +134,7 @@ function attributeKeys(expr, scope) {
   return null;
 }
 
-function instrumentsFromTs(file) {
+export function instrumentsFromTs(file) {
   const src = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
   const byVar = new Map(); // variable name → instrument
   const instruments = [];
@@ -196,6 +196,28 @@ function metricsFromPython(file) {
   return out;
 }
 
+/** Directories searched for OpenTelemetry instruments (every non-test TypeScript file that creates one). */
+const INSTRUMENT_DIRS = ["server", "shared", "test/synthetics/runner"];
+const CREATES_INSTRUMENT = new RegExp(`\\.(${Object.keys(CREATE_KIND).join("|")})\\(`);
+
+/**
+ * Every source file that creates an instrument, relative to the repo root and sorted. Found by search so a new
+ * metrics module is never left out of the catalog (4.4); test files are excluded.
+ */
+export function instrumentSourceFiles(root = ROOT) {
+  const out = [];
+  const walk = (rel) => {
+    for (const entry of readdirSync(path.join(root, rel))) {
+      const child = path.join(rel, entry);
+      if (entry === "node_modules" || entry.startsWith(".")) continue;
+      if (statSync(path.join(root, child)).isDirectory()) walk(child);
+      else if (/\.tsx?$/.test(entry) && !/\.(test|spec)\.tsx?$/.test(entry) && CREATES_INSTRUMENT.test(readFileSync(path.join(root, child), "utf8"))) out.push(child);
+    }
+  };
+  for (const dir of INSTRUMENT_DIRS) walk(dir);
+  return out.sort();
+}
+
 export function buildCatalog() {
   const catalog = new Map(); // series name → Set of labels | ANY
   const put = (name, labels) => {
@@ -210,7 +232,7 @@ export function buildCatalog() {
     put(`${base}_count`, labels);
   };
   const otelLabels = (labels) => (labels === null ? ANY : [...[...labels].map((l) => l.replace(/\./g, "_")), ...COLLECTOR_LABELS]);
-  for (const rel of ["server/observability/metrics.ts", "test/synthetics/runner/telemetry.ts"]) {
+  for (const rel of instrumentSourceFiles()) {
     for (const inst of instrumentsFromTs(path.join(ROOT, rel))) {
       const name = promName(inst.name, inst.unit, inst.kind);
       if (inst.kind === "histogram") putHistogram(name, otelLabels(inst.labels));

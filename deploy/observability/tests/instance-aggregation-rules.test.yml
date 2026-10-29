@@ -21,6 +21,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxqueuegrowth
         summary: Outbox queue depth elevated
         description: Eligible unpublished outbox rows exceed 100 for 10m.
 - name: 'OutboxQueueGrowth: depth 50 on every instance'
@@ -48,6 +49,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxpublishfailures
         summary: Outbox publish failures
         description: Sustained outbox publish failure rate.
 - name: 'OutboxPublishFailures: 0.03/s on each (0.06/s in total)'
@@ -75,6 +77,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxstuck
         summary: Stuck outbox rows present
         description: Unpublished rows with attempt_count >= maxAttempts.
 - name: 'OutboxStuck: no stuck rows'
@@ -107,6 +110,7 @@ tests:
         severity: critical
         exported_instance: a
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#outboxrelaysilent
         summary: Outbox relay appears silent
         description: No outbox.batches increase for 10m while redis.publisher_up is 1.
 - name: 'OutboxRelaySilent: every relay polls'
@@ -139,6 +143,7 @@ tests:
         severity: warning
         exported_instance: a
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#redispublisherunreachable
         summary: Outbox Redis publisher client unreachable
         description: 'redis.publisher_up is 0 for 5m. This measures the outbox relay''s Redis client PING only — not cluster-wide Redis availability. Investigate REDIS_URL / relay process before paging
           infra for a full Redis outage.
@@ -169,6 +174,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#adaptivesnapshotconflicts
         summary: Adaptive snapshot write conflicts elevated
         description: 'Sustained adaptive_state_current conflicts. pg_advisory_xact_lock(childId) should make these rare; a steady rate suggests concurrent tablet flushes bypassing the lock path.
 
@@ -200,6 +206,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#adaptivereducerstalled
         summary: Adaptive events ingested but no snapshot written
         description: 'adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m. The tablet UI contract is frozen at a stale snapshot, so pace and choice-count changes are not
           reaching the child. Check the reducer and instructional commit path.
@@ -230,6 +237,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#adaptivereducerstalled
         summary: Adaptive events ingested but no snapshot written
         description: 'adaptive.events_inserted advanced while adaptive.snapshots_written stayed flat for 30m. The tablet UI contract is frozen at a stale snapshot, so pace and choice-count changes are not
           reaching the child. Check the reducer and instructional commit path.
@@ -249,6 +257,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalsafetycriticalapplied
         summary: Safety-critical instructional decision applied
         description: 'A safety-critical landscape was committed. Follow the instructional halt runbook and confirm dual review before leaving it in place.
 
@@ -278,6 +287,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalsafetycriticalhaltactive
         summary: Instructional safety-critical halt active
         description: Critical halt engaged; instructional commits are being refused. See the halt runbook.
 - name: 'InstructionalSafetyCriticalHaltActive: no instance records one'
@@ -305,6 +315,7 @@ tests:
     - exp_labels:
         severity: critical
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionaladverselandscapeflip
         summary: Adverse landscape flip recorded
         description: 'An applied landscape was reversed after an adverse outcome check. Treat as a child-impact event: identify the child, the decision, and whether the reversal reached the tablet.
 
@@ -334,6 +345,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionaltalkinvariantreject
         summary: Talk-availability invariant rejecting decisions
         description: 'Something is repeatedly proposing a landscape that would remove Talk. The invariant is holding, but the caller should not be generating these candidates.
 
@@ -363,6 +375,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalchoicefloorreject
         summary: Choice-floor invariant rejecting decisions
         description: Repeated candidates below the choice floor; check policy inputs and profile complexity.
 - name: 'InstructionalChoiceFloorReject: no instance records one'
@@ -390,6 +403,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#instructionalpilothaltactive
         summary: Instructional pilot halt active
         description: Pilot halt engaged for at least one cohort; see the pilot halt runbook.
 - name: 'InstructionalPilotHaltActive: no instance records one'
@@ -417,6 +431,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behavioreventstruncatedelevated
         summary: Pipeline event loads are truncating
         description: 'Truncation is informational (ranking unchanged). Profile 7/28/90d counts (scripts/profile-behavior-event-counts.sql) and raise BEHAVIOR_PIPELINE_MAX_EVENTS within 500–15000. Crisis
           still evaluates on truncated input.
@@ -447,6 +462,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorshadowloaderdiff
         summary: Window loader shadow disagrees with legacy
         description: 'Do not flip BEHAVIOR_WINDOW_LOADER=active. Compare pattern sets and top-3 intervention IDs. Auto-rollback is setting the flag back to legacy.
 
@@ -476,6 +492,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorcacheredisunavailable
         summary: Behavior pipeline Redis cache errors
         description: 'Cache get/set/invalidate is failing; requests recompute (soft cache). Distinct from redis.publisher_up (outbox). Check REDIS_URL and SCAN load.
 
@@ -505,6 +522,7 @@ tests:
     - exp_labels:
         severity: warning
       exp_annotations:
+        runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisevaltruncatedinput
         summary: Crisis evaluations ran on truncated pipeline input
         description: 'Crisis remains coupled to recommendations (tech debt). Truncation does not suppress crisis. See docs/BEHAVIOR_CRISIS_COUPLING_DEBT.md.
 

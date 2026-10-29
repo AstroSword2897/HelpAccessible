@@ -2,6 +2,25 @@ import { getAacBoard, getAacHotspot } from "./registry";
 import { communicationTapPayloadSchema } from "./types";
 
 const SPELLED_MESSAGE_TILE_ID = "spelled-message";
+/** The pain-scale board's composed message ("My stomach hurts, a lot"): a pain report, like a distress tile. */
+export const PAIN_MESSAGE_TILE_ID = "pain-composed";
+const PAIN_SCALE_BOARD_ID = "pain-scale";
+
+/** A distress report must name a real distress tile or the pain-scale message, so an ordinary tile can't be one. */
+function validateDistressReport(payload: Record<string, unknown>): { ok: true } | { ok: false; message: string } {
+  const { boardId, tileId } = payload;
+  if (typeof boardId !== "string" || typeof tileId !== "string") {
+    return { ok: false, message: "distress_reported requires boardId and tileId" };
+  }
+  if (tileId === PAIN_MESSAGE_TILE_ID) {
+    return boardId === PAIN_SCALE_BOARD_ID ? { ok: true } : { ok: false, message: "A pain message comes only from the pain scale" };
+  }
+  const hotspot = getAacHotspot(boardId, tileId);
+  if (hotspot?.adaptiveSignal !== "distress") {
+    return { ok: false, message: `Not a distress tile: ${boardId}/${tileId}` };
+  }
+  return { ok: true };
+}
 
 export type TabletEventIngestRow = {
   eventType: string;
@@ -9,6 +28,7 @@ export type TabletEventIngestRow = {
 };
 
 export function validateTabletEventPayload(event: TabletEventIngestRow): { ok: true } | { ok: false; message: string } {
+  if (event.eventType === "distress_reported") return validateDistressReport(event.payload);
   if (event.eventType !== "communication_tap") return { ok: true };
 
   const intent = event.payload.intent;

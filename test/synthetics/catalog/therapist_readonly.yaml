@@ -1,0 +1,19 @@
+# Plan 1.3 (therapist_accept, adapted: docs/backlog/SYN-2-synthetic-personas.md): the linked therapist sees the
+# child read-only; a write and an alert acknowledgement are refused.
+id: therapist.readonly
+name: Linked therapist reads, cannot change
+persona: therapist
+goal: The linked therapist sees the family's child, and logging an ABC or acknowledging an alert is refused.
+severity: critical
+timeout_ms: 120000
+schedule: hourly
+spec_refs: ["v1_intel §15.1 therapist access", "plan 1.3, 1.7a, 1.8"]
+steps:
+  - action: login
+  - action: therapist_view_child
+  - action: therapist_writes_refused
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: therapist_link_exists }

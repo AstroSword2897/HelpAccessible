@@ -5,7 +5,11 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
+import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
+import { GOAL_TEXT_TEMPLATES } from "@shared/behavior/carePlanPatch";
 import { RecommendationCard } from "./RecommendationCard";
+import { EVIDENCE_COPY } from "@shared/rag/evidence";
+import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 
 const base: RankedIntervention = {
   interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
@@ -25,7 +29,6 @@ function renderCard(rec: Partial<RankedIntervention>) {
     <ul>
       <RecommendationCard
         rec={{ ...base, ...rec }}
-        patternTitles={{ A_B_HIGH_CORRELATION: "Transitions often come before hard moments" }}
         onDone={vi.fn()}
         doneDisabled={false}
       />
@@ -34,12 +37,57 @@ function renderCard(rec: Partial<RankedIntervention>) {
 }
 
 describe("RecommendationCard (C-2)", () => {
+  // Owner decision 2026-10-27: plain words for caregivers, and a reason they can understand.
+  it("a goal saved with the old clinical wording is shown in today's plain wording", () => {
+    renderCard({
+      feedback: {
+        status: "in_plan",
+        suggestedTarget:
+          "Use a visual schedule or first-then board before known transitions to reduce antecedent-driven escape behavior.",
+      },
+    });
+    expect(screen.getByText(GOAL_TEXT_TEMPLATES.PRE_TRANSITION_VISUAL_SCHEDULE)).toBeInTheDocument();
+    expect(document.body.textContent).not.toMatch(/antecedent|escape behavior/i);
+  });
+
+  it("no catalog entry, goal or reason uses clinical terms on the card", () => {
+    const CLINICAL = /antecedent|escape|regulation mode|reinforce|correlation|adherence|episode|[A-Z]{2,}_[A-Z]/i;
+    for (const id of Object.keys(INTERVENTION_CATALOG) as InterventionId[]) {
+      const entry = INTERVENTION_CATALOG[id];
+      const { unmount } = renderCard({
+        interventionId: id,
+        title: entry.title,
+        caregiverAction: entry.caregiverAction,
+        triggeredByPatterns: ["A_B_HIGH_CORRELATION_ESCALATING", "LOW_RECOVERY_RATE"],
+        reason: "unsigned_rule",
+        feedback: { status: "new", suggestedTarget: GOAL_TEXT_TEMPLATES[id] },
+      });
+      expect(document.body.textContent, id).not.toMatch(CLINICAL);
+      unmount();
+    }
+  });
+
   it("shows a new idea with its goal and why it is suggested, in plain words", () => {
     renderCard({ feedback: { status: "new", suggestedTarget: "Use the picture schedule at 4 of 5 transitions." } });
     expect(screen.getByText("New idea")).toBeInTheDocument();
     expect(screen.getByText("Use the picture schedule at 4 of 5 transitions.")).toBeInTheDocument();
-    expect(screen.getByText(/Transitions often come before hard moments/)).toBeInTheDocument();
+    expect(
+      screen.getByText("Why we suggest this: the same thing often happens right before a hard moment"),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/A_B_HIGH_CORRELATION|PRE_TRANSITION|Priority \d/)).toBeNull();
+  });
+
+  // D-13: never imply something was saved. A new idea is not in the plan, so its goal is only a suggestion.
+  it("a new idea's goal reads 'Suggested goal'; an idea in the plan reads 'Your goal'", () => {
+    const { unmount } = renderCard({ feedback: { status: "new", suggestedTarget: "Goal text" } });
+    expect(screen.getByText("Suggested goal:")).toBeInTheDocument();
+    expect(screen.queryByText("Your goal:")).toBeNull();
+    unmount();
+    for (const status of ["in_plan", "practising", "stalled"] as const) {
+      const view = renderCard({ feedback: { status, suggestedTarget: "Goal text" } });
+      expect(screen.getByText("Your goal:")).toBeInTheDocument();
+      view.unmount();
+    }
   });
 
   it("shows when the next check-in is for an intervention in the plan", () => {
@@ -70,25 +118,148 @@ describe("RecommendationCard (C-2)", () => {
 
   it("plan 2.1: outside production an unsigned rule is labelled a draft and stays usable", () => {
     renderCard({ eligible: true, reason: "unsigned_rule" });
-    expect(screen.getByText(/Draft rule: not reviewed for families yet/)).toBeInTheDocument();
+    expect(screen.getByText("Not yet checked by a behavior specialist")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /done/i })).toBeInTheDocument();
   });
 
   it("plan 2.1: a signed rule carries no draft label", () => {
     renderCard({ eligible: true, reason: "approved" });
-    expect(screen.queryByText(/Draft rule/)).toBeNull();
+    expect(screen.queryByText(/behavior specialist/)).toBeNull();
   });
 
   it("plan 2.1: a refused unsigned rule shows as on hold, not as a draft", () => {
     renderCard({ eligible: false, reason: "unsigned_rule" });
     expect(screen.getByText(/On hold right now/)).toBeInTheDocument();
-    expect(screen.queryByText(/Draft rule/)).toBeNull();
+    expect(screen.queryByText(/behavior specialist/)).toBeNull();
   });
 
   it("works with no feedback (older server): just the idea and its actions", () => {
-    renderCard({});
+    renderCard({ interventionId: "REDUCE_TABLET_COMPLEXITY", href: "/dashboard/config" });
     expect(screen.getByText(base.title)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /done/i })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /do this/i })).toHaveAttribute("href", base.href);
+    expect(screen.getByRole("link", { name: /do this/i })).toHaveAttribute("href", "/dashboard/config");
+  });
+
+  // H2: "Do this" must lead somewhere the step can actually be done.
+  it.each(["CELEBRATE_STEADY_COMMUNICATION", "PREPARE_QUIET_SPACE", "PRE_TRANSITION_VISUAL_SCHEDULE", "REVIEW_SENSORY_ENVIRONMENT"] as const)(
+    "%s happens away from the app: no 'Do this' link, the step is said, and Done stays",
+    (interventionId) => {
+      renderCard({ interventionId, href: "/child" });
+      expect(screen.queryByRole("link", { name: /do this/i })).toBeNull();
+      expect(screen.getByText("Do this with your child, away from the app.")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /done/i })).toBeInTheDocument();
+    },
+  );
+
+  it("every in-app step links to a caregiver route that exists in V1 with Learn & Play off", () => {
+    const v1Routes = new Set(["/child", "/dashboard/config", "/dashboard/abc-log"]);
+    const inApp = Object.entries(INTERVENTION_CATALOG).filter(([id, entry]) => !entry.offline && id !== "START_SHORT_LEARN_LESSON");
+    for (const [id, entry] of inApp) expect(v1Routes.has(entry.href), `${id} -> ${entry.href}`).toBe(true);
+  });
+});
+
+// SIGN-2: what a parent may see from a recommendations response (moved from its own file; one module, one test home).
+const rec = (id: string, over: { eligible?: boolean; reason?: string } = {}) => ({ id, ...over });
+
+describe("visibleRecommendations (SIGN-2)", () => {
+  it("hides refusals parents must not see: unsigned (A-12) and feature off (A-13)", () => {
+    const all = [rec("a", { eligible: false, reason: "unsigned_rule" }), rec("b", { eligible: false, reason: "feature_off" })];
+    expect(visibleRecommendations(all)).toEqual([]);
+  });
+
+  it("keeps eligible items, items with no gate decision, and other refusals (the card explains those)", () => {
+    const all = [rec("a", { eligible: true }), rec("b"), rec("c", { eligible: false, reason: "requires_review" })];
+    expect(visibleRecommendations(all).map((r) => r.id)).toEqual(["a", "b", "c"]);
+  });
+
+  it("an eligible item that carries an unsigned reason is still shown (only refusals are hidden)", () => {
+    expect(visibleRecommendations([rec("a", { eligible: true, reason: "unsigned_rule" })]).map((r) => r.id)).toEqual(["a"]);
+  });
+
+  it("awaits clinical review only when nothing is visible and something was refused as unsigned", () => {
+    const unsigned = [rec("a", { eligible: false, reason: "unsigned_rule" })];
+    expect(isAwaitingClinicalReview(unsigned, visibleRecommendations(unsigned))).toBe(true);
+    const featureOff = [rec("a", { eligible: false, reason: "feature_off" })];
+    expect(isAwaitingClinicalReview(featureOff, visibleRecommendations(featureOff))).toBe(false);
+    const mixed = [...unsigned, rec("b", { eligible: true })];
+    expect(isAwaitingClinicalReview(mixed, visibleRecommendations(mixed))).toBe(false);
+  });
+});
+
+// Owner decision 2026-10-27: "7-day adherence: 40%" becomes a sentence a caregiver can act on, counting only the ideas
+// on the page (auditor F10: the server's count includes ideas hidden by the sign-off gate).
+describe("ideasDoneSentence", () => {
+  const done = (n: number) => ({ completed: n });
+
+  it("says how many of the shown ideas were marked done in the last 7 days", () => {
+    expect(ideasDoneSentence(["A", "B", "C"], { A: done(2), B: done(0), C: done(1), HIDDEN: done(3) })).toBe(
+      "In the last 7 days you marked 2 of these 3 ideas done.",
+    );
+  });
+
+  it("with one idea, and with none done, it says what to do", () => {
+    expect(ideasDoneSentence(["A"], { A: done(1) })).toBe("In the last 7 days you marked this idea done.");
+    expect(ideasDoneSentence(["A", "B"], {})).toBe(
+      "You haven't marked any of these ideas done in the last 7 days. Tap Done when you try one.",
+    );
+  });
+
+  it("says nothing when no idea is shown", () => {
+    expect(ideasDoneSentence([], { A: done(1) })).toBeNull();
+  });
+});
+
+// RAG-1 §2.4 (P5.8, 2026-10-28): sources sit apart from the idea; nothing is shown while RAG is off.
+describe("RecommendationCard sources (RAG-1)", () => {
+  const record = {
+    evidenceId: "syn-ok:a:1",
+    sourceId: "syn-ok",
+    sourceTitle: "Synthetic guide",
+    sourceUrl: "https://example.invalid/guide",
+    sourceSection: "Transitions",
+    passage: "A synthetic passage about showing what comes next.",
+    topic: "PRE_TRANSITION_VISUAL_SCHEDULE",
+    retrievalScore: 1,
+    publicationDate: "2024-01-01",
+    retrievedAt: "2026-10-28T00:00:00.000Z",
+    limitations: null,
+  };
+  const withEvidence = (evidence: Parameters<typeof RecommendationCard>[0]["evidence"]) =>
+    render(
+      <ul>
+        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} evidence={evidence} />
+      </ul>,
+    );
+
+  it("shows no sources area without evidence", () => {
+    renderCard({});
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+  });
+
+  it("E1: the excerpt, and the source as a link with its section and date", () => {
+    withEvidence({ rule: "E1", records: [record], cautions: [] });
+    const sources = screen.getByRole("region", { name: "Sources" });
+    expect(sources).toHaveTextContent(record.passage);
+    expect(screen.getByRole("link", { name: "Synthetic guide" })).toHaveAttribute("href", record.sourceUrl);
+    expect(sources).toHaveTextContent("Synthetic guide, Transitions (2024-01-01)");
+    expect(screen.queryByRole("note")).not.toBeInTheDocument();
+  });
+
+  it("E2: the clinician caution is shown with the passage", () => {
+    withEvidence({ rule: "E2", records: [record], cautions: [EVIDENCE_COPY.caution, "Synthetic limitation"] });
+    const note = screen.getByRole("note");
+    expect(note).toHaveTextContent(EVIDENCE_COPY.caution);
+    expect(note).toHaveTextContent("Synthetic limitation");
+  });
+
+  it("E3: says the library has nothing yet", () => {
+    withEvidence({ rule: "E3", records: [], cautions: [] });
+    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent(EVIDENCE_COPY.noSourceEvidence);
+  });
+
+  it("a non-web source address is never a link", () => {
+    withEvidence({ rule: "E1", records: [{ ...record, sourceUrl: "javascript:alert(1)" }], cautions: [] });
+    expect(screen.queryByRole("link", { name: "Synthetic guide" })).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent("Synthetic guide");
   });
 });

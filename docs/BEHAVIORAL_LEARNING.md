@@ -113,18 +113,32 @@ Source: [`shared/behavior/interventionCatalog.ts`](../shared/behavior/interventi
 
 | Intervention ID | Caregiver title | Default deep link |
 |-----------------|-----------------|-------------------|
-| `PRE_TRANSITION_VISUAL_SCHEDULE` | Use a transition visual before changes | `/dashboard/config` |
-| `REDUCE_TABLET_COMPLEXITY` | Reduce tablet complexity for now | `/dashboard/config` |
+| `PRE_TRANSITION_VISUAL_SCHEDULE` | Show what's coming before a change | `/dashboard/config` |
+| `REDUCE_TABLET_COMPLEXITY` | Show fewer choices on the tablet for now | `/dashboard/config` |
 | `PRACTICE_COMMUNICATION_PHRASES` | Practice Talk phrases on the tablet | `/child` |
-| `START_SHORT_LEARN_LESSON` | Complete one short Learn cycle | `/child` |
-| `ENABLE_REGULATION_MODE` | Offer regulation mode on the tablet | `/child` |
-| `PREPARE_QUIET_SPACE` | Prepare a quiet recovery space | `/dashboard/abc-log` |
-| `LOG_ABC_WITH_CONTEXT_TAGS` | Log ABC with context tags | `/dashboard/abc-log` |
-| `REVIEW_SENSORY_ENVIRONMENT` | Review sensory environment | `/dashboard/config` |
-| `CELEBRATE_STEADY_COMMUNICATION` | Reinforce steady communication | `/child` |
-| `PAIR_ESCAPE_LOOP_WITH_REQUESTING` | Pair the trigger moment with a request phrase | `/child` |
+| `START_SHORT_LEARN_LESSON` | Finish one short Learn lesson | `/child` |
+| `ENABLE_REGULATION_MODE` | Offer the calm break on the tablet | `/child` |
+| `PREPARE_QUIET_SPACE` | Set up a quiet spot | `/dashboard/abc-log` |
+| `LOG_ABC_WITH_CONTEXT_TAGS` | Log the next hard moment, with tags | `/dashboard/abc-log` |
+| `REVIEW_SENSORY_ENVIRONMENT` | Check noise, light, and what's being asked | `/dashboard/config` |
+| `CELEBRATE_STEADY_COMMUNICATION` | Praise Talk use | `/child` |
+| `PAIR_ESCAPE_LOOP_WITH_REQUESTING` | Practice asking for a break before hard moments | `/child` |
 
 Example gates: `SEVERITY_RISING` → `REDUCE_TABLET_COMPLEXITY` contraindicates `START_SHORT_LEARN_LESSON`; cooldowns are per-intervention hours from `lastCompletedAtByIntervention` in engine context.
+
+**Caregiver wording (owner decision, 2026-10-27).** Everything a caregiver reads about a suggestion is in plain words:
+the title, the action, the goal, the reason and the status. No "antecedent", "escape behavior", "regulation mode",
+"adherence" or pattern ids.
+- **Goals:** goal text is version 1.1.0 (`GOAL_TEXT_VERSION`). Goals saved under 1.0.0 still hold the old wording.
+  `currentGoalText` shows them in the new wording, and the stored record is not rewritten. A goal the caregiver
+  typed is shown as typed.
+- **Why we suggest this:** names each pattern behind the idea with `PATTERN_PLAIN_NAMES`
+  (`shared/behavior/patternTaxonomy.ts`). These are the same names the crisis alerts and the ABC Log use.
+- **Progress line:** says "You marked N of these M ideas done in the last 7 days". It counts only the ideas shown on
+  the page, not ones hidden by the sign-off gate (auditor finding F10).
+- **Unsigned rules outside production:** labelled "Not yet checked by a behavior specialist".
+- **Clinical review:** the BCBA reviews the new goal wording in the sign-off packet (`npm run blm:signoff-packet`).
+  The rule fingerprint is unchanged, because wording is not a rule.
 
 Care-plan write path: [`carePlanPatch.ts`](../shared/behavior/carePlanPatch.ts) → append-only goals with `interventionId` / `sourcePatternId` / digest; applied via [`server/behaviorAuditService.ts`](../server/behaviorAuditService.ts) with idempotency key.
 
@@ -163,6 +177,23 @@ Table `behavior_events` columns (Drizzle):
 | `setting_familiarity`, `person_familiarity` | familiarity enums (default `known`) |
 | `analysis_period` | `baseline` \| `intervention` (default `intervention`) |
 | `occurred_at` | event time (indexed) |
+
+**When it happened (D-14, 2026-10-27).** `occurred_at` is the time the moment happened, not when it was typed.
+
+**Problem:** the ABC form always sent the time of saving, so a moment logged that evening was filed hours late. That
+moved it in the list and could shift it into the wrong pattern window. The server accepted any date, including one in
+the future or years old.
+
+**Form:** the form asks "When did it happen?", defaulting to now. It offers a "1 hour ago" shortcut and a date-time
+field.
+
+**Accepted range:** the server accepts a time no more than 5 minutes ahead of its clock (device clock drift) and no
+older than 90 days (the longest pattern window `GET /api/behavior-events/patterns` offers; an older moment could never
+count toward a pattern). Outside that range the entry is refused with 400 and a plain message, and nothing is stored.
+
+**One rule:** both sides check through the same rule, `abcOccurredAtProblem` in `shared/routes.ts`. The form shows the
+message before sending. A failed save says "Entry not saved" and keeps what the caregiver typed. The 90-day limit is
+adjustable by the owner.
 
 Outbox: `behavior_event.created.v1` — payload field `observedBehavior` maps from DB column `behavior`.
 

@@ -14,6 +14,7 @@ import Configuration from "./pages/dashboard/Configuration";
 import Logs from "./pages/dashboard/Logs";
 import VoiceAnalytics from "./pages/dashboard/VoiceAnalytics";
 import AdaptiveExplainability from "./pages/dashboard/AdaptiveExplainability";
+import Progress from "./pages/dashboard/Progress";
 import Account from "./pages/dashboard/Account";
 import Diagnose from "./pages/dashboard/Diagnose";
 import TestInbox from "./pages/dashboard/TestInbox";
@@ -97,7 +98,9 @@ function Router() {
       </Route>
       <Route path="/play">
         <ProtectedRoute>
-          <PlayHome />
+          <LearnAndPlayGate variant="play">
+            <PlayHome />
+          </LearnAndPlayGate>
         </ProtectedRoute>
       </Route>
       <Route path="/assessment">
@@ -127,6 +130,12 @@ function Router() {
           <VoiceAnalytics />
         </ProtectedRoute>
       </Route>
+      <Route path="/dashboard/progress">
+        <ProtectedRoute>
+          <Progress />
+        </ProtectedRoute>
+      </Route>
+      {/* Not in the caregiver menu (owner decision 2026-10-27); kept for staff and debugging. */}
       <Route path="/dashboard/adaptive">
         <ProtectedRoute>
           <AdaptiveExplainability />

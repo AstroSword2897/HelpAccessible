@@ -7,6 +7,14 @@ export function generateInviteToken(): { token: string; tokenHash: string } {
   return { token, tokenHash };
 }
 
+/**
+ * SEC-2: what the NOT NULL, UNIQUE `therapist_invites.token` column holds. Never the token itself: the token is a
+ * bearer credential and acceptance needs only its hash. This value is not redeemable (its hash matches no row).
+ */
+export function inviteTokenColumnValue(tokenHash: string): string {
+  return `hash-only:${tokenHash}`;
+}
+
 /** Constant-time comparison to prevent timing attacks on token lookup. */
 export function verifyInviteToken(candidate: string, storedHash: string): boolean {
   const candidateHash = crypto.createHash("sha256").update(candidate).digest("hex");

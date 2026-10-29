@@ -1,13 +1,18 @@
 import type { CrisisSeverity, CrisisTriggerType } from "../schema";
+import { patternPlainName } from "./patternTaxonomy";
 
 /**
  * Crisis copy for caregivers (plan 2.5, docs/crisis/CRISIS_BANNER_V1.md): plain words, no internal ids, no
  * blame ("neglect"), and never a claim that AuXel predicts or monitors a crisis.
  */
 
-/** Shown with every crisis alert (A-14, v1_intel §3): AuXel is not an emergency or monitoring service. */
-export const CRISIS_EMERGENCY_LINE =
-  "AuXel is not an emergency service. If anyone is in danger, call 911 or your local emergency number.";
+/**
+ * Shown with every crisis alert (A-14, v1_intel §3): AuXel is not an emergency or monitoring service. It never tells
+ * anyone to call 911 (owner decision 2026-10-27: on a pattern alert that over-escalated a look-back at logged moments).
+ */
+export const CRISIS_EMERGENCY_LINE = "AuXel is not an emergency or monitoring service.";
+
+const PATTERN_ALERT_ADVICE = "Look over the moments you logged, and talk with your BCBA.";
 
 export function crisisEventTitle(triggerType: CrisisTriggerType, severity: CrisisSeverity): string {
   switch (triggerType) {
@@ -44,9 +49,11 @@ export function crisisEventDescription(
         : "Help was requested with the SOS button.";
     }
     case "pattern_threshold": {
-      const count = Array.isArray(payload.patternIds) ? payload.patternIds.length : 0;
-      const which = count === 1 ? "The same hard pattern" : count > 1 ? `The same ${count} hard patterns` : "Hard patterns";
-      return `${which} showed up in your last two reviews. Look over the moments you logged, and talk with your BCBA.`;
+      const ids = Array.isArray(payload.patternIds) ? payload.patternIds : [];
+      if (ids.length === 0) return `A pattern showed up in your last two reviews. ${PATTERN_ALERT_ADVICE}`;
+      const names = ids.map(patternPlainName).join("; ");
+      const which = ids.length === 1 ? "This pattern" : `These ${ids.length} patterns`;
+      return `${which} showed up in your last two reviews: ${names}. ${PATTERN_ALERT_ADVICE}`;
     }
     case "recommendation_neglect": {
       const days = payload.daysSinceRecommended;

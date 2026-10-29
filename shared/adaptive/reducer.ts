@@ -15,6 +15,20 @@ function withDelta(value: number, delta: number): number {
   return clampAdaptiveValue(value + delta);
 }
 
+/**
+ * How much each settling event lowers every sensory channel (2026-10-28). Sensory load used to stay at its peak for
+ * good, which kept the gate on MINIMAL_OVERLOAD and help at its maximum. A new sensory signal raises it again.
+ */
+const SENSORY_SETTLE_ON_CALM_BREAK_EXIT = 0.3;
+const SENSORY_SETTLE_ON_SESSION = 0.3;
+const SENSORY_SETTLE_ON_COMMUNICATION = 0.05;
+
+function settleSensoryLoad(state: AdaptiveStateVector, amount: number): void {
+  for (const channel of Object.keys(state.sensoryLoad) as Array<keyof AdaptiveStateVector["sensoryLoad"]>) {
+    state.sensoryLoad[channel] = clampAdaptiveValue(state.sensoryLoad[channel] - amount);
+  }
+}
+
 export function createAdaptiveStateVector(
   baselineInput: AdaptiveBaselineInput,
 ): AdaptiveStateVector {
@@ -43,14 +57,16 @@ export function reduceAdaptiveState(
     case "SESSION_STARTED":
       next.sessionDemand = 0.2;
       next.transitionReadiness = withDelta(next.transitionReadiness, 0.05);
+      settleSensoryLoad(next, SENSORY_SETTLE_ON_SESSION);
       break;
+    // 2026-10-28 (docs/ADAPTIVE_UI_NOTES.md): a child's own words are not task demand, and calm communication is a
+    // sign of settling. Before, every tap raised sessionDemand and nothing in V1 lowered it, so help could never fade.
     case "COMMUNICATION_SUCCEEDED":
       next.communicationAccess = withDelta(next.communicationAccess, 0.08);
       next.regulationStability = withDelta(next.regulationStability, 0.03);
-      next.sessionDemand = withDelta(next.sessionDemand, 0.02);
+      settleSensoryLoad(next, SENSORY_SETTLE_ON_COMMUNICATION);
       break;
     case "VOICE_PLAYBACK_REQUESTED":
-      next.sessionDemand = withDelta(next.sessionDemand, 0.03);
       break;
     case "PROMPT_STARTED":
       next.sessionDemand = withDelta(next.sessionDemand, 0.12);
@@ -90,6 +106,7 @@ export function reduceAdaptiveState(
       next.regulationStability = withDelta(next.regulationStability, 0.1);
       next.interactionTolerance = withDelta(next.interactionTolerance, 0.05);
       next.sessionDemand = withDelta(next.sessionDemand, -0.04);
+      settleSensoryLoad(next, SENSORY_SETTLE_ON_CALM_BREAK_EXIT);
       break;
     case "SENSORY_OVERLOAD_DETECTED":
       next.sensoryLoad[event.payload.channel] = clampAdaptiveValue(event.payload.intensity);

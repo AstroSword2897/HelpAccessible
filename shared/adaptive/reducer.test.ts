@@ -98,4 +98,49 @@ describe("adaptive reducer", () => {
     expect(next).toEqual(current);
     expect(next.schemaVersion).toBe(ADAPTIVE_STATE_SCHEMA_VERSION);
   });
+
+  // 2026-10-28: help must be able to go down as well as up (docs/ADAPTIVE_UI_NOTES.md, "Help must be able to go up and
+  // down"). Before this, sensory load never came down and every Talk tap added to session demand.
+  describe("help can come back down", () => {
+    let n = 0;
+    const ev = (eventType: string, payload: Record<string, unknown> = {}) =>
+      ({ eventId: `evt-decay-${++n}`, childId: 1, schemaVersion: ADAPTIVE_EVENT_SCHEMA_VERSION, origin: "ui", eventType, payload }) as never;
+    const overloaded = () =>
+      reduceAdaptiveState(baselineState(), ev("SENSORY_OVERLOAD_DETECTED", { channel: "sound", intensity: 0.9 }));
+
+    it("a child's own communication does not add session demand", () => {
+      const start = baselineState();
+      let s = start;
+      for (let i = 0; i < 20; i++) {
+        s = reduceAdaptiveState(s, ev("COMMUNICATION_SUCCEEDED", { modality: "aac" }));
+        s = reduceAdaptiveState(s, ev("VOICE_PLAYBACK_REQUESTED", { provider: "browser" }));
+      }
+      expect(s.sessionDemand).toBeCloseTo(start.sessionDemand, 5);
+    });
+
+    it("finishing a calm break lowers sensory load by 0.3", () => {
+      const s = reduceAdaptiveState(overloaded(), ev("REGULATION_EXIT_REQUESTED"));
+      expect(s.sensoryLoad.sound).toBeCloseTo(0.6, 5);
+    });
+
+    it("a new session lowers sensory load by 0.3 and resets demand", () => {
+      const s = reduceAdaptiveState(overloaded(), ev("SESSION_STARTED"));
+      expect(s.sensoryLoad.sound).toBeCloseTo(0.6, 5);
+      expect(s.sessionDemand).toBeCloseTo(0.2, 5);
+    });
+
+    it("calm communication lowers sensory load a little each time, never below 0", () => {
+      let s = overloaded();
+      for (let i = 0; i < 4; i++) s = reduceAdaptiveState(s, ev("COMMUNICATION_SUCCEEDED", { modality: "aac" }));
+      expect(s.sensoryLoad.sound).toBeCloseTo(0.7, 5);
+      for (let i = 0; i < 40; i++) s = reduceAdaptiveState(s, ev("COMMUNICATION_SUCCEEDED", { modality: "aac" }));
+      expect(s.sensoryLoad.sound).toBe(0);
+    });
+
+    it("a new sensory signal raises it again (help still increases on a real signal)", () => {
+      const settled = reduceAdaptiveState(overloaded(), ev("SESSION_STARTED"));
+      const again = reduceAdaptiveState(settled, ev("SENSORY_OVERLOAD_DETECTED", { channel: "sound", intensity: 0.9 }));
+      expect(again.sensoryLoad.sound).toBeCloseTo(0.9, 5);
+    });
+  });
 });
