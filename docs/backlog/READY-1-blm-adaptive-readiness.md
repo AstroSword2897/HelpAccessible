@@ -144,6 +144,24 @@ contract's documentation says where the limit applies.
 **Proof:** `test/system/pipeline-cache-invalidation.system.test.ts` against real Redis. It fails with the old pattern
 and with a pattern that clears every child.
 
+## 6. The default loader says when it read only part of the window (found by the benchmark, 2026-10-29)
+
+**The problem:**
+- The default event loader (`BEHAVIOR_WINDOW_LOADER=legacy`; the runbook moves to `shadow`, then `active`, after a
+  soak) reads the newest 200 ABC entries and 200 tablet events.
+- Its metadata said `eventsTruncated: false`, and gave the window's size as the 200 it loaded. A child with 4,000
+  moments in the window was reported as fully covered.
+
+**Intended behaviour:**
+- **Real counts:** legacy metadata counts the events actually in the window (`eventsInWindowAbc`,
+  `eventsInWindowTablet`).
+- **Truncation flagged:** when either kind holds more than was loaded, `eventsTruncated` is true and the engine adds
+  its existing `EVENTS_TRUNCATED` warning. Which ideas are chosen is unchanged.
+- **Unchanged:** what is loaded (still 200 of each), and the windowed loaders.
+
+**Proof:** `server/behaviorPhase3.eventWindow.test.ts`: ABC over 200, taps only over 200, nothing over, and through
+`loadBehaviorRecommendations`. 4 mutations killed.
+
 ## Governance
 
 - **The BLM wall is unchanged.** Nothing here edits `shared/behavior/engine/*`, `interventionRules.ts`,
