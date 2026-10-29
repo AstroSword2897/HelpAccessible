@@ -1,4 +1,4 @@
-# Coqui XTTS voice microservice (optional)
+# Voice-cloning microservice (optional)
 
 This directory is a **standalone Python service** that implements the stack described in **[docs/VOICE_COQUI_STACK.md](../docs/VOICE_COQUI_STACK.md)**:
 
@@ -9,6 +9,13 @@ This directory is a **standalone Python service** that implements the stack desc
 
 Both match **`server/voiceTtsProxy.ts`**.
 
+Two isolated runtimes implement that contract. Keep them in separate virtual environments because
+their Transformers dependencies are incompatible:
+
+- `main.py`: legacy Coqui XTTS runtime and rollback path.
+- `qwen_main.py`: recommended Apple-Silicon Qwen3-TTS runtime. It uses the exact enrollment
+  transcript and up to ten seconds of clean prompted speech to reduce speaker/accent drift.
+
 The main AuXel server does **not** run Python. Set:
 
 ```bash
@@ -16,6 +23,29 @@ export VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
 ```
 
 Then start this service and use **Speak → Server** mode on the tablet (after consent + voice sample upload).
+
+## Recommended local runtime (Apple Silicon)
+
+Qwen3-TTS via MLX runs locally without a paid GPU account. The first start installs an isolated
+environment and downloads the model; later starts reuse both. A service token is still required:
+
+```bash
+export VOICE_SERVICE_TOKEN='replace-with-a-local-secret-at-least-16-characters'
+./scripts/start-qwen-voice-service.sh
+```
+
+Set the same token and `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080` on the Node app. Existing XTTS
+enrollment IDs intentionally do not resolve in Qwen, so re-enroll once through Configuration. The
+wizard sends every clip with the exact prompted phrase; Qwen stores one bounded reference WAV and
+its matching transcript, not the generated speech or phrase requests.
+
+Optional Qwen settings:
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `QWEN_TTS_MODEL` | `mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit` | MLX Qwen checkpoint |
+| `QWEN_VOICE_VENV_DIR` | `.venv-qwen-voice` | Isolated MLX environment |
+| `VOICE_EMBED_CACHE_DIR` | `voice-service/cache/embeddings` | Enrollment reference/metadata storage |
 
 ## Quick start (GPU machine)
 
@@ -77,6 +107,7 @@ If the Node app also runs in Compose, set `VOICE_TTS_SERVICE_URL=http://voice:80
 | `TTS_LANGUAGE` | `en` | XTTS language code for generation |
 | `VOICE_DEVICE` | `auto` | `auto` (CUDA → MPS → CPU), or force `cuda` / `mps` / `cpu` |
 | `VOICE_EMBED_CACHE` | `1` | Set `0` to disable on-disk speaker latent cache |
+| `VOICE_ENROLL_GPT_COND_SECONDS` | `30` | Seconds of combined prompted speech used for XTTS enrollment conditioning (clamped to 6–30) |
 | `VOICE_EMBED_CACHE_DIR` | `cache/embeddings` | Cache directory (under `voice-service/`) |
 | `VOICE_POSTPROCESS_AUDIO` | `1` | Set `0` to disable output peak normalization and buffered edge-silence trimming |
 | `VOICE_SERVICE_TOKEN` | — | Required. Shared secret the Node app sends as `X-Auxel-Service-Token` on `/enroll`, `/enrollments/handle`, `/synthesize`, `/synthesize/stream` and `/warmup` (min 16 chars). Without it the service refuses to start, except locally with `AUXEL_ALLOW_UNAUTHENTICATED_SERVICES=1` on a loopback `LISTEN_HOST` outside production |
@@ -102,6 +133,11 @@ curl -s http://127.0.0.1:8080/health
 - **Request**: `multipart/form-data` with `text`, `speaker_wav`, and optional prosody fields: `speed`, `temperature`, `length_penalty`, `repetition_penalty`, `top_k`, `top_p`, `emotion` (`neutral` \| `happy` \| `serious`). The Node app forwards the enrolled sample from storage.
 - **`POST /synthesize` response**: `audio/wav` body.
 - **`POST /synthesize/stream` response**: `application/octet-stream` — magic `AUX1` + repeated length-prefixed WAV chunks.
+
+The enrollment wizard records eight prompted phrases. `/enroll` validates every clip, then passes
+all references to XTTS in one conditioning operation. XTTS averages speaker embeddings across the
+references and builds chunked GPT conditioning from up to 30 seconds of their combined speech.
+Re-record clips rejected as too quiet, clipped, shorter than 1.5 seconds, or longer than 15 seconds.
 
 ## Health
 

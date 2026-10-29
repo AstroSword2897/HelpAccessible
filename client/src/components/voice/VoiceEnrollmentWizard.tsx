@@ -311,10 +311,14 @@ export function VoiceEnrollmentWizard({
       // Convert browser recordings (usually webm) to WAV — voice-service loads via soundfile,
       // not torchcodec/FFmpeg, so non-WAV uploads fail enrollment.
       const clipPayloads = await Promise.all(
-        clips.map(async (c) => {
+        clips.map(async (c, index) => {
           const wav = await blobToWav(c.blob!);
           const b64 = await blobToBase64(wav);
-          return { audioBase64: b64, mimeType: "audio/wav" as const };
+          return {
+            audioBase64: b64,
+            mimeType: "audio/wav" as const,
+            transcript: PHRASES[index],
+          };
         }),
       );
 

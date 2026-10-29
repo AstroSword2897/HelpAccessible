@@ -428,7 +428,13 @@ export default function ChildTablet() {
   const voiceTelemetryConsented = Boolean(profile?.communicationBoard?.voice?.caregiverConsentAt);
 
   async function speakPhrase(text: string, uiActionId: string) {
-    if (!text.trim() || !soundPrefOn || !allowedActions.has("playVoice")) return;
+    // Spoken AAC is part of communication, not a separate optional activity. Normal adaptive
+    // landscapes allow `communicate` and guarantee communication access, but do not list the
+    // implementation-level `playVoice` action. Requiring that action made every ordinary Talk
+    // tile silently do nothing. Audio preferences remain the authoritative mute control.
+    const communicationCanSpeak =
+      uiContract?.communicationAlwaysAvailable ?? allowedActions.has("communicate");
+    if (!text.trim() || !soundPrefOn || !communicationCanSpeak) return;
     announce(`Speaking: ${text}`);
     try {
       await speakCommunicationPhrase(text, voiceTtsMode, {

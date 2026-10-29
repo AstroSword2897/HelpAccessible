@@ -380,6 +380,79 @@ def _load_or_compute_latents(tts, model, wav_path: str, cache_key: str):
 
 
 _ENROLLMENT_ID_RE = re.compile(r"^[0-9a-f]{64}$")
+_ENROLLMENT_CONDITIONING_VERSION = "xtts-multi-reference-v2"
+
+
+def _validate_enrollment_reference(audio_path: str) -> None:
+    """Reject references that cannot produce a dependable speaker identity."""
+    try:
+        samples, sample_rate = sf.read(audio_path, dtype="float32", always_2d=True)
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Could not decode an enrollment recording.") from exc
+
+    mono = np.mean(samples, axis=1)
+    duration_seconds = len(mono) / max(int(sample_rate), 1)
+    if duration_seconds < 1.5:
+        raise HTTPException(
+            status_code=400,
+            detail="An enrollment phrase is too short. Record the complete phrase.",
+        )
+    if duration_seconds > 16:
+        raise HTTPException(
+            status_code=400,
+            detail="An enrollment phrase is too long. Keep each recording under 15 seconds.",
+        )
+    if not np.isfinite(mono).all():
+        raise HTTPException(status_code=400, detail="An enrollment recording contains invalid audio.")
+
+    rms = float(np.sqrt(np.mean(np.square(mono), dtype=np.float64)))
+    peak = float(np.max(np.abs(mono), initial=0.0))
+    clipped_fraction = float(np.mean(np.abs(mono) >= 0.99))
+    if rms < 0.008 or peak < 0.04:
+        raise HTTPException(
+            status_code=400,
+            detail="An enrollment phrase is too quiet. Move closer to the microphone and re-record it.",
+        )
+    if clipped_fraction > 0.01:
+        raise HTTPException(
+            status_code=400,
+            detail="An enrollment phrase is distorted from being too loud. Move away from the microphone and re-record it.",
+        )
+
+
+def _enrollment_conditioning_latents(model, audio_paths: list[str], device):
+    """Build one XTTS voice identity from all accepted reference phrases.
+
+    XTTS handles multiple references itself: it averages speaker embeddings across
+    clips, concatenates their speech, and builds chunked GPT conditioning from that
+    combined signal. Calling it once is important; averaging independently-created
+    GPT latents loses the temporal information XTTS uses for voice identity/prosody.
+    """
+    if not audio_paths:
+        raise ValueError("At least one reference clip is required")
+
+    try:
+        gpt_cond_seconds = int(os.environ.get("VOICE_ENROLL_GPT_COND_SECONDS", "30"))
+    except ValueError:
+        gpt_cond_seconds = 30
+    gpt_cond_seconds = max(6, min(30, gpt_cond_seconds))
+    (gpt, speaker), _ = _run_model_operation(
+        "conditioning",
+        "enroll",
+        partial(
+            model.get_conditioning_latents,
+            audio_path=audio_paths,
+            max_ref_length=15,
+            gpt_cond_len=gpt_cond_seconds,
+            gpt_cond_chunk_len=6,
+            # XTTS applies librosa trimming after moving audio to the model device.
+            # librosa cannot convert an MPS/CUDA tensor to NumPy, so references are
+            # quality-checked here and passed without XTTS's device-unsafe trim.
+            librosa_trim_db=None,
+            sound_norm_refs=False,
+        ),
+    )
+    return gpt.to(device), speaker.to(device)
 
 
 def _is_valid_enrollment_id(enrollment_id: str) -> bool:
@@ -682,8 +755,6 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
         device = next(model.parameters()).device
 
         clip_hashes: list[str] = []
-        all_gpt: list = []
-        all_spk: list = []
         tmp_paths: list[str] = []
 
         try:
@@ -691,14 +762,13 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
                 for clip in speaker_wav:
                     _, path, h = await _read_speaker_file(clip)
                     tmp_paths.append(path)
+                    _validate_enrollment_reference(path)
                     clip_hashes.append(h)
-                    (gpt, spk), _ = _run_model_operation(
-                        "conditioning",
-                        "enroll",
-                        partial(model.get_conditioning_latents, audio_path=path),
-                    )
-                    all_gpt.append(gpt.to(device))
-                    all_spk.append(spk.to(device))
+                gpt_cond, speaker_embedding = _enrollment_conditioning_latents(
+                    model,
+                    tmp_paths,
+                    device,
+                )
             except HTTPException:
                 raise
             except Exception as e:
@@ -711,14 +781,21 @@ async def enroll_voice(speaker_wav: list[UploadFile] = File(...)):
                 with suppress(OSError):
                     os.unlink(p)
 
-        gpt_avg = torch.stack(all_gpt).mean(dim=0)
-        spk_avg = torch.stack(all_spk).mean(dim=0)
-
-        combined = "".join(sorted(clip_hashes))
+        # Version the digest so re-enrolling the same clips cannot accidentally reuse
+        # embeddings produced by the old per-clip latent-averaging algorithm.
+        combined = _ENROLLMENT_CONDITIONING_VERSION + ":" + "".join(sorted(clip_hashes))
         enrollment_id = hashlib.sha256(combined.encode()).hexdigest()
 
         enrollment_path = _enrollment_cache_path(enrollment_id)
-        torch.save({"gpt": gpt_avg.cpu(), "spk": spk_avg.cpu()}, enrollment_path)
+        torch.save(
+            {
+                "gpt": gpt_cond.cpu(),
+                "spk": speaker_embedding.cpu(),
+                "conditioning_version": _ENROLLMENT_CONDITIONING_VERSION,
+                "clip_count": len(clip_hashes),
+            },
+            enrollment_path,
+        )
         duration = time.perf_counter() - started_at
         metrics.enrollment_duration_seconds.labels(outcome="success").observe(duration)
         _finish_request("enroll", "success", 200, started_at)

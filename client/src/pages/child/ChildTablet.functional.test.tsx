@@ -164,6 +164,11 @@ describe("ChildTablet user flows (functional)", () => {
     fireEvent.click(tile);
 
     await waitFor(() => expect(sessionLogRequests.length).toBeGreaterThan(0));
+    await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalledWith(
+      "Help me please",
+      expect.any(String),
+      expect.objectContaining({ childId: 1 }),
+    ));
     const last = sessionLogRequests[sessionLogRequests.length - 1]?.body as Record<string, unknown>;
     expect(last?.eventType).toBe("communication");
     expect(last?.childId).toBe(1);

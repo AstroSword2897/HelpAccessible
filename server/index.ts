@@ -306,4 +306,87 @@ app.get("/ready", readinessHandler);
         sweepPendingObjectDeletions(storage, defaultAccountDeletionDeps.deleteObject)
           .then(({ deleted, failed }) => {
             if (deleted > 0 || failed > 0) {
-              log(`pending object deletions: ${deleted} deleted, ${failed}
+              log(`pending object deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+            }
+          })
+          .catch(() => undefined);
+      void sweepDeletedObjects();
+      recurringJobs.push(setInterval(sweepDeletedObjects, 60 * 60 * 1000));
+
+      // S3-4: voice embeddings left after account deletion or voice removal are retried too.
+      const sweepDeletedVoice = () =>
+        sweepPendingVoiceDeletions(storage, defaultAccountDeletionDeps.deleteVoiceEmbeddings)
+          .then(({ deleted, failed }) => {
+            if (deleted > 0 || failed > 0) {
+              log(`pending voice deletions: ${deleted} deleted, ${failed} still failing`, "cleanup");
+            }
+          })
+          .catch(() => undefined);
+      void sweepDeletedVoice();
+      recurringJobs.push(setInterval(sweepDeletedVoice, 60 * 60 * 1000));
+
+      // S3-4: retain 30 days of events and remove deleted-account entries within a day.
+      const streamRedis = getOutboxRelayRedis();
+      if (streamRedis) {
+        const retainStream = async () => {
+          try {
+            if (streamRedis.status === "wait") await streamRedis.connect();
+            const { ran, trimmed, removed } = await runStreamRetention(streamRedis, storage);
+            if (ran && (trimmed > 0 || removed > 0)) {
+              log(
+                `events stream: ${trimmed} trimmed, ${removed} deleted-account entries removed`,
+                "cleanup",
+              );
+            }
+          } catch (err) {
+            log(
+              `events stream retention failed: ${err instanceof Error ? err.message : String(err)}`,
+              "cleanup",
+            );
+          }
+        };
+        void retainStream();
+        recurringJobs.push(setInterval(() => void retainStream(), 24 * 60 * 60 * 1000));
+      }
+
+      const relay: OutboxRelayHandle = startOutboxRelay(storage);
+      if (!globalThis.__auxelShutdownHandlersRegistered) {
+        globalThis.__auxelShutdownHandlersRegistered = true;
+        const shutdown = createGracefulShutdown({
+          server: httpServer,
+          drainTimeoutMs: drainTimeoutFromEnv(process.env.SHUTDOWN_DRAIN_TIMEOUT_MS),
+          intervals: recurringJobs,
+          log: (message) => log(message, "shutdown"),
+          steps: [
+            { name: "outbox relay", run: () => relay.stop() },
+            {
+              name: "opentelemetry",
+              run: async () => {
+                const { shutdownOpenTelemetry } = await import("./instrumentation").catch(() => ({
+                  shutdownOpenTelemetry: async () => undefined,
+                }));
+                await shutdownOpenTelemetry();
+              },
+            },
+            { name: "postgres pool", run: async () => void (await pool?.end()) },
+          ],
+        });
+        const onSignal = () => {
+          markDraining();
+          void shutdown().finally(() => process.exit(0));
+        };
+        process.once("SIGTERM", onSignal);
+        process.once("SIGINT", onSignal);
+      }
+    }
+  }
+
+  httpServer.on("error", (err: NodeJS.ErrnoException) => {
+    if (err.code === "EADDRINUSE") {
+      console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);
+    } else {
+      console.error(err);
+    }
+    process.exit(1);
+  });
+})();
