@@ -99,7 +99,7 @@ The V1 release is defined by [docs/v1_intel](docs/v1_intel) and its §18 amendme
 
 | In V1 | Out of V1 (code kept, flag off) |
 |-------|---------------------------------|
-| Talk, always available and **offline including cold start**; the caregiver/therapist workflow (ABC, care plans, outcomes, recommendations); deterministic behavioral learning; the instructional safety gate; the **Crisis Engine and banner**; in-app account deletion | Playtime **including Learn**; routines (`/play/routine` is frozen); sequential RL; the advanced data pipeline; assessment OpenAI analysis |
+| Talk, always available and **offline including cold start** (today: offline while the page is open; cold start needs the native app, board item 4.1); the caregiver/therapist workflow (ABC, care plans, outcomes, recommendations); deterministic behavioral learning; the instructional safety gate; the **Crisis Engine and banner**; in-app account deletion | Playtime **including Learn**; routines (`/play/routine` is frozen); sequential RL; the advanced data pipeline; assessment OpenAI analysis |
 
 Release-controlled features are declared once in [`shared/featureRegistry.ts`](shared/featureRegistry.ts); every one defaults **off in production**, and an unreadable value is off. The approved V1 values are in [`release/v1.0.features.json`](release/v1.0.features.json). Check a build against them with `npm run release:manifest -- --expect release/v1.0.features.json`. Merged PRs and green tests are not release readiness: each V1 step needs recorded evidence (see V1_REMAINING_WORK).
 
@@ -138,12 +138,23 @@ Two related systems—**not** the same audit trail, and **not** the Playtime pro
 | System | Job | Canonical docs / code |
 |--------|-----|------------------------|
 | **Behavioral learning** | Events → patterns → ranked interventions → care-plan apply → completion → outcomes → crisis/therapist | [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md), [docs/behavior-evidence-map.md](docs/behavior-evidence-map.md), `shared/behavior/` |
-| **Adaptive engine** | State vector → policies → landscape → **tablet UI contract** (what the child can see/do now) | `shared/adaptive/`, `server/adaptiveEngine.ts`, `/dashboard/adaptive` |
+| **Adaptive engine** | State vector → policies → landscape → **tablet UI contract** (what the child can see/do now) | `shared/adaptive/`, `server/adaptiveEngine.ts`, [docs/ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md) |
 | **Playtime / play-comm** | Caregiver-gated communication practice overlays; banned clinical fields | [docs/PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md), `shared/learn-and-play/play-comm/` |
 
 **Status:** Phase 3 care-plan closed loop and Phase 4 therapist/crisis are **shipped**. Remaining work is Phase 5 hardening, visit-packet action coverage, and beta adoption—not rebuilding the loop. AAC dual-run and assessment psychometrics gates remain **ops-gated** until evidence exists ([AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md), [assessment/STATUS.md](docs/assessment/STATUS.md)).
 
 **Coupling today:** ABC create may emit adaptive `SENSORY_OVERLOAD_DETECTED`. Pattern detections do not yet write adaptive `STABILITY_SIGNAL_RECORDED`. Play-comm must **not** write `behavior_events` or emit overload from Quiet Mode.
+
+**Production readiness (READY-1, 2026-10-29):**
+- **Done:** a second Done while an idea rests is the same completion.
+- **Crisis:** a crisis retry email is claimed before it is sent, so it is sent once across instances.
+- **Rule effectiveness:** it can't be differenced, and it runs at startup.
+- **Adaptive engine:** Talk successes are grouped into one adaptive event (about 4.8× fewer bytes per tap), and Talk
+  never hides words.
+- **Cache:** clearing a child's cached recommendations works again.
+- **Default event loader:** it says when it read only part of the window.
+- **Load evidence:** [docs/behavior/LOAD.md](docs/behavior/LOAD.md) (`npm run bench:engines`).
+- **Details:** [docs/backlog/READY-1-blm-adaptive-readiness.md](docs/backlog/READY-1-blm-adaptive-readiness.md).
 
 Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and intervention maps live in code (`shared/behavior/`), not in this README.
 
@@ -168,7 +179,8 @@ Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and
 - **Node.js** 20+ (`.nvmrc` pins 20; the Docker image builds on 22)
 - **npm**
 - **PostgreSQL** for durable data (Neon, Supabase, or local). Without `DATABASE_URL`, the app runs with **in-memory** storage (lost on restart).
-- **Optional voice:** Python 3.11 + venv (`scripts/start-voice-service.sh`); Apple Silicon uses Metal (MPS).
+- **Voice:** Python 3.11. The dev app installs and starts the Qwen3-TTS worker itself (see below). Apple Silicon runs it
+  on the GPU through MLX; elsewhere it uses PyTorch.
 
 ---
 
@@ -189,13 +201,40 @@ npm run dev        # default PORT=3000; or PORT=5001 npm run dev
 
 Open the URL printed in the terminal (typically **`http://localhost:3000`**).
 
-### Optional: Coqui voice service
+**One app, one port, everything on.** For local use, run a single app with Playtime and voice on:
 
 ```bash
-./scripts/start-voice-service.sh   # http://127.0.0.1:8080
-# Ensure .env has VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
-curl -s http://127.0.0.1:8080/health
+ENABLE_LEARN_AND_PLAY=1 VITE_ENABLE_LEARN_AND_PLAY=1 \
+PYTHON_BIN=python3.11 QWEN_VOICE_VENV_DIR=~/.auxel/qwen-voice-venv VOICE_EMBED_CACHE_DIR=~/.auxel/voice-embeddings \
+npm run dev
 ```
+
+- **Voice:** with `VOICE_TTS_SERVICE_URL` unset, or set to `http://127.0.0.1:8080`, the dev app starts the Qwen3-TTS
+  worker on 8080 (`server/localQwenVoice.ts`).
+  - The first start installs its packages and downloads the model (about 2 GB). Later starts reuse them.
+  - Keep the venv and voice directories outside temporary folders, so enrolled voices survive.
+  - `VOICE_AUTO_START_QWEN=0` turns the auto-start off.
+- **macOS:** port 5000 is taken by AirPlay Receiver (System Settings → General → AirDrop & Handoff).
+- **`SYNTHETICS_ENABLED=1`** needs `SYNTHETICS_CAREGIVER_PIN`, and provisions synthetic households in the database.
+  Keep it off against a database that holds real families.
+
+**Upgrading an existing database** (one built by an older `db:push`, with no migration ledger):
+1. Back it up (`pg_dump -Fc`), and prove the backup restores into a scratch database.
+2. Rehearse `npm run db:migrate` on that restored copy, and boot the app on the copy.
+3. Only then migrate the real database, and compare row counts with the backup.
+
+### Voice service (Qwen3-TTS)
+
+The dev app starts it for you (above). To run it on its own, or in Docker:
+
+```bash
+./scripts/start-qwen-voice-service.sh         # http://127.0.0.1:8080 (MLX on Apple Silicon, PyTorch elsewhere)
+docker compose --profile voice up -d voice    # packaged worker (voice-service/Dockerfile.qwen; CPU in Docker on a Mac)
+curl -s http://127.0.0.1:8080/health          # {"engine":"qwen3-tts-mlx","model_loaded":...}
+```
+
+Only the Node app may call it: set the same `VOICE_SERVICE_TOKEN` for both, or let the dev app generate one. The older
+Coqui XTTS worker remains at `./scripts/start-voice-service.sh`.
 
 See [docs/VOICE.md](docs/VOICE.md) and [docs/VOICE_COQUI_STACK.md](docs/VOICE_COQUI_STACK.md).
 
@@ -203,7 +242,9 @@ See [docs/VOICE.md](docs/VOICE.md) and [docs/VOICE_COQUI_STACK.md](docs/VOICE_CO
 
 ```bash
 docker compose up -d redis          # sessions + outbox → Streams — docs/REDIS.md
-# OTEL: docs/OBSERVABILITY.md (collector → Prometheus/Grafana)
+docker compose up -d otel-collector prometheus loki tempo grafana alertmanager
+# The app exports to OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318; Grafana on http://127.0.0.1:3001
+# Details: docs/OBSERVABILITY.md
 ```
 
 ---
@@ -224,6 +265,7 @@ npm run db:migrate          # Apply pending SQL migrations and record them (need
 npm run db:migrate:status   # Deployed schema version and pending files
 npm run check:migration-numbers  # Next free migration number; fails on reuse
 npm run release:manifest -- --expect release/v1.0.features.json  # Release-controlled features vs V1 decisions
+ADMIN_DATABASE_URL=postgres://<user>@localhost:5432/postgres npm run bench:engines  # Load evidence (disposable DB) → docs/behavior/LOAD.md
 npm run lint:changed        # ESLint on changed files only
 npm run build && npm start  # Production bundle + run
 ```
