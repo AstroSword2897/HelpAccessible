@@ -73,10 +73,12 @@ Optional Qwen settings:
 | `VOICE_AUTO_START_QWEN` | `1` in development | Set `0` to prevent the Node app from starting or discovering the local worker |
 | `VOICE_QWEN_STARTUP_TIMEOUT_MS` | `1800000` | Readiness timeout (1 second to 1 hour); progress is logged every 30 seconds |
 | `QWEN_VOICE_LAUNCHER` | `<repo>/scripts/start_qwen_voice_service.py` | Override the launcher path for unusual monorepo or bundled layouts |
+| `AUXEL_REPO_ROOT` | Auto-detected | Explicit repository root for IDEs that run the app from an isolated scratch directory |
 
-Auto-start credentials are held in memory and are never logged. To call the worker directly from curl or
-another local tool, set `VOICE_SERVICE_TOKEN` explicitly before starting the app and send that value in
-the `X-Auxel-Service-Token` header.
+Loopback-only auto-start uses a shared development credential so multiple IDE previews can reuse one
+worker. It is never used in production. To call the worker directly from curl, bind beyond loopback, or
+use another local tool, set `VOICE_SERVICE_TOKEN` explicitly and send that value in the
+`X-Auxel-Service-Token` header.
 
 ## Quick start (GPU machine)
 
