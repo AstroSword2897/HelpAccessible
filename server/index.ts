@@ -40,6 +40,7 @@ import { sweepPendingVoiceDeletions } from "./accountDeletion/pendingVoiceDeleti
 import { getOutboxRelayRedis } from "./events/redisClient";
 import { runStreamRetention } from "./events/streamRetention";
 import { startLocalQwenVoice, type LocalQwenHandle } from "./localQwenVoice";
+import { configureLocalVoiceService } from "./voiceTtsProxy";
 
 export { log };
 
@@ -143,13 +144,14 @@ app.get("/health", (_req, res) => {
 app.get("/ready", readinessHandler);
 
 (async () => {
-  let localQwen: LocalQwenHandle;
-  try {
-    localQwen = await startLocalQwenVoice();
-  } catch (err) {
-    console.error(`Local Qwen startup failed: ${err instanceof Error ? err.message : String(err)}`);
-    process.exit(1);
-  }
+  let localQwen: LocalQwenHandle = { status: "skipped", stop: async () => undefined };
+  const localQwenAbort = new AbortController();
+  // Voice is optional in development: initialize it beside app startup rather than blocking the UI.
+  const localQwenStartup = startLocalQwenVoice(process, {}, localQwenAbort.signal).then((handle) => {
+    localQwen = handle;
+    configureLocalVoiceService(handle.voiceService);
+    return handle;
+  });
 
   await registerRoutes(httpServer, app);
 
@@ -359,7 +361,15 @@ app.get("/ready", readinessHandler);
           intervals: recurringJobs,
           log: (message) => log(message, "shutdown"),
           steps: [
-            { name: "local Qwen worker", run: () => localQwen.stop() },
+            {
+              // HTTP is drained first, then inference stops before telemetry and storage are closed.
+              name: "local Qwen worker",
+              run: async () => {
+                localQwenAbort.abort();
+                await localQwenStartup;
+                await localQwen.stop();
+              },
+            },
             { name: "outbox relay", run: () => relay.stop() },
             {
               name: "opentelemetry",
