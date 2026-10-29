@@ -466,6 +466,15 @@ export interface IStorage {
     childId: number,
     completion: Omit<InsertInterventionCompletion, "childId">,
   ): Promise<InterventionCompletion>;
+  /**
+   * READY-1 §1: records the completion unless one of the same idea lies within `restMs` of it (either side); then
+   * returns that one as a duplicate and writes nothing. Atomic per child and idea.
+   */
+  recordInterventionCompletionOnce(
+    childId: number,
+    completion: Omit<InsertInterventionCompletion, "childId">,
+    restMs: number,
+  ): Promise<{ completion: InterventionCompletion; duplicate: boolean }>;
   getLastCompletionsByChild(childId: number): Promise<Record<string, Date>>;
   getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]>;
   insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void>;

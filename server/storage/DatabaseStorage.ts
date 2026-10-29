@@ -146,6 +146,7 @@ export class DatabaseStorage implements IStorage {
   appendCarePlanItems = behavior.appendCarePlanItems;
   applyCarePlanWithOutcomeSnapshot = behavior.applyCarePlanWithOutcomeSnapshot;
   recordInterventionCompletion = behavior.recordInterventionCompletion;
+  recordInterventionCompletionOnce = behavior.recordInterventionCompletionOnce;
   getLastCompletionsByChild = behavior.getLastCompletionsByChild;
   getCompletionsSince = behavior.getCompletionsSince;
   insertOutcomeSnapshot = behavior.insertOutcomeSnapshot;

@@ -254,6 +254,49 @@ export async function recordInterventionCompletion(
   });
 }
 
+/** READY-1 §1: see IStorage. A transaction lock per child and idea makes the check and the insert one step. */
+export async function recordInterventionCompletionOnce(
+  childId: number,
+  completion: Omit<InsertInterventionCompletion, "childId">,
+  restMs: number,
+): Promise<{ completion: InterventionCompletion; duplicate: boolean }> {
+  const database = requireDatabase();
+  const completedAt = completion.completedAt ?? new Date();
+  return await database.transaction(async (tx) => {
+    const lockKey = `intervention_completion:${childId}:${completion.interventionId}`;
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`);
+    const [recent] = await tx
+      .select()
+      .from(interventionCompletions)
+      .where(
+        and(
+          eq(interventionCompletions.childId, childId),
+          eq(interventionCompletions.interventionId, completion.interventionId),
+          gte(interventionCompletions.completedAt, new Date(completedAt.getTime() - restMs)),
+          lte(interventionCompletions.completedAt, new Date(completedAt.getTime() + restMs)),
+        ),
+      )
+      .orderBy(desc(interventionCompletions.completedAt))
+      .limit(1);
+    if (recent) return { completion: recent, duplicate: true };
+
+    const [inserted] = await tx
+      .insert(interventionCompletions)
+      .values({
+        childId,
+        interventionId: completion.interventionId,
+        completedAt,
+        source: completion.source ?? "manual",
+        carePlanItemId: completion.carePlanItemId ?? null,
+        notes: completion.notes ?? null,
+      })
+      .returning();
+    await bumpBehaviorDataRevision(tx, childId);
+    recordBehaviorInterventionCompleted();
+    return { completion: inserted, duplicate: false };
+  });
+}
+
 export async function getLastCompletionsByChild(childId: number): Promise<Record<string, Date>> {
   const database = requireDatabase();
   const rows = await database
