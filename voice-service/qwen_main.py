@@ -107,9 +107,8 @@ def _get_model():
                 if BACKEND == "mlx":
                     from mlx_audio.tts.utils import load_model
 
-                    _model_id = os.environ.get(
-                        "QWEN_TTS_MODEL",
-                        "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit",
+                    _model_id = os.environ.get("QWEN_TTS_MODEL", "").strip() or (
+                        "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
                     )
                     _device = "mps"
                     _model = load_model(_model_id)
@@ -123,7 +122,7 @@ def _get_model():
                         if _device.startswith("cuda")
                         else "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
                     )
-                    _model_id = os.environ.get("QWEN_TTS_MODEL", default_model)
+                    _model_id = os.environ.get("QWEN_TTS_MODEL", "").strip() or default_model
                     dtype = torch.bfloat16 if _device.startswith("cuda") else torch.float32
                     _model = Qwen3TTSModel.from_pretrained(
                         _model_id,

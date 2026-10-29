@@ -30,18 +30,11 @@ import {
   type StreamEnd,
   type VoiceLimits,
 } from "./voiceUpstream";
+import { voiceServiceBaseUrl, voiceServiceToken } from "./voiceServiceRuntimeConfig";
 
 const MAX_TEXT = 500;
 
 const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
-
-type VoiceServiceOverride = { url: string; token: string };
-let voiceServiceOverride: VoiceServiceOverride | undefined;
-
-/** Development startup supplies generated credentials here without rewriting process.env. */
-export function configureLocalVoiceService(config: VoiceServiceOverride | undefined): void {
-  voiceServiceOverride = config;
-}
 
 /** A deadline answers 504, so the client can tell "too slow" from "refused". */
 const DEADLINE_STATUS = 504;
@@ -61,13 +54,13 @@ type ProxyEvent = { eventType: VoiceSystemEventType; failureCode?: string; statu
 
 /** The voice service rejects calls without the shared service token (VERIFY-2). */
 function voiceServiceHeaders(extra?: Record<string, string>): Record<string, string> {
-  const token = voiceServiceOverride?.token ?? process.env.VOICE_SERVICE_TOKEN?.trim();
+  const token = voiceServiceToken();
   return { ...(token ? { [SERVICE_TOKEN_HEADER]: token } : {}), ...extra };
 }
 
 /** The voice-service URL for `path`, or null when VOICE_TTS_SERVICE_URL is unset. */
 function voiceServiceUrl(path: string): string | null {
-  const base = voiceServiceOverride?.url ?? process.env.VOICE_TTS_SERVICE_URL?.trim();
+  const base = voiceServiceBaseUrl();
   return base ? `${base.replace(/\/$/, "")}${path}` : null;
 }
 
@@ -395,7 +388,7 @@ function streamEndEvent(end: StreamEnd, totalMs: number, statusCode: number): Pr
  * Throws if the sample cannot be read, so account deletion stops before changing anything.
  */
 export async function voiceEmbeddingItemsForChild(childId: number): Promise<VoiceEmbeddingItem[]> {
-  if (!process.env.VOICE_TTS_SERVICE_URL?.trim()) return [];
+  if (!voiceServiceBaseUrl()) return [];
   const items: VoiceEmbeddingItem[] = [];
   const enrollmentId = await storage.getVoiceEnrollmentId(childId);
   if (enrollmentId && isVoiceEnrollmentId(enrollmentId)) items.push({ kind: "enrollment", itemId: enrollmentId });
@@ -465,7 +458,7 @@ export async function probeVoiceServiceHealth(): Promise<{
   version?: string;
   message?: string;
 }> {
-  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  const base = voiceServiceBaseUrl();
   if (!base) {
     return {
       configured: false,
@@ -516,7 +509,7 @@ export async function warmVoiceService(): Promise<{
   device?: string;
   message?: string;
 }> {
-  const base = process.env.VOICE_TTS_SERVICE_URL?.trim();
+  const base = voiceServiceBaseUrl();
   if (!base) {
     return { ok: false, message: "VOICE_TTS_SERVICE_URL is not set." };
   }

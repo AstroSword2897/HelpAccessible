@@ -3,6 +3,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { logger } from "./log";
+import type { VoiceServiceConfig } from "./voiceServiceRuntimeConfig";
 
 const LOCAL_QWEN_URL = "http://127.0.0.1:8080";
 const DEFAULT_STARTUP_TIMEOUT_MS = 30 * 60 * 1000;
@@ -15,8 +16,6 @@ type Runtime = {
   pid: number;
   cwd(): string;
 };
-
-export type VoiceServiceConfig = { url: string; token: string };
 
 export type LocalQwenPlan =
   | { action: "skip"; reason: string }
@@ -111,11 +110,16 @@ export type LocalQwenHandle = {
   stop: () => Promise<void>;
 };
 
+type StartOptions = {
+  signal?: AbortSignal;
+  onConfig?: (config: VoiceServiceConfig) => void;
+};
+
 /** Best-effort local worker startup. Voice failure never prevents the development app from starting. */
 export async function startLocalQwenVoice(
   runtime: Runtime = process,
   dependencies: Partial<StartDependencies> = {},
-  signal?: AbortSignal,
+  options: StartOptions = {},
 ): Promise<LocalQwenHandle> {
   const deps = { ...defaultDependencies, ...dependencies };
   const plan = localQwenPlan(runtime);
@@ -123,6 +127,9 @@ export async function startLocalQwenVoice(
     logger.info({ event_type: "local_qwen_skipped", reason: plan.reason }, "local Qwen auto-start skipped");
     return { status: "skipped", stop: async () => undefined };
   }
+  // Publish the exact generated token and URL before installation/model download begins. This lets
+  // health checks report "starting/unreachable" instead of incorrectly saying "not configured".
+  options.onConfig?.(plan.config);
 
   if (await isHealthy(plan.config, plan.backend, deps.fetch)) {
     logger.info({ event_type: "local_qwen_reused", url: plan.config.url }, "using externally managed local Qwen worker");
@@ -164,7 +171,7 @@ export async function startLocalQwenVoice(
   const deadline = startedAt + startupTimeout(runtime.env.VOICE_QWEN_STARTUP_TIMEOUT_MS);
   let nextProgressLog = startedAt + PROGRESS_INTERVAL_MS;
   while (deps.now() < deadline) {
-    if (signal?.aborted) break;
+    if (options.signal?.aborted) break;
     const currentError = currentSpawnError();
     if (currentError || child.exitCode != null || child.signalCode != null) break;
     if (await isHealthy(plan.config, plan.backend, deps.fetch)) {
@@ -184,8 +191,8 @@ export async function startLocalQwenVoice(
   await stopChild(child);
   const finalSpawnError = currentSpawnError();
   logger.warn(
-    { event_type: "local_qwen_unavailable", aborted: signal?.aborted, error: finalSpawnError?.message, exit_code: child.exitCode },
-    signal?.aborted
+    { event_type: "local_qwen_unavailable", aborted: options.signal?.aborted, error: finalSpawnError?.message, exit_code: child.exitCode },
+    options.signal?.aborted
       ? "local Qwen startup cancelled during shutdown"
       : "local Qwen did not become ready; continuing without local voice",
   );

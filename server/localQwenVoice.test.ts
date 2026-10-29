@@ -119,14 +119,16 @@ describe("local Qwen worker lifecycle", () => {
   it("continues without voice when the launcher is missing", async () => {
     const fetchMock = vi.fn(async () => response({}, 503));
     const spawnMock = vi.fn();
+    const onConfig = vi.fn();
 
     const handle = await startLocalQwenVoice(runtime({ NODE_ENV: "development" }), {
       fetch: fetchMock as typeof fetch,
       spawn: spawnMock as never,
       exists: () => false,
-    });
+    }, { onConfig });
 
     expect(handle.status).toBe("unavailable");
+    expect(onConfig).toHaveBeenCalledWith(expect.objectContaining({ url: "http://127.0.0.1:8080" }));
     expect(spawnMock).not.toHaveBeenCalled();
   });
 

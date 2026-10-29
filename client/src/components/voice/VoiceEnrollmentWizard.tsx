@@ -308,6 +308,20 @@ export function VoiceEnrollmentWizard({
     if (!allDone) return;
     setSubmitting(true);
     try {
+      const healthResponse = await fetch(api.voiceHealth.path, { credentials: "include" });
+      const health = healthResponse.ok
+        ? await healthResponse.json() as { configured?: boolean; reachable?: boolean }
+        : null;
+      if (!health?.configured) {
+        throw new Error(
+          "Voice cloning is not configured on this server. Local testing requires npm run dev; a hosted app requires a deployed voice-service URL.",
+        );
+      }
+      if (!health.reachable) {
+        throw new Error(
+          "The voice service is still starting or unavailable. Keep this window open and try Save enrollment again when Configuration shows it is ready.",
+        );
+      }
       // Convert browser recordings (usually webm) to WAV — voice-service loads via soundfile,
       // not torchcodec/FFmpeg, so non-WAV uploads fail enrollment.
       const clipPayloads = await Promise.all(
