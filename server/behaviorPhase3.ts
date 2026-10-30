@@ -27,6 +27,8 @@ import {
 } from "./observability/metrics";
 
 const PIPELINE_PAGE_SIZE = 200;
+/** The legacy loader reads the newest this many events of each kind. */
+const LEGACY_LOAD_LIMIT = 200;
 
 export type BehaviorLoadOptions = {
   /** Verifier-only: include `blm-verify` tagged ABC events in the pipeline input. */
@@ -227,7 +229,7 @@ export async function loadBehaviorEventsForWindow(
 }> {
   const mode = getBehaviorWindowLoaderMode();
   if (mode === "legacy") {
-    return loadLegacyEvents(storage, childId, options);
+    return loadLegacyEvents(storage, childId, windowDays, now, options);
   }
   const windowed = await loadPipelineEvents(storage, childId, windowDays, now, options);
   return {
@@ -237,14 +239,24 @@ export async function loadBehaviorEventsForWindow(
   };
 }
 
+/**
+ * The default loader (`BEHAVIOR_WINDOW_LOADER=legacy`): the newest 200 of each kind. READY-1: its metadata states how
+ * many events the window really holds and flags truncation, so a result built on a slice says so (EVENTS_TRUNCATED).
+ * Before, it reported the 200 it loaded as the whole window.
+ */
 async function loadLegacyEvents(
   storage: IStorage,
   childId: number,
+  windowDays: number,
+  now: Date,
   options?: BehaviorLoadOptions,
 ) {
-  const [behaviorEventsRaw, tabletEvents] = await Promise.all([
-    storage.listBehaviorEvents(childId, { limit: 200, offset: 0 }),
-    storage.listTabletEvents(childId, { limit: 200, offset: 0 }),
+  const since = addDays(now, -windowDays);
+  const [behaviorEventsRaw, tabletEvents, abcInWindow, tabletInWindow] = await Promise.all([
+    storage.listBehaviorEvents(childId, { limit: LEGACY_LOAD_LIMIT, offset: 0 }),
+    storage.listTabletEvents(childId, { limit: LEGACY_LOAD_LIMIT, offset: 0 }),
+    storage.countBehaviorEventsInWindow(childId, since, now),
+    storage.countTabletEventsInWindow(childId, since, now),
   ]);
   const behaviorEvents = options?.includeBlmVerification
     ? behaviorEventsRaw
@@ -253,11 +265,11 @@ async function loadLegacyEvents(
     behaviorEvents,
     tabletEvents,
     loadMeta: {
-      eventsTruncated: false,
+      eventsTruncated: abcInWindow > behaviorEventsRaw.length || tabletInWindow > tabletEvents.length,
       eventsLoadedAbc: behaviorEvents.length,
-      eventsInWindowAbc: behaviorEvents.length,
+      eventsInWindowAbc: abcInWindow,
       eventsLoadedTablet: tabletEvents.length,
-      eventsInWindowTablet: tabletEvents.length,
+      eventsInWindowTablet: tabletInWindow,
       includeBlmVerification: options?.includeBlmVerification === true,
     },
   };
@@ -319,14 +331,14 @@ export async function loadBehaviorRecommendations(
   };
 
   if (mode === "legacy") {
-    const legacy = await loadLegacyEvents(storage, childId, loadOpts);
+    const legacy = await loadLegacyEvents(storage, childId, windowDays, now, loadOpts);
     return run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta);
   }
 
   const windowed = await loadPipelineEvents(storage, childId, windowDays, now, loadOpts);
 
   if (mode === "shadow") {
-    const legacy = await loadLegacyEvents(storage, childId, loadOpts);
+    const legacy = await loadLegacyEvents(storage, childId, windowDays, now, loadOpts);
     const [served, shadow] = await Promise.all([
       run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta),
       run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta),

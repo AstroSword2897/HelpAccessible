@@ -100,31 +100,33 @@ async function pipelineAlone(): Promise<Array<{ events: number; medianMs: number
   return out;
 }
 
-async function recommendationsEndToEnd() {
-  const childId = await newChild("e2e");
-  await seedEvents(childId, 8_000);
+type LoaderMode = "legacy" | "active";
+const LOADERS: LoaderMode[] = ["legacy", "active"];
+
+/** Recommendations for one child at the default cap, cold (cache cleared) and cached, under one event loader. */
+async function recommendationsEndToEnd(childId: number, mode: LoaderMode) {
+  process.env.BEHAVIOR_WINDOW_LOADER = mode;
   const cold: number[] = [];
   const warm: number[] = [];
+  let loaded = 0;
   for (let r = 0; r < 5; r++) {
     await invalidatePipelineCache(childId);
-    cold.push((await timed(() => loadBehaviorRecommendations(storage, childId, 28)))[1]);
+    const [recs, ms] = await timed(() => loadBehaviorRecommendations(storage, childId, 28));
+    cold.push(ms);
+    loaded = (recs.metricsDigest.eventsLoadedAbc ?? 0) + (recs.metricsDigest.eventsLoadedTablet ?? 0);
     warm.push((await timed(() => loadBehaviorRecommendations(storage, childId, 28)))[1]);
   }
-  return { events: 8_000, coldMedianMs: round(percentile(cold, 50)), coldP95Ms: round(percentile(cold, 95)), cachedMedianMs: round(percentile(warm, 50)), cachedP95Ms: round(percentile(warm, 95)) };
+  return { mode, events: 8_000, eventsRead: loaded, coldMedianMs: round(percentile(cold, 50)), coldP95Ms: round(percentile(cold, 95)), cachedMedianMs: round(percentile(warm, 50)) };
 }
 
-async function householdsAtOnce() {
-  const children = [];
-  for (let h = 0; h < HOUSEHOLDS; h++) {
-    const childId = await newChild("hh");
-    await seedEvents(childId, 1_000);
-    children.push(childId);
-  }
+async function householdsAtOnce(children: number[], mode: LoaderMode) {
+  process.env.BEHAVIOR_WINDOW_LOADER = mode;
+  await Promise.all(children.map((c) => invalidatePipelineCache(c)));
   const each: number[] = [];
   const [, wallMs] = await timed(() =>
     Promise.all(children.map(async (c) => each.push((await timed(() => loadBehaviorRecommendations(storage, c, 28)))[1]))),
   );
-  return { households: HOUSEHOLDS, eventsEach: 1_000, p50Ms: round(percentile(each, 50)), p95Ms: round(percentile(each, 95)), maxMs: round(Math.max(...each)), wallMs: round(wallMs) };
+  return { mode, households: children.length, eventsEach: 1_000, p50Ms: round(percentile(each, 50)), p95Ms: round(percentile(each, 95)), maxMs: round(Math.max(...each)), wallMs: round(wallMs) };
 }
 
 const successEvent = (childId: number, count?: number) => ({
@@ -181,9 +183,25 @@ async function adaptiveBytes(): Promise<{ singleBytesPerTap: number; groupedByte
 
 async function main() {
   guard();
+  const e2eChild = await newChild("e2e");
+  await seedEvents(e2eChild, 8_000);
+  const households: number[] = [];
+  for (let h = 0; h < HOUSEHOLDS; h++) {
+    const childId = await newChild("hh");
+    await seedEvents(childId, 1_000);
+    households.push(childId);
+  }
+  const pipeline = await pipelineAlone();
+  const e2e = [];
+  const hh = [];
+  for (const mode of LOADERS) {
+    e2e.push(await recommendationsEndToEnd(e2eChild, mode));
+    hh.push(await householdsAtOnce(households, mode));
+  }
+  delete process.env.BEHAVIOR_WINDOW_LOADER;
   const results = {
     measuredAt: new Date().toISOString(),
-    blm: { pipelineAlone: await pipelineAlone(), recommendationsEndToEnd: await recommendationsEndToEnd(), householdsAtOnce: await householdsAtOnce() },
+    blm: { pipelineAlone: pipeline, recommendationsEndToEnd: e2e, householdsAtOnce: hh },
     adaptive: { tapsAtOnce: await adaptiveTaps(), oneChildBurst: await oneChildBurst(), bytes: await adaptiveBytes() },
   };
   console.log(JSON.stringify(results, null, 2));
@@ -196,8 +214,12 @@ async function main() {
       "| Measure | Result |",
       "|---|---|",
       ...b.pipelineAlone.map((p) => `| BLM pipeline alone, ${p.events.toLocaleString("en")} events | median ${p.medianMs} ms, p95 ${p.p95Ms} ms |`),
-      `| Recommendations end to end, ${b.recommendationsEndToEnd.events.toLocaleString("en")} events | cold median ${b.recommendationsEndToEnd.coldMedianMs} ms (p95 ${b.recommendationsEndToEnd.coldP95Ms}); cached median ${b.recommendationsEndToEnd.cachedMedianMs} ms |`,
-      `| ${b.householdsAtOnce.households} households at once, ${b.householdsAtOnce.eventsEach.toLocaleString("en")} events each | p50 ${b.householdsAtOnce.p50Ms} ms, p95 ${b.householdsAtOnce.p95Ms} ms, max ${b.householdsAtOnce.maxMs} ms; all done in ${b.householdsAtOnce.wallMs} ms |`,
+      ...b.recommendationsEndToEnd.map(
+        (r) => `| Recommendations end to end, ${r.events.toLocaleString("en")} events, \`${r.mode}\` loader (reads ${r.eventsRead.toLocaleString("en")}) | cold median ${r.coldMedianMs} ms (p95 ${r.coldP95Ms}); cached median ${r.cachedMedianMs} ms |`,
+      ),
+      ...b.householdsAtOnce.map(
+        (h) => `| ${h.households} households at once, ${h.eventsEach.toLocaleString("en")} events each, \`${h.mode}\` loader | p50 ${h.p50Ms} ms, p95 ${h.p95Ms} ms, max ${h.maxMs} ms; all done in ${h.wallMs} ms |`,
+      ),
       `| Adaptive: ${a.tapsAtOnce.children} children tapping at once (${a.tapsAtOnce.events} events) | p50 ${a.tapsAtOnce.p50Ms} ms, p95 ${a.tapsAtOnce.p95Ms} ms; ${a.tapsAtOnce.eventsPerSecond} events/s |`,
       `| Adaptive: one child, ${a.oneChildBurst.events} events at once | ${a.oneChildBurst.stored} stored, each once; p95 ${a.oneChildBurst.p95Ms} ms; ${a.oneChildBurst.wallMs} ms in all |`,
       `| Adaptive bytes per tap (tables + indexes) | single ${a.bytes.singleBytesPerTap} B; grouped by 5: ${a.bytes.groupedBytesPerTap} B (${a.bytes.reduction}× less) |`,
