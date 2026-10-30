@@ -71,7 +71,7 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 
 ## Why AuXel
 
-- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Coqui XTTS) or browser TTS; adaptive contracts keep Talk reachable.
+- **Child-centered communication** — AAC board packs as native tile grids; optional cloned voice (Qwen3-TTS) or browser TTS; adaptive contracts keep Talk reachable.
 - **Caregiver-configured practice** — Theme, complexity, sensory, and Learn & Play / Playtime flags stay under caregiver and product gates—not child self-escalation into clinical surfaces.
 - **Action loop, not only charts** — Events → patterns → ranked interventions → care plan → completion/outcomes → crisis when needed ([BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md)).
 - **Spectrum-wide display** — One codebase scales demand down and up without forking per profile ([ARCHITECTURE.md](./ARCHITECTURE.md)).
@@ -117,7 +117,7 @@ Browser (React + Vite)
         → Behavior pipeline (shared/behavior) → care plan / crisis
         → Adaptive engine (shared/adaptive) → tablet UI contract
         → Outbox → Redis Streams (when REDIS_URL set)
-        → optional VOICE_TTS_SERVICE_URL → FastAPI Coqui XTTS
+        → optional VOICE_TTS_SERVICE_URL → FastAPI voice worker (Qwen3-TTS)
 ```
 
 ```
@@ -167,7 +167,7 @@ Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and
 | **UI** | React 18, Wouter, TanStack Query, Tailwind, Radix, Framer Motion, Recharts |
 | **API** | Express, Zod, typed routes in `shared/routes.ts` |
 | **Data** | Drizzle + Postgres; in-memory for tests / quick start; object store for voice/mail blobs |
-| **Voice** | Optional Coqui XTTS (`voice-service/`); browser Web Speech fallback |
+| **Voice** | Optional Qwen3-TTS worker (`voice-service/qwen_main.py`; MLX on Apple Silicon, PyTorch elsewhere); the older Coqui XTTS worker remains (`voice-service/main.py`); browser Web Speech fallback |
 | **Auth** | Cookie `auxel_session`; Redis sessions when `REDIS_URL` set, else DB tokens |
 | **Passwords** | Argon2id (`server/security/password.ts`); policy in `shared/passwordPolicy.ts` |
 | **Tests** | Vitest, MSW (client), property/stress suites |
@@ -281,7 +281,15 @@ Copy **`.env.example`** → **`.env`**. Full list and comments live there; highl
 | **`DATABASE_URL`** | Postgres. Unset → in-memory storage. |
 | **`PUBLIC_APP_URL`** | Canonical origin for reset links / Secure cookies (production requires `https://…`). |
 | **`REDIS_URL`** | Redis sessions + outbox relay to `auxel:events`. |
-| **`VOICE_TTS_SERVICE_URL`** | Coqui XTTS microservice base URL. |
+| **`VOICE_TTS_SERVICE_URL`** | Voice worker base URL. Unset, or `http://127.0.0.1:8080`, lets the dev app start the local Qwen3-TTS worker itself. |
+| **`VOICE_SERVICE_TOKEN`** | Shared secret between the app and the voice worker (only the app may call `/enroll`, `/synthesize`, `/warmup`). The dev app generates one when it starts the worker. |
+| **`VOICE_AUTO_START_QWEN`**, **`PYTHON_BIN`**, **`QWEN_VOICE_VENV_DIR`**, **`VOICE_EMBED_CACHE_DIR`** | Dev-only auto-start of the Qwen3 worker: `0` turns it off; the Python to use (3.11 recommended); where its packages live; where enrolled voices are stored. Keep both directories outside temporary folders. |
+| **`QWEN_TTS_MODEL`**, **`QWEN_TTS_BACKEND`** | Worker model and backend (`auto`, `mlx` or `torch`). Defaults: an 8-bit 1.7B Qwen3-TTS model with MLX on Apple Silicon. |
+| **`BEHAVIOR_WINDOW_LOADER`** | How the BLM reads a child's events: `legacy` (default; the newest 200 of each kind), `shadow` (serves legacy, compares the windowed read), `active` (the whole window up to the cap). Truncation is reported either way. Costs: [docs/behavior/LOAD.md](docs/behavior/LOAD.md). |
+| **`BEHAVIOR_PIPELINE_MAX_EVENTS`** | Event cap per kind for the windowed loaders (default 8000, clamped to 500–15000). |
+| **`RAG_EVIDENCE`** / **`VITE_RAG_EVIDENCE`** | Source evidence on recommendations (E1–E3). Off in V1.0, and needs a source with recorded permission. |
+| **`OPERATOR_API_TOKEN`** | Operator-only rule-effectiveness report (`x-auxel-operator-token`). Unset → the route answers 404. |
+| **`SYNTHETICS_ENABLED`** (+ **`SYNTHETICS_CAREGIVER_PIN`**, `SYNTHETICS_*`) | Synthetic households for monitoring. They are created in the configured database, so keep it off against real families. |
 | **`EMAIL_FROM`** + Mailgun / SMTP / Resend | Password reset and crisis email. |
 | **`AUTH_SCHEMA_DUAL_WRITE`** | Fail-closed dual-write into schema `auth` (migration `039`). See [ADR 002](docs/adr/002-auth-schema-dual-write.md). |
 | **`AUTH_VERIFY_VIA_SERVICE`** | Default `false`. When `true`, `sessionMiddleware` verifies sessions via auth-service (`POST /v1/session/verify`) instead of local Redis/`public.sessions`. Requires **`AUTH_SERVICE_URL`**. No silent fallback. See [ADR 003](docs/adr/003-auth-service-verify-reader.md). |
@@ -339,13 +347,14 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 | Page | Route | Role |
 |------|-------|------|
-| **Overview** | `/dashboard` | Recommendations (Add to care plan / Done), KPIs, crisis banner + SOS |
+| **Overview** | `/dashboard` | "What to do next" (Add to care plan / Done; Sources when evidence is on), "From the tablet" requests and hard moments, KPIs, crisis banner + SOS |
 | **Configuration** | `/dashboard/config` | Theme, complexity, sensory, boards, voice enroll, TTS |
-| **ABC Log** | `/dashboard/abc-log` | Antecedent–Behavior–Consequence + patterns/recommendations |
+| **ABC Log** | `/dashboard/abc-log` | Antecedent–Behavior–Consequence ("When did it happen?") + patterns/recommendations |
+| **Progress** | `/dashboard/progress` | Plain weekly sentences: Talk, hard moments (logged and said on the tablet), calm breaks, requests for help |
 | **Logs** | `/dashboard/analytics` | Session-log table |
 | **Visit Packet** | `/dashboard/visit-packet` | Clinician handoff export |
 | **Diagnose** | `/dashboard/diagnose` | Visit prep (not a diagnostic tool) |
-| **Adaptive** | `/dashboard/adaptive` | Adaptive state / UI contract explainability |
+| **Adaptive** | `/dashboard/adaptive` | Adaptive state / UI contract explainability (not in the caregiver menu; Progress replaced it) |
 | **Voice Analytics** | `/dashboard/voice-analytics` | Privacy-safe TTS telemetry |
 | **Account** | `/dashboard/account` | Profile, children, therapist invite, **delete account** (asks for the password again, never available in child mode; removes the account, its children's data and stored objects; see Database & auth) |
 | **Learn & Play** | `/dashboard/learn-and-play` | Playtime caregiver companion: missions, Partner Mirror, Said What They Meant (hidden unless UI flag) |
@@ -355,7 +364,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 - **Assessment** (`/assessment`) — six ABA domains → support tier + complexity; optional LLM summary. Server recomputes scores; psychometrics shadow/CAT remain flag-gated ([assessment/STATUS.md](docs/assessment/STATUS.md)).
 - **Therapist** — invite from Account; read access expands via `assertChildAccess`; clinical writes stay caregiver-owner unless explicitly authorized.
 - **Crisis** — pattern thresholds, recommendation neglect, caregiver SOS, child safety signals (`server/crisisEngine.ts`).
-- **Voice** — enrollment wizard → Express proxy → `voice-service/` (Coqui); browser TTS fallback.
+- **Voice** — enrollment wizard (checks the worker is reachable first) → Express proxy → `voice-service/` (Qwen3-TTS); browser TTS fallback.
 
 ---
 
@@ -406,7 +415,7 @@ Manual smoke: [docs/INTEGRATION.md](docs/INTEGRATION.md). Beta: [docs/BETA_TESTI
 | **[docs/SERVICE_CI.md](docs/SERVICE_CI.md)** / **[docs/SERVICE_CONTRACTS.md](docs/SERVICE_CONTRACTS.md)** / **[docs/SERVICE_BOUNDARIES.md](docs/SERVICE_BOUNDARIES.md)** | CI, contracts, schemas |
 | **[docs/MAPS_SYNTHETIC_TESTING.md](docs/MAPS_SYNTHETIC_TESTING.md)** | MAPS synthetic tester orchestrator (adversarial catalog, nightly campaigns) |
 | **[docs/TESTING.md](docs/TESTING.md)** | Vitest, stress, functional logs |
-| **[docs/VOICE.md](docs/VOICE.md)** / **[docs/VOICE_COQUI_STACK.md](docs/VOICE_COQUI_STACK.md)** | Voice enrollment + Coqui ops |
+| **[docs/VOICE.md](docs/VOICE.md)** / **[voice-service/README.md](voice-service/README.md)** / **[docs/VOICE_COQUI_STACK.md](docs/VOICE_COQUI_STACK.md)** | Voice enrollment; the Qwen3-TTS worker; Coqui ops |
 | **[docs/SECURITY.md](docs/SECURITY.md)** / **[docs/OPERATIONS.md](docs/OPERATIONS.md)** | Security levels, host ops |
 | **[docs/INTEGRATION.md](docs/INTEGRATION.md)** / **[docs/BETA_TESTING.md](docs/BETA_TESTING.md)** / **[docs/VISUAL_QA.md](docs/VISUAL_QA.md)** | QA checklists |
 | **[docs/BACKLOG.md](docs/BACKLOG.md)** / **[docs/RESEARCH_ROADMAP.md](docs/RESEARCH_ROADMAP.md)** | Backlog & research |
@@ -434,7 +443,7 @@ HelpAccessible/
 ├── shared/                 # Schema, routes, behavior/, adaptive/, communicationBoards/
 │   └── learn-and-play/
 │       └── play-comm/      # Quiet Mode, AAC ranking helpers, functional support, banned-field guards
-├── voice-service/          # FastAPI + Coqui XTTS
+├── voice-service/          # FastAPI voice workers: Qwen3-TTS (qwen_main.py) and Coqui XTTS (main.py)
 ├── mlplatform/             # Offline ML warehouse scaffold
 ├── scripts/                # Operator + CI scripts (incl. play-comm banned-field checks)
 ├── migrations/             # SQL migrations + README (runner, ledger, numbering)
