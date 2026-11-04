@@ -33,7 +33,7 @@ import {
 import { voiceServiceBaseUrl, voiceServiceToken } from "./voiceServiceRuntimeConfig";
 
 const MAX_TEXT = 500;
-
+// token for the enrollment user
 const SERVICE_TOKEN_HEADER = "x-auxel-service-token";
 
 /** A deadline answers 504, so the client can tell "too slow" from "refused". */

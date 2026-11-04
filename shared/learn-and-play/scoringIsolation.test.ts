@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { calculateStars } from "./economy";
 
 const here = dirname(fileURLToPath(import.meta.url));
-
+// Scoring on aesthetics
 describe("scoring isolation from theme", () => {
   it("calculateStars arity / parameter names do not include theme", () => {
     expect(calculateStars.length).toBe(3);

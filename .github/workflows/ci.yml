@@ -431,7 +431,7 @@ jobs:
         run: |
           set -uo pipefail
           url=postgres://auxel:auxel@localhost:5432/auxel_migrate_ci
-          docker run --rm --network host -e DATABASE_URL="$url" auxel-migrate:ci; code=$?
+          code=0; docker run --rm --network host -e DATABASE_URL="$url" auxel-migrate:ci || code=$?
           [[ $code -eq 3 ]] || { echo "expected exit 3, got $code"; exit 1; }
           [[ "$(psql "$url" -Atc "select to_regclass('public.schema_migrations') is null")" == "t" ]]
       - name: The default build target is still the app
