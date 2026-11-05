@@ -30,6 +30,8 @@
   `node_modules` was shared from the main checkout. The dependency lockfile matches `main`; `package.json` differs only by four script entries.
 - **Nothing here was measured in real use with families.** Every statement about real-world validity is marked NOT_TESTED.
 
+> **Update 2026-11-04 (same PR).** Ruleset `blm-ruleset-3` fixes the measurement defects that have a clear correct answer: B-01, B-02, B-03, B-04, B-05, B-07 (root cause), B-06 (bookkeeping), the overclaiming labels, the calm-break counting unit, `SEVERITY_EASING` sufficiency, and the unreachable R2. It also guards R1 against missing tablet data, which the audit missed: R1 raised an urgent review from a recovery rate of 0 when there was no tablet data. Intended behaviour, results and the deferred list are in [BLM_MEASUREMENT_FIXES.md](../behavior/BLM_MEASUREMENT_FIXES.md); per-finding status is in section B.4. The safety verdict below stays **DO NOT APPROVE (yet)** until H-1 (minimums for real use), H-2 (escape mapping) and caregiver comprehension are settled.
+
 ---
 
 ## A. Executive verdict
@@ -67,6 +69,26 @@ Severity runs Critical / High / Medium / Low. "Today" says whether the defect re
 | B-10 (F4) | Legacy matcher (`patternDetection.ts:531-560`; `engine/matchers/registry.ts:58-61`) | The legacy detector **runs on every registry call**; its output for registry-owned IDs is discarded. Its `LOW_RECOVERY_RATE` title differs from the registry title. Equal confidence and thresholds are confirmed. | Repro F4; code | Double maintenance. A threshold fix in one copy would silently diverge from the other. `usePatternRegistry=false` (the pipeline default at `pipeline.ts:178`) would serve the old copy. | **Low–Medium** | Move the remaining legacy-only patterns into registry matchers, delete the duplicated branches, and default `usePatternRegistry` to true. `matchers.equivalence.test.ts` protects the move. |
 | B-11 | Intervention catalogue (`interventionCatalog.ts`) | No content-type field. It mixes app configuration (`REDUCE_TABLET_COMPLEXITY`, `ENABLE_REGULATION_MODE`), environmental accommodation (`PREPARE_QUIET_SPACE`, `REVIEW_SENSORY_ENVIRONMENT`), evidence-based-practice-derived strategies (`PRE_TRANSITION_VISUAL_SCHEDULE`, `PAIR_ESCAPE_LOOP_WITH_REQUESTING`), reinforcement (`CELEBRATE_STEADY_COMMUNICATION`), a learning activity (`START_SHORT_LEARN_LESSON`, whose feature is out of V1) and an observation task (`LOG_ABC_WITH_CONTEXT_TAGS`). No professional-referral type exists. | Code | The card can't tell the parent what kind of suggestion this is. A3's `knowledge_type` has nothing to map to. | **Low–Medium** | Add `knowledgeType` per catalogue entry, using A3's enum (documentation-level, no behaviour change). |
 | B-12 | Engine-level ordering (`interventionRules.ts:349`) | A sort on `effectivePriority` only. Exact ties follow input pattern order. The pipeline fixes matcher order, so it is stable in practice (property: rank and priority invariant under event shuffle, 5 × 300 cases), but the exported function is order-sensitive. | Repro F1 engine-level | Latent: a new caller, or reordering the matcher list, changes tie order. | **Low** | A documented tie-breaker (for example catalogue order, then intervention ID), **only with owner approval** of the ordering meaning (H-5). |
+
+### B.4 Status after `blm-ruleset-3`
+
+| ID | Status | Fix |
+|---|---|---|
+| B-01 | **FIXED** | M4: abstains with `no_communication_channel` / `near_miss_exposure_uncertainty`; M5 relabel |
+| B-02 | **FIXED** | M2: a below-sample pattern is held back; `INSUFFICIENT_SAMPLE` warning |
+| B-03 | **FIXED** | M2 (one recent high no longer gives "action" or clinician review); M3 for `SEVERITY_EASING` |
+| B-04 | **FIXED** | M1: the windowed loader reads 2 × window; legacy truncation reported over the trend range |
+| B-05 | **FIXED** | Covered by M4: the data-gap case has no Talk channel, so the recovery pattern abstains |
+| B-06 | **PARTIAL** | M12: no duplicates, and nothing is both emitted and suppressed. Cooldown meaning awaits H-3. |
+| B-07 | **PARTIAL** | M10: deterministic loop order, so `trace[0]` no longer follows event order. "Any vs all" signed pairs awaits H-4. |
+| B-08 | OPEN | Needs an HTTP contract change (`limit` reason) |
+| B-09 | OPEN (copy fixed) | M7: copy is descriptive. The FCT mapping awaits H-2. |
+| B-10 | OPEN | P1-2 refactor; the legacy copy now carries the same fixes |
+| B-11 | OPEN | Catalogue typing (P1-3) |
+| B-12 | OPEN (latent) | H-5 |
+| New: R1 | **FIXED** | M4: R1 requires `LOW_RECOVERY_RATE` itself, so no urgent review from missing tablet data |
+| New: R2 | **FIXED** | M11: reachable via trigger loops |
+| New: calm-break unit | **FIXED** | M6: openings, not enter + exit |
 
 ### B.2 Concerns that need a decision, not yet defects
 
