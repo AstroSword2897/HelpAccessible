@@ -6,11 +6,13 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-2";
+export const RULESET_VERSION = "blm-ruleset-3";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
   "blm-ruleset-1": "e4db8aa5deedb6e6",
   /** C-2: outcome feedback per intervention from the care plan; stalled steps back (+25) instead of escalating (-25). */
   "blm-ruleset-2": "8f90c666c6336972",
+  /** M1-M3 (docs/behavior/BLM_MEASUREMENT_FIXES.md): loader trend window, sample sufficiency, SEVERITY_EASING needs 2 prior highs. */
+  "blm-ruleset-3": "71c0e9baee0c813c",
 };

@@ -73,7 +73,11 @@ describe("behavior pattern taxonomy", () => {
 
   it("detects LOW_RECOVERY_RATE and HIGH_PROMPT_DEPENDENCY with stable IDs", () => {
     const metrics = computePatternMetrics({
-      behaviorEvents: [abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" })],
+      // M2: one logged hard moment is below LOW_RECOVERY_RATE's sample threshold (2), so log two.
+      behaviorEvents: [
+        abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high" }),
+        abc({ id: 2, occurredAt: new Date("2026-05-20T10:00:00Z"), severity: "high" }),
+      ],
       tabletEvents: [
         tablet({ id: 10, eventType: "communication_tap", occurredAt: new Date("2026-05-27T11:30:00Z") }),
         tablet({ id: 11, eventType: "prompt_started", occurredAt: new Date("2026-05-26T10:00:00Z") }),

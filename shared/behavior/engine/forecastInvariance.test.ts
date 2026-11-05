@@ -24,10 +24,12 @@ vi.mock("./matchers/registry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./matchers/registry")>();
   return {
     ...actual,
-    detectPatternsWithRegistry: (...args: Parameters<typeof actual.detectPatternsWithRegistry>) => {
-      const patterns = actual.detectPatternsWithRegistry(...args);
+    // The pipeline's entry point (M2 added the held-back ids alongside the patterns).
+    detectPatternsWithRegistryDetailed: (...args: Parameters<typeof actual.detectPatternsWithRegistryDetailed>) => {
+      const result = actual.detectPatternsWithRegistryDetailed(...args);
       const fields = injection.fields;
-      return fields ? patterns.map((p, i) => ({ ...p, ...fields(i, patterns.length) })) : patterns;
+      const { patterns } = result;
+      return fields ? { ...result, patterns: patterns.map((p, i) => ({ ...p, ...fields(i, patterns.length) })) } : result;
     },
   };
 });

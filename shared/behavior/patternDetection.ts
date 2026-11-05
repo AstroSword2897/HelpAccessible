@@ -390,10 +390,40 @@ export function computePatternMetrics(input: {
  * Current detection is A→B co-occurrence only (renamed A_B_HIGH_CORRELATION): repeated
  * antecedent+behavior labels in-window, not temporal ordering, function, or reinforcement.
  */
+/**
+ * M2 (docs/behavior/BLM_MEASUREMENT_FIXES.md): a pattern whose count-based confidence is 0 had fewer observations than
+ * its own threshold (confidenceFromCount). It is held back, never emitted: it must not drive a suggestion, an "action"
+ * severity or clinician review. Patterns with a fixed confidence are never held back by this rule.
+ */
+export function isSampleSufficient(pattern: Pick<DetectedPattern, "confidence">): boolean {
+  return pattern.confidence > 0;
+}
+
+export type PatternDetectionResult = {
+  patterns: DetectedPattern[];
+  /** Pattern ids that met their condition on fewer observations than their threshold, so were not emitted. */
+  heldBack: DetectedPattern["patternId"][];
+};
+
+/** Splits on sample sufficiency, then resolves conflicts among the sufficient ones (a held-back pattern suppresses nothing). */
+export function finalizePatterns(candidates: DetectedPattern[]): PatternDetectionResult {
+  return {
+    patterns: resolveConflictingPatterns(candidates.filter(isSampleSufficient)).slice(0, 10),
+    heldBack: candidates.filter((p) => !isSampleSufficient(p)).map((p) => p.patternId),
+  };
+}
+
 export function detectBehaviorPatterns(
   metrics: PatternDetectionMetrics,
   configInput?: Partial<AnalyticsConfig>,
 ): DetectedPattern[] {
+  return detectBehaviorPatternsDetailed(metrics, configInput).patterns;
+}
+
+export function detectBehaviorPatternsDetailed(
+  metrics: PatternDetectionMetrics,
+  configInput?: Partial<AnalyticsConfig>,
+): PatternDetectionResult {
   const config = mergeAnalyticsConfig({
     windowDays: metrics.windowDays,
     ...configInput,
@@ -481,6 +511,8 @@ export function detectBehaviorPatterns(
   } else if (
     metrics.priorHighRate != null &&
     metrics.priorHighRate > 0 &&
+    // M3: a drop needs at least this many prior highs to describe, mirroring SEVERITY_RISING's 2 recent highs.
+    metrics.priorHigh >= config.severityEasingMinPriorHighCount &&
     metrics.recentHighRate != null &&
     metrics.recentHighRate < metrics.priorHighRate
   ) {
@@ -643,7 +675,7 @@ export function detectBehaviorPatterns(
     );
   }
 
-  return resolveConflictingPatterns(patterns).slice(0, 10);
+  return finalizePatterns(patterns);
 }
 
 /** Backward-compatible insight shape keyed by stable pattern IDs. */

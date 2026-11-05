@@ -92,6 +92,8 @@ Source: [`shared/behavior/patternTaxonomy.ts`](../shared/behavior/patternTaxonom
 | `ENGAGEMENT_STEADY` | engagement | Steady tablet communication |
 | `REGULATION_REQUESTS_FREQUENT` | regulation | Frequent regulation mode use |
 
+Since `blm-ruleset-3`, a pattern below its own sample threshold is held back and the pipeline warns `INSUFFICIENT_SAMPLE`, and loaders read 2 × the window for trend metrics. See [BLM_MEASUREMENT_FIXES.md](behavior/BLM_MEASUREMENT_FIXES.md).
+
 **Legacy aliases** (historical snapshots): `A_B_ESCAPE_LOOP` → `A_B_HIGH_CORRELATION`; `A_B_ESCAPE_LOOP_ESCALATING` → `A_B_HIGH_CORRELATION_ESCALATING`.
 
 **Conflicts** ([`conflicts.ts`](../shared/behavior/conflicts.ts)) — loser dropped when both fire:
