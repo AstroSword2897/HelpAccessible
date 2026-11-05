@@ -81,15 +81,15 @@ Source: [`shared/behavior/patternTaxonomy.ts`](../shared/behavior/patternTaxonom
 
 | Pattern ID | Category | Label |
 |------------|----------|-------|
-| `A_B_HIGH_CORRELATION` | trigger | Recurring antecedent → behavior correlation |
-| `A_B_HIGH_CORRELATION_ESCALATING` | trigger | Escalating antecedent → behavior correlation |
+| `A_B_HIGH_CORRELATION` | trigger | Same before-and-behavior entry logged repeatedly (descriptive; no order or function is checked) |
+| `A_B_HIGH_CORRELATION_ESCALATING` | trigger | Same before-and-behavior entry logged repeatedly, often rated high |
 | `SEVERITY_RISING` | severity | Rising high-severity frequency |
 | `SEVERITY_EASING` | severity | Easing high-severity frequency |
 | `HIGH_CONTEXT_TAG_LOAD` | trigger | Context tag linked to intensity |
 | `LOW_RECOVERY_RATE` | regulation | Talk use after logged hard moments (abstains with no Talk channel; not a measure of recovery) |
 | `HIGH_PROMPT_DEPENDENCY` | learning | Lessons started more than completed |
 | `ENGAGEMENT_GAP` | engagement | ABC logged without tablet communication |
-| `ENGAGEMENT_STEADY` | engagement | Steady tablet communication |
+| `ENGAGEMENT_STEADY` | engagement | Steady Talk use on the tablet |
 | `REGULATION_REQUESTS_FREQUENT` | regulation | Calm break opened often (counted per opening) |
 
 Since `blm-ruleset-3`, a pattern below its own sample threshold is held back and the pipeline warns `INSUFFICIENT_SAMPLE`, and loaders read 2 × the window for trend metrics. See [BLM_MEASUREMENT_FIXES.md](behavior/BLM_MEASUREMENT_FIXES.md).

@@ -1,5 +1,5 @@
 /**
- * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3, M4, M5-M6, M6. Each test failed before its fix
+ * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3, M4, M5, M5-M6, M6. Each test failed before its fix
  * (the C0 audit reproductions, inverted) and names which rule refused and what came back.
  */
 import { describe, expect, it } from "vitest";
@@ -116,6 +116,42 @@ describe("M4 LOW_RECOVERY_RATE abstains when there is no communication channel",
     const te = [tablet({ id: 1, occurredAt: ago(100), eventType: "communication_tap" })];
     const r = prod(highs, te);
     expect(ids(r)).toContain("LOW_RECOVERY_RATE");
+  });
+});
+
+describe("M5/M7/M8/M9 copy says what is measured", () => {
+  const banned = /recover|often precedes|communicating steadily|asks for a break|high-severity entries|prompt depend/i;
+
+  it("labels and plain names do not claim recovery, temporal order, communication competence or prompt level", () => {
+    for (const id of ["LOW_RECOVERY_RATE", "A_B_HIGH_CORRELATION", "A_B_HIGH_CORRELATION_ESCALATING", "ENGAGEMENT_STEADY", "REGULATION_REQUESTS_FREQUENT", "HIGH_PROMPT_DEPENDENCY", "HIGH_CONTEXT_TAG_LOAD"] as const) {
+      expect(PATTERN_PLAIN_NAMES[id], id).not.toMatch(banned);
+      expect(PATTERN_TAXONOMY_META[id].label, id).not.toMatch(banned);
+    }
+  });
+
+  it("emitted summaries and titles do not either (A-B, recovery, tag, prompt, regulation, steady)", () => {
+    const be = [
+      ...[1, 2, 3].map((i) => abc({ id: i, occurredAt: ago(10 * i), severity: "high", antecedent: "transition", contextTags: ["noise"] })),
+    ];
+    const te = [
+      tablet({ id: 1, occurredAt: ago(200), eventType: "communication_tap" }),
+      ...[2, 3, 4].map((i) => tablet({ id: i, occurredAt: ago(300 + i), eventType: "prompt_started" })),
+      ...[5, 6].map((i) => tablet({ id: i, occurredAt: ago(400 + i), eventType: "regulation_enter_requested" })),
+    ];
+    for (const r of [prod(be, te), legacy(be, te)]) {
+      expect(r.patterns.length).toBeGreaterThan(2);
+      for (const p of r.patterns) {
+        expect(`${p.title} ${p.summary}`, p.patternId).not.toMatch(banned);
+      }
+    }
+  });
+  it("the non-escalating A-B summary is descriptive too (registry and legacy)", () => {
+    const be = [1, 2].map((i) => abc({ id: i, occurredAt: ago(10 * i), severity: "medium", antecedent: "transition" }));
+    for (const r of [prod(be, []), legacy(be, [])]) {
+      const ab = r.patterns.find((p) => p.patternId === "A_B_HIGH_CORRELATION");
+      expect(ab?.summary).toMatch(/^Logged 2 times in 28 days with "transition" noted as what happened before/);
+      expect(ab?.summary).not.toMatch(banned);
+    }
   });
 });
 
