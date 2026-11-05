@@ -65,6 +65,8 @@ export type AnalyticsConfig = {
   recoverySlowThresholdMs: number;
   /** Minimum intensity episodes before timing confidence can exceed low. */
   recoveryMinIntensitySample: number;
+  /** M3: prior-half high-severity entries needed before SEVERITY_EASING can describe a drop. */
+  severityEasingMinPriorHighCount: number;
   engagementGapNearMissLookbackMultiplier: number;
   reinforcerSatiationCommDeclineThreshold: number;
   reinforcerSatiationAbcDeclineRatio: number;
@@ -100,6 +102,7 @@ export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
   recoveryFastThresholdMs: 60 * 60 * 1000,
   recoverySlowThresholdMs: 4 * 60 * 60 * 1000,
   recoveryMinIntensitySample: 2,
+  severityEasingMinPriorHighCount: 2,
   engagementGapNearMissLookbackMultiplier: 2,
   reinforcerSatiationCommDeclineThreshold: 0.3,
   reinforcerSatiationAbcDeclineRatio: 0.7,

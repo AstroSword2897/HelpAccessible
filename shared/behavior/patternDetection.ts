@@ -2,7 +2,7 @@ import type { BehaviorEvent, TabletEvent } from "../schema";
 import { mergeAnalyticsConfig, recoveryConfidenceMultiplier, type AnalyticsConfig } from "./analytics/config";
 import { resolveConflictingPatterns } from "./conflicts";
 import { displayLabel, normalizeLabel, normalizeTag, toMs } from "./normalize";
-import { deriveRecoveryConfidence } from "./recoveryConfidence";
+import { deriveRecoveryConfidence, RECOVERY_ABSTAIN_RULE_IDS } from "./recoveryConfidence";
 import { behaviorEventInScope } from "./severityScope";
 import {
   type DetectedPattern,
@@ -10,6 +10,8 @@ import {
   detectedPatternSchema,
   LEGACY_INSIGHT_CATEGORY_BY_PATTERN,
   PATTERN_TAXONOMY_META,
+  antecedentBehaviorSummary,
+  talkAfterHardMomentsSummary,
 } from "./patternTaxonomy";
 import {
   computeWindowBounds,
@@ -188,7 +190,7 @@ function buildTriggerLoops(
 ): TriggerLoop[] {
   const map = new Map<
     string,
-    { antecedent: string; behavior: string; count: number; highCount: number; antecedentNorm: string }
+    TriggerLoop & { key: string }
   >();
   for (const event of events) {
     if (!behaviorEventInScope(event, { kind: "correlation", config })) continue;
@@ -208,13 +210,23 @@ function buildTriggerLoops(
         antecedentNorm: antNorm,
         count: 1,
         highCount: isHighIntensity ? 1 : 0,
+        key,
       });
     }
   }
   return Array.from(map.values())
     .filter((row) => row.count >= 2)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+    // M10: ties broken on the normalised key, so the order (and instanceKey, trace order, the gate's sign-off key)
+    // never follows the order events were loaded in.
+    .sort((a, b) => b.count - a.count || compareKeys(a.key, b.key))
+    .slice(0, 5)
+    .map(({ antecedent, behavior, count, highCount, antecedentNorm }) => ({ antecedent, behavior, count, highCount, antecedentNorm }));
+}
+
+/** Locale-independent code-unit order, so the tie-break is the same on every server. */
+function compareKeys(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 function buildContextTags(
@@ -365,10 +377,8 @@ export function computePatternMetrics(input: {
       communicationTaps: tabletInWindow.filter((e) => e.eventType === "communication_tap").length,
       promptCompletions: tabletInWindow.filter((e) => e.eventType === "prompt_completed").length,
       promptStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started").length,
-      regulationRequests: tabletInWindow.filter(
-        (e) =>
-          e.eventType === "regulation_enter_requested" || e.eventType === "regulation_exit_requested",
-      ).length,
+      // M6: one per calm-break opening; "Ready for more" (exit) closes the same episode and is not counted again.
+      regulationRequests: tabletInWindow.filter((e) => e.eventType === "regulation_enter_requested").length,
       avgCommunicationsPerDay: recentAvgCommunicationsPerDay,
     },
     recentAvgCommunicationsPerDay,
@@ -390,10 +400,40 @@ export function computePatternMetrics(input: {
  * Current detection is A→B co-occurrence only (renamed A_B_HIGH_CORRELATION): repeated
  * antecedent+behavior labels in-window, not temporal ordering, function, or reinforcement.
  */
+/**
+ * M2 (docs/behavior/BLM_MEASUREMENT_FIXES.md): a pattern whose count-based confidence is 0 had fewer observations than
+ * its own threshold (confidenceFromCount). It is held back, never emitted: it must not drive a suggestion, an "action"
+ * severity or clinician review. Patterns with a fixed confidence are never held back by this rule.
+ */
+export function isSampleSufficient(pattern: Pick<DetectedPattern, "confidence">): boolean {
+  return pattern.confidence > 0;
+}
+
+export type PatternDetectionResult = {
+  patterns: DetectedPattern[];
+  /** Pattern ids that met their condition on fewer observations than their threshold, so were not emitted. */
+  heldBack: DetectedPattern["patternId"][];
+};
+
+/** Splits on sample sufficiency, then resolves conflicts among the sufficient ones (a held-back pattern suppresses nothing). */
+export function finalizePatterns(candidates: DetectedPattern[]): PatternDetectionResult {
+  return {
+    patterns: resolveConflictingPatterns(candidates.filter(isSampleSufficient)).slice(0, 10),
+    heldBack: candidates.filter((p) => !isSampleSufficient(p)).map((p) => p.patternId),
+  };
+}
+
 export function detectBehaviorPatterns(
   metrics: PatternDetectionMetrics,
   configInput?: Partial<AnalyticsConfig>,
 ): DetectedPattern[] {
+  return detectBehaviorPatternsDetailed(metrics, configInput).patterns;
+}
+
+export function detectBehaviorPatternsDetailed(
+  metrics: PatternDetectionMetrics,
+  configInput?: Partial<AnalyticsConfig>,
+): PatternDetectionResult {
   const config = mergeAnalyticsConfig({
     windowDays: metrics.windowDays,
     ...configInput,
@@ -417,7 +457,7 @@ export function detectBehaviorPatterns(
           severity: "action",
           confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days; ${Math.round(highFraction * 100)}% high severity).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100) }),
           evidence: {
             count: loop.count,
             threshold: config.correlationEscalatingMinCount,
@@ -435,7 +475,7 @@ export function detectBehaviorPatterns(
           severity: "watch",
           confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays }),
           evidence: {
             count: loop.count,
             threshold: config.correlationLoopMinCount,
@@ -481,6 +521,8 @@ export function detectBehaviorPatterns(
   } else if (
     metrics.priorHighRate != null &&
     metrics.priorHighRate > 0 &&
+    // M3: a drop needs at least this many prior highs to describe, mirroring SEVERITY_RISING's 2 recent highs.
+    metrics.priorHigh >= config.severityEasingMinPriorHighCount &&
     metrics.recentHighRate != null &&
     metrics.recentHighRate < metrics.priorHighRate
   ) {
@@ -516,7 +558,7 @@ export function detectBehaviorPatterns(
           tagRow.highSeverityCount >= config.contextTagWatchIntensityMinCount ? "watch" : "info",
         confidence: confidenceFromCount(tagRow.highSeverityCount, config.contextTagIntensityMinCount, refScale),
         title: `Context signal: ${tagRow.tag}`,
-        summary: `The "${tagRow.tag}" tag appears in ${tagRow.highSeverityCount} high-severity entries.`,
+        summary: `The "${tagRow.tag}" tag appears on ${tagRow.highSeverityCount} high-intensity entries (rated high or tagged as intense).`,
         evidence: {
           count: tagRow.highSeverityCount,
           threshold: config.contextTagIntensityMinCount,
@@ -529,7 +571,8 @@ export function detectBehaviorPatterns(
   }
 
   const rs = metrics.recoveryStats;
-  if (rs && rs.totalHighEvents >= 1) {
+  // M4: abstain without a Talk channel in the window (same rule as the registry matcher).
+  if (rs && rs.totalHighEvents >= 1 && !(rs.recoveryConfidenceRuleId && RECOVERY_ABSTAIN_RULE_IDS.has(rs.recoveryConfidenceRuleId))) {
     const medianMin =
       rs.medianRecoveryMs != null ? Math.round(rs.medianRecoveryMs / (60 * 1000)) : null;
     const shouldFire =
@@ -543,8 +586,15 @@ export function detectBehaviorPatterns(
           patternId: "LOW_RECOVERY_RATE",
           severity: "watch",
           confidence: confidenceFromCount(rs.totalHighEvents, 2, refScale) * confidenceScale,
-          title: "Slow or incomplete return to communication after intensity",
-          summary: `${rs.matchedCount}/${rs.totalHighEvents} intensity episodes followed by tablet communication within window; ${rs.unrecoveredCount} unrecovered${medianMin != null ? `; median gap ~${medianMin} min when matched` : ""}${rs.recoveryConfidenceRationale ? ` (${rs.recoveryConfidenceRationale})` : ""}.`,
+          title: PATTERN_TAXONOMY_META.LOW_RECOVERY_RATE.label,
+          summary: talkAfterHardMomentsSummary({
+            matchedCount: rs.matchedCount,
+            totalHighEvents: rs.totalHighEvents,
+            unmatchedCount: rs.unrecoveredCount,
+            medianGapMinutes: medianMin,
+            windowHours: Math.round(config.maxRecoveryWindowMs / (60 * 60 * 1000)),
+            note: rs.recoveryConfidenceRationale,
+          }),
           evidence: {
             count: rs.matchedCount,
             threshold: rs.totalHighEvents,
@@ -612,7 +662,7 @@ export function detectBehaviorPatterns(
         severity: "info",
         confidence: config.engagementSteadyConfidence,
         title: PATTERN_TAXONOMY_META.ENGAGEMENT_STEADY.label,
-        summary: `Averaging ${metrics.tabletEngagement.avgCommunicationsPerDay.toFixed(1)} communication taps per day.`,
+        summary: `Averaging ${metrics.tabletEngagement.avgCommunicationsPerDay.toFixed(1)} Talk taps per day.`,
         evidence: {
           count: Math.round(metrics.tabletEngagement.avgCommunicationsPerDay),
           threshold: config.steadyCommunicationPerDayMin,
@@ -633,7 +683,7 @@ export function detectBehaviorPatterns(
           refScale,
         ),
         title: PATTERN_TAXONOMY_META.REGULATION_REQUESTS_FREQUENT.label,
-        summary: `${metrics.tabletEngagement.regulationRequests} regulation enter/exit requests on the tablet.`,
+        summary: `Calm break opened ${metrics.tabletEngagement.regulationRequests} times on the tablet.`,
         evidence: {
           count: metrics.tabletEngagement.regulationRequests,
           threshold: config.regulationRequestsMinCount,
@@ -643,7 +693,7 @@ export function detectBehaviorPatterns(
     );
   }
 
-  return resolveConflictingPatterns(patterns).slice(0, 10);
+  return finalizePatterns(patterns);
 }
 
 /** Backward-compatible insight shape keyed by stable pattern IDs. */

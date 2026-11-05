@@ -7,7 +7,7 @@ import {
 import { computeWindowBounds } from "../windowing";
 import { mergeAnalyticsConfig } from "../analytics/config";
 import { computePatternMetrics } from "../patternDetection";
-import { detectPatternsWithRegistry } from "./matchers/registry";
+import { detectPatternsWithRegistryDetailed } from "./matchers/registry";
 import {
   generateInferences,
   computePromptLevelDistribution,
@@ -177,7 +177,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
 
   const useRegistry = input.usePatternRegistry ?? false;
   const applyOutcomeFeedback = input.applyOutcomeFeedback ?? false;
-  const patterns = detectPatternsWithRegistry(metrics, config, useRegistry);
+  const { patterns, heldBack } = detectPatternsWithRegistryDetailed(metrics, config, useRegistry);
   const t3 = performance.now();
 
   const matchKind = useRegistry ? ("registry" as const) : ("legacy" as const);
@@ -203,6 +203,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     profileIncomplete: !isLearnerProfileComplete(input.learnerProfile),
     eventsSkipped: metrics.skippedEventCount,
     eventsTruncated: Boolean(input.loadMeta?.eventsTruncated),
+    insufficientSample: heldBack.length,
   });
   const warningCodes = serializePipelineWarnings(structuredWarnings);
 

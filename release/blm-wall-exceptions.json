@@ -16,6 +16,21 @@
         "shared/behavior/engine/scorePatterns.ts",
         "shared/behavior/interventionRules.ts"
       ]
+    },
+    {
+      "ticket": "BLM measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md; PR #272)",
+      "rulesetVersion": "blm-ruleset-3",
+      "approvedBy": "",
+      "paths": [
+        "shared/behavior/engine/forecastInvariance.test.ts",
+        "shared/behavior/engine/matchers/abCorrelation.ts",
+        "shared/behavior/engine/matchers/lowRecoveryRate.ts",
+        "shared/behavior/engine/matchers/registry.ts",
+        "shared/behavior/engine/measurementFixes.test.ts",
+        "shared/behavior/engine/pipeline.ts",
+        "shared/behavior/engine/warningCodes.ts",
+        "shared/behavior/interventionRules.ts"
+      ]
     }
   ]
 }

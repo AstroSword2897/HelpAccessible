@@ -1,7 +1,6 @@
 import type { BehaviorPatternId } from "../../patternTaxonomy";
-import { resolveConflictingPatterns } from "../../conflicts";
 import { mergeAnalyticsConfig } from "../../analytics/config";
-import { detectBehaviorPatterns } from "../../patternDetection";
+import { detectBehaviorPatternsDetailed, finalizePatterns, type PatternDetectionResult } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
 import type { DetectedPattern } from "../../patternTaxonomy";
 import { matchAbCorrelation } from "./abCorrelation";
@@ -37,8 +36,17 @@ export function detectPatternsWithRegistry(
   configInput?: Parameters<typeof mergeAnalyticsConfig>[0],
   useRegistry = true,
 ): DetectedPattern[] {
+  return detectPatternsWithRegistryDetailed(metrics, configInput, useRegistry).patterns;
+}
+
+/** As detectPatternsWithRegistry, plus the ids held back for too few observations (M2). */
+export function detectPatternsWithRegistryDetailed(
+  metrics: PatternDetectionMetrics,
+  configInput?: Parameters<typeof mergeAnalyticsConfig>[0],
+  useRegistry = true,
+): PatternDetectionResult {
   if (!useRegistry) {
-    return detectBehaviorPatterns(metrics, configInput);
+    return detectBehaviorPatternsDetailed(metrics, configInput);
   }
 
   const config = mergeAnalyticsConfig({ windowDays: metrics.windowDays, ...configInput });
@@ -55,8 +63,11 @@ export function detectPatternsWithRegistry(
   const engagement = engagementGapMatcher.match(metrics, config);
   if (engagement) registryPatterns.push(engagement);
 
-  const legacy = detectBehaviorPatterns(metrics, configInput);
-  const legacyFiltered = legacy.filter((p) => !REGISTRY_PATTERN_IDS.has(p.patternId));
-
-  return resolveConflictingPatterns([...registryPatterns, ...legacyFiltered]).slice(0, 10);
+  const legacy = detectBehaviorPatternsDetailed(metrics, configInput);
+  const legacyFiltered = legacy.patterns.filter((p) => !REGISTRY_PATTERN_IDS.has(p.patternId));
+  const finalized = finalizePatterns([...registryPatterns, ...legacyFiltered]);
+  return {
+    patterns: finalized.patterns,
+    heldBack: [...finalized.heldBack, ...legacy.heldBack.filter((id) => !REGISTRY_PATTERN_IDS.has(id))],
+  };
 }
