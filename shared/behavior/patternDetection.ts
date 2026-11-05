@@ -2,7 +2,7 @@ import type { BehaviorEvent, TabletEvent } from "../schema";
 import { mergeAnalyticsConfig, recoveryConfidenceMultiplier, type AnalyticsConfig } from "./analytics/config";
 import { resolveConflictingPatterns } from "./conflicts";
 import { displayLabel, normalizeLabel, normalizeTag, toMs } from "./normalize";
-import { deriveRecoveryConfidence } from "./recoveryConfidence";
+import { deriveRecoveryConfidence, RECOVERY_ABSTAIN_RULE_IDS } from "./recoveryConfidence";
 import { behaviorEventInScope } from "./severityScope";
 import {
   type DetectedPattern,
@@ -10,6 +10,7 @@ import {
   detectedPatternSchema,
   LEGACY_INSIGHT_CATEGORY_BY_PATTERN,
   PATTERN_TAXONOMY_META,
+  talkAfterHardMomentsSummary,
 } from "./patternTaxonomy";
 import {
   computeWindowBounds,
@@ -365,10 +366,8 @@ export function computePatternMetrics(input: {
       communicationTaps: tabletInWindow.filter((e) => e.eventType === "communication_tap").length,
       promptCompletions: tabletInWindow.filter((e) => e.eventType === "prompt_completed").length,
       promptStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started").length,
-      regulationRequests: tabletInWindow.filter(
-        (e) =>
-          e.eventType === "regulation_enter_requested" || e.eventType === "regulation_exit_requested",
-      ).length,
+      // M6: one per calm-break opening; "Ready for more" (exit) closes the same episode and is not counted again.
+      regulationRequests: tabletInWindow.filter((e) => e.eventType === "regulation_enter_requested").length,
       avgCommunicationsPerDay: recentAvgCommunicationsPerDay,
     },
     recentAvgCommunicationsPerDay,
@@ -561,7 +560,8 @@ export function detectBehaviorPatternsDetailed(
   }
 
   const rs = metrics.recoveryStats;
-  if (rs && rs.totalHighEvents >= 1) {
+  // M4: abstain without a Talk channel in the window (same rule as the registry matcher).
+  if (rs && rs.totalHighEvents >= 1 && !(rs.recoveryConfidenceRuleId && RECOVERY_ABSTAIN_RULE_IDS.has(rs.recoveryConfidenceRuleId))) {
     const medianMin =
       rs.medianRecoveryMs != null ? Math.round(rs.medianRecoveryMs / (60 * 1000)) : null;
     const shouldFire =
@@ -575,8 +575,15 @@ export function detectBehaviorPatternsDetailed(
           patternId: "LOW_RECOVERY_RATE",
           severity: "watch",
           confidence: confidenceFromCount(rs.totalHighEvents, 2, refScale) * confidenceScale,
-          title: "Slow or incomplete return to communication after intensity",
-          summary: `${rs.matchedCount}/${rs.totalHighEvents} intensity episodes followed by tablet communication within window; ${rs.unrecoveredCount} unrecovered${medianMin != null ? `; median gap ~${medianMin} min when matched` : ""}${rs.recoveryConfidenceRationale ? ` (${rs.recoveryConfidenceRationale})` : ""}.`,
+          title: PATTERN_TAXONOMY_META.LOW_RECOVERY_RATE.label,
+          summary: talkAfterHardMomentsSummary({
+            matchedCount: rs.matchedCount,
+            totalHighEvents: rs.totalHighEvents,
+            unmatchedCount: rs.unrecoveredCount,
+            medianGapMinutes: medianMin,
+            windowHours: Math.round(config.maxRecoveryWindowMs / (60 * 60 * 1000)),
+            note: rs.recoveryConfidenceRationale,
+          }),
           evidence: {
             count: rs.matchedCount,
             threshold: rs.totalHighEvents,
@@ -665,7 +672,7 @@ export function detectBehaviorPatternsDetailed(
           refScale,
         ),
         title: PATTERN_TAXONOMY_META.REGULATION_REQUESTS_FREQUENT.label,
-        summary: `${metrics.tabletEngagement.regulationRequests} regulation enter/exit requests on the tablet.`,
+        summary: `Calm break opened ${metrics.tabletEngagement.regulationRequests} times on the tablet.`,
         evidence: {
           count: metrics.tabletEngagement.regulationRequests,
           threshold: config.regulationRequestsMinCount,

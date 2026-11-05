@@ -47,8 +47,11 @@ const ruleR1: InferenceRule = {
   enabled: true,
   when: (ctx) => {
     const rs = ctx.metrics.recoveryStats;
+    // M4: LOW_RECOVERY_RATE must itself be present (it abstains with no Talk channel or too few moments), so a raw
+    // rate of 0 from missing tablet data can't raise an urgent review.
     return (
       findInsight(ctx, "SEVERITY_RISING") != null &&
+      findInsight(ctx, "LOW_RECOVERY_RATE") != null &&
       rs != null &&
       rs.recoveryRate < 0.3
     );
@@ -58,7 +61,7 @@ const ruleR1: InferenceRule = {
     const ant = dominantAntecedent(ctx);
     const rs = ctx.metrics.recoveryStats!;
     const rationale = [
-      `Recovery rate ${(rs.recoveryRate * 100).toFixed(0)}% with rising high-severity rate.`,
+      `Talk followed ${(rs.recoveryRate * 100).toFixed(0)}% of logged hard moments, with a rising high-severity share.`,
       ...(rs.recoveryConfidenceRationale ? [rs.recoveryConfidenceRationale] : []),
       ...profileDeferredNote(ctx),
     ];
@@ -81,7 +84,7 @@ const ruleR1: InferenceRule = {
 
     return {
       priority,
-      summary: "High-severity trend with low communication recovery — review urgently",
+      summary: "High-severity trend with little Talk use after logged hard moments — review urgently",
       rationale,
       suggestedActions,
       confirmed: false,

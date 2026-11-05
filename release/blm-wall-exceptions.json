@@ -28,6 +28,15 @@
         "shared/behavior/engine/pipeline.ts",
         "shared/behavior/engine/warningCodes.ts"
       ]
+    },
+    {
+      "ticket": "BLM measurement fixes M4-M6 (docs/behavior/BLM_MEASUREMENT_FIXES.md)",
+      "rulesetVersion": "blm-ruleset-4",
+      "approvedBy": "",
+      "paths": [
+        "shared/behavior/engine/matchers/lowRecoveryRate.ts",
+        "shared/behavior/engine/measurementFixes.test.ts"
+      ]
     }
   ]
 }

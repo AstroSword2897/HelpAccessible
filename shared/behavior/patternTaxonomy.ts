@@ -140,12 +140,12 @@ export const PATTERN_TAXONOMY_META: Record<
   SEVERITY_RISING: { category: "severity", label: "Rising high-severity frequency" },
   SEVERITY_EASING: { category: "severity", label: "Easing high-severity frequency" },
   HIGH_CONTEXT_TAG_LOAD: { category: "trigger", label: "Context tag linked to intensity" },
-  LOW_RECOVERY_RATE: { category: "regulation", label: "Slow return to communication after intensity" },
+  LOW_RECOVERY_RATE: { category: "regulation", label: "Talk use after logged hard moments" },
   HIGH_PROMPT_DEPENDENCY: { category: "learning", label: "Lessons started more than completed" },
   ENGAGEMENT_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
   INTERACTION_DATA_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
   ENGAGEMENT_STEADY: { category: "engagement", label: "Steady tablet communication" },
-  REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Frequent regulation mode use" },
+  REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Calm break opened often" },
 };
 
 /**
@@ -159,12 +159,12 @@ export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
   SEVERITY_RISING: "more of the moments you logged were high intensity",
   SEVERITY_EASING: "fewer of the moments you logged were high intensity",
   HIGH_CONTEXT_TAG_LOAD: "one of your context tags often comes with high-intensity moments",
-  LOW_RECOVERY_RATE: "after a hard moment, your child takes a while to start communicating on the tablet again",
+  LOW_RECOVERY_RATE: "after hard moments you logged, Talk on the tablet often was not used again within a day",
   HIGH_PROMPT_DEPENDENCY: "lessons are often started but not finished",
   ENGAGEMENT_GAP: "the moments you logged and the tablet use happened at different times",
   INTERACTION_DATA_GAP: "the moments you logged and the tablet use happened at different times",
   ENGAGEMENT_STEADY: "your child is communicating steadily on the tablet",
-  REGULATION_REQUESTS_FREQUENT: "your child often asks for a break on the tablet",
+  REGULATION_REQUESTS_FREQUENT: "the calm break on the tablet was opened several times",
 };
 
 const UNKNOWN_PATTERN_NAME = "a pattern in the moments you logged";
@@ -187,4 +187,18 @@ export function normalizePatternId(id: string): BehaviorPatternId | null {
   const aliased = LEGACY_PATTERN_ID_ALIASES[id] ?? id;
   const parsed = behaviorPatternIdSchema.safeParse(aliased);
   return parsed.success ? parsed.data : null;
+}
+
+/** M5 (docs/behavior/BLM_MEASUREMENT_FIXES.md): what LOW_RECOVERY_RATE measured: Talk taps after logged high-intensity moments, nothing about how the child felt. */
+export function talkAfterHardMomentsSummary(input: {
+  matchedCount: number;
+  totalHighEvents: number;
+  unmatchedCount: number;
+  medianGapMinutes: number | null;
+  windowHours: number;
+  note?: string | null;
+}): string {
+  const median = input.medianGapMinutes != null ? `; median gap ~${input.medianGapMinutes} min when Talk was used` : "";
+  const note = input.note ? ` (${input.note})` : "";
+  return `${input.matchedCount} of ${input.totalHighEvents} logged hard moments were followed by Talk use within ${input.windowHours} hours; ${input.unmatchedCount} were not${median}${note}. This does not show how your child felt or when they calmed down.`;
 }

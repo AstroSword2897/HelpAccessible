@@ -117,10 +117,11 @@ describe("inference R1", () => {
       abc({ id: 9, occurredAt: new Date("2026-04-18T10:00:00Z"), severity: "high" }),
     ];
 
+    // M4: R1 needs a Talk channel in the window; this one tap follows no logged hard moment within 24 h.
     const analysis = analyzeChild({
       childId: 1,
       behaviorEvents,
-      tabletEvents: [],
+      tabletEvents: [tablet({ id: 1, eventType: "communication_tap", occurredAt: new Date("2026-05-20T10:00:00Z") })],
       now: NOW,
       windowDays: 28,
     });
