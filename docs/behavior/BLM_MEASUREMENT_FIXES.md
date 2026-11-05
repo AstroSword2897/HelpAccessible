@@ -68,3 +68,31 @@ Each PR is based on the one before, merges in order, and carries its own ruleset
 | Limit applied after the gate; `limit` suppression reason | Changes the HTTP contract | B-08 |
 | Legacy matcher removal | A refactor; P1-2 | B-10 |
 | Truncated data blocking suggestions | A product decision; the warning is surfaced | D16 |
+
+## 5. Results (2026-11-05, final stack at `blm-ruleset-6`)
+
+| Check | Result |
+|---|---|
+| Regression tests (`shared/behavior/engine/measurementFixes.test.ts`, `server/behaviorPhase3.trendWindow.test.ts`) | 25 tests across the four PRs. Each fix's tests failed before it (the C0 reproductions, inverted); the rest are allow cases. |
+| Mutation check: each fix reverted on its own | 10/10 killed on the final stack (M1, M2, M3, M4 abstain, M4 R1 guard, M6, M10, M11, M12 emitted, M12 dedupe). M7 and M8 copy reverts are also killed (in PR 3 a test was added after the non-escalating A→B summary survived). |
+| Full `vitest run` after each PR | PR 1: all pass when re-run (4 tests timed out at 5 s under load, then passed 15/15 alone); PR 2: 5,658 passed; PR 3: 5,661 passed; PR 4: 442 files, 5,665 passed, 16 skipped (baseline: 5,640 passed, 16 skipped) |
+| `tsc --noEmit`, banned copy, `contracts:check`, `check:engine-inventory`, `ci-rag-isolation`, ruleset fingerprint | pass on every PR |
+| `check:blm-evidence` (20 problems), `check:conformance` (140 missing) | fail identically on `main` before this work (pre-existing, unrelated) |
+| BLM wall guards | each PR fails until the owner fills `approvedBy` on its own entry (rulesets 3–6). With a placeholder approval each passes against its base branch (simulated, then reverted). |
+| ESLint on changed files | the only errors are the 2 already on `main` in `shared/behavior/analytics.test.ts` |
+
+**Existing tests updated, and why.** Each one pinned a behaviour this work corrects; no assertion was weakened.
+
+| Test | PR | Was asserting | Now |
+|---|---|---|---|
+| `shared/behaviorPatterns.test.ts` | 1 | `LOW_RECOVERY_RATE` from one logged moment | Two logged moments (M2) |
+| `server/routes/registerBehaviorRoutes.evidence.test.ts` | 1 | Ideas from a one-event family (zero confidence) | A second matching entry, so a real A→B pattern yields the ideas (M2) |
+| `shared/behavior/engine/forecastInvariance.test.ts` | 1 | Mocked `detectPatternsWithRegistry` | Mocks `detectPatternsWithRegistryDetailed`, the pipeline's entry point; the invariant is unchanged |
+| `server/crisisBehaviorInput.test.ts` | 2 | `LOW_RECOVERY_RATE` for a child with no tablet data, alongside the data gap | The data gap only (M4) |
+| `shared/behavior/analytics.test.ts` R1 | 2 | Urgent review from rising severity with no tablet data | A Talk channel that never follows a hard moment; R1 still fires (M4) |
+| `shared/behavior/phase3.test.ts` cooldown | 2 | A suggestion from no-channel `LOW_RECOVERY_RATE` | Same cooldown assertion with a Talk channel present (M4) |
+| `crisisCopy` test | 2, 3 | Old plain-name copy | New copy (M5, M7) |
+| `RecommendationCard`, `AbcLog` tests | 3 | Old A→B plain names | New copy (M7) |
+| `shared/behavior/analytics.test.ts` R2 | 4 | Hand-built insights with two antecedents on one pattern, a shape the detector can't produce | Trigger loops, 3 vs 2 antecedents (M11) |
+
+Sign-off packets: `docs/clinical/signoff-packet-blm-ruleset-6.md` is the one to review; the intermediate rulesets are not meant to be signed. No sign-off was written.

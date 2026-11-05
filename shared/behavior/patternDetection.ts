@@ -190,7 +190,7 @@ function buildTriggerLoops(
 ): TriggerLoop[] {
   const map = new Map<
     string,
-    { antecedent: string; behavior: string; count: number; highCount: number; antecedentNorm: string }
+    TriggerLoop & { key: string }
   >();
   for (const event of events) {
     if (!behaviorEventInScope(event, { kind: "correlation", config })) continue;
@@ -210,13 +210,23 @@ function buildTriggerLoops(
         antecedentNorm: antNorm,
         count: 1,
         highCount: isHighIntensity ? 1 : 0,
+        key,
       });
     }
   }
   return Array.from(map.values())
     .filter((row) => row.count >= 2)
-    .sort((a, b) => b.count - a.count)
-    .slice(0, 5);
+    // M10: ties broken on the normalised key, so the order (and instanceKey, trace order, the gate's sign-off key)
+    // never follows the order events were loaded in.
+    .sort((a, b) => b.count - a.count || compareKeys(a.key, b.key))
+    .slice(0, 5)
+    .map(({ antecedent, behavior, count, highCount, antecedentNorm }) => ({ antecedent, behavior, count, highCount, antecedentNorm }));
+}
+
+/** Locale-independent code-unit order, so the tie-break is the same on every server. */
+function compareKeys(a: string, b: string): number {
+  if (a === b) return 0;
+  return a < b ? -1 : 1;
 }
 
 function buildContextTags(

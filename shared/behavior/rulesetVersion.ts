@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-5";
+export const RULESET_VERSION = "blm-ruleset-6";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -19,4 +19,6 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
   "blm-ruleset-4": "71c0e9baee0c813c",
   /** M7-M9: descriptive A-B copy, engagement and tag copy, prompt-dependency wording guarded. */
   "blm-ruleset-5": "71c0e9baee0c813c",
+  /** M10-M13: deterministic loop order, R2 reachable, suppression bookkeeping; final measurement-fix ruleset. */
+  "blm-ruleset-6": "71c0e9baee0c813c",
 };
