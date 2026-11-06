@@ -426,7 +426,8 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
       // BLM-D-01 / ARC-02: apply exactly what the parent saw; refuse when the recommendations changed since.
       let selectedRanks = parsed.data.recommendationRanks;
-      const requestedIds = parsed.data.interventionIds;
+      // A repeated id is one selection (a repeated rank would otherwise fail as DUPLICATE_RANK).
+      const requestedIds = parsed.data.interventionIds ? Array.from(new Set(parsed.data.interventionIds)) : undefined;
       if (requestedIds) {
         const rankById = new Map(recs.recommendations.map((r) => [r.interventionId, r.rank]));
         if (requestedIds.some((id) => !rankById.has(id))) {

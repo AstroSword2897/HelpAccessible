@@ -503,6 +503,23 @@ describe("POST /api/care-plan/apply-recommendations", () => {
     });
   });
 
+  it("treats a repeated interventionId as one selection (adds it once, no 400)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const recs = await request({ method: "GET", path: `/api/behavior/recommendations?childId=${child.id}` });
+      const first = (recs.json as { recommendations: Array<{ interventionId: string }> }).recommendations[0].interventionId;
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: [first, first], idempotencyKey: `apply-dup-${child.id}` },
+      });
+      expect(res.status).toBe(200);
+      expect((await storage.listCarePlanItems(child.id)).map((s) => s.interventionId)).toEqual([first]);
+    });
+  });
+
   it("returns 409 RECOMMENDATIONS_CHANGED and adds nothing when a sent id is no longer recommended", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await seedHighAbc(child.id, [3, 4, 5, 12, 14]);

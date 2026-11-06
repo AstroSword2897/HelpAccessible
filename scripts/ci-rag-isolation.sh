@@ -13,8 +13,9 @@ set -uo pipefail
 ROOT="${RAG_ISOLATION_ROOT:-$(cd "$(dirname "$0")/.." && pwd)}"
 cd "$ROOT" || { echo "ci-rag-isolation FAIL: cannot enter $ROOT" >&2; exit 2; }
 
-# A RAG module path: @shared/rag, shared/rag, server/rag, ../rag or ./rag, followed by "/" or the closing quote.
-RAG_PATH='(@shared/rag|[./]*shared/rag|[./]*server/rag|\.\./rag|\./rag)(/[^"'\'']*)?["'\'']'
+# A RAG module path: @shared/rag, shared/rag, server/rag, or a relative ./rag, ../rag, ../../rag (any depth),
+# followed by "/" or the closing quote.
+RAG_PATH='(@shared/rag|[./]*shared/rag|[./]*server/rag|(\.\./)+rag|\./rag)(/[^"'\'']*)?["'\'']'
 PATTERN="(from[[:space:]]+[\"']${RAG_PATH}|import[[:space:]]*\\([[:space:]]*[\"']${RAG_PATH}|require[[:space:]]*\\([[:space:]]*[\"']${RAG_PATH}|^[[:space:]]*import[[:space:]]+[\"']${RAG_PATH})"
 
 TARGETS=()

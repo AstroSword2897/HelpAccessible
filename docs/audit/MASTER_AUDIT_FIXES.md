@@ -46,3 +46,14 @@ Everything else is structured in `docs/audit/REMAINING_WORK_PLAN.md`.
 | `server/phase4Middleware.ts` | Grant therapist access and audit every grant; surface audit-write failures. |
 | `server/security/childAccess.ts` | Delegate therapist auditing to the middleware. |
 | `scripts/ci-rag-isolation.sh` | Fail on any runtime import edge from BLM or safety code to RAG; fail closed. |
+
+## 4. Results (2026-11-06)
+
+| Check | Result |
+|---|---|
+| New tests fail on the old code (RED) | SOS (500 → 201 urgent), safety-tile failure-then-press, apply by ids and the 409, repeated ids, therapist audit (summary, export, audit-failure), email absent from logs, 5xx sanitised, RAG guard self-test (5 failures with the old guard) |
+| Mutation checks (fix reverted, tests fail) | Guard logic: 3 fail. Apply id check: 2 fail. Therapist audit call: 3 fail. Relative-depth RAG regex: 2 self-test cases fail |
+| `tsc --noEmit` | pass |
+| Full `vitest run` (audit probes excluded) | 444 files passed (4 skipped); 5,662 passed, 16 skipped before the review fix; 5,663 with the repeated-id test (baseline at aff2104: 5,640) |
+| `contracts:check`, `check:banned-copy`, `check:engine-inventory`, `check:migration-numbers`, `check:behavior-recs-sot`, `check:instructional-all` (with the new self-test), `check:evidence-ledger`, both BLM wall guards, `ci-eslint-new` | pass |
+| Independent code review | No critical or high findings. Two medium findings fixed in this PR: relative `../../rag` imports were missed by the guard, and repeated `interventionIds` returned 400 |
