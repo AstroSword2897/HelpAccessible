@@ -1,5 +1,7 @@
 ## AuXel Integration Contract
 
+> **Historical (master audit DOC-01, 2026-11).** This contract predates the behaviour engine, the tablet event pipeline (`tablet_events` / `behavior_events` with outbox), crisis and the sidecar services. For the current system see [ARCHITECTURE.md](../ARCHITECTURE.md), [docs/BEHAVIORAL_LEARNING.md](BEHAVIORAL_LEARNING.md) and the system map in [docs/audit/MASTER_AUDIT_2026-11.md](audit/MASTER_AUDIT_2026-11.md) (Part II.8). The security invariants and smoke checklist below remain useful but are not complete.
+
 This document describes how the major features of AuXel fit together and how to validate that everything works after changes.
 
 It is split into:
