@@ -408,6 +408,8 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       const recs = await loadBehaviorRecommendations(storage, childId, windowDays);
 
       if (recs.recommendations.length === 0) {
+        // The parent saw ideas that are no longer recommended (BLM-D-01).
+        if (parsed.data.interventionIds) return res.status(409).json({ message: "RECOMMENDATIONS_CHANGED" });
         const existing = await storage.listCarePlanItems(childId);
         return res.json(
           applyRecommendationsResponseSchema.parse({
@@ -421,11 +423,22 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         );
       }
 
+      // BLM-D-01 / ARC-02: apply exactly what the parent saw; refuse when the recommendations changed since.
+      let selectedRanks = parsed.data.recommendationRanks;
+      const requestedIds = parsed.data.interventionIds;
+      if (requestedIds) {
+        const rankById = new Map(recs.recommendations.map((r) => [r.interventionId, r.rank]));
+        if (requestedIds.some((id) => !rankById.has(id))) {
+          return res.status(409).json({ message: "RECOMMENDATIONS_CHANGED" });
+        }
+        selectedRanks = requestedIds.map((id) => rankById.get(id) as number);
+      }
+
       const existingItems = await storage.listCarePlanItems(childId);
       const patchResult = carePlanPatchFromRecommendations(
         recs.recommendations,
         existingItems.map(toCarePlanItemSnapshot),
-        { selectedRanks: parsed.data.recommendationRanks },
+        { selectedRanks },
       );
 
       if (!patchResult.ok) {

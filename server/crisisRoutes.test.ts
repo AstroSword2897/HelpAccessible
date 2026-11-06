@@ -272,6 +272,28 @@ describe("POST /api/crisis/sos", () => {
     });
   });
 
+  it("records and delivers the SOS with urgent severity when the behaviour pipeline throws (SAF-01)", async () => {
+    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockRejectedValue(new Error("pipeline down"));
+
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/sos",
+        body: { childId: child.id },
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.isDuplicate).toBe(false);
+      expect(res.json.severity).toBe("urgent");
+    });
+
+    const open = await storage.getOpenCrisisEvent(child.id, "caregiver_sos");
+    expect(open).toMatchObject({ triggerType: "caregiver_sos", severity: "urgent" });
+    expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
+  });
+
   it("fires SOS even when a suppression rule exists for caregiver_sos (2.5: a person is never suppressed)", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);

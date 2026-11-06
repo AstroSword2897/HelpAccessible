@@ -31,6 +31,7 @@ import {
 import { fallbackToBrowserSpeech, speakCommunicationPhrase, warmVoiceService } from "@/lib/voiceTts";
 import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
+import { handleCrisisPress, type CrisisSignalState } from "@/lib/crisisSignalGuard";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
 import { PinExitModal } from "./tablet/PinExitModal";
 import { ScreenTimeLockedScreen } from "./tablet/ScreenTimeLockedScreen";
@@ -100,7 +101,6 @@ function medianMs(values: number[]): number | null {
   return sorted.length % 2 === 0 ? ((sorted[mid - 1] ?? 0) + (sorted[mid] ?? 0)) / 2 : (sorted[mid] ?? 0);
 }
 
-const CRISIS_SIGNAL_COOLDOWN_MS = 5000;
 const PENDING_MODE_SWITCH_TTL_MS = 3000;
 /** Per-tile lockout so the same AAC button cannot be mashed; other tiles stay usable. */
 const BOARD_TAP_COOLDOWN_MS = 500;
@@ -136,8 +136,7 @@ export default function ChildTablet() {
   const { data: prompts = [] } = usePrompts();
   const { toast } = useToast();
   const serverFallbackNotified = useRef(false);
-  const crisisSignalInFlight = useRef(false);
-  const lastCrisisAtMs = useRef(0);
+  const crisisSignalState = useRef<CrisisSignalState>({ inFlight: false, lastConfirmedAtMs: null });
   /** boardId:tileId → last accepted tap time (ms). */
   const lastBoardTapByTileMs = useRef(new Map<string, number>());
   const pendingModeSwitchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -607,25 +606,18 @@ export default function ChildTablet() {
     // S5-2 deliberately leaves this path as it was (D3: Crisis Engine unchanged): its speech still
     // follows the crisis request. Whether it should is an open safety decision (S5-2 doc §2).
     if (isCrisisSafety) {
-      const now = Date.now();
-      if (crisisSignalInFlight.current || now - lastCrisisAtMs.current < CRISIS_SIGNAL_COOLDOWN_MS) {
-        notify("Help already alerted", "A grown-up was just notified. Help is on the way.");
-      } else {
-        crisisSignalInFlight.current = true;
-        lastCrisisAtMs.current = now;
-        try {
-          const result = await triggerChildSafetySignal({
+      // SAF-02: the cooldown starts only after the server confirms the alert (crisisSignalGuard.ts).
+      await handleCrisisPress({
+        state: crisisSignalState,
+        now: Date.now,
+        send: () =>
+          triggerChildSafetySignal({
             childId,
             boardId: activeBoard.id,
             tileId: hotspot.tileId,
-          });
-          notify("Help is on the way", result.message ?? "A grown-up has been notified.");
-        } catch (err) {
-          notify("Could not send alert", err instanceof Error ? err.message : "Please try again.");
-        } finally {
-          crisisSignalInFlight.current = false;
-        }
-      }
+          }),
+        notify,
+      });
 
       void speakPhrase(hotspot.speak, "boardTileTap");
       void emitAdaptiveEvent({
