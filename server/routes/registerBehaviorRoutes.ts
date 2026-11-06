@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import { clientErrorMessage } from "../security/clientErrorMessage";
 import { storage } from "../storage";
 import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 import { z } from "zod";
@@ -740,9 +741,9 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
       }
-      const message = err instanceof Error ? err.message : "Internal Server Error";
       console.error("[care-plan-items]", err);
-      res.status(500).json({ message });
+      // SEC-09: never return internal error text on a 5xx.
+      res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }
   });
 

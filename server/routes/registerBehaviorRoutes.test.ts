@@ -527,6 +527,19 @@ describe("POST /api/care-plan/apply-recommendations", () => {
     });
   });
 
+  it("a care-plan items save failure returns the generic 500 message, not the database text (SEC-09)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    vi.spyOn(storage as MemoryStorage, "replaceCarePlanItems").mockRejectedValueOnce(
+      new Error('insert or update on table "care_plan_items" violates foreign key constraint'),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: "/api/care-plan/items", body: { childId: child.id, items: [] } });
+      expect(res.status).toBe(500);
+      expect((res.json as { message: string }).message).toBe("Internal Server Error");
+    });
+  });
+
   it("rejects a body that sends both interventionIds and recommendationRanks", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {

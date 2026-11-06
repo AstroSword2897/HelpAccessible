@@ -432,7 +432,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.get("/api/therapist/children/:childId/summary", async (req, res) => {
     if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
     const childId = Number(req.params.childId);
-    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res, req))) return;
     const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
     if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
     res.json(summary);
@@ -441,7 +441,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.get("/api/therapist/children/:childId/trends", async (req, res) => {
     if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
     const childId = Number(req.params.childId);
-    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res, req))) return;
     const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
     if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
     res.json({
@@ -453,7 +453,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.get("/api/therapist/children/:childId/adherence", async (req, res) => {
     if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
     const childId = Number(req.params.childId);
-    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res, req))) return;
     const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
     if (!summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
     res.json({ adherence28d: summary.adherence28d });
@@ -462,7 +462,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.get("/api/therapist/children/:childId/sessions", async (req, res) => {
     if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
     const childId = Number(req.params.childId);
-    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res, req))) return;
     const logs = await storage.getSessionLogs(childId, { limit: 100 });
     res.json({ logs, total: logs.length });
   });
@@ -470,7 +470,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   app.get("/api/therapist/children/:childId/export", async (req, res) => {
     if (!requireAuth(req, res) || !requireTherapist(req, res)) return;
     const childId = Number(req.params.childId);
-    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res))) return;
+    if (!(await assertTherapistAccessToChild(req.sessionUser.id, childId, storage, res, req))) return;
     const child = await storage.getChildProfile(childId);
     const summary = await buildTherapistSummary(storage, req.sessionUser.id, childId);
     if (!child || !summary) return apiErr(res, 403, "FORBIDDEN", "Access denied.");
@@ -1007,7 +1007,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     if (sessionRole(req) === "caregiver") {
       if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
     } else {
-      if (!(await assertTherapistAccessToChild(req.sessionUser.id, event.childId, storage, res))) return;
+      if (!(await assertTherapistAccessToChild(req.sessionUser.id, event.childId, storage, res, req))) return;
     }
 
     await storage.updateCrisisAlertDelivery(
