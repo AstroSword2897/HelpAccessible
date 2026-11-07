@@ -127,7 +127,7 @@ const ruleR2: InferenceRule = {
       priority: 2,
       summary: "Several different antecedents logged repeatedly — antecedent review suggested",
       rationale: [
-        `${antecedents.length} different antecedents were each logged before the same behavior at least twice in this window.`,
+        `${antecedents.length} different antecedents were each logged in a repeated antecedent-and-behavior pattern at least twice in this window.`,
         ...profileDeferredNote(ctx),
       ],
       suggestedActions,

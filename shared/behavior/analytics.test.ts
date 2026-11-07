@@ -172,6 +172,8 @@ describe("inference R2", () => {
     expect(built.ruleId).toBe("R2");
     expect(built.priority).toBe(2);
     expect(built.summary).toMatch(/antecedent review/i);
+    expect(built.rationale.join(" ")).not.toMatch(/same behavior/i);
+    expect(built.rationale.join(" ")).toMatch(/antecedent-and-behavior pattern/i);
   });
 
   it("does not fire with fewer than 3 antecedents", () => {
