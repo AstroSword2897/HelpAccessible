@@ -32,7 +32,7 @@
     {
       "ticket": "BLM measurement fixes M4-M6 (docs/behavior/BLM_MEASUREMENT_FIXES.md)",
       "rulesetVersion": "blm-ruleset-4",
-      "approvedBy": "",
+      "approvedBy": "AstroSword2897",
       "paths": [
         "shared/behavior/engine/matchers/lowRecoveryRate.ts",
         "shared/behavior/engine/measurementFixes.test.ts"
