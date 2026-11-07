@@ -224,23 +224,6 @@ async function buildTherapistSummary(storage: IStorage, therapistId: number, chi
   });
 }
 
-/**
- * SAF-01: SOS severity from the behaviour pipeline, best-effort. "critical" when an action pattern is present,
- * otherwise "urgent". A pipeline failure falls back to "urgent" so the SOS is still recorded and delivered.
- */
-async function sosSeverityBestEffort(storage: IStorage, childId: number): Promise<"critical" | "urgent"> {
-  try {
-    const recs = await loadBehaviorRecommendations(storage, childId, 28);
-    return recs.patterns.some((p) => p.severity === "action") ? "critical" : "urgent";
-  } catch (err) {
-    logger.warn(
-      { event_type: "sos_severity_fallback", childId, err: err instanceof Error ? err.message : String(err) },
-      "[sos] behaviour pipeline failed; recording SOS with urgent severity",
-    );
-    return "urgent";
-  }
-}
-
 export function registerPhase4Routes(app: Express, storage: IStorage): void {
   const sessionStore = getRuntimeSessionStore();
 
@@ -566,13 +549,13 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       });
     }
 
-    // SAF-01: a person's SOS is never lost because the BLM failed. Severity is best-effort; "urgent" is the default.
-    const severity = await sosSeverityBestEffort(storage, childId);
-
+    // SAF-01: persist the human-triggered SOS before starting any BLM work. The
+    // follow-up evaluation below is intentionally asynchronous and cannot delay
+    // or prevent the urgent alert.
     const event = await storage.insertCrisisEvent({
       childId,
       triggerType: "caregiver_sos",
-      severity,
+      severity: "urgent",
       triggerPayload: {
         note: parsed.data.note ?? null,
         triggeredAt: new Date().toISOString(),

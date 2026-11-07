@@ -250,40 +250,17 @@ describe("POST /api/crisis/sos", () => {
     expect(old).toMatchObject({ status: "resolved", resolutionNote: SUPERSEDED_NOTE });
   });
 
-  it("uses critical severity when action patterns are present", async () => {
-    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockResolvedValue({
-      patterns: [{ patternId: "p1", severity: "action", confidence: 0.9, title: "T", summary: "S" }],
-      recommendations: [],
-      computedAt: new Date().toISOString(),
-      windowDays: 28,
-    } as Awaited<ReturnType<typeof behaviorPhase3.loadBehaviorRecommendations>>);
+  it("records and delivers urgent SOS without waiting for the behaviour pipeline (SAF-01)", async () => {
+    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockImplementation(() => new Promise(() => {}));
 
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
-      expect(res.status).toBe(201);
-      expect(res.json.severity).toBe("critical");
-    });
-  });
-
-  it("records and delivers the SOS with urgent severity when the behaviour pipeline throws (SAF-01)", async () => {
-    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockRejectedValue(new Error("pipeline down"));
-
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
+      const res = await Promise.race([
+        request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("SOS waited for BLM")), 250)),
+      ]);
       expect(res.status).toBe(201);
       expect(res.json.isDuplicate).toBe(false);
       expect(res.json.severity).toBe("urgent");
