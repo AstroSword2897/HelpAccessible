@@ -1,5 +1,5 @@
 /**
- * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3. Each test failed before its fix
+ * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3, M4, M5-M6, M6. Each test failed before its fix
  * (the C0 audit reproductions, inverted) and names which rule refused and what came back.
  */
 import { describe, expect, it } from "vitest";
@@ -7,6 +7,7 @@ import fc from "fast-check";
 import { runBehaviorPipeline } from "./pipeline";
 import { computePatternMetrics, detectBehaviorPatterns } from "../patternDetection";
 import { mergeAnalyticsConfig } from "../analytics/config";
+import { PATTERN_PLAIN_NAMES, PATTERN_TAXONOMY_META } from "../patternTaxonomy";
 import { abc, tablet, FIXED_NOW } from "./fixtures/goldenMaster";
 import type { BehaviorEvent, TabletEvent } from "../../schema";
 
@@ -74,5 +75,85 @@ describe("M3 SEVERITY_EASING needs two prior highs", () => {
   it("allows on two prior highs", () => {
     const be = [abc({ id: 1, occurredAt: ago(24 * 40), severity: "high" }), abc({ id: 2, occurredAt: ago(24 * 41), severity: "high" }), abc({ id: 3, occurredAt: ago(24), severity: "low" })];
     expect(detectBehaviorPatterns(metrics(be, [])).some((p) => p.patternId === "SEVERITY_EASING")).toBe(true);
+  });
+});
+
+describe("M4 LOW_RECOVERY_RATE abstains when there is no communication channel", () => {
+  const highs = [abc({ id: 1, occurredAt: ago(30), severity: "high" }), abc({ id: 2, occurredAt: ago(80), severity: "high" })];
+
+  it("no tablet data: not emitted (registry and legacy), no regulation suggestions from it", () => {
+    for (const r of [prod(highs, []), legacy(highs, [])]) {
+      expect(ids(r)).not.toContain("LOW_RECOVERY_RATE");
+      expect(r.recommendations.some((x) => x.triggeredByPatterns.includes("LOW_RECOVERY_RATE"))).toBe(false);
+    }
+  });
+
+  it("R1 (urgent review) does not fire on rising severity when there is no Talk channel", () => {
+    const be = [
+      ...[1, 2, 3, 4].map((i) => abc({ id: i, occurredAt: ago(24 * (35 + i)), severity: "low" })),
+      ...[5, 6, 7].map((i) => abc({ id: i, occurredAt: ago(24 * i), severity: "high" })),
+    ];
+    const r = prod(be, []);
+    expect(r.scoredPatterns.some((p) => p.patternId === "SEVERITY_RISING")).toBe(true);
+    expect(r.analysis.inferences.map((i) => i.ruleId)).not.toContain("R1");
+  });
+
+  it("R1 allow case: rising severity and a channel with almost no Talk after hard moments", () => {
+    const be = [
+      ...[1, 2, 3, 4].map((i) => abc({ id: i, occurredAt: ago(24 * (35 + i)), severity: "low" })),
+      ...[5, 6, 7].map((i) => abc({ id: i, occurredAt: ago(24 * i), severity: "high" })),
+    ];
+    const te = [tablet({ id: 1, occurredAt: ago(24 * 20), eventType: "communication_tap" })];
+    expect(prod(be, te).analysis.inferences.map((i) => i.ruleId)).toContain("R1");
+  });
+
+  it("taps only outside the window (near-miss exposure): not emitted", () => {
+    const old = [tablet({ id: 1, occurredAt: ago(24 * 40), eventType: "communication_tap" })];
+    expect(ids(prod(highs, old))).not.toContain("LOW_RECOVERY_RATE");
+  });
+
+  it("allow case: a channel exists, but no Talk use followed the logged moments -> emitted", () => {
+    const te = [tablet({ id: 1, occurredAt: ago(100), eventType: "communication_tap" })];
+    const r = prod(highs, te);
+    expect(ids(r)).toContain("LOW_RECOVERY_RATE");
+  });
+});
+
+describe("M6 regulation is counted in calm-break openings", () => {
+  it("one calm break (open + ready for more) is one, so REGULATION_REQUESTS_FREQUENT does not fire", () => {
+    const te = [tablet({ id: 1, occurredAt: ago(5), eventType: "regulation_enter_requested" }), tablet({ id: 2, occurredAt: ago(4), eventType: "regulation_exit_requested" })];
+    expect(metrics([], te).tabletEngagement.regulationRequests).toBe(1);
+    expect(ids(legacy([], te))).not.toContain("REGULATION_REQUESTS_FREQUENT");
+  });
+
+  it("allow case: two openings fire it", () => {
+    const te = [5, 50].map((h, i) => tablet({ id: i + 1, occurredAt: ago(h), eventType: "regulation_enter_requested" }));
+    expect(ids(legacy([], te))).toContain("REGULATION_REQUESTS_FREQUENT");
+  });
+});
+
+describe("M5-M6 copy says what is measured (Talk use after hard moments, calm-break openings)", () => {
+  const banned = /recover|asks for a break|regulation enter\/exit/i;
+
+  it("labels and plain names do not claim recovery or that the child asked", () => {
+    for (const id of ["LOW_RECOVERY_RATE", "REGULATION_REQUESTS_FREQUENT"] as const) {
+      expect(PATTERN_PLAIN_NAMES[id], id).not.toMatch(banned);
+      expect(PATTERN_TAXONOMY_META[id].label, id).not.toMatch(banned);
+    }
+  });
+
+  it("emitted titles and summaries do not either (registry and legacy)", () => {
+    const be = [abc({ id: 1, occurredAt: ago(30), severity: "high" }), abc({ id: 2, occurredAt: ago(80), severity: "high" })];
+    const te = [
+      tablet({ id: 1, occurredAt: ago(200), eventType: "communication_tap" }),
+      ...[5, 6].map((i) => tablet({ id: i, occurredAt: ago(400 + i), eventType: "regulation_enter_requested" })),
+    ];
+    for (const r of [prod(be, te), legacy(be, te)]) {
+      const shown = r.patterns.filter((p) => p.patternId === "LOW_RECOVERY_RATE" || p.patternId === "REGULATION_REQUESTS_FREQUENT");
+      expect(shown.length).toBeGreaterThan(0);
+      for (const p of shown) {
+        expect(`${p.title} ${p.summary}`, p.patternId).not.toMatch(banned);
+      }
+    }
   });
 });

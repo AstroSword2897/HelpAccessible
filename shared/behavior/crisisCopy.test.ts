@@ -69,7 +69,7 @@ describe("crisisEventDescription", () => {
   it("names the pattern in plain words for pattern_threshold, never its id or clinical label", () => {
     const text = crisisEventDescription("pattern_threshold", { patternIds: ["LOW_RECOVERY_RATE"] });
     expect(text).toBe(
-      "This pattern showed up in your last two reviews: after a hard moment, your child takes a while to start communicating on the tablet again. Look over the moments you logged, and talk with your BCBA.",
+      "This pattern showed up in your last two reviews: after hard moments you logged, Talk on the tablet often was not used again within a day. Look over the moments you logged, and talk with your BCBA.",
     );
     expect(text).not.toMatch(/LOW_RECOVERY_RATE|antecedent|correlation/i);
   });
