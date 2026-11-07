@@ -77,7 +77,7 @@ describe("crisisEventDescription", () => {
   it("names every pattern when several persist", () => {
     const text = crisisEventDescription("pattern_threshold", { patternIds: ["SEVERITY_RISING", "A_B_HIGH_CORRELATION"] });
     expect(text).toBe(
-      "These 2 patterns showed up in your last two reviews: more of the moments you logged were high intensity; the same thing often happens right before a hard moment. Look over the moments you logged, and talk with your BCBA.",
+      "These 2 patterns showed up in your last two reviews: more of the moments you logged were high intensity; you have logged the same thing happening before a hard moment several times. Look over the moments you logged, and talk with your BCBA.",
     );
     expect(text).not.toMatch(/[A-Z]{2,}_[A-Z]/);
   });

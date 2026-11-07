@@ -10,6 +10,7 @@ import {
   detectedPatternSchema,
   LEGACY_INSIGHT_CATEGORY_BY_PATTERN,
   PATTERN_TAXONOMY_META,
+  antecedentBehaviorSummary,
   talkAfterHardMomentsSummary,
 } from "./patternTaxonomy";
 import {
@@ -446,7 +447,7 @@ export function detectBehaviorPatternsDetailed(
           severity: "action",
           confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days; ${Math.round(highFraction * 100)}% high severity).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100) }),
           evidence: {
             count: loop.count,
             threshold: config.correlationEscalatingMinCount,
@@ -464,7 +465,7 @@ export function detectBehaviorPatternsDetailed(
           severity: "watch",
           confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays }),
           evidence: {
             count: loop.count,
             threshold: config.correlationLoopMinCount,
@@ -547,7 +548,7 @@ export function detectBehaviorPatternsDetailed(
           tagRow.highSeverityCount >= config.contextTagWatchIntensityMinCount ? "watch" : "info",
         confidence: confidenceFromCount(tagRow.highSeverityCount, config.contextTagIntensityMinCount, refScale),
         title: `Context signal: ${tagRow.tag}`,
-        summary: `The "${tagRow.tag}" tag appears in ${tagRow.highSeverityCount} high-severity entries.`,
+        summary: `The "${tagRow.tag}" tag appears on ${tagRow.highSeverityCount} high-intensity entries (rated high or tagged as intense).`,
         evidence: {
           count: tagRow.highSeverityCount,
           threshold: config.contextTagIntensityMinCount,
@@ -651,7 +652,7 @@ export function detectBehaviorPatternsDetailed(
         severity: "info",
         confidence: config.engagementSteadyConfidence,
         title: PATTERN_TAXONOMY_META.ENGAGEMENT_STEADY.label,
-        summary: `Averaging ${metrics.tabletEngagement.avgCommunicationsPerDay.toFixed(1)} communication taps per day.`,
+        summary: `Averaging ${metrics.tabletEngagement.avgCommunicationsPerDay.toFixed(1)} Talk taps per day.`,
         evidence: {
           count: Math.round(metrics.tabletEngagement.avgCommunicationsPerDay),
           threshold: config.steadyCommunicationPerDayMin,

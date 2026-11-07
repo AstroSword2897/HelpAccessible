@@ -132,10 +132,10 @@ export const PATTERN_TAXONOMY_META: Record<
   BehaviorPatternId,
   { category: "trigger" | "severity" | "regulation" | "engagement" | "learning" | "data_quality"; label: string }
 > = {
-  A_B_HIGH_CORRELATION: { category: "trigger", label: "Recurring antecedent → behavior correlation" },
+  A_B_HIGH_CORRELATION: { category: "trigger", label: "Same before-and-behavior entry logged repeatedly" },
   A_B_HIGH_CORRELATION_ESCALATING: {
     category: "trigger",
-    label: "Escalating antecedent → behavior correlation",
+    label: "Same before-and-behavior entry logged repeatedly, often rated high",
   },
   SEVERITY_RISING: { category: "severity", label: "Rising high-severity frequency" },
   SEVERITY_EASING: { category: "severity", label: "Easing high-severity frequency" },
@@ -144,7 +144,7 @@ export const PATTERN_TAXONOMY_META: Record<
   HIGH_PROMPT_DEPENDENCY: { category: "learning", label: "Lessons started more than completed" },
   ENGAGEMENT_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
   INTERACTION_DATA_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
-  ENGAGEMENT_STEADY: { category: "engagement", label: "Steady tablet communication" },
+  ENGAGEMENT_STEADY: { category: "engagement", label: "Steady Talk use on the tablet" },
   REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Calm break opened often" },
 };
 
@@ -154,8 +154,8 @@ export const PATTERN_TAXONOMY_META: Record<
  * pattern can't ship without one.
  */
 export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
-  A_B_HIGH_CORRELATION: "the same thing often happens right before a hard moment",
-  A_B_HIGH_CORRELATION_ESCALATING: "the same thing often happens right before a hard moment, and those moments are getting more intense",
+  A_B_HIGH_CORRELATION: "you have logged the same thing happening before a hard moment several times",
+  A_B_HIGH_CORRELATION_ESCALATING: "you have logged the same thing happening before a hard moment several times, and you rated many of those moments high",
   SEVERITY_RISING: "more of the moments you logged were high intensity",
   SEVERITY_EASING: "fewer of the moments you logged were high intensity",
   HIGH_CONTEXT_TAG_LOAD: "one of your context tags often comes with high-intensity moments",
@@ -163,7 +163,7 @@ export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
   HIGH_PROMPT_DEPENDENCY: "lessons are often started but not finished",
   ENGAGEMENT_GAP: "the moments you logged and the tablet use happened at different times",
   INTERACTION_DATA_GAP: "the moments you logged and the tablet use happened at different times",
-  ENGAGEMENT_STEADY: "your child is communicating steadily on the tablet",
+  ENGAGEMENT_STEADY: "Talk on the tablet was used steadily",
   REGULATION_REQUESTS_FREQUENT: "the calm break on the tablet was opened several times",
 };
 
@@ -187,6 +187,21 @@ export function normalizePatternId(id: string): BehaviorPatternId | null {
   const aliased = LEGACY_PATTERN_ID_ALIASES[id] ?? id;
   const parsed = behaviorPatternIdSchema.safeParse(aliased);
   return parsed.success ? parsed.data : null;
+}
+
+/**
+ * M7 (docs/behavior/BLM_MEASUREMENT_FIXES.md): what an A→B entry pattern measured. The caregiver recorded the
+ * antecedent as what happened before; the pipeline counts repeated entries and checks neither order nor consequence.
+ */
+export function antecedentBehaviorSummary(input: {
+  antecedent: string;
+  behavior: string;
+  count: number;
+  windowDays: number;
+  highPercent?: number;
+}): string {
+  const high = input.highPercent != null ? `; ${input.highPercent}% rated high` : "";
+  return `Logged ${input.count} times in ${input.windowDays} days with "${input.antecedent}" noted as what happened before "${input.behavior}"${high}. This counts entries; it does not show why it happens.`;
 }
 
 /** M5 (docs/behavior/BLM_MEASUREMENT_FIXES.md): what LOW_RECOVERY_RATE measured: Talk taps after logged high-intensity moments, nothing about how the child felt. */

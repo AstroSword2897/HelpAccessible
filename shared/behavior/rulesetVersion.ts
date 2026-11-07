@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-4";
+export const RULESET_VERSION = "blm-ruleset-5";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -17,4 +17,6 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
   "blm-ruleset-3": "71c0e9baee0c813c",
   /** M4-M6: LOW_RECOVERY_RATE abstains without a Talk channel (and R1), Talk-use wording, calm break counted per opening. */
   "blm-ruleset-4": "71c0e9baee0c813c",
+  /** M7-M9: descriptive A-B copy, engagement and tag copy, prompt-dependency wording guarded. */
+  "blm-ruleset-5": "71c0e9baee0c813c",
 };
