@@ -1,13 +1,15 @@
 /**
- * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3, M4, M5, M5-M6, M6. Each test failed before its fix
+ * Measurement fixes (docs/behavior/BLM_MEASUREMENT_FIXES.md): M2, M3, M4, M5, M5-M6, M6, M10, M11, M12. Each test failed before its fix
  * (the C0 audit reproductions, inverted) and names which rule refused and what came back.
  */
 import { describe, expect, it } from "vitest";
 import fc from "fast-check";
 import { runBehaviorPipeline } from "./pipeline";
+import { evaluateInterventionRecommendations } from "../interventionRules";
 import { computePatternMetrics, detectBehaviorPatterns } from "../patternDetection";
+import { generateInferences } from "../inferenceEngine";
 import { mergeAnalyticsConfig } from "../analytics/config";
-import { PATTERN_PLAIN_NAMES, PATTERN_TAXONOMY_META } from "../patternTaxonomy";
+import { PATTERN_PLAIN_NAMES, PATTERN_TAXONOMY_META, type DetectedPattern } from "../patternTaxonomy";
 import { abc, tablet, FIXED_NOW } from "./fixtures/goldenMaster";
 import type { BehaviorEvent, TabletEvent } from "../../schema";
 
@@ -22,6 +24,9 @@ const legacy = (be: BehaviorEvent[], te: TabletEvent[]) =>
   runBehaviorPipeline({ childId: 1, behaviorEvents: be, tabletEvents: te, now: NOW, usePatternRegistry: false, applyOutcomeFeedback: false });
 const ids = (r: ReturnType<typeof runBehaviorPipeline>) => r.patterns.map((p) => p.patternId);
 const metrics = (be: BehaviorEvent[], te: TabletEvent[]) => computePatternMetrics({ behaviorEvents: be, tabletEvents: te, windowDays: 28, now: NOW, config });
+function pattern(patternId: DetectedPattern["patternId"], o: Partial<DetectedPattern> = {}): DetectedPattern {
+  return { patternId, severity: "watch", confidence: 0.8, title: patternId, summary: patternId, evidence: { windowDays: 28, count: 3 }, ...o };
+}
 
 describe("M2 sample sufficiency: a below-sample pattern is held back and flagged", () => {
   it("one intensity episode: no LOW_RECOVERY_RATE, no suggestion from it, INSUFFICIENT_SAMPLE warning", () => {
@@ -165,6 +170,54 @@ describe("M6 regulation is counted in calm-break openings", () => {
   it("allow case: two openings fire it", () => {
     const te = [5, 50].map((h, i) => tablet({ id: i + 1, occurredAt: ago(h), eventType: "regulation_enter_requested" }));
     expect(ids(legacy([], te))).toContain("REGULATION_REQUESTS_FREQUENT");
+  });
+});
+
+describe("M10 A-B order is deterministic on ties", () => {
+  it("event order does not change instance keys or the gate's sign-off key (trace[0].ruleId)", () => {
+    const t = ago(1);
+    const rows = [["medium", "waiting"], ["high", "noise"], ["high", "noise"], ["medium", "waiting"], ["medium", "waiting"], ["medium", "noise"]] as const;
+    const be = rows.map(([s, a], i) => abc({ id: i + 1, occurredAt: t, severity: s, antecedent: a }));
+    const view = (xs: BehaviorEvent[]) => {
+      const r = prod(xs, []);
+      return {
+        keys: r.patterns.map((p) => `${p.patternId}:${p.evidence.instanceKey ?? ""}`),
+        gateKey: r.recommendations.map((x) => [x.interventionId, x.trace[0].ruleId, x.triggeredByPatterns]),
+      };
+    };
+    expect(view([...be].reverse())).toEqual(view(be));
+  });
+});
+
+describe("M11 R2 antecedent review is reachable", () => {
+  it("three qualifying antecedents produce R2; two do not", () => {
+    const mk = (ants: string[]) => ants.flatMap((a, j) => [0, 1].map((k) => abc({ id: j * 10 + k + 1, occurredAt: ago(5 + j * 10 + k), antecedent: a, severity: "medium" })));
+    const run = (ants: string[]) => {
+      const m = metrics(mk(ants), []);
+      return generateInferences({ insights: detectBehaviorPatterns(m), metrics: m, config, learnerProfile: null, skillState: new Map(), promptLevelDistribution: { full: 0, partial: 0, independent: 0, total: 0 } as never }).map((i) => i.ruleId);
+    };
+    expect(run(["transition", "noise", "waiting"])).toContain("R2");
+    expect(run(["transition", "noise"])).not.toContain("R2");
+  });
+});
+
+describe("M12 suppression bookkeeping", () => {
+  it("an emitted intervention is never also listed as suppressed", () => {
+    const r = evaluateInterventionRecommendations({
+      patterns: [pattern("A_B_HIGH_CORRELATION"), pattern("A_B_HIGH_CORRELATION_ESCALATING", { severity: "action" })],
+      context: { now: NOW, lastCompletedAtByIntervention: { PRE_TRANSITION_VISUAL_SCHEDULE: ago(18).toISOString() } },
+    });
+    expect(r.recommendations.some((x) => x.interventionId === "PRE_TRANSITION_VISUAL_SCHEDULE")).toBe(true);
+    expect(r.suppressed.some((s) => s.interventionId === "PRE_TRANSITION_VISUAL_SCHEDULE")).toBe(false);
+  });
+
+  it("one entry per (intervention, reason) when several paths suppress it", () => {
+    const r = evaluateInterventionRecommendations({
+      patterns: [pattern("A_B_HIGH_CORRELATION"), pattern("A_B_HIGH_CORRELATION_ESCALATING")],
+      context: { now: NOW, lastCompletedAtByIntervention: { PRE_TRANSITION_VISUAL_SCHEDULE: ago(2).toISOString() } },
+    });
+    expect(r.suppressed.filter((s) => s.interventionId === "PRE_TRANSITION_VISUAL_SCHEDULE")).toHaveLength(1);
+    expect(r.suppressed[0].reason).toBe("cooldown");
   });
 });
 
