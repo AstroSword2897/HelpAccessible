@@ -1,5 +1,6 @@
 import type { BehaviorEvent, CarePlanItem, TabletEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
+import { toMs } from "@shared/behavior/normalize";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineLoadMeta } from "@shared/behavior/engine/types";
@@ -64,6 +65,19 @@ export function severityCountsFromAbcEvents(events: readonly BehaviorEvent[]): {
     }
   }
   return counts;
+}
+
+export function countCurrentWindowHighEvents(
+  events: readonly BehaviorEvent[],
+  windowDays: number,
+  now: Date,
+): number {
+  const nowMs = now.getTime();
+  const windowStartMs = addDays(now, -windowDays).getTime();
+  return events.filter((event) => {
+    const occurredAtMs = toMs(event.occurredAt);
+    return event.severity === "high" && occurredAtMs != null && occurredAtMs >= windowStartMs && occurredAtMs <= nowMs;
+  }).length;
 }
 
 export async function buildRecommendationEngineContext(
@@ -150,6 +164,11 @@ async function paginateWindow<T extends { occurredAt: unknown; id: number }>(
   return { rows, truncated };
 }
 
+/** Start of the range the pipeline reads: the window plus the equal prior half its trend metrics compare against. */
+export function trendRangeStart(now: Date, windowDays: number): Date {
+  return addDays(now, -2 * windowDays);
+}
+
 export async function loadPipelineEvents(
   storage: IStorage,
   childId: number,
@@ -165,12 +184,16 @@ export async function loadPipelineEvents(
   const pageSize = options?.pageSize ?? PIPELINE_PAGE_SIZE;
   const since = addDays(now, -windowDays);
   const until = now;
+  // M1 (docs/behavior/BLM_MEASUREMENT_FIXES.md): trend metrics compare the prior half [now-2w, now-w) with the
+  // window, so load both. Paging is newest first, so a cap keeps the window ahead of the prior half. In-window counts
+  // (loadMeta) stay on the window; window metrics exclude older rows (partitionEventsByWindow).
+  const loadSince = trendRangeStart(now, windowDays);
 
   const [abcPage, tabletPage, abcInWindow, tabletInWindow] = await Promise.all([
     paginateWindow(
       (cursor) =>
         storage.listBehaviorEvents(childId, {
-          since,
+          since: loadSince,
           until,
           forPipeline: true,
           limit: pageSize,
@@ -183,7 +206,7 @@ export async function loadPipelineEvents(
     paginateWindow(
       (cursor) =>
         storage.listTabletEvents(childId, {
-          since,
+          since: loadSince,
           until,
           forPipeline: true,
           limit: pageSize,
@@ -252,11 +275,14 @@ async function loadLegacyEvents(
   options?: BehaviorLoadOptions,
 ) {
   const since = addDays(now, -windowDays);
-  const [behaviorEventsRaw, tabletEvents, abcInWindow, tabletInWindow] = await Promise.all([
+  const trendSince = trendRangeStart(now, windowDays);
+  const [behaviorEventsRaw, tabletEvents, abcInWindow, tabletInWindow, abcInTrend, tabletInTrend] = await Promise.all([
     storage.listBehaviorEvents(childId, { limit: LEGACY_LOAD_LIMIT, offset: 0 }),
     storage.listTabletEvents(childId, { limit: LEGACY_LOAD_LIMIT, offset: 0 }),
     storage.countBehaviorEventsInWindow(childId, since, now),
     storage.countTabletEventsInWindow(childId, since, now),
+    storage.countBehaviorEventsInWindow(childId, trendSince, now),
+    storage.countTabletEventsInWindow(childId, trendSince, now),
   ]);
   const behaviorEvents = options?.includeBlmVerification
     ? behaviorEventsRaw
@@ -265,7 +291,8 @@ async function loadLegacyEvents(
     behaviorEvents,
     tabletEvents,
     loadMeta: {
-      eventsTruncated: abcInWindow > behaviorEventsRaw.length || tabletInWindow > tabletEvents.length,
+      // M1: the latest-200 read can cut the prior trend half as well as the window; report either.
+      eventsTruncated: abcInTrend > behaviorEventsRaw.length || tabletInTrend > tabletEvents.length,
       eventsLoadedAbc: behaviorEvents.length,
       eventsInWindowAbc: abcInWindow,
       eventsLoadedTablet: tabletEvents.length,
@@ -307,7 +334,7 @@ export async function loadBehaviorRecommendations(
     tabletEvents: TabletEvent[],
     loadMeta?: PipelineLoadMeta,
   ) => {
-    const currentHigh = behaviorEvents.filter((e) => e.severity === "high").length;
+    const currentHigh = countCurrentWindowHighEvents(behaviorEvents, windowDays, now);
     const pipelineResult = await runBehaviorPipelineCached({
       childId,
       behaviorEvents,

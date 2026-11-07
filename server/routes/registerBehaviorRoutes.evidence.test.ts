@@ -6,12 +6,32 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { server as mswServer } from "../../test/setup";
-import { resetStorageForTests } from "../storage";
+import { resetStorageForTests, storage } from "../storage";
 import { EVIDENCE_COPY } from "@shared/rag/evidence";
 import { api } from "@shared/routes";
 import { MemoryEvidenceIndex, type EvidenceIndex, type MemoryChunk } from "../rag/evidenceIndex";
 import type { BehaviorRouteDeps } from "./registerBehaviorRoutes";
 import { seedFamily, withBehaviorApp } from "./behaviorTestHarness";
+
+/**
+ * seedFamily logs one hard moment and no tablet data. One moment is below every pattern's sample threshold (M2,
+ * docs/behavior/BLM_MEASUREMENT_FIXES.md), so the BLM rightly suggests nothing. A second matching entry gives a real
+ * A→B pattern and two ideas for the evidence to attach to.
+ */
+async function seedFamilyWithRepeat(label: string) {
+  const family = await seedFamily(label);
+  await storage.createBehaviorEvent({
+    childId: family.childId,
+    antecedent: `${label} antecedent`,
+    behavior: "hitting",
+    consequence: "removed",
+    severity: "high",
+    contextTags: [],
+    notes: null,
+    occurredAt: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000),
+  });
+  return family;
+}
 
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
@@ -72,7 +92,7 @@ describe("source evidence on recommendations (RAG-1, P5.6)", () => {
   });
 
   it("with the flag off there is no evidence and the index is never searched", async () => {
-    const { status, body } = await recommendationsFor(await seedFamily("rag"), false, EMPTY);
+    const { status, body } = await recommendationsFor(await seedFamilyWithRepeat("rag"), false, EMPTY);
     expect(status).toBe(200);
     expect(body.recommendations.length).toBeGreaterThan(0);
     expect(body).not.toHaveProperty("evidence");
@@ -80,7 +100,7 @@ describe("source evidence on recommendations (RAG-1, P5.6)", () => {
   });
 
   it("with the flag on and nothing in the library, every idea is E3 and the BLM's fields are unchanged", async () => {
-    const family = await seedFamily("rag");
+    const family = await seedFamilyWithRepeat("rag");
     const off = await recommendationsFor(family, false, EMPTY);
     const on = await recommendationsFor(family, true, EMPTY);
     expect(blmFields(on.body)).toEqual(blmFields(off.body));
@@ -91,7 +111,7 @@ describe("source evidence on recommendations (RAG-1, P5.6)", () => {
   });
 
   it("an approved passage gives E1, and an approved caution gives E2 with the clinician wording", async () => {
-    const family = await seedFamily("rag");
+    const family = await seedFamilyWithRepeat("rag");
     const { body: plain } = await recommendationsFor(family, false, EMPTY);
     const [first, second] = plain.recommendations.map((r) => r.interventionId);
     expect(second).toBeDefined();
@@ -109,7 +129,7 @@ describe("source evidence on recommendations (RAG-1, P5.6)", () => {
   });
 
   it("an index that can't be opened (no database) attaches nothing and still answers 200", async () => {
-    const family = await seedFamily("rag");
+    const family = await seedFamilyWithRepeat("rag");
     const { body: plain } = await recommendationsFor(family, false, EMPTY);
     const { status, body } = await recommendationsFor(family, true, () => {
       throw new Error("Database is not configured.");
@@ -120,7 +140,7 @@ describe("source evidence on recommendations (RAG-1, P5.6)", () => {
   });
 
   it("a failing index attaches nothing and still answers 200 with the same ideas", async () => {
-    const family = await seedFamily("rag");
+    const family = await seedFamilyWithRepeat("rag");
     const { body: plain } = await recommendationsFor(family, false, EMPTY);
     const broken: EvidenceIndex = { search: () => Promise.reject(new Error("index down")) };
     const { status, body } = await recommendationsFor(family, true, broken);
