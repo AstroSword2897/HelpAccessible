@@ -14,10 +14,17 @@ const trendDirection = z.enum(["rising", "falling", "stable", "insufficient_data
 export const applyRecommendationsBodySchema = z
   .object({
     childId: z.number().int().positive().optional(),
+    // Preferred (BLM-D-01, ARC-02): the ids of the ideas the parent saw. The server applies only these, and answers
+    // 409 RECOMMENDATIONS_CHANGED when any of them is no longer recommended.
+    interventionIds: z.array(interventionIdSchema).min(1).max(6).optional(),
+    // Kept for compatibility; ranks are recomputed at request time, so ids are safer.
     recommendationRanks: z.array(z.number().int().positive()).min(1).max(6).optional(),
     idempotencyKey: z.string().min(8).max(128).optional(),
   })
-  .strict();
+  .strict()
+  .refine((b) => !(b.interventionIds && b.recommendationRanks), {
+    message: "Send interventionIds or recommendationRanks, not both.",
+  });
 
 export const applyRecommendationsResponseSchema = z.object({
   schemaVersion: z.literal(VERSION_APPLY_RECS),

@@ -150,7 +150,7 @@ export async function open_tablet(ctx: ActionContext): Promise<void> {
 
 export async function tap_core_intent(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
-  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  const tile = ctx.page.getByRole("button", { name: "Yes", exact: true }).first();
   await expect(tile).toBeVisible({ timeout: 20_000 });
   await tile.click();
 }
@@ -216,7 +216,7 @@ export async function assert_v1_exclusions(ctx: ActionContext): Promise<void> {
   await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
   await open_tablet(ctx);
   await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
-  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  const tile = ctx.page.getByRole("button", { name: "Yes", exact: true }).first();
   await expect(tile).toBeVisible({ timeout: 20_000 });
   const logged = ctx.page.waitForResponse(
     (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
@@ -268,7 +268,7 @@ export async function use_talk_offline_then_sync(ctx: ActionContext): Promise<vo
 
 export async function double_tap_core_intent(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
-  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  const tile = ctx.page.getByRole("button", { name: "Yes", exact: true }).first();
   await expect(tile).toBeVisible({ timeout: 20_000 });
   await tile.click();
   await tile.click();
@@ -479,7 +479,7 @@ export async function assert_screen_time_locked_and_grant(ctx: ActionContext): P
   const banner = ctx.page.getByRole("region", { name: "Screen time" });
   await expect(banner.getByText("Playtime is done for today")).toBeVisible({ timeout: 20_000 });
   await expect(ctx.page.getByRole("button", { name: "Playtime" })).toHaveCount(0);
-  const tile = ctx.page.getByRole("button", { name: "Yes" }).first();
+  const tile = ctx.page.getByRole("button", { name: "Yes", exact: true }).first();
   await expect(tile).toBeVisible({ timeout: 20_000 });
   const logged = ctx.page.waitForResponse(
     (res) => res.url().endsWith("/api/session-logs") && res.request().method() === "POST" && res.status() === 201,
@@ -505,7 +505,7 @@ export async function assert_a11y_login_labels(ctx: ActionContext): Promise<void
 
 export async function assert_talk_tile_accessible_name(ctx: ActionContext): Promise<void> {
   await open_tablet(ctx);
-  await expect(ctx.page.getByRole("button", { name: "Yes" }).first()).toBeVisible();
+  await expect(ctx.page.getByRole("button", { name: "Yes", exact: true }).first()).toBeVisible();
 }
 
 export async function assert_unauthenticated_dashboard_redirect(ctx: ActionContext): Promise<void> {

@@ -144,7 +144,7 @@ async function assertPlayCommChildAccess(
       });
       return false;
     }
-    ok = await assertTherapistAccessToChild(req.sessionUser!.id, childId, storage, res);
+    ok = await assertTherapistAccessToChild(req.sessionUser!.id, childId, storage, res, req);
   } else {
     ok = assertOwnsChild(req.sessionUser!.id, childProfile.userId, res);
   }

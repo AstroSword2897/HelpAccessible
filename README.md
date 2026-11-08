@@ -195,7 +195,8 @@ cp .env.example .env
 # Optional: VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
 
 npm install
-npm run db:push
+npm run db:push    # Drizzle schema (new database)
+npm run db:migrate # SQL migrations (outbox, indexes, FKs): needs DATABASE_URL exported
 npm run dev        # default PORT=3000; or PORT=5001 npm run dev
 ```
 

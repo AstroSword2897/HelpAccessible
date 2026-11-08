@@ -4,6 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { http, HttpResponse } from "msw";
 import {
+  RecommendationsChangedError,
   useApplyCarePlanRecommendations,
   useBehaviorOutcomes,
   useCompleteIntervention,
@@ -107,6 +108,37 @@ describe("useApplyCarePlanRecommendations", () => {
     );
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorRecommendations", 1] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorOutcomes", 1] });
+  });
+
+  // BLM-D-01: the shown ideas' ids go to the server; a stale screen becomes a clear error and a refetch.
+  it("sends interventionIds and turns a 409 RECOMMENDATIONS_CHANGED into RecommendationsChangedError", async () => {
+    let body: unknown;
+    const qc = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
+    server.use(
+      http.post("/api/care-plan/apply-recommendations", async ({ request }) => {
+        body = await request.json();
+        return HttpResponse.json({ message: "RECOMMENDATIONS_CHANGED" }, { status: 409 });
+      }),
+    );
+
+    const { result } = renderHook(() => useApplyCarePlanRecommendations(), {
+      wrapper: createWrapper(qc),
+    });
+
+    let caught: unknown;
+    await act(async () => {
+      await result.current
+        .mutateAsync({ childId: 1, interventionIds: ["PRE_TRANSITION_VISUAL_SCHEDULE"] })
+        .catch((e: unknown) => { caught = e; });
+    });
+
+    expect(body).toEqual(expect.objectContaining({ childId: 1, interventionIds: ["PRE_TRANSITION_VISUAL_SCHEDULE"] }));
+    expect(caught).toBeInstanceOf(RecommendationsChangedError);
+    expect((caught as Error).message).toMatch(/suggestions were updated/i);
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorRecommendations", 1] });
   });
 });
 

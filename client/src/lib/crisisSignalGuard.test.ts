@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import { crisisSignalDecision, CRISIS_SIGNAL_COOLDOWN_MS, handleCrisisPress } from "./crisisSignalGuard";
+
+// SAF-02: the tablet may say "already alerted" only after the server confirmed an alert.
+describe("crisisSignalDecision", () => {
+  const now = 1_000_000;
+
+  it("sends when nothing is in flight and nothing was confirmed", () => {
+    expect(crisisSignalDecision({ inFlight: false, lastConfirmedAtMs: null }, now)).toBe("send");
+  });
+
+  it("reports 'sending' (not 'already alerted') while a send is still in flight", () => {
+    expect(crisisSignalDecision({ inFlight: true, lastConfirmedAtMs: null }, now)).toBe("sending");
+  });
+
+  it("reports 'already_alerted' only within the cooldown after a confirmed send", () => {
+    const state = { inFlight: false, lastConfirmedAtMs: now - (CRISIS_SIGNAL_COOLDOWN_MS - 1) };
+    expect(crisisSignalDecision(state, now)).toBe("already_alerted");
+  });
+
+  it("sends again once the cooldown after a confirmed send has passed", () => {
+    const state = { inFlight: false, lastConfirmedAtMs: now - CRISIS_SIGNAL_COOLDOWN_MS };
+    expect(crisisSignalDecision(state, now)).toBe("send");
+  });
+
+  it("sends again right after a failed send (a failure never records a confirmation)", () => {
+    // After a failure the caller leaves lastConfirmedAtMs untouched (null here): the next press must send.
+    expect(crisisSignalDecision({ inFlight: false, lastConfirmedAtMs: null }, now + 1)).toBe("send");
+  });
+
+  it("uses a 5 second cooldown", () => {
+    expect(CRISIS_SIGNAL_COOLDOWN_MS).toBe(5000);
+  });
+});
+
+describe("handleCrisisPress", () => {
+  function harness(sendImpl: () => Promise<{ message?: string | null }>) {
+    let t = 10_000;
+    const notes: Array<[string, string]> = [];
+    const sends: number[] = [];
+    const deps = {
+      state: { current: { inFlight: false, lastConfirmedAtMs: null } as { inFlight: boolean; lastConfirmedAtMs: number | null } },
+      now: () => t,
+      send: () => { sends.push(t); return sendImpl(); },
+      notify: (title: string, description: string) => { notes.push([title, description]); },
+    };
+    return { deps, notes, sends, advance: (ms: number) => { t += ms; } };
+  }
+
+  it("after a failed send, a second press within 5 s sends again and never says a grown-up was notified", async () => {
+    let fail = true;
+    const h = harness(async () => { if (fail) throw new Error("network down"); return { message: null }; });
+
+    await handleCrisisPress(h.deps);
+    expect(h.notes[0][0]).toBe("Could not send alert");
+
+    h.advance(1000);
+    fail = false;
+    const second = await handleCrisisPress(h.deps);
+
+    expect(second).toBe("send");
+    expect(h.sends).toHaveLength(2);
+    expect(h.notes[1][0]).toBe("Help is on the way");
+    expect(h.notes.some(([title]) => title === "Help already alerted")).toBe(false);
+  });
+
+  it("a press while the first send is still in flight says 'Still sending' and does not send twice", async () => {
+    let resolveSend: (v: { message?: string | null }) => void = () => {};
+    const h = harness(() => new Promise((r) => { resolveSend = r; }));
+
+    const first = handleCrisisPress(h.deps);
+    const second = await handleCrisisPress(h.deps);
+    expect(second).toBe("sending");
+    expect(h.notes[0][0]).toBe("Still sending");
+    expect(h.sends).toHaveLength(1);
+
+    resolveSend({ message: null });
+    await first;
+  });
+
+  it("says 'Help already alerted' only after a confirmed send, within the cooldown", async () => {
+    const h = harness(async () => ({ message: "A grown-up has been notified." }));
+    await handleCrisisPress(h.deps);
+    h.advance(CRISIS_SIGNAL_COOLDOWN_MS - 1);
+    expect(await handleCrisisPress(h.deps)).toBe("already_alerted");
+    expect(h.sends).toHaveLength(1);
+    expect(h.notes[1][0]).toBe("Help already alerted");
+  });
+});

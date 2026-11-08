@@ -35,17 +35,8 @@ export async function assertChildAccess(
       });
       return false;
     }
-    const ok = await assertTherapistAccessToChild(user.id, childId, storage, res);
-    if (ok) {
-      await storage.logTherapistAccess({
-        therapistId: user.id,
-        childId,
-        route: req.path,
-        method: req.method,
-        requestId: (req as Request & { auxelRequestId?: string }).auxelRequestId,
-      }).catch(() => {});
-    }
-    return ok;
+    // SEC-05: the middleware audits the grant (and reports a failed audit write).
+    return assertTherapistAccessToChild(user.id, childId, storage, res, req);
   }
 
   res.status(403).json({ message: "Access denied." });

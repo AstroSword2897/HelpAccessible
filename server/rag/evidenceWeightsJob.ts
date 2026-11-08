@@ -10,7 +10,8 @@ import { isRagEvidenceEnabled } from "./ragEnabled";
 import { logger } from "../log";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-// The model is checking the context of the BLM before sending over the optimization on to Autism Speaks
+// Aggregates caregivers' evidence marks into local evidence weights (EVD-09). Nothing is sent outside the server,
+// and the weights never feed BLM eligibility, priority or order (ADR-015).
 export async function runEvidenceWeightsJob(storage: IStorage, now: Date = new Date()) {
   const windowStart = isoWeekStartOf(new Date(now.getTime() - EvidenceWeighting.windowWeeks * 7 * DAY_MS));
   const [marks, previous] = await Promise.all([storage.listEvidenceMarksSince(windowStart), storage.latestEvidenceWeights()]);
