@@ -5,6 +5,7 @@ import { Router } from "wouter";
 import { LearnModePanel } from "./LearnModePanel";
 import type { Prompt } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
+import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
 
 const prompt: Prompt = {
   id: 1,
@@ -124,5 +125,37 @@ describe("LearnModePanel ladder", () => {
     expect(screen.getByRole("button", { name: "Help" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Hello" })).toBeNull();
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
+  });
+
+  it("uses the step-by-step template and starts configured prompts sooner at Level 3", () => {
+    render(
+      <Router>
+        <LearnModePanel
+          reduceMotion
+          hasAssessment
+          lessonActive
+          activePrompt={prompt}
+          lessonPrompts={[prompt]}
+          lessonIndex={0}
+          lessonFeedback={null}
+          isBusy={false}
+          canStartPrompts
+          assistanceUi={supportLevelUi(3)}
+          instructionalSupport={{ ...DEFAULT_INSTRUCTIONAL_SUPPORT, waitTimeMsBeforePrompt: 1000 }}
+          onStartLesson={() => undefined}
+          onSubmitAnswer={() => undefined}
+          onAdvance={() => undefined}
+        />
+      </Router>,
+    );
+
+    const panel = screen.getByText(/listen to the question/i).closest("[data-adaptive-template]");
+    expect(panel).toHaveAttribute("data-adaptive-template", "step-by-step");
+    expect(panel).toHaveAttribute("data-prompting-level", "high");
+
+    act(() => vi.advanceTimersByTime(499));
+    expect(screen.queryByText("Hint")).toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText("Hint")).toBeInTheDocument();
   });
 });

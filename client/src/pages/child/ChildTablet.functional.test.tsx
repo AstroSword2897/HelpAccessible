@@ -475,8 +475,12 @@ describe("ChildTablet user flows (functional)", () => {
     const adaptiveGuidance = screen.getByText(/first choose a board/i);
     expect(adaptiveGuidance).toBeInTheDocument();
     expect(adaptiveGuidance.closest("[data-adaptive-assistance]")).toHaveAttribute(
-      "data-adaptive-assistance",
-      "increased",
+      "data-adaptive-support-level",
+      "3",
+    );
+    expect(adaptiveGuidance.closest("[data-adaptive-assistance]")).toHaveAttribute(
+      "data-adaptive-template",
+      "step-by-step",
     );
     expect(adaptiveGuidance.closest("[data-adaptive-support-level]")).toHaveAttribute(
       "data-adaptive-support-level",

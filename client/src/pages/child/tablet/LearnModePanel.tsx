@@ -12,6 +12,11 @@ import {
   type LearnLadderStep,
 } from "@shared/instructional-safety/learnLadder";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
+import {
+  instructionalSupportForLevel,
+  supportLevelUi,
+  type SupportLevelUi,
+} from "@shared/adaptive/supportLevelUi";
 import { getPromptOptions } from "./constants";
 import { modePanelMotion } from "./modeMotion";
 import type { PromptFeedback } from "./types";
@@ -28,6 +33,7 @@ type Props = {
   canStartPrompts: boolean;
   maxSimultaneousChoices?: number;
   instructionalSupport?: InstructionalSupport;
+  assistanceUi?: SupportLevelUi;
   onStartLesson: () => void;
   onSubmitAnswer: (answer: string) => void;
   onAdvance: () => void;
@@ -47,6 +53,7 @@ export function LearnModePanel({
   canStartPrompts,
   maxSimultaneousChoices = 4,
   instructionalSupport = DEFAULT_INSTRUCTIONAL_SUPPORT,
+  assistanceUi = supportLevelUi(2),
   onStartLesson,
   onSubmitAnswer,
   onAdvance,
@@ -55,6 +62,10 @@ export function LearnModePanel({
 }: Props) {
   const [ladderStep, setLadderStep] = useState<LearnLadderStep>("wait");
   const [promptCount, setPromptCount] = useState(0);
+  const effectiveInstructionalSupport = instructionalSupportForLevel(
+    instructionalSupport,
+    assistanceUi,
+  );
 
   useEffect(() => {
     setLadderStep("wait");
@@ -63,19 +74,19 @@ export function LearnModePanel({
 
   useEffect(() => {
     if (!lessonActive || !activePrompt || lessonFeedback || ladderStep !== "wait") return;
-    const waitMs = instructionalSupport.waitTimeMsBeforePrompt;
+    const waitMs = effectiveInstructionalSupport.waitTimeMsBeforePrompt;
     const timer = window.setTimeout(() => {
       advanceLadder("wait");
     }, waitMs);
     return () => window.clearTimeout(timer);
     // advanceLadder is stable enough via current step closure below
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lessonActive, activePrompt?.id, lessonFeedback, ladderStep, instructionalSupport.waitTimeMsBeforePrompt]);
+  }, [lessonActive, activePrompt?.id, lessonFeedback, ladderStep, effectiveInstructionalSupport.waitTimeMsBeforePrompt]);
 
   function advanceLadder(from: LearnLadderStep) {
     const nextCount = promptCount + 1;
     setPromptCount(nextCount);
-    setLadderStep(nextLearnLadderStep(from, instructionalSupport, nextCount));
+    setLadderStep(nextLearnLadderStep(from, effectiveInstructionalSupport, nextCount));
   }
 
   function skipStep() {
@@ -91,13 +102,16 @@ export function LearnModePanel({
   }
 
   const showWorkedExample =
-    ladderStep === "show_worked_example" && instructionalSupport.workedExamplesAllowed;
+    ladderStep === "show_worked_example" && effectiveInstructionalSupport.workedExamplesAllowed;
 
   return (
     <motion.div
       key="prompts"
       {...modePanelMotion(reduceMotion, "slide")}
       className="h-full flex items-center justify-center"
+      data-adaptive-support-level={assistanceUi.level}
+      data-adaptive-template={assistanceUi.template}
+      data-prompting-level={assistanceUi.promptingLevel}
     >
       {!hasAssessment ? (
         <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full border-2 border-amber-200 bg-amber-50/50">
@@ -119,7 +133,13 @@ export function LearnModePanel({
           </Link>
         </div>
       ) : (
-        <div className="text-center glass-card p-12 rounded-3xl max-w-2xl w-full">
+        <div className={`text-center glass-card rounded-3xl w-full ${
+          assistanceUi.level === 3
+            ? "p-8 max-w-xl"
+            : assistanceUi.level === 2
+              ? "p-10 max-w-2xl"
+              : "p-12 max-w-4xl"
+        }`}>
           <Star className="w-20 h-20 text-accent mx-auto mb-6" />
           <h2 className="text-4xl font-display font-bold text-foreground mb-4">Learning Time!</h2>
           <p className="text-sm text-muted-foreground mb-4">
@@ -149,6 +169,15 @@ export function LearnModePanel({
                 </span>
                 <span className="capitalize">{activePrompt.skillCategory}</span>
               </div>
+              {assistanceUi.level === 3 && !lessonFeedback ? (
+                <p className="mb-4 rounded-2xl bg-sky-50 px-4 py-3 text-center text-lg font-semibold text-sky-950">
+                  Listen to the question, then choose one answer. You can ask for help anytime.
+                </p>
+              ) : assistanceUi.level === 2 && !lessonFeedback ? (
+                <p className="mb-4 text-center text-sm font-medium text-muted-foreground">
+                  Choose the answer that best matches the question.
+                </p>
+              ) : null}
               {onLearnerSupport ? (
                 <div className="flex flex-wrap gap-3 mb-4">
                   <button
@@ -259,7 +288,7 @@ export function LearnModePanel({
               <p className="text-3xl font-display font-bold text-foreground mb-8 text-center">
                 {activePrompt.promptText}
               </p>
-              <div className="grid grid-cols-1 gap-4 mb-8">
+              <div className={`grid gap-4 mb-8 ${assistanceUi.level === 1 ? "md:grid-cols-2" : "grid-cols-1"}`}>
                 {getPromptOptions(activePrompt, maxSimultaneousChoices).map((option) => {
                   const isSelected = lessonFeedback?.selectedAnswer === option;
                   const isCorrect = option === activePrompt.expectedResponse;

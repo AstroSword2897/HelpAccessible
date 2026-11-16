@@ -9,6 +9,7 @@ import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWor
 import {
   supportLevelUi,
   type AdaptiveSupportRuntime,
+  type SupportLevelUi,
 } from "@shared/adaptive/supportLevelUi";
 import { modePanelMotion } from "./modeMotion";
 import { TalkSupportRow } from "./TalkSupportRow";
@@ -24,6 +25,7 @@ type Props = {
   childId: number | null;
   supportLevel?: number | null;
   adaptiveRuntime?: AdaptiveSupportRuntime | null;
+  assistanceUi?: SupportLevelUi;
   pronunciationReview: { displayText: string; g2pTokens: string[] } | null;
   onBoardChange: (boardId: string) => void;
   onPageChange: (index: number) => void;
@@ -51,6 +53,7 @@ export function TalkModePanel({
   childId,
   supportLevel,
   adaptiveRuntime,
+  assistanceUi,
   pronunciationReview,
   onBoardChange,
   onPageChange,
@@ -62,7 +65,7 @@ export function TalkModePanel({
   onPronunciationDismiss,
   onPronunciationSaved,
 }: Props) {
-  const adaptiveUi = supportLevelUi(supportLevel, adaptiveRuntime);
+  const adaptiveUi = assistanceUi ?? supportLevelUi(supportLevel, adaptiveRuntime);
   return (
     <motion.div
       key="communicate"
@@ -70,6 +73,8 @@ export function TalkModePanel({
       className="h-full flex flex-col gap-5"
       data-adaptive-assistance={adaptiveUi.adaptation}
       data-adaptive-support-level={adaptiveUi.level}
+      data-adaptive-template={adaptiveUi.template}
+      data-prompting-level={adaptiveUi.promptingLevel}
     >
       <div className="shrink-0 space-y-3 px-0.5">
         {adaptiveUi.showTalkInstruction && adaptiveUi.talkInstruction ? (
