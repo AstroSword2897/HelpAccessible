@@ -80,6 +80,7 @@ import type {
   IStorage,
   PendingObjectDeletion,
   PendingVoiceDeletion,
+  NewEvidenceFeedback,
   VoiceEmbeddingItem,
 } from "./types";
 import * as children from "./memory/children";
@@ -99,6 +100,7 @@ import * as adaptive from "./memory/adaptive";
 import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
 import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
+import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
@@ -217,6 +219,8 @@ export class MemoryStorage implements IStorage {
     createdAt: Date;
   }> = [];
   nextOutcomeSnapshotId = 1;
+  evidenceFeedbackList: Array<NewEvidenceFeedback & { createdAt: Date }> = [];
+  evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
   ruleEffectivenessWeeklyList: Array<
     Omit<import("@shared/schema").RuleEffectivenessWeeklyRow, "id">
   > = [];
@@ -839,6 +843,29 @@ export class MemoryStorage implements IStorage {
 
   async getCompletionsSince(childId: number, since: Date): Promise<InterventionCompletion[]> {
     return behavior.getCompletionsSince(this, childId, since);
+  }
+
+  async recordEvidenceFeedback(row: NewEvidenceFeedback): Promise<void> {
+    return evidenceFeedbackMem.recordEvidenceFeedback(this, row);
+  }
+
+  async countEvidenceFeedbackSince(householdId: number, since: Date): Promise<number> {
+    return evidenceFeedbackMem.countEvidenceFeedbackSince(this, householdId, since);
+  }
+
+  async listEvidenceMarksSince(weekStart: string) {
+    return evidenceFeedbackMem.listEvidenceMarksSince(this, weekStart);
+  }
+
+  async latestEvidenceWeights() {
+    return evidenceFeedbackMem.latestEvidenceWeights(this);
+  }
+
+  async insertEvidenceWeights(
+    version: number,
+    weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[],
+  ): Promise<void> {
+    return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
   }
 
   async listRuleEffectivenessInputs(since: Date) {

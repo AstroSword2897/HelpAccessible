@@ -100,6 +100,16 @@ export type NewRuleEffectivenessFlag = {
   metricsJson: Record<string, number | null>;
 };
 
+/** One caregiver evidence mark before database-generated fields are added. */
+export type NewEvidenceFeedback = {
+  childId: number;
+  householdId: number;
+  evidenceId: string;
+  interventionId: string;
+  helpful: boolean;
+  weekStart: string;
+};
+
 export type TherapistInviteSummary = Omit<TherapistInvite, "token" | "tokenHash">;
 
 /** What account deletion must remove outside the database, besides the rows (S3-3). */
@@ -463,6 +473,14 @@ export interface IStorage {
   listEvidenceMarksSince(weekStart: string): Promise<import("@shared/rag/evidenceWeights").EvidenceMark[]>;
   latestEvidenceWeights(): Promise<{ version: number; weights: import("@shared/rag/evidenceWeights").EvidenceWeight[] }>;
   insertEvidenceWeights(version: number, weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[]): Promise<void>;
+
+  listRuleEffectivenessInputs(since: Date): Promise<import("@shared/behavior/ruleEffectiveness").ChildInput[]>;
+  recordRuleEffectiveness(
+    weeks: import("@shared/behavior/ruleEffectiveness").WeeklyRow[],
+    flags: NewRuleEffectivenessFlag[],
+  ): Promise<{ locked: boolean; weeksInserted: number; flagsInserted: number }>;
+  listRuleEffectivenessWeeks(): Promise<import("@shared/behavior/ruleEffectiveness").WeeklyRow[]>;
+  listRuleEffectivenessFlags(): Promise<import("@shared/schema").RuleEffectivenessFlagRow[]>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(

@@ -18,6 +18,7 @@ import { registerSessionTabletRoutes } from "./routes/registerSessionTabletRoute
 import { registerAacProxyRoutes } from "./routes/registerAacProxyRoutes";
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerEvidenceFeedbackRoutes } from "./routes/registerEvidenceFeedbackRoutes";
+import { registerRuleEffectivenessRoutes } from "./routes/registerRuleEffectivenessRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
