@@ -6,6 +6,7 @@
 import { format, parseISO } from "date-fns";
 import {
   CalendarClock,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Lightbulb,
@@ -20,7 +21,7 @@ import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { currentGoalText } from "@shared/behavior/carePlanPatch";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
-import { EVIDENCE_COPY, type EvidenceAnnotation } from "@shared/rag/evidence";
+import { EVIDENCE_COPY, type EvidenceAnnotation, type EvidenceClaim } from "@shared/rag/evidence";
 
 type FeedbackStatus = NonNullable<RankedIntervention["feedback"]>["status"];
 
@@ -115,6 +116,13 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
     </li>
   );
 }
+
+const RELATIONSHIP_COPY: Record<EvidenceClaim["relationship"], string> = {
+  supports: "What the source supports",
+  limits: "Important limitation",
+  contextualizes: "When this may apply",
+  contradicts: "Conflicting evidence",
+};
 
 function StatusChips({
   status,
@@ -248,7 +256,26 @@ export function RecommendationSources({ evidence }: { evidence: EvidenceAnnotati
               const href = webUrl(record.sourceUrl);
               return (
                 <li key={record.evidenceId}>
-                  <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
+                  {(record.claims ?? []).length > 0 ? (
+                    <ul className="space-y-2 text-foreground">
+                      {(record.claims ?? []).map((claim) => (
+                        <li key={claim.claimId}>
+                          <span className="font-medium">{RELATIONSHIP_COPY[claim.relationship]}: </span>
+                          {claim.claimText}
+                          {claim.ageGroups.length > 0 ? <span> Age group: {claim.ageGroups.join(", ")}.</span> : null}
+                          {claim.communicationMethods.length > 0 ? (
+                            <span> Communication methods: {claim.communicationMethods.join(", ")}.</span>
+                          ) : null}
+                          {claim.limitations ? <span> Limitation: {claim.limitations}</span> : null}
+                          {claim.safetyConsiderations.length > 0 ? (
+                            <span> Safety: {claim.safetyConsiderations.join(" ")}</span>
+                          ) : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
+                  )}
                   <p className="mt-1 text-xs text-muted-foreground">
                     {href ? (
                       <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
