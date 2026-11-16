@@ -16,7 +16,6 @@ import {
   uuid,
   customType,
   doublePrecision,
-  primaryKey,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -2185,6 +2184,65 @@ export const ragChunkTags = pgTable(
   }),
 );
 export type RagChunkTag = typeof ragChunkTags.$inferSelect;
+
+/**
+ * A reviewer-checked statement connecting one source passage to the BLM concepts it discusses.
+ * Claims explain the evidence around a recommendation; they are never inputs to BLM scoring or ordering.
+ */
+export const ragEvidenceClaims = pgTable(
+  "rag_evidence_claims",
+  {
+    id: serial("id").primaryKey(),
+    chunkId: integer("chunk_id")
+      .notNull()
+      .references(() => ragChunks.id, { onDelete: "cascade" }),
+    relationship: text("relationship")
+      .$type<"supports" | "limits" | "contextualizes" | "contradicts">()
+      .notNull(),
+    interventionId: text("intervention_id").notNull(),
+    /** A BLM pattern id, or `*` when the claim applies to the intervention generally. */
+    patternId: text("pattern_id").notNull().default("*"),
+    claimText: text("claim_text").notNull(),
+    ageGroups: jsonb("age_groups").$type<string[]>().notNull().default([]),
+    communicationMethods: jsonb("communication_methods").$type<string[]>().notNull().default([]),
+    limitations: text("limitations"),
+    safetyConsiderations: jsonb("safety_considerations").$type<string[]>().notNull().default([]),
+    contextualInformation: text("contextual_information"),
+    status: text("status").$type<"proposed" | "approved" | "rejected">().notNull().default("proposed"),
+    reviewedBy: text("reviewed_by"),
+    reviewerRole: text("reviewer_role").$type<"behavior_clinical" | "slp_aac" | "multidisciplinary">(),
+    reviewedOn: date("reviewed_on"),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    ragEvidenceClaimsUnique: uniqueIndex("rag_evidence_claims_unique").on(
+      t.chunkId,
+      t.relationship,
+      t.interventionId,
+      t.patternId,
+    ),
+    ragEvidenceClaimsLookup: index("rag_evidence_claims_lookup")
+      .on(t.interventionId, t.patternId, t.relationship)
+      .where(sql`status = 'approved'`),
+    ragEvidenceClaimsRelationship: check(
+      "rag_evidence_claims_relationship",
+      sql`${t.relationship} IN ('supports', 'limits', 'contextualizes', 'contradicts')`,
+    ),
+    ragEvidenceClaimsStatus: check(
+      "rag_evidence_claims_status",
+      sql`${t.status} IN ('proposed', 'approved', 'rejected')`,
+    ),
+    ragEvidenceClaimsReviewed: check(
+      "rag_evidence_claims_reviewed",
+      sql`${t.status} = 'proposed' OR (${t.reviewedBy} IS NOT NULL AND ${t.reviewerRole} IS NOT NULL AND ${t.reviewedOn} IS NOT NULL)`,
+    ),
+    ragEvidenceClaimsReviewerRole: check(
+      "rag_evidence_claims_reviewer_role",
+      sql`${t.reviewerRole} IS NULL OR ${t.reviewerRole} IN ('behavior_clinical', 'slp_aac', 'multidisciplinary')`,
+    ),
+  }),
+);
+export type RagEvidenceClaim = typeof ragEvidenceClaims.$inferSelect;
 
 /** Plan 5.F F-3: a caregiver's mark on a passage. Child-linked; one household counts once per passage per week. */
 export const evidenceFeedback = pgTable(
