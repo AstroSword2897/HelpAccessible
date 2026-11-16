@@ -16,6 +16,9 @@ approved wording). **Spec:** `v1_intel` §7.1–§7.3, §7.6.
 - **Ingestion** (`server/rag/ingest.ts`): an offline CLI, never an HTTP route.
   - It reads a local file for a registered, permitted source and splits it into passages by heading.
   - It stores them with **proposed** tags. A proposed tag is never retrievable until a person approves it.
+  - A reviewer can add a proposed evidence claim describing whether the passage supports, limits,
+    contextualizes, or contradicts an intervention. Claims can record age groups, communication methods,
+    limitations, safety considerations, and other context. A proposed claim is never returned to caregivers.
 - **Retrieval** (`server/rag/retrieve.ts`):
   - The query is built only from BLM ids (an `interventionId` and its supporting `patternId`s); no child data or
     free text enters it.
@@ -49,12 +52,28 @@ approved wording). **Spec:** `v1_intel` §7.1–§7.3, §7.6.
 | `shared/rag/annotate.ts` | Pure E1–E3 |
 | `shared/rag/tags.ts` | Tag kinds and validation of tag values against BLM ids |
 | `migrations/081_rag.sql` | `rag_sources`, `rag_chunks` (with `tsv`), `rag_chunk_tags` |
+| `migrations/082_rag_evidence_claims.sql` | Reviewed claims and their context, safety, and provenance fields |
 | `server/rag/sources.ts` | Registry rules: permitted and fresh |
 | `server/rag/evidenceIndex.ts` | `EvidenceIndex` interface; Postgres and memory implementations |
 | `server/rag/retrieve.ts` | Query from ids only, ordering, cap, time budget |
-| `server/rag/ingest.ts` | Offline CLI: chunk, propose tags, store; approve tags |
+| `server/rag/ingest.ts` | Offline CLI: chunk, propose tags/claims, store, and record human review decisions |
 
-## 4. Evidence-quality feedback (plan 5.F F-3)
+## 4. Operator workflow
+
+Run the CLI with `npm run rag:ingest -- <command> ...`. The source and tag workflow remains unchanged. For the
+reviewed context layer:
+
+1. Create a JSON claim file with `relationship`, `interventionId`, `claimText`, and any applicable `patternId`,
+   `ageGroups`, `communicationMethods`, `limitations`, `safetyConsiderations`, or `contextualInformation`.
+2. Run `propose-claim <evidenceId> <claim.json>`.
+3. Compare the statement and metadata to the exact stored passage, then run
+   `approve-claim <claimId> <role> <reviewer>` or `reject-claim <claimId> <role> <reviewer>`. Roles are
+   `behavior_clinical`, `slp_aac`, or `multidisciplinary`; communication claims require the latter two.
+   Use `proposed-claims` to see the review queue.
+4. Set `RAG_EVIDENCE=1` in a deployed environment only after migrations 081 and 082 are applied and its corpus
+   has passed the approved evaluation. Development enables the integration by default.
+
+## 5. Evidence-quality feedback (plan 5.F F-3)
 - **Route:** `POST /api/behavior/evidence-feedback` with `{ childId, evidenceId, interventionId, helpful }`.
   - Only the child's caregiver may call it (403 for others and for therapists; refused in child mode).
   - Each household counts once per passage per week: a later mark that week replaces the earlier one.

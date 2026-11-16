@@ -246,6 +246,7 @@ Copy **`.env.example`** → **`.env`**. Full list and comments live there; highl
 | **`AUTH_SERVICE_URL`** | Auth-service base URL (no trailing slash), e.g. `http://127.0.0.1:4001`. Required only when `AUTH_VERIFY_VIA_SERVICE=true`. |
 | **`OTEL_EXPORTER_OTLP_ENDPOINT`** | Enables OpenTelemetry preload. |
 | **`ASSESSMENT_AI_ANALYSIS`** | Default off. An `OPENAI_API_KEY` alone does **not** send anything: the assessment narrative (which includes caregiver free text) goes to OpenAI only when this is on **and** a key is set. Off in V1. |
+| **`RAG_EVIDENCE`** | Adds reviewer-approved passages, claims, limitations, contradictions, and safety context after the BLM has finished. It never changes BLM selection or order. Production default: off. |
 | **`OPENAI_API_KEY`** | Optional assessment narrative; used only with `ASSESSMENT_AI_ANALYSIS` on (else deterministic). |
 | **`ENABLE_LEARN_AND_PLAY`** / **`VITE_ENABLE_LEARN_AND_PLAY`** | Opt-in Learn & Play APIs + UI (incl. play-comm, My World). Production default: off. |
 | **`LAP_THEME_RESOLVER`**, **`LAP_CAREGIVER_OVERRIDE`**, **`LAP_KID_ONBOARDING`**, **`LAP_ILLUSTRATED_WORLD`**, **`LAP_GAME_FEEL`** | Playtime sub-flags, nested under `ENABLE_LEARN_AND_PLAY` (they are off whenever it is). Defined in `shared/featureRegistry.ts`. |
