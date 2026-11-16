@@ -456,6 +456,243 @@
         "clinicianReviewRequired": {
           "type": "boolean"
         },
+        "evidence": {
+          "type": "object",
+          "properties": {
+            "rulesetVersion": {
+              "type": "string",
+              "const": "rag-annotate-1"
+            },
+            "byIntervention": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "object",
+                "properties": {
+                  "rule": {
+                    "type": "string",
+                    "enum": [
+                      "E1",
+                      "E2",
+                      "E3"
+                    ]
+                  },
+                  "records": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "evidenceId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sourceId": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sourceTitle": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "sourceUrl": {
+                          "anyOf": [
+                            {
+                              "type": "string",
+                              "format": "uri"
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "sourceSection": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "passage": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "topic": {
+                          "type": "string",
+                          "minLength": 1
+                        },
+                        "retrievalScore": {
+                          "type": [
+                            "number",
+                            "null"
+                          ]
+                        },
+                        "publicationDate": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "retrievedAt": {
+                          "type": "string"
+                        },
+                        "limitations": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "claims": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "claimId": {
+                                "type": "integer",
+                                "exclusiveMinimum": 0
+                              },
+                              "relationship": {
+                                "type": "string",
+                                "enum": [
+                                  "supports",
+                                  "limits",
+                                  "contextualizes",
+                                  "contradicts"
+                                ]
+                              },
+                              "interventionId": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "patternId": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "claimText": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "ageGroups": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "communicationMethods": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "limitations": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "safetyConsiderations": {
+                                "type": "array",
+                                "items": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "contextualInformation": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "minLength": 1
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "reviewedBy": {
+                                "type": "string",
+                                "minLength": 1
+                              },
+                              "reviewerRole": {
+                                "type": "string",
+                                "enum": [
+                                  "behavior_clinical",
+                                  "slp_aac",
+                                  "multidisciplinary"
+                                ]
+                              },
+                              "reviewedOn": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "claimId",
+                              "relationship",
+                              "interventionId",
+                              "patternId",
+                              "claimText",
+                              "ageGroups",
+                              "communicationMethods",
+                              "limitations",
+                              "safetyConsiderations",
+                              "contextualInformation",
+                              "reviewedBy",
+                              "reviewerRole",
+                              "reviewedOn"
+                            ],
+                            "additionalProperties": false
+                          }
+                        }
+                      },
+                      "required": [
+                        "evidenceId",
+                        "sourceId",
+                        "sourceTitle",
+                        "sourceUrl",
+                        "sourceSection",
+                        "passage",
+                        "topic",
+                        "retrievalScore",
+                        "publicationDate",
+                        "retrievedAt",
+                        "limitations"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "maxItems": 3
+                  },
+                  "cautions": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "rule",
+                  "records",
+                  "cautions"
+                ],
+                "additionalProperties": false
+              }
+            }
+          },
+          "required": [
+            "rulesetVersion",
+            "byIntervention"
+          ],
+          "additionalProperties": false
+        },
         "engineTrace": {
           "type": "object",
           "properties": {
