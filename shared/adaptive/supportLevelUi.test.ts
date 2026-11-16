@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { normalizeSupportLevel, supportLevelUi } from "./supportLevelUi";
+import {
+  baselineSupportLevel,
+  instructionalSupportForLevel,
+  normalizeSupportLevel,
+  supportLevelUi,
+} from "./supportLevelUi";
+import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "../instructional-safety/instructionalSupport";
 
 describe("supportLevelUi", () => {
   it("uses moderate help when no assessment level is available", () => {
@@ -15,6 +21,24 @@ describe("supportLevelUi", () => {
     expect(levels.map((level) => level.tileMinHeightRem)).toEqual([6.5, 7.5, 9]);
     expect(levels.map((level) => level.supportWordMinSizePx)).toEqual([72, 80, 88]);
     expect(levels.map((level) => level.showTalkInstruction)).toEqual([false, true, true]);
+    expect(levels.map((level) => level.template)).toEqual(["independent", "guided", "step-by-step"]);
+    expect(levels.map((level) => level.promptingLevel)).toEqual(["minimal", "moderate", "high"]);
+  });
+
+  it("uses enrolled profile complexity until an assessment supplies the baseline", () => {
+    expect(baselineSupportLevel(undefined, 1)).toBe(3);
+    expect(baselineSupportLevel(undefined, 3)).toBe(1);
+    expect(baselineSupportLevel(2, 1)).toBe(2);
+  });
+
+  it("changes prompt timing without exceeding caregiver prompt limits", () => {
+    const configured = { ...DEFAULT_INSTRUCTIONAL_SUPPORT, maxPromptsPerItem: 2 };
+    const low = instructionalSupportForLevel(configured, supportLevelUi(1));
+    const high = instructionalSupportForLevel(configured, supportLevelUi(3));
+
+    expect(low).toMatchObject({ waitTimeMsBeforePrompt: 7500, maxPromptsPerItem: 1 });
+    expect(high).toMatchObject({ waitTimeMsBeforePrompt: 2500, maxPromptsPerItem: 2 });
+    expect(configured).toEqual(DEFAULT_INSTRUCTIONAL_SUPPORT);
   });
 
   it("increases actionable help when live performance shows greater need", () => {

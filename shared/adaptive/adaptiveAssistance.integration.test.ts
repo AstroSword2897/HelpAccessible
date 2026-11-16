@@ -21,7 +21,7 @@ function baselineState() {
 }
 
 function event(
-  eventType: "COMMUNICATION_SUCCEEDED" | "SENSORY_OVERLOAD_DETECTED",
+  eventType: "COMMUNICATION_SUCCEEDED" | "SENSORY_OVERLOAD_DETECTED" | "REGULATION_EXIT_REQUESTED",
 ): AdaptiveEventEnvelope {
   return eventType === "COMMUNICATION_SUCCEEDED"
     ? {
@@ -32,14 +32,23 @@ function event(
         eventType,
         payload: { modality: "aac" },
       }
-    : {
-        eventId: `overload-${crypto.randomUUID()}`,
-        childId: 1,
-        schemaVersion: 2,
-        origin: "ui",
-        eventType,
-        payload: { channel: "visual", intensity: 1 },
-      };
+    : eventType === "SENSORY_OVERLOAD_DETECTED"
+      ? {
+          eventId: `overload-${crypto.randomUUID()}`,
+          childId: 1,
+          schemaVersion: 2,
+          origin: "ui",
+          eventType,
+          payload: { channel: "visual", intensity: 1 },
+        }
+      : {
+          eventId: `regulated-${crypto.randomUUID()}`,
+          childId: 1,
+          schemaVersion: 2,
+          origin: "ui",
+          eventType,
+          payload: {},
+        };
 }
 
 function effectiveLevel(state: ReturnType<typeof baselineState>) {
@@ -72,5 +81,20 @@ describe("adaptive assistance event loop", () => {
     state = reduceAdaptiveState(state, event("SENSORY_OVERLOAD_DETECTED"));
 
     expect(effectiveLevel(state)).toMatchObject({ level: 3, adaptation: "increased" });
+  });
+
+  it("moves in both directions as overload resolves and success becomes sustained", () => {
+    let state = baselineState();
+    state = reduceAdaptiveState(state, event("SENSORY_OVERLOAD_DETECTED"));
+    state = reduceAdaptiveState(state, event("SENSORY_OVERLOAD_DETECTED"));
+    expect(effectiveLevel(state).level).toBe(3);
+
+    state = reduceAdaptiveState(state, event("REGULATION_EXIT_REQUESTED"));
+    state = reduceAdaptiveState(state, event("REGULATION_EXIT_REQUESTED"));
+    for (let count = 0; count < 6; count += 1) {
+      state = reduceAdaptiveState(state, event("COMMUNICATION_SUCCEEDED"));
+    }
+
+    expect(effectiveLevel(state)).toMatchObject({ level: 1, adaptation: "faded" });
   });
 });
