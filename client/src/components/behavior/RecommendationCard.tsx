@@ -6,6 +6,7 @@
 import { format, parseISO } from "date-fns";
 import {
   CalendarClock,
+  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Lightbulb,
@@ -17,6 +18,7 @@ import {
 } from "lucide-react";
 import { Link } from "wouter";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
+import { EVIDENCE_COPY, type EvidenceAnnotation, type EvidenceClaim } from "@shared/rag/evidence";
 
 type FeedbackStatus = NonNullable<RankedIntervention["feedback"]>["status"];
 
@@ -52,11 +54,12 @@ export type RecommendationCardProps = {
   rec: RankedIntervention;
   /** Pattern titles by id, so "why" is in words, not codes. */
   patternTitles: Record<string, string>;
+  evidence?: EvidenceAnnotation;
   onDone: () => void;
   doneDisabled: boolean;
 };
 
-export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }: RecommendationCardProps) {
+export function RecommendationCard({ rec, patternTitles, evidence, onDone, doneDisabled }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
@@ -95,11 +98,72 @@ export function RecommendationCard({ rec, patternTitles, onDone, doneDisabled }:
           {why.length > 0 ? <p className="text-xs text-muted-foreground">Why this: {why.join(" · ")}</p> : null}
           {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
           <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
+          {evidence ? <PublishedEvidence evidence={evidence} /> : null}
         </div>
 
         {!onHold ? <CardActions href={rec.href} onDone={onDone} doneDisabled={doneDisabled} /> : null}
       </div>
     </li>
+  );
+}
+
+const RELATIONSHIP_COPY: Record<EvidenceClaim["relationship"], string> = {
+  supports: "What the source supports",
+  limits: "Important limitation",
+  contextualizes: "When this may apply",
+  contradicts: "Conflicting evidence",
+};
+
+function PublishedEvidence({ evidence }: { evidence: EvidenceAnnotation }) {
+  if (evidence.rule === "E3") {
+    return <p className="text-xs text-muted-foreground">{EVIDENCE_COPY.noSourceEvidence}</p>;
+  }
+  return (
+    <details className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm">
+      <summary className="cursor-pointer font-medium text-foreground">Published evidence and safety information</summary>
+      {evidence.cautions.map((caution) => (
+        <p key={caution} className="mt-2 font-medium text-amber-800 dark:text-amber-200">
+          {caution}
+        </p>
+      ))}
+      <ul className="mt-3 space-y-3">
+        {evidence.records.map((record) => (
+          <li key={record.evidenceId} className="border-t border-border/50 pt-3 first:border-0 first:pt-0">
+            <p className="flex items-center gap-1.5 font-medium text-foreground">
+              <BookOpen className="h-4 w-4 shrink-0" aria-hidden />
+              {record.sourceUrl ? (
+                <a href={record.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                  {record.sourceTitle}
+                </a>
+              ) : (
+                record.sourceTitle
+              )}
+              {record.sourceSection ? `, ${record.sourceSection}` : ""}
+            </p>
+            {(record.claims ?? []).length > 0 ? (
+              <ul className="mt-2 space-y-2">
+                {(record.claims ?? []).map((claim) => (
+                  <li key={claim.claimId}>
+                    <span className="font-medium">{RELATIONSHIP_COPY[claim.relationship]}: </span>
+                    {claim.claimText}
+                    {claim.ageGroups.length > 0 ? <span> Age group: {claim.ageGroups.join(", ")}.</span> : null}
+                    {claim.communicationMethods.length > 0 ? (
+                      <span> Communication methods: {claim.communicationMethods.join(", ")}.</span>
+                    ) : null}
+                    {claim.limitations ? <span> Limitation: {claim.limitations}</span> : null}
+                    {claim.safetyConsiderations.length > 0 ? (
+                      <span> Safety: {claim.safetyConsiderations.join(" ")}</span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-2 text-muted-foreground">{record.passage}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+    </details>
   );
 }
 

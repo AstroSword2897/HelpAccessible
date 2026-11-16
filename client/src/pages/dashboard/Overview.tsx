@@ -64,6 +64,9 @@ export default function Overview() {
   // A-13: nor an idea that needs a feature switched off in this release (it could not be followed).
   const hiddenReasons: ReadonlySet<string | undefined> = new Set(["unsigned_rule", "feature_off"]);
   const allRecommendations = recommendations?.recommendations ?? [];
+  const recommendationPatternTitles = Object.fromEntries(
+    (recommendations?.patterns ?? []).map((pattern) => [pattern.patternId, pattern.title]),
+  );
   const shownRecommendations = allRecommendations.filter((rec) => !(rec.eligible === false && hiddenReasons.has(rec.reason)));
   const awaitingClinicalReview =
     shownRecommendations.length === 0 &&
@@ -584,7 +587,8 @@ export default function Overview() {
               <RecommendationCard
                 key={rec.interventionId}
                 rec={rec}
-                patternTitles={Object.fromEntries(recommendations.patterns.map((p) => [p.patternId, p.title]))}
+                patternTitles={recommendationPatternTitles}
+                evidence={recommendations.evidence?.byIntervention[rec.interventionId]}
                 doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
                 onDone={() => {
                   completeCooldown.trigger(() => {

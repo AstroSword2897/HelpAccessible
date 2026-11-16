@@ -27,6 +27,10 @@ export default function AbcLog() {
   const canSubmit = antecedent.trim() && behavior.trim() && consequence.trim();
 
   const recent = useMemo(() => (events ?? []).slice(0, 12), [events]);
+  const recommendationPatternTitles = useMemo(
+    () => new Map<string, string>((recommendations?.patterns ?? []).map((pattern) => [pattern.patternId, pattern.title])),
+    [recommendations?.patterns],
+  );
 
   return (
     <DashboardLayout>
@@ -210,8 +214,20 @@ export default function AbcLog() {
                   <div className="font-semibold text-sm">{rec.title}</div>
                   <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
                   <p className="text-xs text-muted-foreground mt-2">
-                    Rule trace: {rec.triggeredByPatterns.join(", ")}
+                    Why this: {rec.triggeredByPatterns
+                      .map((id) => recommendationPatternTitles.get(id))
+                      .filter(Boolean)
+                      .join(" · ")}
                   </p>
+                  {recommendations!.evidence?.byIntervention[rec.interventionId]?.records.map((record) => (
+                    <p key={record.evidenceId} className="mt-2 text-xs text-muted-foreground">
+                      Source: {record.sourceUrl ? (
+                        <a href={record.sourceUrl} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+                          {record.sourceTitle}
+                        </a>
+                      ) : record.sourceTitle}
+                    </p>
+                  ))}
                 </li>
               ))}
             </ul>
