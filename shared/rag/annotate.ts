@@ -22,7 +22,10 @@ export function annotateOne(passages: readonly RetrievedPassage[]): EvidenceAnno
   const records = kept.map((p) => p.record);
   const cautioned = kept.filter((p) => p.caution);
   if (cautioned.length === 0) return { rule: "E1", records, cautions: [] };
-  const limitations = cautioned.map((p) => p.record.limitations).filter((l): l is string => !!l && l.trim() !== "");
+  const limitations = cautioned.flatMap((passage) => [
+    passage.record.limitations,
+    ...(passage.record.claims ?? []).flatMap((claim) => [claim.limitations, ...claim.safetyConsiderations]),
+  ]).filter((limitation): limitation is string => !!limitation && limitation.trim() !== "");
   return { rule: "E2", records, cautions: [EVIDENCE_COPY.caution, ...new Set(limitations)] };
 }
 

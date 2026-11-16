@@ -7,6 +7,27 @@ import { z } from "zod";
 /** Version of the E1–E3 annotation rules. Bump when the rules or their wording change. */
 export const RAG_ANNOTATE_VERSION = "rag-annotate-1";
 
+export const evidenceRelationshipSchema = z.enum(["supports", "limits", "contextualizes", "contradicts"]);
+export type EvidenceRelationship = z.infer<typeof evidenceRelationshipSchema>;
+
+export const evidenceClaimSchema = z.object({
+  claimId: z.number().int().positive(),
+  relationship: evidenceRelationshipSchema,
+  interventionId: z.string().min(1),
+  /** Null means the statement applies to the intervention generally rather than one detected pattern. */
+  patternId: z.string().min(1).nullable(),
+  claimText: z.string().min(1),
+  ageGroups: z.array(z.string().min(1)),
+  communicationMethods: z.array(z.string().min(1)),
+  limitations: z.string().min(1).nullable(),
+  safetyConsiderations: z.array(z.string().min(1)),
+  contextualInformation: z.string().min(1).nullable(),
+  reviewedBy: z.string().min(1),
+  reviewerRole: z.enum(["behavior_clinical", "slp_aac", "multidisciplinary"]),
+  reviewedOn: z.string(),
+});
+export type EvidenceClaim = z.infer<typeof evidenceClaimSchema>;
+
 export const evidenceRecordSchema = z.object({
   evidenceId: z.string().min(1),
   sourceId: z.string().min(1),
@@ -21,6 +42,8 @@ export const evidenceRecordSchema = z.object({
   publicationDate: z.string().nullable(),
   retrievedAt: z.string(),
   limitations: z.string().nullable(),
+  /** Approved statements tied directly to this exact passage. Older records may not have claims yet. */
+  claims: z.array(evidenceClaimSchema).optional(),
 });
 export type EvidenceRecord = z.infer<typeof evidenceRecordSchema>;
 
