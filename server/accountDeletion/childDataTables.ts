@@ -109,6 +109,7 @@ export const NON_ACCOUNT_TABLES: readonly string[] = [
   "rag_sources", // RAG-2: evidence sources and their permission; no account data
   "rag_chunks", // RAG-2: source passages; no account data
   "rag_chunk_tags", // RAG-2: passage tags and who approved them; no account data
+  "rag_evidence_claims", // RAG evidence context and reviewer decisions; no child or account data
   "evidence_weights", // plan 5.F F-3: aggregate passage weights; no ids
   "rule_effectiveness_weekly", // plan 2.2: counts per rule and week, no child or household ids
   "rule_effectiveness_flags", // plan 2.2: review flags with aggregate metrics, no ids
