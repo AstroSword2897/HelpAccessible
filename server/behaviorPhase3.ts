@@ -4,6 +4,7 @@ import { toMs } from "@shared/behavior/normalize";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineLoadMeta } from "@shared/behavior/engine/types";
+import { behaviorPatternIdSchema } from "@shared/behavior/patternTaxonomy";
 import { filterOutBlmVerificationEvents } from "@shared/behavior/blmVerification";
 import {
   runBehaviorPipelineCached,
@@ -26,6 +27,12 @@ import {
   recordBehaviorShadowPatternDiff,
   recordBehaviorShadowRecommendationDiff,
 } from "./observability/metrics";
+import { annotate } from "@shared/rag/annotate";
+import type { EvidenceIndex } from "./rag/evidenceIndex";
+import { PostgresEvidenceIndex } from "./rag/evidenceIndex";
+import { retrieveEvidence } from "./rag/retrieve";
+import { isDatabaseConfigured } from "./storage/helpers";
+import { isFeatureEnabled } from "@shared/featureRegistry";
 
 const PIPELINE_PAGE_SIZE = 200;
 /** The legacy loader reads the newest this many events of each kind. */
@@ -306,6 +313,29 @@ function top3Ids(recs: BehaviorRecommendations): string[] {
   return recs.recommendations.slice(0, 3).map((r) => r.interventionId);
 }
 
+/**
+ * Adds reviewed source passages after the deterministic BLM and safety gate have finished.
+ * Retrieval failure leaves the original response untouched, so evidence can never change a decision.
+ */
+export async function attachPublishedEvidence(
+  recommendations: BehaviorRecommendations,
+  index: EvidenceIndex = new PostgresEvidenceIndex(),
+): Promise<BehaviorRecommendations> {
+  if (recommendations.recommendations.length === 0) return recommendations;
+  const queries = recommendations.recommendations.map((recommendation) => ({
+    interventionId: recommendation.interventionId,
+    patternIds: recommendation.triggeredByPatterns.flatMap((patternId) => {
+      const parsed = behaviorPatternIdSchema.safeParse(patternId);
+      return parsed.success ? [parsed.data] : [];
+    }),
+    focus: "recommendation" as const,
+  }));
+  const retrieved = await retrieveEvidence(index, queries);
+  if (retrieved == null) return recommendations;
+  const interventionIds = recommendations.recommendations.map((recommendation) => recommendation.interventionId);
+  return { ...recommendations, evidence: annotate(interventionIds, retrieved) };
+}
+
 export async function loadBehaviorRecommendations(
   storage: IStorage,
   childId: number,
@@ -357,9 +387,14 @@ export async function loadBehaviorRecommendations(
     return gateRecommendations(pipelineResultToRecommendations(pipelineResult, options?.includeEngineTrace), gateCtx);
   };
 
+  const withEvidence = async (recommendations: BehaviorRecommendations) =>
+    isDatabaseConfigured && isFeatureEnabled("ragEvidence", process.env)
+      ? attachPublishedEvidence(recommendations)
+      : recommendations;
+
   if (mode === "legacy") {
     const legacy = await loadLegacyEvents(storage, childId, windowDays, now, loadOpts);
-    return run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta);
+    return withEvidence(await run(legacy.behaviorEvents, legacy.tabletEvents, legacy.loadMeta));
   }
 
   const windowed = await loadPipelineEvents(storage, childId, windowDays, now, loadOpts);
@@ -381,10 +416,10 @@ export async function loadBehaviorRecommendations(
     if (top3Ids(served).join(",") !== top3Ids(shadow).join(",")) {
       recordBehaviorShadowRecommendationDiff();
     }
-    return served;
+    return withEvidence(served);
   }
 
-  return run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta);
+  return withEvidence(await run(windowed.behaviorEvents, windowed.tabletEvents, windowed.loadMeta));
 }
 
 export { buildRecommendationsIdempotencyKey, invalidatePipelineCache };
