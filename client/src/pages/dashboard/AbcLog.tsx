@@ -204,6 +204,24 @@ export default function AbcLog() {
           </div>
         </section>
 
+        {recommendations?.measurementQuality.status === "abstained" && (
+          <section
+            className="rounded-2xl border border-amber-300/60 bg-amber-50/60 p-6 shadow-sm dark:bg-amber-950/20"
+            role="status"
+          >
+            <h2 className="font-display font-semibold text-lg mb-2">
+              More observations are needed
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {recommendations.measurementQuality.abstentionReasons.includes(
+                "EVENTS_TRUNCATED",
+              )
+                ? "The available history was incomplete, so AuXel withheld a recommendation instead of analyzing a partial record."
+                : "There are not enough intervention-period observations in this window to support a recommendation yet."}
+            </p>
+          </section>
+        )}
+
         {(recommendations?.recommendations.length ?? 0) > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
             <h2 className="font-display font-semibold text-lg mb-2">Recommended next steps</h2>

@@ -456,6 +456,100 @@
         "clinicianReviewRequired": {
           "type": "boolean"
         },
+        "measurementQuality": {
+          "type": "object",
+          "properties": {
+            "status": {
+              "type": "string",
+              "enum": [
+                "sufficient",
+                "abstained"
+              ]
+            },
+            "analysisPeriod": {
+              "type": "string",
+              "const": "intervention"
+            },
+            "abstentionReasons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "enum": [
+                  "EVENTS_TRUNCATED",
+                  "NO_INTERVENTION_OBSERVATIONS"
+                ]
+              }
+            },
+            "baselineObservationCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "interventionObservationCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "excludedBaselineObservationCount": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "baselineComparison": {
+              "type": "string",
+              "enum": [
+                "unavailable",
+                "available_not_used_for_eligibility"
+              ]
+            },
+            "skillStateUse": {
+              "type": "string",
+              "const": "context_only"
+            },
+            "promptLevelObservations": {
+              "type": "object",
+              "properties": {
+                "full": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "partial": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "gesture": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "independent": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "unknown": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              },
+              "required": [
+                "full",
+                "partial",
+                "gesture",
+                "independent",
+                "unknown"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "status",
+            "analysisPeriod",
+            "abstentionReasons",
+            "baselineObservationCount",
+            "interventionObservationCount",
+            "excludedBaselineObservationCount",
+            "baselineComparison",
+            "skillStateUse",
+            "promptLevelObservations"
+          ],
+          "additionalProperties": false
+        },
         "evidence": {
           "type": "object",
           "properties": {
@@ -888,6 +982,100 @@
             },
             "possibleAdverse": {
               "type": "boolean"
+            },
+            "measurementQuality": {
+              "type": "object",
+              "properties": {
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "sufficient",
+                    "abstained"
+                  ]
+                },
+                "analysisPeriod": {
+                  "type": "string",
+                  "const": "intervention"
+                },
+                "abstentionReasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "EVENTS_TRUNCATED",
+                      "NO_INTERVENTION_OBSERVATIONS"
+                    ]
+                  }
+                },
+                "baselineObservationCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "interventionObservationCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "excludedBaselineObservationCount": {
+                  "type": "integer",
+                  "minimum": 0
+                },
+                "baselineComparison": {
+                  "type": "string",
+                  "enum": [
+                    "unavailable",
+                    "available_not_used_for_eligibility"
+                  ]
+                },
+                "skillStateUse": {
+                  "type": "string",
+                  "const": "context_only"
+                },
+                "promptLevelObservations": {
+                  "type": "object",
+                  "properties": {
+                    "full": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "partial": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "gesture": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "independent": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "unknown": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  },
+                  "required": [
+                    "full",
+                    "partial",
+                    "gesture",
+                    "independent",
+                    "unknown"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "status",
+                "analysisPeriod",
+                "abstentionReasons",
+                "baselineObservationCount",
+                "interventionObservationCount",
+                "excludedBaselineObservationCount",
+                "baselineComparison",
+                "skillStateUse",
+                "promptLevelObservations"
+              ],
+              "additionalProperties": false
             }
           },
           "required": [
@@ -897,7 +1085,8 @@
             "humanSummary",
             "warnings",
             "outcomeImpacts",
-            "clinicianReviewRequired"
+            "clinicianReviewRequired",
+            "measurementQuality"
           ],
           "additionalProperties": false
         }
@@ -911,7 +1100,8 @@
         "suppressed",
         "trace",
         "metricsDigest",
-        "clinicianReviewRequired"
+        "clinicianReviewRequired",
+        "measurementQuality"
       ],
       "additionalProperties": false
     }

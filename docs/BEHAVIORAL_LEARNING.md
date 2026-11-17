@@ -164,6 +164,23 @@ Table `behavior_events` columns (Drizzle):
 | `analysis_period` | `baseline` \| `intervention` (default `intervention`) |
 | `occurred_at` | event time (indexed) |
 
+### Analysis-period and measurement rules
+
+- Caregiver recommendations analyze `intervention` ABC observations only. `baseline` observations are counted
+  separately and never increase pattern confidence or make an intervention eligible.
+- A baseline is descriptive context, not proof of causation. AuXel does not claim pre/post improvement until a
+  future comparison can account for observation opportunities and comparable collection conditions.
+- `skillState` may add contextual journey inferences when those rules are enabled. It does not select, rank, or
+  authorize BLM recommendations.
+- Prompt level is measured only when a tablet event explicitly records `full`, `partial`, `gesture`, or
+  `independent`. A missing or unrecognized value is `unknown`; it is never treated as independent performance.
+  The five counts are returned in `measurementQuality.promptLevelObservations` for review.
+- The pipeline abstains when its loaded history was truncated or when the active window contains no valid
+  intervention observations. An abstention returns no patterns or recommendations and includes machine-readable
+  reason codes in `measurementQuality.abstentionReasons`.
+- Counts in `measurementQuality` include valid timestamps inside the active window. Rows outside the window and
+  malformed timestamps cannot satisfy the observation requirement.
+
 Outbox: `behavior_event.created.v1` — payload field `observedBehavior` maps from DB column `behavior`.
 
 Create/list: `POST`/`GET` `/api/behavior-events`. Patterns summary: `GET /api/behavior-events/patterns`.

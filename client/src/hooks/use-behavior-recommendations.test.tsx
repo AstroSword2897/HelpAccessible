@@ -31,6 +31,17 @@ const emptyRecs = {
     patternCount: 0,
   },
   clinicianReviewRequired: false,
+  measurementQuality: {
+    status: "abstained",
+    analysisPeriod: "intervention",
+    abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+    baselineObservationCount: 0,
+    interventionObservationCount: 0,
+    excludedBaselineObservationCount: 0,
+    baselineComparison: "unavailable",
+    skillStateUse: "context_only",
+    promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+  },
 };
 
 describe("useBehaviorRecommendations", () => {

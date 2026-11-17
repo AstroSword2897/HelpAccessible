@@ -5,6 +5,7 @@ export const PIPELINE_WARNING_CODES = [
   "PROFILE_INCOMPLETE",
   "EVENTS_SKIPPED",
   "EVENTS_TRUNCATED",
+  "NO_INTERVENTION_OBSERVATIONS",
 ] as const;
 
 export type PipelineWarningCode = (typeof PIPELINE_WARNING_CODES)[number];
@@ -12,6 +13,7 @@ export type PipelineWarningCode = (typeof PIPELINE_WARNING_CODES)[number];
 export const pipelineWarningSchema = z.discriminatedUnion("code", [
   z.object({ code: z.literal("PROFILE_INCOMPLETE") }),
   z.object({ code: z.literal("EVENTS_TRUNCATED") }),
+  z.object({ code: z.literal("NO_INTERVENTION_OBSERVATIONS") }),
   z.object({
     code: z.literal("EVENTS_SKIPPED"),
     count: z.number().int().nonnegative(),
@@ -25,6 +27,7 @@ export const WARNING_CODE_ORDER: readonly PipelineWarningCode[] = [
   "PROFILE_INCOMPLETE",
   "EVENTS_SKIPPED",
   "EVENTS_TRUNCATED",
+  "NO_INTERVENTION_OBSERVATIONS",
 ];
 
 export function serializePipelineWarnings(
@@ -38,6 +41,7 @@ export function buildPipelineWarnings(input: {
   profileIncomplete: boolean;
   eventsSkipped: number;
   eventsTruncated: boolean;
+  noInterventionObservations?: boolean;
 }): PipelineWarning[] {
   const out: PipelineWarning[] = [];
   if (input.profileIncomplete) {
@@ -48,6 +52,9 @@ export function buildPipelineWarnings(input: {
   }
   if (input.eventsTruncated) {
     out.push({ code: "EVENTS_TRUNCATED" });
+  }
+  if (input.noInterventionObservations) {
+    out.push({ code: "NO_INTERVENTION_OBSERVATIONS" });
   }
   return out;
 }

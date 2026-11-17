@@ -25,6 +25,7 @@ import {
   serializePipelineWarnings,
 } from "./warningCodes";
 import { computeClinicianReviewRequired } from "./clinicianReview";
+import { evaluateMeasurementQuality } from "./measurementQuality";
 
 const SEVERITY_RANK: Record<ScoredPattern["severity"], number> = {
   action: 3,
@@ -52,8 +53,16 @@ function buildHumanSummary(input: {
   recommendations: PipelineResult["recommendations"];
   inferences: Inference[];
   clinicianReviewRequired: boolean;
+  measurementStatus: "sufficient" | "abstained";
+  abstentionReasons: string[];
 }): string {
   const parts: string[] = [];
+
+  if (input.measurementStatus === "abstained") {
+    return `Recommendation withheld because the available observations were insufficient (${input.abstentionReasons.join(
+      ", ",
+    )}).`;
+  }
 
   const urgent = input.inferences.filter((i) => i.priority === 0);
   if (urgent.length > 0) {
@@ -104,6 +113,7 @@ function buildEngineTrace(input: {
   inferences: Inference[];
   possibleAdverse: boolean;
   clinicianReviewRequired: boolean;
+  measurementQuality: PipelineResult["measurementQuality"];
 }): BehaviorEngineTrace {
   const patternSteps = input.scoredPatterns.map((p) => ({
     stage: "B2" as const,
@@ -140,11 +150,14 @@ function buildEngineTrace(input: {
       recommendations: input.recommendations,
       inferences: input.inferences,
       clinicianReviewRequired: input.clinicianReviewRequired,
+      measurementStatus: input.measurementQuality.status,
+      abstentionReasons: input.measurementQuality.abstentionReasons,
     }),
     warnings: input.warningCodes,
     outcomeImpacts: input.outcomeImpacts,
     clinicianReviewRequired: input.clinicianReviewRequired,
     possibleAdverse: input.possibleAdverse || undefined,
+    measurementQuality: input.measurementQuality,
   };
 }
 
@@ -164,10 +177,24 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     config.windowDays,
     now,
   );
+  const promptLevelDistribution = computePromptLevelDistribution(
+    input.tabletEvents,
+    windowStartMs,
+    nowMs,
+  );
+  const { interventionEvents, quality: measurementQuality } =
+    evaluateMeasurementQuality({
+      behaviorEvents: input.behaviorEvents,
+      loadMeta: input.loadMeta,
+      windowStartMs,
+      windowEndMs: nowMs,
+      promptLevelObservations: promptLevelDistribution,
+    });
+  const shouldAbstain = measurementQuality.status === "abstained";
 
   const t1 = performance.now();
   const metrics = computePatternMetrics({
-    behaviorEvents: input.behaviorEvents,
+    behaviorEvents: interventionEvents,
     tabletEvents: input.tabletEvents,
     windowDays: config.windowDays,
     now,
@@ -177,32 +204,31 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
 
   const useRegistry = input.usePatternRegistry ?? false;
   const applyOutcomeFeedback = input.applyOutcomeFeedback ?? false;
-  const patterns = detectPatternsWithRegistry(metrics, config, useRegistry);
+  const detectedPatterns = detectPatternsWithRegistry(metrics, config, useRegistry);
   const t3 = performance.now();
 
   const matchKind = useRegistry ? ("registry" as const) : ("legacy" as const);
   const { scored: scoredPatterns, outcomeImpacts: scoringImpacts } = scorePatterns(
-    patterns,
+    detectedPatterns,
     input.engineContext,
     matchKind,
   );
 
+  const scoredPatternsForDecision = shouldAbstain ? [] : scoredPatterns;
   const patternsForRecs = applyOutcomeFeedback
-    ? scoredPatterns.map((s) => scoredPatternToDetected(s, metrics.windowDays))
-    : patterns;
+    ? scoredPatternsForDecision.map((s) => scoredPatternToDetected(s, metrics.windowDays))
+    : shouldAbstain
+      ? []
+      : detectedPatterns;
 
   const t4 = performance.now();
-
-  const promptLevelDistribution = computePromptLevelDistribution(
-    input.tabletEvents,
-    windowStartMs,
-    nowMs,
-  );
 
   const structuredWarnings = buildPipelineWarnings({
     profileIncomplete: !isLearnerProfileComplete(input.learnerProfile),
     eventsSkipped: metrics.skippedEventCount,
     eventsTruncated: Boolean(input.loadMeta?.eventsTruncated),
+    noInterventionObservations:
+      measurementQuality.abstentionReasons.includes("NO_INTERVENTION_OBSERVATIONS"),
   });
   const warningCodes = serializePipelineWarnings(structuredWarnings);
 
@@ -210,7 +236,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     ? enableInferenceRulesPhase4b(INFERENCE_RULES)
     : undefined;
 
-  const inferences = generateInferences(
+  const generatedInferences = generateInferences(
     {
       insights: patternsForRecs,
       metrics,
@@ -221,15 +247,18 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     },
     rules,
   );
+  const inferences = shouldAbstain ? [] : generatedInferences;
   const t5 = performance.now();
 
-  const { recommendations, suppressed, trace: recommendationTrace } =
-    evaluateInterventionRecommendations({
+  const recommendationResult = evaluateInterventionRecommendations({
       patterns: patternsForRecs,
       context: { ...input.engineContext, now },
       // C-2 §3.1: outcome feedback is per intervention, applied in B6 only.
       applyOutcomeFeedback,
     });
+  const recommendations = shouldAbstain ? [] : recommendationResult.recommendations;
+  const suppressed = shouldAbstain ? [] : recommendationResult.suppressed;
+  const recommendationTrace = shouldAbstain ? [] : recommendationResult.trace;
   const t6 = performance.now();
 
   const hadRecentCompletion = Boolean(
@@ -237,13 +266,15 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
       Object.keys(input.engineContext.lastCompletedAtByIntervention).length > 0,
   );
   // Observational only — does not alter scoring, ranking, or suppression (see detectPossibleAdverse JSDoc).
-  const possibleAdverse = detectPossibleAdverse({
-    priorSnapshotHighCount: input.outcomeContext?.priorSnapshotHighCount,
-    currentHighCount: input.outcomeContext?.currentHighCount,
-    hadRecentCompletion,
-  });
+  const possibleAdverse = shouldAbstain
+    ? false
+    : detectPossibleAdverse({
+        priorSnapshotHighCount: input.outcomeContext?.priorSnapshotHighCount,
+        currentHighCount: input.outcomeContext?.currentHighCount,
+        hadRecentCompletion,
+      });
 
-  const outcomeImpacts = [...scoringImpacts];
+  const outcomeImpacts = shouldAbstain ? [] : [...scoringImpacts];
   if (possibleAdverse) {
     outcomeImpacts.push({
       kind: "possible_adverse",
@@ -264,17 +295,21 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     total: t6 - t0,
   };
 
-  const clinicianReviewRequired = computeClinicianReviewRequired(scoredPatterns, inferences);
+  const clinicianReviewRequired = computeClinicianReviewRequired(
+    scoredPatternsForDecision,
+    inferences,
+  );
 
   const engineTrace = buildEngineTrace({
     stageDurationsMs,
-    scoredPatterns,
+    scoredPatterns: scoredPatternsForDecision,
     recommendations,
     warningCodes,
     outcomeImpacts,
     inferences,
     possibleAdverse,
     clinicianReviewRequired,
+    measurementQuality,
   });
 
   const analysis = {
@@ -287,7 +322,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
       windowStart: new Date(windowStartMs).toISOString(),
       windowEnd: now.toISOString(),
       totalEventsProcessed:
-        input.behaviorEvents.length + input.tabletEvents.length - metrics.skippedEvents.length,
+        interventionEvents.length + input.tabletEvents.length - metrics.skippedEvents.length,
       skippedEventCount: metrics.skippedEventCount,
       warnings: warningCodes,
     },
@@ -307,13 +342,14 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     },
     metrics,
     patterns: patternsForRecs,
-    scoredPatterns,
+    scoredPatterns: scoredPatternsForDecision,
     analysis,
     recommendations,
     suppressed,
     recommendationTrace,
     engineTrace,
     clinicianReviewRequired,
+    measurementQuality,
     metricsDigest: {
       abcEventCount: metrics.abcEventCount,
       tabletEventCount: metrics.tabletEventCountInWindow,
