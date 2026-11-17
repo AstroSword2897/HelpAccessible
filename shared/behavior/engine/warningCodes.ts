@@ -6,6 +6,7 @@ export const PIPELINE_WARNING_CODES = [
   "EVENTS_SKIPPED",
   "EVENTS_TRUNCATED",
   "INSUFFICIENT_SAMPLE",
+  "NO_INTERVENTION_OBSERVATIONS",
 ] as const;
 
 export type PipelineWarningCode = (typeof PIPELINE_WARNING_CODES)[number];
@@ -13,6 +14,7 @@ export type PipelineWarningCode = (typeof PIPELINE_WARNING_CODES)[number];
 export const pipelineWarningSchema = z.discriminatedUnion("code", [
   z.object({ code: z.literal("PROFILE_INCOMPLETE") }),
   z.object({ code: z.literal("EVENTS_TRUNCATED") }),
+  z.object({ code: z.literal("NO_INTERVENTION_OBSERVATIONS") }),
   z.object({
     code: z.literal("EVENTS_SKIPPED"),
     count: z.number().int().nonnegative(),
@@ -32,6 +34,7 @@ export const WARNING_CODE_ORDER: readonly PipelineWarningCode[] = [
   "EVENTS_SKIPPED",
   "EVENTS_TRUNCATED",
   "INSUFFICIENT_SAMPLE",
+  "NO_INTERVENTION_OBSERVATIONS",
 ];
 
 export function serializePipelineWarnings(
@@ -46,6 +49,7 @@ export function buildPipelineWarnings(input: {
   eventsSkipped: number;
   eventsTruncated: boolean;
   insufficientSample?: number;
+  noInterventionObservations?: boolean;
 }): PipelineWarning[] {
   const out: PipelineWarning[] = [];
   if (input.profileIncomplete) {
@@ -59,6 +63,9 @@ export function buildPipelineWarnings(input: {
   }
   if ((input.insufficientSample ?? 0) > 0) {
     out.push({ code: "INSUFFICIENT_SAMPLE", count: input.insufficientSample ?? 0 });
+  }
+  if (input.noInterventionObservations) {
+    out.push({ code: "NO_INTERVENTION_OBSERVATIONS" });
   }
   return out;
 }

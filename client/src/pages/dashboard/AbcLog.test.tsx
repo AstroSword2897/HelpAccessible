@@ -41,6 +41,17 @@ const emptyPatterns = {
   recoveryMinutesMedian: null,
   detectedPatterns: [],
   insights: [],
+  measurementQuality: {
+    status: "abstained",
+    analysisPeriod: "intervention",
+    abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+    baselineObservationCount: 0,
+    interventionObservationCount: 0,
+    excludedBaselineObservationCount: 0,
+    baselineComparison: "unavailable",
+    skillStateUse: "context_only",
+    promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+  },
 };
 
 const emptyRecs = {
@@ -57,6 +68,17 @@ const emptyRecs = {
     patternCount: 0,
   },
   clinicianReviewRequired: false,
+  measurementQuality: {
+    status: "abstained",
+    analysisPeriod: "intervention",
+    abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+    baselineObservationCount: 0,
+    interventionObservationCount: 0,
+    excludedBaselineObservationCount: 0,
+    baselineComparison: "unavailable",
+    skillStateUse: "context_only",
+    promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+  },
 };
 
 describe("AbcLog", () => {
@@ -73,6 +95,7 @@ describe("AbcLog", () => {
   it("shows empty state when there are no ABC entries", async () => {
     render(<AbcLog />, { wrapper: createWrapper() });
     expect(await screen.findByText("No ABC entries yet.")).toBeInTheDocument();
+    expect(await screen.findByText("More observations are needed")).toBeInTheDocument();
   });
 
   it("keeps Save disabled when antecedent is empty", async () => {

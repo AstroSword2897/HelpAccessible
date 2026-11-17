@@ -10,6 +10,10 @@ import type { LearnerProfile } from "../journey/types";
 import type { SkillStateMap } from "../journey/skillState";
 import { PATTERN_EVIDENCE_META, INTERVENTION_EVIDENCE_META } from "./evidenceMeta";
 import type { InterventionId } from "../interventionCatalog";
+import {
+  measurementQualitySchema,
+  type MeasurementQuality,
+} from "./measurementQuality";
 
 export const evidenceLevelSchema = z.enum(["strong", "moderate", "emerging"]);
 export type EvidenceLevel = z.infer<typeof evidenceLevelSchema>;
@@ -95,6 +99,7 @@ export const behaviorEngineTraceSchema = z.object({
   outcomeImpacts: z.array(outcomeImpactSchema),
   clinicianReviewRequired: z.boolean(),
   possibleAdverse: z.boolean().optional(),
+  measurementQuality: measurementQualitySchema,
 });
 
 export type BehaviorEngineTrace = z.infer<typeof behaviorEngineTraceSchema>;
@@ -156,6 +161,7 @@ export type PipelineResult = {
   recommendationTrace: RecommendationTraceStep[];
   engineTrace: BehaviorEngineTrace;
   clinicianReviewRequired: boolean;
+  measurementQuality: MeasurementQuality;
   metricsDigest: {
     abcEventCount: number;
     tabletEventCount: number;

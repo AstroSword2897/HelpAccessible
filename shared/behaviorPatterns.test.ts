@@ -45,6 +45,39 @@ function tablet(partial: Partial<TabletEvent> & Pick<TabletEvent, "id" | "eventT
 }
 
 describe("behavior pattern taxonomy", () => {
+  it("reports baseline observations separately without turning them into active patterns", () => {
+    const baselineEvents = [
+      abc({
+        id: 91,
+        occurredAt: new Date("2026-05-27T10:00:00Z"),
+        severity: "high",
+        analysisPeriod: "baseline",
+      }),
+      abc({
+        id: 92,
+        occurredAt: new Date("2026-05-26T10:00:00Z"),
+        severity: "high",
+        analysisPeriod: "baseline",
+      }),
+    ];
+
+    const summary = computeBehaviorPatterns({
+      childId: 1,
+      behaviorEvents: baselineEvents,
+      tabletEvents: [],
+      now: NOW,
+    });
+
+    expect(summary.abcEventCount).toBe(0);
+    expect(summary.detectedPatterns).toEqual([]);
+    expect(summary.measurementQuality).toMatchObject({
+      status: "abstained",
+      baselineObservationCount: 2,
+      interventionObservationCount: 0,
+      abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+    });
+  });
+
   it("emits stable pattern IDs instead of ad-hoc insight strings", () => {
     const behaviorEvents: BehaviorEvent[] = [
       abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high", antecedent: "math", behavior: "leave" }),
