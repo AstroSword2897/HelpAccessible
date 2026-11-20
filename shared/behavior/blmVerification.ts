@@ -112,7 +112,7 @@ export const blmVerificationResultSchema = z.object({
 export type BlmVerificationResult = z.infer<typeof blmVerificationResultSchema>;
 
 export type BlmVerificationOptions = {
-  scenario?: "golden-path" | "insufficient-evidence";
+  scenario?: "golden-path" | "single-event-support" | "insufficient-evidence";
   keepData?: boolean;
   requireMetrics?: boolean;
   requireWorker?: boolean;
