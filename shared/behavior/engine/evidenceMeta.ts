@@ -7,6 +7,10 @@ export const PATTERN_EVIDENCE_META: Record<
   BehaviorPatternId,
   { citationKey: string; evidenceLevel: EvidenceLevel }
 > = {
+  SINGLE_EVENT_SITUATIONAL_SUPPORT: {
+    citationKey: "visual_schedule_transition",
+    evidenceLevel: "moderate",
+  },
   A_B_HIGH_CORRELATION: { citationKey: "geiger2010_fct_escape", evidenceLevel: "strong" },
   A_B_HIGH_CORRELATION_ESCALATING: { citationKey: "geiger2010_fct_escape", evidenceLevel: "strong" },
   SEVERITY_RISING: { citationKey: "bcba_demand_reduction", evidenceLevel: "moderate" },
