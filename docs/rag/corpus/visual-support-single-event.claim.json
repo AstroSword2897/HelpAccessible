@@ -1,0 +1,14 @@
+{
+  "relationship": "contextualizes",
+  "interventionId": "PRE_TRANSITION_VISUAL_SCHEDULE",
+  "patternId": "SINGLE_EVENT_SITUATIONAL_SUPPORT",
+  "claimText": "Visual supports should be individualized to the child's current symbolic understanding and reviewed as that understanding changes.",
+  "ageGroups": ["children and young people"],
+  "communicationMethods": ["objects", "photographs", "pictures", "written words"],
+  "limitations": "The source provides implementation guidance rather than evidence that one observed event establishes a recurring pattern or behavioral function.",
+  "safetyConsiderations": [
+    "Avoid assuming that an abstract image has the same meaning for every child.",
+    "Reduce distracting details and confirm that the child understands the representation."
+  ],
+  "contextualInformation": "Use as a low-risk situational support option after a tagged transition, demand, or denied event; continue observing before making pattern-level claims."
+}
