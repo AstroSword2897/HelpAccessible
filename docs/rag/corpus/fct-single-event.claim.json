@@ -1,0 +1,14 @@
+{
+  "relationship": "limits",
+  "interventionId": "PRACTICE_COMMUNICATION_PHRASES",
+  "patternId": "SINGLE_EVENT_SITUATIONAL_SUPPORT",
+  "claimText": "Functional communication training outcomes depend on behavioral function, communication mode, setting, implementation fidelity, and other individual and intervention factors.",
+  "ageGroups": ["2-8 years in the reviewed evidence"],
+  "communicationMethods": ["individualized functional communication responses"],
+  "limitations": "The reviewed literature does not justify inferring behavioral function or prescribing full FCT from a single caregiver observation.",
+  "safetyConsiderations": [
+    "Do not label an event as escape-maintained or access-maintained without an appropriate functional assessment.",
+    "Communication supports should be individualized and reviewed by an appropriately qualified professional."
+  ],
+  "contextualInformation": "The BLM may offer neutral communication practice as an option, but must not represent that option as function-based treatment after one event."
+}

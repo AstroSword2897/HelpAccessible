@@ -31,7 +31,7 @@ export type Passage = { section: string | null; passage: string };
 
 const MAX_PASSAGE_CHARS = 1200;
 
-const evidenceClaimInputSchema = z.object({
+export const evidenceClaimInputSchema = z.object({
   relationship: evidenceRelationshipSchema,
   interventionId: interventionIdSchema,
   patternId: behaviorPatternIdSchema.nullable().optional(),
