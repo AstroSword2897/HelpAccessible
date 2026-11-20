@@ -42,7 +42,6 @@ function renderCardWithEvidence(evidence: ComponentProps<typeof RecommendationCa
     <ul>
       <RecommendationCard
         rec={base}
-        patternTitles={{ A_B_HIGH_CORRELATION: "Transitions often come before hard moments" }}
         evidence={evidence}
         onDone={vi.fn()}
         doneDisabled={false}

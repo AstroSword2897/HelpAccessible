@@ -19,7 +19,6 @@ import { registerAacProxyRoutes } from "./routes/registerAacProxyRoutes";
 import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerRuleEffectivenessRoutes } from "./routes/registerRuleEffectivenessRoutes";
 import { registerEvidenceFeedbackRoutes } from "./routes/registerEvidenceFeedbackRoutes";
-import { registerRuleEffectivenessRoutes } from "./routes/registerRuleEffectivenessRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";

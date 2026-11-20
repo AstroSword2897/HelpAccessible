@@ -162,6 +162,7 @@ export const PATTERN_TAXONOMY_META: Record<
  * pattern can't ship without one.
  */
 export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
+  SINGLE_EVENT_SITUATIONAL_SUPPORT: "one recent situation may benefit from extra support",
   A_B_HIGH_CORRELATION: "the same thing often happens right before a hard moment",
   A_B_HIGH_CORRELATION_ESCALATING: "the same thing often happens right before a hard moment, and those moments are getting more intense",
   SEVERITY_RISING: "more of the moments you logged were high intensity",
