@@ -41,9 +41,9 @@ describe("loadCrisisPatternInput", () => {
 
     const crisisInput = await loadCrisisPatternInput(storage, child.id, 28, now);
     expect(crisisInput.metricsDigest.abcEventCount).toBe(5);
+    // M4: with no tablet data there is no Talk channel, so LOW_RECOVERY_RATE abstains; the data gap is what is shown.
     expect(crisisInput.patterns.map((p) => p.patternId)).toEqual([
       "A_B_HIGH_CORRELATION_ESCALATING",
-      "LOW_RECOVERY_RATE",
       "INTERACTION_DATA_GAP",
     ]);
 
