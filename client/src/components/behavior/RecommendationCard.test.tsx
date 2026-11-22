@@ -3,7 +3,6 @@
  * the next check-in, and, when stalled, a gentle "what's getting in the way" prompt. No internal codes.
  */
 import { render, screen } from "@testing-library/react";
-import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
@@ -30,19 +29,6 @@ function renderCard(rec: Partial<RankedIntervention>) {
     <ul>
       <RecommendationCard
         rec={{ ...base, ...rec }}
-        onDone={vi.fn()}
-        doneDisabled={false}
-      />
-    </ul>,
-  );
-}
-
-function renderCardWithEvidence(evidence: ComponentProps<typeof RecommendationCard>["evidence"]) {
-  return render(
-    <ul>
-      <RecommendationCard
-        rec={base}
-        evidence={evidence}
         onDone={vi.fn()}
         doneDisabled={false}
       />
@@ -275,49 +261,5 @@ describe("RecommendationCard sources (RAG-1)", () => {
     withEvidence({ rule: "E1", records: [{ ...record, sourceUrl: "javascript:alert(1)" }], cautions: [] });
     expect(screen.queryByRole("link", { name: "Synthetic guide" })).not.toBeInTheDocument();
     expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent("Synthetic guide");
-  });
-
-  it("shows reviewed source context and safety information in plain language", () => {
-    renderCardWithEvidence({
-      rule: "E2",
-      cautions: ["Review this with a clinician before using it"],
-      records: [{
-        evidenceId: "source:section:1",
-        sourceId: "source",
-        sourceTitle: "Reviewed guide",
-        sourceUrl: "https://example.org/guide",
-        sourceSection: "Transitions",
-        passage: "Original passage",
-        topic: base.interventionId,
-        retrievalScore: 1,
-        publicationDate: "2026-01-01",
-        retrievedAt: "2026-10-17T12:00:00.000Z",
-        limitations: null,
-        claims: [{
-          claimId: 1,
-          relationship: "limits",
-          interventionId: base.interventionId,
-          patternId: "A_B_HIGH_CORRELATION",
-          claimText: "Results varied between settings.",
-          ageGroups: ["school age"],
-          communicationMethods: ["AAC"],
-          limitations: "Small sample",
-          safetyConsiderations: ["Stop if distress increases."],
-          contextualInformation: "Classroom setting",
-          reviewedBy: "Clinical reviewer",
-          reviewerRole: "multidisciplinary",
-          reviewedOn: "2026-10-17",
-        }],
-      }],
-    });
-    expect(screen.getByText(/Published evidence and safety information/)).toBeInTheDocument();
-    expect(screen.getByText(/Review this with a clinician/)).toBeInTheDocument();
-    expect(screen.getByText(/Results varied between settings/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Reviewed guide" })).toHaveAttribute("href", "https://example.org/guide");
-  });
-
-  it("clearly says when the approved library has no source for an idea", () => {
-    renderCardWithEvidence({ rule: "E3", records: [], cautions: [] });
-    expect(screen.getByText(/No published source in AuXel's library covers this yet/)).toBeInTheDocument();
   });
 });

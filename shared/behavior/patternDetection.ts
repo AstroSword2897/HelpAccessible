@@ -442,37 +442,6 @@ export function detectBehaviorPatternsDetailed(
   const { windowDays } = metrics;
   const refScale = config.confidenceReferenceScale;
 
-  // A single caregiver observation can justify low-risk situational support, but it
-  // cannot establish recurrence, behavioral function, or a clinical pattern. Only
-  // structured tags offered by the ABC form are used; free text is never guessed.
-  const situationalTags = metrics.topContextTags
-    .filter(
-      (row) =>
-        row.count === 1 &&
-        ["transition", "demand", "denied"].includes(row.tag),
-    )
-    .map((row) => row.tag);
-  if (situationalTags.length > 0) {
-    patterns.push(
-      detectedPatternSchema.parse({
-        patternId: "SINGLE_EVENT_SITUATIONAL_SUPPORT",
-        severity: "info",
-        confidence: 0.5,
-        title: PATTERN_TAXONOMY_META.SINGLE_EVENT_SITUATIONAL_SUPPORT.label,
-        summary: `One ${situationalTags.join("/")}-related event was recorded. This supports a situational option, not a recurring pattern or inferred behavioral function.`,
-        evidence: {
-          count: 1,
-          threshold: 1,
-          windowDays,
-          sampleLabels: situationalTags,
-          instanceKey: "single-observation",
-          observationScope: "single_event",
-          supportsFunctionInference: false,
-        },
-      }),
-    );
-  }
-
   const topLoops = metrics.triggerLoops.slice(0, 2);
   for (let index = 0; index < topLoops.length; index += 1) {
     const loop = topLoops[index];

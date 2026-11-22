@@ -1,5 +1,3 @@
-import type { InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
-
 export type AdaptiveSupportLevel = 1 | 2 | 3;
 
 export type AdaptiveSupportRuntime = {
@@ -16,8 +14,6 @@ export type SupportLevelUi = {
   level: AdaptiveSupportLevel;
   adaptation: "increased" | "baseline" | "faded";
   helpAmount: "low" | "moderate" | "high";
-  template: "independent" | "guided" | "step-by-step";
-  promptingLevel: "minimal" | "moderate" | "high";
   density: "compact" | "comfortable" | "spacious";
   columnReduction: 0 | 1 | 2;
   tileMinHeightRem: number;
@@ -32,8 +28,6 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   1: {
     level: 1,
     helpAmount: "low",
-    template: "independent",
-    promptingLevel: "minimal",
     density: "compact",
     columnReduction: 0,
     tileMinHeightRem: 6.5,
@@ -44,8 +38,6 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   2: {
     level: 2,
     helpAmount: "moderate",
-    template: "guided",
-    promptingLevel: "moderate",
     density: "comfortable",
     columnReduction: 1,
     tileMinHeightRem: 7.5,
@@ -56,8 +48,6 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   3: {
     level: 3,
     helpAmount: "high",
-    template: "step-by-step",
-    promptingLevel: "high",
     density: "spacious",
     columnReduction: 2,
     tileMinHeightRem: 9,
@@ -70,15 +60,6 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
 export function normalizeSupportLevel(value: number | null | undefined): AdaptiveSupportLevel {
   const numericLevel = typeof value === "number" && Number.isFinite(value) ? value : 2;
   return Math.max(1, Math.min(3, Math.round(numericLevel))) as AdaptiveSupportLevel;
-}
-
-/** Assessment wins; before assessment, enrollment complexity supplies the inverse support baseline. */
-export function baselineSupportLevel(
-  assessmentLevel: number | null | undefined,
-  profileComplexity: number | null | undefined,
-): AdaptiveSupportLevel {
-  if (assessmentLevel != null) return normalizeSupportLevel(assessmentLevel);
-  return normalizeSupportLevel(4 - normalizeSupportLevel(profileComplexity));
 }
 
 function clampUnit(value: number): number {
@@ -123,28 +104,5 @@ export function supportLevelUi(
     ...SUPPORT_LEVEL_UI[level],
     baselineLevel,
     adaptation: level > baselineLevel ? "increased" : level < baselineLevel ? "faded" : "baseline",
-  };
-}
-
-/**
- * Applies the effective assistance level without bypassing caregiver prompt limits.
- * Higher assistance starts configured prompts sooner; lower assistance allows more
- * independent wait time and uses at most one prompt per item.
- */
-export function instructionalSupportForLevel(
-  configured: InstructionalSupport,
-  ui: Pick<SupportLevelUi, "level">,
-): InstructionalSupport {
-  if (ui.level === 2) return configured;
-  if (ui.level === 1) {
-    return {
-      ...configured,
-      waitTimeMsBeforePrompt: Math.min(60_000, Math.round(configured.waitTimeMsBeforePrompt * 1.5)),
-      maxPromptsPerItem: Math.min(configured.maxPromptsPerItem, 1),
-    };
-  }
-  return {
-    ...configured,
-    waitTimeMsBeforePrompt: Math.max(0, Math.round(configured.waitTimeMsBeforePrompt * 0.5)),
   };
 }

@@ -21,20 +21,6 @@ export type InterventionRule = z.infer<typeof interventionRuleSchema>;
 
 /** Deterministic pattern → intervention mapping. */
 export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRule[]> = {
-  SINGLE_EVENT_SITUATIONAL_SUPPORT: [
-    {
-      interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
-      basePriority: 75,
-      cooldownHours: 12,
-      contraindications: [],
-    },
-    {
-      interventionId: "PRACTICE_COMMUNICATION_PHRASES",
-      basePriority: 90,
-      cooldownHours: 12,
-      contraindications: [],
-    },
-  ],
   A_B_HIGH_CORRELATION: [
     {
       interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
@@ -360,11 +346,7 @@ export function evaluateInterventionRecommendations(input: {
   const selectedIds = new Set<InterventionId>();
 
   const recommendations: RankedIntervention[] = [];
-  const sorted = candidates.sort(
-    (a, b) =>
-      a.effectivePriority - b.effectivePriority ||
-      a.interventionId.localeCompare(b.interventionId),
-  );
+  const sorted = candidates.sort((a, b) => a.effectivePriority - b.effectivePriority);
 
   for (const candidate of sorted) {
     if (recommendations.length >= max) break;

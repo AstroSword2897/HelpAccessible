@@ -80,7 +80,6 @@ import type {
   IStorage,
   PendingObjectDeletion,
   PendingVoiceDeletion,
-  NewEvidenceFeedback,
   VoiceEmbeddingItem,
 } from "./types";
 import * as children from "./memory/children";
@@ -219,13 +218,13 @@ export class MemoryStorage implements IStorage {
     createdAt: Date;
   }> = [];
   nextOutcomeSnapshotId = 1;
-  evidenceFeedbackList: Array<NewEvidenceFeedback & { createdAt: Date }> = [];
-  evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
   ruleEffectivenessWeeklyList: Array<
     Omit<import("@shared/schema").RuleEffectivenessWeeklyRow, "id">
   > = [];
   ruleEffectivenessFlagsList: import("@shared/schema").RuleEffectivenessFlagRow[] = [];
   nextRuleEffectivenessFlagId = 1;
+  evidenceFeedbackList: Array<import("./types").NewEvidenceFeedback & { createdAt: Date }> = [];
+  evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -853,29 +852,6 @@ export class MemoryStorage implements IStorage {
     return behavior.getCompletionsSince(this, childId, since);
   }
 
-  async recordEvidenceFeedback(row: NewEvidenceFeedback): Promise<void> {
-    return evidenceFeedbackMem.recordEvidenceFeedback(this, row);
-  }
-
-  async countEvidenceFeedbackSince(householdId: number, since: Date): Promise<number> {
-    return evidenceFeedbackMem.countEvidenceFeedbackSince(this, householdId, since);
-  }
-
-  async listEvidenceMarksSince(weekStart: string) {
-    return evidenceFeedbackMem.listEvidenceMarksSince(this, weekStart);
-  }
-
-  async latestEvidenceWeights() {
-    return evidenceFeedbackMem.latestEvidenceWeights(this);
-  }
-
-  async insertEvidenceWeights(
-    version: number,
-    weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[],
-  ): Promise<void> {
-    return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
-  }
-
   async listRuleEffectivenessInputs(since: Date) {
     return ruleEffectiveness.listRuleEffectivenessInputs(this, since);
   }
@@ -893,6 +869,26 @@ export class MemoryStorage implements IStorage {
 
   async listRuleEffectivenessFlags() {
     return ruleEffectiveness.listRuleEffectivenessFlags(this);
+  }
+
+  async recordEvidenceFeedback(row: Parameters<IStorage["recordEvidenceFeedback"]>[0]) {
+    return evidenceFeedbackMem.recordEvidenceFeedback(this, row);
+  }
+
+  async countEvidenceFeedbackSince(householdId: number, since: Date) {
+    return evidenceFeedbackMem.countEvidenceFeedbackSince(this, householdId, since);
+  }
+
+  async listEvidenceMarksSince(weekStart: string) {
+    return evidenceFeedbackMem.listEvidenceMarksSince(this, weekStart);
+  }
+
+  async latestEvidenceWeights() {
+    return evidenceFeedbackMem.latestEvidenceWeights(this);
+  }
+
+  async insertEvidenceWeights(version: number, weights: Parameters<IStorage["insertEvidenceWeights"]>[1]) {
+    return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {

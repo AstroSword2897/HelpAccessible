@@ -20,29 +20,6 @@ function pattern(
 }
 
 describe("evaluateInterventionRecommendations blockedWhenPatterns", () => {
-  it("ranks low-risk visual and communication supports for one observed situation", () => {
-    const { recommendations } = evaluateInterventionRecommendations({
-      patterns: [
-        pattern("SINGLE_EVENT_SITUATIONAL_SUPPORT", {
-          severity: "info",
-          confidence: 0.5,
-          evidence: {
-            windowDays: 28,
-            count: 1,
-            observationScope: "single_event",
-            supportsFunctionInference: false,
-          },
-        }),
-      ],
-      context: { now: NOW },
-    });
-
-    expect(recommendations.map((recommendation) => recommendation.interventionId)).toEqual([
-      "PRE_TRANSITION_VISUAL_SCHEDULE",
-      "PRACTICE_COMMUNICATION_PHRASES",
-    ]);
-  });
-
   it("suppresses START_SHORT_LEARN_LESSON when SEVERITY_RISING is co-active", () => {
     const { recommendations, suppressed } = evaluateInterventionRecommendations({
       patterns: [pattern("HIGH_PROMPT_DEPENDENCY"), pattern("SEVERITY_RISING", { severity: "action" })],

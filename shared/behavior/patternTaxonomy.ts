@@ -2,7 +2,6 @@ import { z } from "zod";
 
 /** Stable pattern identifiers — never derive from free text at runtime. */
 export const behaviorPatternIdSchema = z.enum([
-  "SINGLE_EVENT_SITUATIONAL_SUPPORT",
   "A_B_HIGH_CORRELATION",
   "A_B_HIGH_CORRELATION_ESCALATING",
   "SEVERITY_RISING",
@@ -41,8 +40,6 @@ export const patternEvidenceSchema = z.object({
   recoveryConfidenceRuleId: z.string().optional(),
   recoveryConfidenceRationale: z.string().optional(),
   nearMissLookback: z.boolean().optional(),
-  observationScope: z.enum(["single_event", "repeated_events"]).optional(),
-  supportsFunctionInference: z.boolean().optional(),
 });
 
 export const detectedPatternSchema = z.object({
@@ -61,7 +58,6 @@ export const LEGACY_INSIGHT_CATEGORY_BY_PATTERN: Record<
   BehaviorPatternId,
   "trigger_loop" | "severity_trend" | "regulation" | "engagement" | "context" | "data_quality"
 > = {
-  SINGLE_EVENT_SITUATIONAL_SUPPORT: "context",
   A_B_HIGH_CORRELATION: "trigger_loop",
   A_B_HIGH_CORRELATION_ESCALATING: "trigger_loop",
   SEVERITY_RISING: "severity_trend",
@@ -136,10 +132,6 @@ export const PATTERN_TAXONOMY_META: Record<
   BehaviorPatternId,
   { category: "trigger" | "severity" | "regulation" | "engagement" | "learning" | "data_quality"; label: string }
 > = {
-  SINGLE_EVENT_SITUATIONAL_SUPPORT: {
-    category: "trigger",
-    label: "Single observed situation that may benefit from support",
-  },
   A_B_HIGH_CORRELATION: { category: "trigger", label: "Same before-and-behavior entry logged repeatedly" },
   A_B_HIGH_CORRELATION_ESCALATING: {
     category: "trigger",
@@ -162,7 +154,6 @@ export const PATTERN_TAXONOMY_META: Record<
  * pattern can't ship without one.
  */
 export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
-  SINGLE_EVENT_SITUATIONAL_SUPPORT: "one recent situation may benefit from extra support",
   A_B_HIGH_CORRELATION: "you have logged the same thing happening before a hard moment several times",
   A_B_HIGH_CORRELATION_ESCALATING: "you have logged the same thing happening before a hard moment several times, and you rated many of those moments high",
   SEVERITY_RISING: "more of the moments you logged were high intensity",

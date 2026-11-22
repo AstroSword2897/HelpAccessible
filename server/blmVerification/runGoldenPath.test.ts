@@ -44,17 +44,6 @@ describe("BLM verification harness", () => {
     expect(pattern?.status).toBe("passed");
   });
 
-  it("single event: recommends, applies once, prevents a duplicate, and records completion", async () => {
-    const result = await runBlmVerification({ scenario: "single-event-support" });
-    const byName = Object.fromEntries(result.checks.map((check) => [check.name, check]));
-
-    expect(result.overallStatus).toBe("degraded"); // live metrics remain external to this harness
-    expect(result.artifacts.eventCount).toBe(1);
-    expect(byName.pattern_and_recommendation?.status).toBe("passed");
-    expect(byName.care_plan_end_to_end?.status).toBe("passed");
-    expect(byName.cleanup?.status).toBe("passed");
-  });
-
   it("refuses production without overrides", () => {
     process.env.NODE_ENV = "production";
     const assessment = assessBlmVerificationEnvironment();

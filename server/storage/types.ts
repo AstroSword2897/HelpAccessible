@@ -497,14 +497,6 @@ export interface IStorage {
   latestEvidenceWeights(): Promise<{ version: number; weights: import("@shared/rag/evidenceWeights").EvidenceWeight[] }>;
   insertEvidenceWeights(version: number, weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[]): Promise<void>;
 
-  listRuleEffectivenessInputs(since: Date): Promise<import("@shared/behavior/ruleEffectiveness").ChildInput[]>;
-  recordRuleEffectiveness(
-    weeks: import("@shared/behavior/ruleEffectiveness").WeeklyRow[],
-    flags: NewRuleEffectivenessFlag[],
-  ): Promise<{ locked: boolean; weeksInserted: number; flagsInserted: number }>;
-  listRuleEffectivenessWeeks(): Promise<import("@shared/behavior/ruleEffectiveness").WeeklyRow[]>;
-  listRuleEffectivenessFlags(): Promise<import("@shared/schema").RuleEffectivenessFlagRow[]>;
-
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(
     childId: number,

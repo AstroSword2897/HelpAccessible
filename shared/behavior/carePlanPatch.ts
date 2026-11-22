@@ -11,7 +11,7 @@ export const GOAL_TEXT_VERSION = "1.1.0";
 
 export const GOAL_TEXT_TEMPLATES: Record<InterventionId, string> = {
   PRE_TRANSITION_VISUAL_SCHEDULE:
-    "Offer a visual schedule or first-then board before transitions and record whether it helped the child participate or communicate.",
+    "Before a change you know is coming, show a picture schedule or a first-then card, so your child knows what happens next and has less reason to try to avoid it.",
   REDUCE_TABLET_COMPLEXITY: "While things are harder, show only 2 or 3 choices on the tablet at a time.",
   PRACTICE_COMMUNICATION_PHRASES:
     "Each day, at a calm moment, practice 2 or 3 Talk phrases with your child, so they can use them when they need them.",

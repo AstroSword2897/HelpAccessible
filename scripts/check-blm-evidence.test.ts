@@ -14,8 +14,8 @@ const doc = readFileSync(join(__dirname, "../docs/behavior-evidence-map.md"), "u
 describe("behaviour evidence map release check (C-2 F3)", () => {
   it("today fails the release check: no row is BCBA-signed, and the gate registry claims approvals the map does not have", () => {
     const problems = blmEvidenceProblems(doc);
-    // 12 rows, of which 10 drive interventions (ENGAGEMENT_GAP and INTERACTION_DATA_GAP drive none).
-    expect(problems.filter((p) => p.kind === "unsigned").length).toBe(10);
+    // 11 rows, of which 9 drive interventions (ENGAGEMENT_GAP and INTERACTION_DATA_GAP drive none).
+    expect(problems.filter((p) => p.kind === "unsigned").length).toBe(9);
     expect(problems.some((p) => p.kind === "below_moderate")).toBe(true);
     expect(problems.some((p) => p.kind === "registry_ahead_of_map")).toBe(true);
   });

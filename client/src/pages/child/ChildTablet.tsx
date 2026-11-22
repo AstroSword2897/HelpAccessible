@@ -44,7 +44,6 @@ import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWor
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
 import type { PromptFeedback, TabletMode } from "./tablet/types";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
-import { baselineSupportLevel, supportLevelUi } from "@shared/adaptive/supportLevelUi";
 import {
   latencyActionIfSlower,
   latencySupportCandidate,
@@ -220,10 +219,6 @@ export default function ChildTablet() {
 
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
-  const enrolledSupportLevel = baselineSupportLevel(
-    assessment?.supportLevel,
-    profile?.complexityLevel,
-  );
   const domainScores = assessment?.domainScores;
 
   const board = useMemo(
@@ -271,19 +266,6 @@ export default function ChildTablet() {
   const soundPrefOn = (profile?.sensoryPreferences?.sound !== false) && (uiContract?.audioEnabled ?? true);
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
-  const adaptiveAssistance = supportLevelUi(
-    enrolledSupportLevel,
-    uiContract
-      ? {
-          interactionDensity: uiContract.interactionDensity,
-          singleFocus: uiContract.singleFocus,
-          transitionGate: uiContract.transitionGate,
-          communicationSuccessRate: uiContract.metrics.communicationSuccessRate,
-          sessionLoadScore: uiContract.metrics.sessionLoadScore,
-          stabilityIndex: uiContract.metrics.stabilityIndex,
-        }
-      : null,
-  );
   /** Simple profiles never saw the Learn tab; they now see My World without lessons. */
   const showLessons = profile?.interfaceType !== "simple";
   const learnAndPlayReleased = isLearnAndPlayUiEnabled();
@@ -1204,7 +1186,6 @@ export default function ChildTablet() {
               isBusy={false}
               childId={childId}
               supportLevel={assessedSupportLevel}
-              assistanceUi={adaptiveAssistance}
               adaptiveRuntime={
                 uiContract
                   ? {
@@ -1275,7 +1256,6 @@ export default function ChildTablet() {
                 canStartPrompts={allowedActions.has("startPrompts")}
                 maxSimultaneousChoices={uiContract?.maxSimultaneousChoices ?? 4}
                 instructionalSupport={profile?.instructionalSupport ?? DEFAULT_INSTRUCTIONAL_SUPPORT}
-                assistanceUi={adaptiveAssistance}
                 onStartLesson={() => void startLesson()}
                 onSubmitAnswer={(answer) => void submitPromptAnswer(answer)}
                 onAdvance={() => void advanceLesson()}

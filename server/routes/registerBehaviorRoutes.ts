@@ -1,4 +1,4 @@
-import type { Express, RequestHandler } from "express";
+import type { Express } from "express";
 import { clientErrorMessage } from "../security/clientErrorMessage";
 import { storage } from "../storage";
 import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
@@ -130,16 +130,9 @@ async function evidenceOrNull(
   }
 }
 
-/** In-process synthetic verification is already isolated and must remain deterministic. */
-const behaviorWriteLimitUnlessVerification: RequestHandler = (req, res, next) =>
-  req.blmVerificationContext === true ? next() : behaviorAbcWriteLimit(req, res, next);
-
-const behaviorReadLimitUnlessVerification: RequestHandler = (req, res, next) =>
-  req.blmVerificationContext === true ? next() : behaviorReadRateLimit(req, res, next);
-
 export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = DEFAULT_DEPS): void {
   // —— Behavior events (ABC/FBA logging) ——
-  app.get(api.behaviorEvents.list.path, behaviorReadLimitUnlessVerification, async (req, res) => {
+  app.get(api.behaviorEvents.list.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = api.behaviorEvents.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
@@ -157,7 +150,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     res.json(excludeVerificationFromCaregiverFeed(events));
   });
 
-  app.post(api.behaviorEvents.create.path, behaviorWriteLimitUnlessVerification, async (req, res) => {
+  app.post(api.behaviorEvents.create.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -289,7 +282,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     }
   });
 
-  app.get(api.behaviorRecommendations.get.path, behaviorReadLimitUnlessVerification, async (req, res) => {
+  app.get(api.behaviorRecommendations.get.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
     try {
       const parsed = api.behaviorRecommendations.get.query?.safeParse(req.query);
@@ -309,7 +302,6 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       const includeTrace = parsed?.success && parsed.data?.trace === "1";
       const recommendations = await loadBehaviorRecommendations(storage, childId, windowDays, {
         includeEngineTrace: includeTrace,
-        includeBlmVerification: req.blmVerificationContext === true,
       });
       const evidence = deps.ragEnabled()
         ? await evidenceOrNull(deps.evidenceIndex, recommendations.recommendations)
@@ -400,7 +392,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
   });
 
   // —— Phase 3: care plan binding + completion + outcomes ——
-  app.post(api.carePlanApplyRecommendations.path, behaviorWriteLimitUnlessVerification, async (req, res) => {
+  app.post(api.carePlanApplyRecommendations.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -415,11 +407,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const windowDays = 28;
-      const recs = await loadBehaviorRecommendations(storage, childId, windowDays, {
-        // This flag is set only by the in-process verifier. Public HTTP requests
-        // cannot opt synthetic verification rows into real recommendations.
-        includeBlmVerification: req.blmVerificationContext === true,
-      });
+      const recs = await loadBehaviorRecommendations(storage, childId, windowDays);
 
       if (recs.recommendations.length === 0) {
         // The parent saw ideas that are no longer recommended (BLM-D-01).
@@ -530,7 +518,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     }
   });
 
-  app.post(api.behaviorInterventionComplete.path, behaviorWriteLimitUnlessVerification, async (req, res) => {
+  app.post(api.behaviorInterventionComplete.path, behaviorAbcWriteLimit, async (req, res) => {
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;

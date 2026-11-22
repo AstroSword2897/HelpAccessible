@@ -6,10 +6,6 @@
  *   approve-tag <evidenceId> <kind> <value> <name> a named person approves one tag (only then retrievable)
  *   reject-tag <evidenceId> <kind> <value> <name>
  *   proposed                                       list tags awaiting a person's review
- *   propose-claim <evidenceId> <claim.json>         add evidence context for review
- *   approve-claim <claimId> <role> <name>           approve a claim after checking its passage
- *   reject-claim <claimId> <role> <name>
- *   proposed-claims                                 list claims awaiting review
  *
  * Ingesting needs the source's recorded permission and an unexpired review date. Tags are only proposed here;
  * this tool never approves one on its own.
@@ -17,11 +13,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { and, eq } from "drizzle-orm";
-import { z } from "zod";
-import { ragChunks, ragChunkTags, ragEvidenceClaims, ragSources } from "@shared/schema";
-import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/interventionCatalog";
-import { behaviorPatternIdSchema } from "@shared/behavior/patternTaxonomy";
-import { evidenceRelationshipSchema } from "@shared/rag/evidence";
+import { ragChunks, ragChunkTags, ragSources } from "@shared/schema";
 import { RETRIEVAL_VOCABULARY } from "./retrieve";
 import { chunkTagSchema, type TagKind } from "@shared/rag/tags";
 import { requireDatabase } from "../storage/helpers";
@@ -30,19 +22,6 @@ import { assertSourceUsable, ragSourceInputSchema, todayIso } from "./sources";
 export type Passage = { section: string | null; passage: string };
 
 const MAX_PASSAGE_CHARS = 1200;
-
-export const evidenceClaimInputSchema = z.object({
-  relationship: evidenceRelationshipSchema,
-  interventionId: interventionIdSchema,
-  patternId: behaviorPatternIdSchema.nullable().optional(),
-  claimText: z.string().trim().min(1),
-  ageGroups: z.array(z.string().trim().min(1)).default([]),
-  communicationMethods: z.array(z.string().trim().min(1)).default([]),
-  limitations: z.string().trim().min(1).nullable().optional(),
-  safetyConsiderations: z.array(z.string().trim().min(1)).default([]),
-  contextualInformation: z.string().trim().min(1).nullable().optional(),
-});
-const reviewerRoleSchema = z.enum(["behavior_clinical", "slp_aac", "multidisciplinary"]);
 
 /** Splits markdown by headings; long sections are split on paragraph boundaries. Deterministic. */
 export function splitPassages(markdown: string): Passage[] {
@@ -161,114 +140,6 @@ async function listProposed() {
   console.log(`${rows.length} proposed tag(s)`);
 }
 
-async function proposeClaim(evidenceId: string, file: string) {
-  const input = evidenceClaimInputSchema.parse(JSON.parse(readFileSync(file, "utf8")));
-  const db = requireDatabase();
-  const [chunk] = await db.select({ id: ragChunks.id }).from(ragChunks).where(eq(ragChunks.evidenceId, evidenceId)).limit(1);
-  if (!chunk) throw new Error(`unknown passage ${evidenceId}`);
-
-  const values = {
-    chunkId: chunk.id,
-    relationship: input.relationship,
-    interventionId: input.interventionId,
-    patternId: input.patternId ?? "*",
-    claimText: input.claimText,
-    ageGroups: [...new Set(input.ageGroups)],
-    communicationMethods: [...new Set(input.communicationMethods)],
-    limitations: input.limitations ?? null,
-    safetyConsiderations: [...new Set(input.safetyConsiderations)],
-    contextualInformation: input.contextualInformation ?? null,
-    status: "proposed" as const,
-    reviewedBy: null,
-    reviewerRole: null,
-    reviewedOn: null,
-  };
-  const [claim] = await db
-    .insert(ragEvidenceClaims)
-    .values(values)
-    .onConflictDoUpdate({
-      target: [
-        ragEvidenceClaims.chunkId,
-        ragEvidenceClaims.relationship,
-        ragEvidenceClaims.interventionId,
-        ragEvidenceClaims.patternId,
-      ],
-      set: values,
-    })
-    .returning({ id: ragEvidenceClaims.id });
-  console.log(`claim ${claim.id} proposed for ${evidenceId}; it is not retrievable until a person approves it`);
-}
-
-async function decideClaim(
-  claimId: string,
-  role: string,
-  person: string,
-  decision: "approved" | "rejected",
-) {
-  const id = z.coerce.number().int().positive().parse(claimId);
-  const reviewerRole = reviewerRoleSchema.parse(role);
-  if (!person.trim()) throw new Error("a person's name is required to decide a claim");
-  const db = requireDatabase();
-  const [claim] = await db
-    .select({
-      id: ragEvidenceClaims.id,
-      chunkId: ragEvidenceClaims.chunkId,
-      interventionId: ragEvidenceClaims.interventionId,
-      patternId: ragEvidenceClaims.patternId,
-      communicationMethods: ragEvidenceClaims.communicationMethods,
-    })
-    .from(ragEvidenceClaims)
-    .where(eq(ragEvidenceClaims.id, id))
-    .limit(1);
-  if (!claim) throw new Error(`unknown claim ${id}`);
-  if (decision === "approved") {
-    if (claim.communicationMethods.length > 0 && reviewerRole === "behavior_clinical") {
-      throw new Error(
-        `claim ${id} includes communication methods and requires an slp_aac or multidisciplinary reviewer`,
-      );
-    }
-    const tags = await db.select().from(ragChunkTags).where(eq(ragChunkTags.chunkId, claim.chunkId));
-    const hasReviewedConcept = tags.some(
-      (tag) =>
-        tag.status === "approved" &&
-        ((tag.kind === "intervention" && tag.value === claim.interventionId) ||
-          (claim.patternId !== "*" && tag.kind === "pattern" && tag.value === claim.patternId)),
-    );
-    if (!hasReviewedConcept) {
-      throw new Error(
-        `claim ${id} cannot be approved until its passage has an approved intervention or pattern tag`,
-      );
-    }
-  }
-  await db
-    .update(ragEvidenceClaims)
-    .set({ status: decision, reviewedBy: person.trim(), reviewerRole, reviewedOn: todayIso() })
-    .where(eq(ragEvidenceClaims.id, id));
-  console.log(`claim ${id}: ${decision} by ${person.trim()} (${reviewerRole})`);
-}
-
-async function listProposedClaims() {
-  const db = requireDatabase();
-  const rows = await db
-    .select({
-      id: ragEvidenceClaims.id,
-      evidenceId: ragChunks.evidenceId,
-      relationship: ragEvidenceClaims.relationship,
-      interventionId: ragEvidenceClaims.interventionId,
-      patternId: ragEvidenceClaims.patternId,
-      claimText: ragEvidenceClaims.claimText,
-    })
-    .from(ragEvidenceClaims)
-    .innerJoin(ragChunks, eq(ragChunks.id, ragEvidenceClaims.chunkId))
-    .where(eq(ragEvidenceClaims.status, "proposed"));
-  for (const row of rows) {
-    console.log(
-      `${row.id}\t${row.evidenceId}\t${row.relationship}\t${row.interventionId}\t${row.patternId}\t${row.claimText}`,
-    );
-  }
-  console.log(`${rows.length} proposed claim(s)`);
-}
-
 const isMain = process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1];
 if (isMain) {
   const [command, ...args] = process.argv.slice(2);
@@ -278,16 +149,10 @@ if (isMain) {
     "approve-tag": () => decideTag(args[0], args[1], args[2], args.slice(3).join(" "), "approved"),
     "reject-tag": () => decideTag(args[0], args[1], args[2], args.slice(3).join(" "), "rejected"),
     proposed: () => listProposed(),
-    "propose-claim": () => proposeClaim(args[0], args[1]),
-    "approve-claim": () => decideClaim(args[0], args[1], args.slice(2).join(" "), "approved"),
-    "reject-claim": () => decideClaim(args[0], args[1], args.slice(2).join(" "), "rejected"),
-    "proposed-claims": () => listProposedClaims(),
   };
   const run = command ? commands[command] : undefined;
   if (!run) {
-    console.error(
-      "usage: ingest.ts register|ingest|approve-tag|reject-tag|proposed|propose-claim|approve-claim|reject-claim|proposed-claims ...",
-    );
+    console.error("usage: ingest.ts register|ingest|approve-tag|reject-tag|proposed ...");
     process.exit(2);
   }
   run()

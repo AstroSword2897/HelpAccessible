@@ -7,7 +7,7 @@ import type { BlmVerificationResult } from "@shared/behavior/blmVerification";
 
 function parseArgs(argv: string[]) {
   const opts = {
-    scenario: "golden-path" as "golden-path" | "single-event-support" | "insufficient-evidence",
+    scenario: "golden-path" as "golden-path" | "insufficient-evidence",
     all: false,
     keepData: false,
     json: false,
@@ -29,7 +29,7 @@ function parseArgs(argv: string[]) {
     else if (a === "--timeout-seconds") opts.timeoutSeconds = Number(argv[++i] ?? 45);
     else if (a === "--help" || a === "-h") {
       console.log(`Usage: pnpm verify:blm [options]
-  --scenario golden-path|single-event-support|insufficient-evidence
+  --scenario golden-path|insufficient-evidence
   --all
   --cleanup (default) | --keep-data
   --json
@@ -63,8 +63,8 @@ function printHuman(result: BlmVerificationResult): void {
 
 async function main(): Promise<void> {
   const opts = parseArgs(process.argv.slice(2));
-  const scenarios: Array<"golden-path" | "single-event-support" | "insufficient-evidence"> = opts.all
-    ? ["golden-path", "single-event-support", "insufficient-evidence"]
+  const scenarios: Array<"golden-path" | "insufficient-evidence"> = opts.all
+    ? ["golden-path", "insufficient-evidence"]
     : [opts.scenario];
 
   let worst: BlmVerificationResult["overallStatus"] = "passed";

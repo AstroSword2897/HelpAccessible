@@ -28,7 +28,7 @@ import {
 import { assessBlmVerificationEnvironment } from "./envSafety";
 
 export type RunBlmVerificationOptions = {
-  scenario?: "golden-path" | "single-event-support" | "insufficient-evidence";
+  scenario?: "golden-path" | "insufficient-evidence";
   keepData?: boolean;
   requireMetrics?: boolean;
   requireWorker?: boolean;
@@ -237,12 +237,8 @@ export async function runBlmVerification(
       }),
     );
 
-    const eventCountTarget = scenario === "golden-path" ? BLM_GOLDEN_EVENT_COUNT : 1;
-    const tags = [
-      BLM_VERIFY_TAG,
-      blmVerifyRunTag(runId),
-      ...(scenario === "insufficient-evidence" ? [] : ["transition"]),
-    ];
+    const eventCountTarget = scenario === "insufficient-evidence" ? 1 : BLM_GOLDEN_EVENT_COUNT;
+    const tags = [BLM_VERIFY_TAG, blmVerifyRunTag(runId), "transition"];
 
     const ingestStarted = Date.now();
     const createdIds: number[] = [];
@@ -253,7 +249,7 @@ export async function runBlmVerification(
           antecedent: BLM_GOLDEN_ANTECEDENT,
           behavior: BLM_GOLDEN_BEHAVIOR,
           consequence: BLM_GOLDEN_CONSEQUENCE,
-          severity: scenario === "golden-path" ? "high" : "medium",
+          severity: "high",
           contextTags: tags,
           occurredAt: daysAgoIso(now, 3 + i),
         });
@@ -383,10 +379,6 @@ export async function runBlmVerification(
       );
     }
 
-    const hasSingleEventSupport = verified.patterns.some(
-      (pattern) => pattern.patternId === "SINGLE_EVENT_SITUATIONAL_SUPPORT",
-    );
-
     if (scenario === "insufficient-evidence") {
       if (hasGoldenRec) {
         checks.push(
@@ -407,39 +399,6 @@ export async function runBlmVerification(
           }),
         );
       }
-    } else if (scenario === "single-event-support" && (!hasSingleEventSupport || !hasGoldenRec)) {
-      checks.push(
-        check(
-          "pattern_and_recommendation",
-          "failed",
-          Date.now(),
-          "Expected single-event situational support was missing.",
-          {
-            patternIds: verified.patterns.map((pattern) => pattern.patternId),
-            interventionIds: verified.recommendations.map((recommendation) => recommendation.interventionId),
-          },
-          { message: "One tagged event should produce conservative support without a function inference." },
-        ),
-      );
-    } else if (scenario === "single-event-support") {
-      const evidence = verified.patterns.find(
-        (pattern) => pattern.patternId === "SINGLE_EVENT_SITUATIONAL_SUPPORT",
-      )?.evidence;
-      const boundedClaim =
-        evidence?.observationScope === "single_event" &&
-        evidence.supportsFunctionInference === false;
-      checks.push(
-        check(
-          "pattern_and_recommendation",
-          boundedClaim ? "passed" : "failed",
-          Date.now(),
-          boundedClaim
-            ? "One tagged event produced situational support with explicit inference limits."
-            : "Single-event recommendation did not preserve its inference limits.",
-          { evidence, interventionId: BLM_GOLDEN_INTERVENTION_ID },
-          boundedClaim ? undefined : { message: "Missing single-event/non-function evidence metadata." },
-        ),
-      );
     } else if (!hasGoldenPattern || !hasGoldenRec) {
       checks.push(
         check(
@@ -472,7 +431,7 @@ export async function runBlmVerification(
           traceStepCount: verified.trace?.length ?? 0,
         }),
       );
-    } else if (scenario !== "insufficient-evidence") {
+    } else if (scenario === "golden-path") {
       checks.push(
         check("trace_explanation", "degraded", traceStarted, "No engineTrace/trace steps on recommendation payload.", {
           hint: "Pass includeEngineTrace; ensure pipeline returns trace.",
@@ -508,66 +467,6 @@ export async function runBlmVerification(
         }),
       );
     });
-
-    if (scenario === "single-event-support") {
-      const carePlanStarted = Date.now();
-      await withBehaviorApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-        const first = await request("POST", "/api/care-plan/apply-recommendations", {
-          childId: child.id,
-          recommendationRanks: [1],
-          idempotencyKey: `blm-${runId}-first`,
-        });
-        if (first.status !== 200) {
-          throw new Error(`Care-plan apply failed status=${first.status} body=${JSON.stringify(first.json)}`);
-        }
-        const firstBody = first.json as {
-          inserted?: Array<{ id: number; interventionId: string }>;
-        };
-        const inserted = firstBody.inserted ?? [];
-        if (inserted.length !== 1 || inserted[0]?.interventionId !== BLM_GOLDEN_INTERVENTION_ID) {
-          throw new Error(`Expected one visual-support care-plan item, got ${JSON.stringify(first.json)}`);
-        }
-
-        const second = await request("POST", "/api/care-plan/apply-recommendations", {
-          childId: child.id,
-          recommendationRanks: [1],
-          idempotencyKey: `blm-${runId}-duplicate-check`,
-        });
-        if (second.status !== 200) {
-          throw new Error(`Duplicate check failed status=${second.status} body=${JSON.stringify(second.json)}`);
-        }
-        const secondBody = second.json as {
-          inserted?: unknown[];
-          skipped?: Array<{ reason: string }>;
-        };
-        const duplicatePrevented = secondBody.skipped?.some(
-          (row) => row.reason === "already_active" || row.reason === "within_cooldown",
-        );
-        if ((secondBody.inserted?.length ?? 0) !== 0 || !duplicatePrevented) {
-          throw new Error(`Duplicate care-plan item was not prevented: ${JSON.stringify(second.json)}`);
-        }
-
-        const completion = await request("POST", "/api/behavior/interventions/complete", {
-          childId: child.id,
-          interventionId: BLM_GOLDEN_INTERVENTION_ID,
-          source: "manual",
-          carePlanItemId: inserted[0].id,
-          notes: "Synthetic end-to-end verification only",
-        });
-        if (completion.status !== 200) {
-          throw new Error(`Completion failed status=${completion.status} body=${JSON.stringify(completion.json)}`);
-        }
-      });
-      checks.push(
-        check(
-          "care_plan_end_to_end",
-          "passed",
-          carePlanStarted,
-          "Recommendation was added once, duplicate-protected, and completed through the real endpoints.",
-          { interventionId: BLM_GOLDEN_INTERVENTION_ID },
-        ),
-      );
-    }
 
     const metricsStarted = Date.now();
     if (options.requireMetrics) {

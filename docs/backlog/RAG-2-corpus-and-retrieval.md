@@ -133,19 +133,3 @@ commit `0bab10a`). The fail-safe hid it: the response simply had no `evidence`. 
 | `server/rag/retrieve.ts` | Ids-only question, order, cap, time limit |
 | `server/rag/ingest.ts` | Offline ingestion and tag approval |
 | `server/rag/ragEnabled.ts` | The one reader of the `ragEvidence` flag |
-| `migrations/082_rag_evidence_claims.sql` | Reviewed claims and their context, safety, and provenance fields |
-
-## 4. Operator workflow
-
-Run the CLI with `npm run rag:ingest -- <command> ...`. The source and tag workflow remains unchanged. For the
-reviewed context layer:
-
-1. Create a JSON claim file with `relationship`, `interventionId`, `claimText`, and any applicable `patternId`,
-   `ageGroups`, `communicationMethods`, `limitations`, `safetyConsiderations`, or `contextualInformation`.
-2. Run `propose-claim <evidenceId> <claim.json>`.
-3. Compare the statement and metadata to the exact stored passage, then run
-   `approve-claim <claimId> <role> <reviewer>` or `reject-claim <claimId> <role> <reviewer>`. Roles are
-   `behavior_clinical`, `slp_aac`, or `multidisciplinary`; communication claims require the latter two.
-   Use `proposed-claims` to see the review queue.
-4. Set `RAG_EVIDENCE=1` in a deployed environment only after migrations 081 and 082 are applied and its corpus
-   has passed the approved evaluation. Development enables the integration by default.
