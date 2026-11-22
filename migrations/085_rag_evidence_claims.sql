@@ -13,6 +13,7 @@ CREATE TABLE IF NOT EXISTS rag_evidence_claims (
   limitations            TEXT,
   safety_considerations  JSONB NOT NULL DEFAULT '[]'::jsonb,
   contextual_information TEXT,
+  proposed_by            TEXT NOT NULL,
   status                 TEXT NOT NULL DEFAULT 'proposed',
   reviewed_by            TEXT,
   reviewer_role          TEXT,
@@ -24,6 +25,9 @@ CREATE TABLE IF NOT EXISTS rag_evidence_claims (
     CHECK (status IN ('proposed', 'approved', 'rejected')),
   CONSTRAINT rag_evidence_claims_reviewed
     CHECK (status = 'proposed' OR (reviewed_by IS NOT NULL AND reviewer_role IS NOT NULL AND reviewed_on IS NOT NULL)),
+  -- Owner review of #278: the proposer can't approve their own claim.
+  CONSTRAINT rag_evidence_claims_not_self_approved
+    CHECK (status = 'proposed' OR lower(trim(reviewed_by)) <> lower(trim(proposed_by))),
   CONSTRAINT rag_evidence_claims_reviewer_role
     CHECK (reviewer_role IS NULL OR reviewer_role IN ('behavior_clinical', 'slp_aac', 'multidisciplinary')),
   CONSTRAINT rag_evidence_claims_claim_text CHECK (length(trim(claim_text)) > 0),

@@ -6,7 +6,6 @@
 import { format, parseISO } from "date-fns";
 import {
   CalendarClock,
-  BookOpen,
   CheckCircle2,
   ClipboardCheck,
   Lightbulb,

@@ -24,7 +24,8 @@ describe("staged BLM evidence corpus", () => {
     "fct-single-event.claim.json",
   ])("has a valid claim that remains reviewable: %s", (name) => {
     const claim = evidenceClaimInputSchema.parse(json(name));
-    expect(claim.patternId).toBe("SINGLE_EVENT_SITUATIONAL_SUPPORT");
+    // Intervention-general until the single-event pattern lands (PR #278 split: PR 4 restores the pattern link).
+    expect(claim.patternId).toBeNull();
     expect(claim.limitations).toBeTruthy();
     expect(claim.safetyConsiderations.length).toBeGreaterThan(0);
   });

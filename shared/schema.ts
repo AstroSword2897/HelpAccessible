@@ -2218,6 +2218,8 @@ export const ragEvidenceClaims = pgTable(
     limitations: text("limitations"),
     safetyConsiderations: jsonb("safety_considerations").$type<string[]>().notNull().default([]),
     contextualInformation: text("contextual_information"),
+    /** Who proposed the claim; they can't also approve it (owner review of #278). */
+    proposedBy: text("proposed_by").notNull(),
     status: text("status").$type<"proposed" | "approved" | "rejected">().notNull().default("proposed"),
     reviewedBy: text("reviewed_by"),
     reviewerRole: text("reviewer_role").$type<"behavior_clinical" | "slp_aac" | "multidisciplinary">(),
@@ -2245,6 +2247,10 @@ export const ragEvidenceClaims = pgTable(
     ragEvidenceClaimsReviewed: check(
       "rag_evidence_claims_reviewed",
       sql`${t.status} = 'proposed' OR (${t.reviewedBy} IS NOT NULL AND ${t.reviewerRole} IS NOT NULL AND ${t.reviewedOn} IS NOT NULL)`,
+    ),
+    ragEvidenceClaimsNotSelfApproved: check(
+      "rag_evidence_claims_not_self_approved",
+      sql`${t.status} = 'proposed' OR lower(trim(${t.reviewedBy})) <> lower(trim(${t.proposedBy}))`,
     ),
     ragEvidenceClaimsReviewerRole: check(
       "rag_evidence_claims_reviewer_role",

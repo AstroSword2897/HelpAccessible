@@ -4,7 +4,7 @@ These files are an import-ready staging pack for the offline RAG ingestion CLI. 
 
 ## Review and ingestion order
 
-1. Apply migrations `081_rag.sql` and `082_rag_evidence_claims.sql` to the target database.
+1. Apply migrations `081_rag.sql` and `085_rag_evidence_claims.sql` to the target database.
 2. Register each `*.source.json` with `npm run rag:ingest -- register <file>`.
 3. Ingest its matching Markdown file with `npm run rag:ingest -- ingest <sourceId> <file>`.
 4. Review the exact stored passages and approve or reject the proposed intervention and pattern tags.
@@ -16,12 +16,10 @@ Expected evidence IDs and proposed review commands:
 
 ```bash
 npm run rag:ingest -- approve-tag positive-partnerships-visual-supports:selecting-a-visual-support:1 intervention PRE_TRANSITION_VISUAL_SCHEDULE "REVIEWER NAME"
-npm run rag:ingest -- approve-tag positive-partnerships-visual-supports:selecting-a-visual-support:1 pattern SINGLE_EVENT_SITUATIONAL_SUPPORT "REVIEWER NAME"
-npm run rag:ingest -- propose-claim positive-partnerships-visual-supports:selecting-a-visual-support:1 docs/rag/corpus/visual-support-single-event.claim.json
+npm run rag:ingest -- propose-claim positive-partnerships-visual-supports:selecting-a-visual-support:1 docs/rag/corpus/visual-support-single-event.claim.json "<your name>"
 
 npm run rag:ingest -- approve-tag fct-meta-analysis-2025:limitations-and-implementation-context:1 intervention PRACTICE_COMMUNICATION_PHRASES "REVIEWER NAME"
-npm run rag:ingest -- approve-tag fct-meta-analysis-2025:limitations-and-implementation-context:1 pattern SINGLE_EVENT_SITUATIONAL_SUPPORT "REVIEWER NAME"
-npm run rag:ingest -- propose-claim fct-meta-analysis-2025:limitations-and-implementation-context:1 docs/rag/corpus/fct-single-event.claim.json
+npm run rag:ingest -- propose-claim fct-meta-analysis-2025:limitations-and-implementation-context:1 docs/rag/corpus/fct-single-event.claim.json "<your name>"
 ```
 
 Run these only after comparing every tag and claim to the stored passage. The resulting claims must remain proposed until the later clinical/AAC review.
