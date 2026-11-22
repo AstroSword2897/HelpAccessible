@@ -3,7 +3,8 @@ import type { AnalyticsConfig } from "../../analytics/config";
 import { recoveryConfidenceMultiplier } from "../../analytics/config";
 import { confidenceFromCount } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
-import { detectedPatternSchema, PATTERN_TAXONOMY_META } from "../../patternTaxonomy";
+import { detectedPatternSchema, PATTERN_TAXONOMY_META, talkAfterHardMomentsSummary } from "../../patternTaxonomy";
+import { RECOVERY_ABSTAIN_RULE_IDS } from "../../recoveryConfidence";
 import type { PatternMatcher } from "./types";
 
 export function matchLowRecoveryRate(metrics: PatternDetectionMetrics, config: AnalyticsConfig) {
@@ -12,6 +13,8 @@ export function matchLowRecoveryRate(metrics: PatternDetectionMetrics, config: A
   const rs = metrics.recoveryStats;
 
   if (!rs || rs.totalHighEvents < 1) return null;
+  // M4: no Talk channel in the window, so nothing to observe; abstain rather than report every moment as unmatched.
+  if (rs.recoveryConfidenceRuleId && RECOVERY_ABSTAIN_RULE_IDS.has(rs.recoveryConfidenceRuleId)) return null;
 
   const medianMin = rs.medianRecoveryMs != null ? Math.round(rs.medianRecoveryMs / (60 * 1000)) : null;
   const shouldFire =
@@ -27,7 +30,14 @@ export function matchLowRecoveryRate(metrics: PatternDetectionMetrics, config: A
     severity: "watch",
     confidence: confidenceFromCount(rs.totalHighEvents, 2, refScale) * confidenceScale,
     title: PATTERN_TAXONOMY_META.LOW_RECOVERY_RATE.label,
-    summary: `${rs.matchedCount}/${rs.totalHighEvents} intensity episodes followed by tablet communication within window; ${rs.unrecoveredCount} unrecovered${medianMin != null ? `; median gap ~${medianMin} min when matched` : ""}${rs.recoveryConfidenceRationale ? ` (${rs.recoveryConfidenceRationale})` : ""}.`,
+    summary: talkAfterHardMomentsSummary({
+      matchedCount: rs.matchedCount,
+      totalHighEvents: rs.totalHighEvents,
+      unmatchedCount: rs.unrecoveredCount,
+      medianGapMinutes: medianMin,
+      windowHours: Math.round(config.maxRecoveryWindowMs / (60 * 60 * 1000)),
+      note: rs.recoveryConfidenceRationale,
+    }),
     evidence: {
       count: rs.matchedCount,
       threshold: rs.totalHighEvents,

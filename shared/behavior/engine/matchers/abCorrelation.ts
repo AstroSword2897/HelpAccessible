@@ -2,7 +2,7 @@
 import type { AnalyticsConfig } from "../../analytics/config";
 import { confidenceFromCount } from "../../patternDetection";
 import type { PatternDetectionMetrics } from "../../patternDetection";
-import { detectedPatternSchema, PATTERN_TAXONOMY_META, type DetectedPattern } from "../../patternTaxonomy";
+import { antecedentBehaviorSummary, detectedPatternSchema, PATTERN_TAXONOMY_META, type DetectedPattern } from "../../patternTaxonomy";
 
 export function matchAbCorrelation(
   metrics: PatternDetectionMetrics,
@@ -27,7 +27,7 @@ export function matchAbCorrelation(
           severity: "action",
           confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days; ${Math.round(highFraction * 100)}% high severity).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100) }),
           evidence: {
             count: loop.count,
             threshold: config.correlationEscalatingMinCount,
@@ -45,7 +45,7 @@ export function matchAbCorrelation(
           severity: "watch",
           confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
-          summary: `"${loop.antecedent}" often precedes "${loop.behavior}" (${loop.count} times in ${windowDays} days).`,
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays }),
           evidence: {
             count: loop.count,
             threshold: config.correlationLoopMinCount,

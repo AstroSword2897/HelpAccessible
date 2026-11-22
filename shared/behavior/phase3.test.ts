@@ -5,7 +5,7 @@ import { evaluateInterventionRecommendations } from "./interventionRules";
 import { computeBehaviorRecommendations } from "./recommendations";
 import { computeAdherence7d } from "./outcomes";
 import type { RankedIntervention } from "./interventionRules";
-import type { BehaviorEvent } from "../schema";
+import type { BehaviorEvent, TabletEvent } from "../schema";
 
 const FIXED = new Date("2026-05-28T12:00:00.000Z");
 
@@ -170,11 +170,16 @@ describe("cooldown activation", () => {
       abc({ id: 2, occurredAt: new Date("2026-05-26T10:00:00Z"), severity: "high" }),
       abc({ id: 3, occurredAt: new Date("2026-05-25T10:00:00Z"), severity: "high" }),
     ];
+    // M4: ENABLE_REGULATION_MODE here comes from LOW_RECOVERY_RATE, which needs a Talk channel in the window; this
+    // tap follows no logged hard moment within 24 h.
+    const tabletEvents: TabletEvent[] = [
+      { id: 1, childId: 1, clientEventId: "te-1", eventType: "communication_tap", payload: {}, occurredAt: new Date("2026-05-20T10:00:00Z"), receivedAt: new Date("2026-05-20T10:00:00Z") } as TabletEvent,
+    ];
 
     const before = computeBehaviorRecommendations({
       childId: 1,
       behaviorEvents: events,
-      tabletEvents: [],
+      tabletEvents,
       now: FIXED,
     });
 
@@ -189,7 +194,7 @@ describe("cooldown activation", () => {
     const after = computeBehaviorRecommendations({
       childId: 1,
       behaviorEvents: events,
-      tabletEvents: [],
+      tabletEvents,
       now: FIXED,
       engineContext: {
         lastCompletedAtByIntervention: Object.fromEntries(
