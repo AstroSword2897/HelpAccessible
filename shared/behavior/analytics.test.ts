@@ -117,10 +117,11 @@ describe("inference R1", () => {
       abc({ id: 9, occurredAt: new Date("2026-04-18T10:00:00Z"), severity: "high" }),
     ];
 
+    // M4: R1 needs a Talk channel in the window; this one tap follows no logged hard moment within 24 h.
     const analysis = analyzeChild({
       childId: 1,
       behaviorEvents,
-      tabletEvents: [],
+      tabletEvents: [tablet({ id: 1, eventType: "communication_tap", occurredAt: new Date("2026-05-20T10:00:00Z") })],
       now: NOW,
       windowDays: 28,
     });
@@ -138,7 +139,8 @@ describe("inference R1", () => {
 });
 
 describe("inference R2", () => {
-  it("fires when ≥3 distinct antecedents correlate", () => {
+  // M11: R2 reads every qualifying trigger loop; the A→B patterns are capped at two, so it could never fire from them.
+  it("fires when ≥3 distinct antecedents each recur in trigger loops", () => {
     const r2 = INFERENCE_RULES.find((r) => r.id === "R2")!;
     const ctx = {
       insights: [
@@ -159,7 +161,7 @@ describe("inference R2", () => {
           evidence: { windowDays: 28, antecedents: ["transition"] },
         },
       ],
-      metrics: {} as ReturnType<typeof computePatternMetrics>,
+      metrics: { triggerLoops: ["noise", "demand", "transition"].map((a) => ({ antecedent: a, behavior: "b", count: 2, highCount: 0, antecedentNorm: a })) } as unknown as ReturnType<typeof computePatternMetrics>,
       config: DEFAULT_ANALYTICS_CONFIG,
       learnerProfile: null,
       skillState: new Map(),
@@ -169,7 +171,9 @@ describe("inference R2", () => {
     const built = r2.build(ctx);
     expect(built.ruleId).toBe("R2");
     expect(built.priority).toBe(2);
-    expect(built.summary).toMatch(/antecedent audit/i);
+    expect(built.summary).toMatch(/antecedent review/i);
+    expect(built.rationale.join(" ")).not.toMatch(/same behavior/i);
+    expect(built.rationale.join(" ")).toMatch(/antecedent-and-behavior pattern/i);
   });
 
   it("does not fire with fewer than 3 antecedents", () => {
@@ -186,7 +190,7 @@ describe("inference R2", () => {
             evidence: { windowDays: 28, antecedents: ["noise", "demand"] },
           },
         ],
-        metrics: {} as ReturnType<typeof computePatternMetrics>,
+        metrics: { triggerLoops: ["noise", "demand"].map((a) => ({ antecedent: a, behavior: "b", count: 2, highCount: 0, antecedentNorm: a })) } as unknown as ReturnType<typeof computePatternMetrics>,
         config: DEFAULT_ANALYTICS_CONFIG,
         learnerProfile: null,
         skillState: new Map(),

@@ -86,7 +86,7 @@ describe("RecommendationCard (C-2)", () => {
     expect(screen.getByText("New idea")).toBeInTheDocument();
     expect(screen.getByText("Use the picture schedule at 4 of 5 transitions.")).toBeInTheDocument();
     expect(
-      screen.getByText("Why we suggest this: the same thing often happens right before a hard moment"),
+      screen.getByText("Why we suggest this: you have logged the same thing happening before a hard moment several times"),
     ).toBeInTheDocument();
     expect(screen.queryByText(/A_B_HIGH_CORRELATION|PRE_TRANSITION|Priority \d/)).toBeNull();
   });
