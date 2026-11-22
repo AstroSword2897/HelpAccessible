@@ -20,7 +20,7 @@
     {
       "ticket": "BLM measurement fixes M1-M3 (docs/behavior/BLM_MEASUREMENT_FIXES.md)",
       "rulesetVersion": "blm-ruleset-3",
-      "approvedBy": "",
+      "approvedBy": "AstroSword2897",
       "paths": [
         "shared/behavior/engine/forecastInvariance.test.ts",
         "shared/behavior/engine/matchers/registry.ts",

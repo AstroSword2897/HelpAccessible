@@ -38,6 +38,7 @@ import {
 import { format, subDays } from "date-fns";
 import { useState } from "react";
 import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
+import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 export default function Overview() {
@@ -511,8 +512,11 @@ export default function Overview() {
               onClick={() => {
                 applyCooldown.trigger(() => {
                   if (activeChildId == null) return;
+                  // BLM-D-01 / UX-03: adopt only the ideas shown on this page (the same first 3 the list renders).
+                  const shownIds = shownRecommendations.slice(0, 3).map((r) => r.interventionId);
+                  if (shownIds.length === 0) return;
                   applyRecommendations.mutate(
-                    { childId: activeChildId },
+                    { childId: activeChildId, interventionIds: shownIds as InterventionId[] },
                     {
                       onSuccess: (data) => {
                         const n = data.inserted.length;

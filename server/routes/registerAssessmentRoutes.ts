@@ -1,4 +1,6 @@
 import type { Express } from "express";
+import { clientErrorMessage } from "../security/clientErrorMessage";
+import { logger } from "../log";
 import { storage } from "../storage";
 import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
 import { z } from "zod";
@@ -268,9 +270,9 @@ export function registerAssessmentRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
       }
-      const message = err instanceof Error ? err.message : "Internal Server Error";
       console.error("[skill-assessment]", err);
-      res.status(500).json({ message });
+      // SEC-09: never return internal error text on a 5xx.
+      res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }
   });
 
@@ -312,7 +314,12 @@ export function registerAssessmentRoutes(app: Express): void {
         });
         if (!openaiRes.ok) {
           const errText = await openaiRes.text();
-          return res.status(502).json({ message: `LLM error: ${errText.slice(0, 200)}` });
+          // SEC-09: the upstream body stays in the server log; the client gets a fixed message.
+          logger.warn(
+            { event_type: "assessment_llm_failed", status: openaiRes.status, body: errText.slice(0, 200) },
+            "[assessment/analyze] upstream model request failed",
+          );
+          return res.status(502).json({ message: "AI analysis is unavailable right now." });
         }
         const data = (await openaiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
         const content = data.choices?.[0]?.message?.content?.trim() ?? "";
@@ -353,9 +360,9 @@ export function registerAssessmentRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
       }
-      const message = err instanceof Error ? err.message : "Analysis failed";
       console.error("[assessment/analyze]", err);
-      res.status(500).json({ message });
+      // SEC-09: never return internal error text on a 5xx.
+      res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }
   });
 

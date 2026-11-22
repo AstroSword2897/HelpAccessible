@@ -21,7 +21,15 @@ if [[ -z "$BASE_REF" ]]; then
   exit 1
 fi
 
-MERGE_BASE="$(git merge-base "$BASE_REF" HEAD 2>/dev/null || echo "$BASE_REF")"
+if ! git rev-parse --verify --quiet "$BASE_REF^{commit}" >/dev/null; then
+  echo "playtime-blm-untouched: base ref '$BASE_REF' does not exist" >&2
+  exit 1
+fi
+
+if ! MERGE_BASE="$(git merge-base "$BASE_REF" HEAD)"; then
+  echo "playtime-blm-untouched: cannot find a merge base for '$BASE_REF' and HEAD" >&2
+  exit 1
+fi
 
 FORBIDDEN=(
   'shared/behavior/engine/'
@@ -32,13 +40,14 @@ FORBIDDEN=(
 )
 
 # Include committed diff plus working tree so a dirty checkout cannot sneak through.
-CHANGED="$(
-  {
-    git diff --name-only "$MERGE_BASE"...HEAD
-    git diff --name-only HEAD
+if ! CHANGED="$({
+  git diff --name-only "$MERGE_BASE"...HEAD &&
+    git diff --name-only HEAD &&
     git ls-files --others --exclude-standard
-  } | sort -u
-)"
+} | sort -u)"; then
+  echo "playtime-blm-untouched: failed to calculate changed files" >&2
+  exit 1
+fi
 
 # Plan 0.1: paths an owner-approved exception allows for the current rule-set version. A malformed exceptions
 # file allows nothing.

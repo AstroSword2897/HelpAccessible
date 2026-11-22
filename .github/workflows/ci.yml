@@ -208,6 +208,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The BLM wall checks compare against the PR base branch and must
+          # fail closed if that ref is unavailable.
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: "20"

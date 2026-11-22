@@ -387,8 +387,10 @@ export function registerAuthRoutes(app: Express): void {
           if (process.env.NODE_ENV === "development") {
             console.log(`[password reset] email not sent for ${user.email} — check SMTP config`);
           } else {
-            console.error(
-              `[password reset] OTP email failed or not configured; user ${user.email} did not receive mail (check SMTP / Resend / EMAIL_FROM).`,
+            // SEC-07: the user id only; an email address must not reach production logs.
+            logger.error(
+              { event_type: "password_reset_mail_failed", userId: user.id, failureReason: delivery.failureReason },
+              "[password reset] OTP email failed or not configured (check SMTP / Resend / EMAIL_FROM)",
             );
           }
         } else if (process.env.NODE_ENV !== "production") {

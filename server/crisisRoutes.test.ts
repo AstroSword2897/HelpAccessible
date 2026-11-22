@@ -250,26 +250,25 @@ describe("POST /api/crisis/sos", () => {
     expect(old).toMatchObject({ status: "resolved", resolutionNote: SUPERSEDED_NOTE });
   });
 
-  it("uses critical severity when action patterns are present", async () => {
-    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockResolvedValue({
-      patterns: [{ patternId: "p1", severity: "action", confidence: 0.9, title: "T", summary: "S" }],
-      recommendations: [],
-      computedAt: new Date().toISOString(),
-      windowDays: 28,
-    } as Awaited<ReturnType<typeof behaviorPhase3.loadBehaviorRecommendations>>);
+  it("records and delivers urgent SOS without waiting for the behaviour pipeline (SAF-01)", async () => {
+    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockImplementation(() => new Promise(() => {}));
 
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
+      const res = await Promise.race([
+        request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } }),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("SOS waited for BLM")), 250)),
+      ]);
       expect(res.status).toBe(201);
-      expect(res.json.severity).toBe("critical");
+      expect(res.json.isDuplicate).toBe(false);
+      expect(res.json.severity).toBe("urgent");
     });
+
+    const open = await storage.getOpenCrisisEvent(child.id, "caregiver_sos");
+    expect(open).toMatchObject({ triggerType: "caregiver_sos", severity: "urgent" });
+    expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
   });
 
   it("fires SOS even when a suppression rule exists for caregiver_sos (2.5: a person is never suppressed)", async () => {

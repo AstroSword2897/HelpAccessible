@@ -1,5 +1,6 @@
 import type { BehaviorEvent, CarePlanItem, TabletEvent } from "@shared/schema";
 import { addDays } from "@shared/behavior/primitives";
+import { toMs } from "@shared/behavior/normalize";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
 import type { PipelineLoadMeta } from "@shared/behavior/engine/types";
@@ -64,6 +65,19 @@ export function severityCountsFromAbcEvents(events: readonly BehaviorEvent[]): {
     }
   }
   return counts;
+}
+
+export function countCurrentWindowHighEvents(
+  events: readonly BehaviorEvent[],
+  windowDays: number,
+  now: Date,
+): number {
+  const nowMs = now.getTime();
+  const windowStartMs = addDays(now, -windowDays).getTime();
+  return events.filter((event) => {
+    const occurredAtMs = toMs(event.occurredAt);
+    return event.severity === "high" && occurredAtMs != null && occurredAtMs >= windowStartMs && occurredAtMs <= nowMs;
+  }).length;
 }
 
 export async function buildRecommendationEngineContext(
@@ -320,7 +334,7 @@ export async function loadBehaviorRecommendations(
     tabletEvents: TabletEvent[],
     loadMeta?: PipelineLoadMeta,
   ) => {
-    const currentHigh = behaviorEvents.filter((e) => e.severity === "high").length;
+    const currentHigh = countCurrentWindowHighEvents(behaviorEvents, windowDays, now);
     const pipelineResult = await runBehaviorPipelineCached({
       childId,
       behaviorEvents,

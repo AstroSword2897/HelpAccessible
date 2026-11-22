@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "./storage";
-import { loadPipelineEvents } from "./behaviorPhase3";
+import { countCurrentWindowHighEvents, loadPipelineEvents } from "./behaviorPhase3";
 import { runBehaviorPipeline } from "@shared/behavior/engine/pipeline";
 import { addDays } from "@shared/behavior/primitives";
 
@@ -25,6 +25,18 @@ async function childWithTrend(storage: MemoryStorage, now: Date) {
 }
 
 describe("M1 loader covers the trend window", () => {
+  it("does not count prior-half highs as current-window outcome events", () => {
+    const now = new Date("2026-08-30T00:00:00.000Z");
+    const events = [
+      { severity: "high", occurredAt: addDays(now, -40) },
+      { severity: "high", occurredAt: addDays(now, -28) },
+      { severity: "high", occurredAt: addDays(now, -2) },
+      { severity: "high", occurredAt: addDays(now, 1) },
+    ] as Parameters<typeof countCurrentWindowHighEvents>[0];
+
+    expect(countCurrentWindowHighEvents(events, 28, now)).toBe(2);
+  });
+
   it("loads prior-half events, but counts only the window as in-window", async () => {
     const storage = new MemoryStorage();
     const now = new Date("2026-08-30T00:00:00.000Z");

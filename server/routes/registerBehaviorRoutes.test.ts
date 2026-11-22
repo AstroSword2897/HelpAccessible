@@ -479,6 +479,95 @@ describe("POST /api/care-plan/apply-recommendations", () => {
       expect(second.status).toBe(409);
     });
   });
+
+  // BLM-D-01 / UX-03 / ARC-02: only the ideas the parent saw are adopted; a stale screen is refused.
+  it("adds only the interventionIds the caller sent, not every eligible recommendation", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const recs = await request({ method: "GET", path: `/api/behavior/recommendations?childId=${child.id}` });
+      const ids = (recs.json as { recommendations: Array<{ interventionId: string }> }).recommendations.map(
+        (r) => r.interventionId,
+      );
+      expect(ids.length).toBeGreaterThan(1);
+
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: [ids[1]], idempotencyKey: `apply-ids-${child.id}` },
+      });
+      expect(res.status).toBe(200);
+      const stored = await storage.listCarePlanItems(child.id);
+      expect(stored.map((s) => s.interventionId)).toEqual([ids[1]]);
+    });
+  });
+
+  it("treats a repeated interventionId as one selection (adds it once, no 400)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const recs = await request({ method: "GET", path: `/api/behavior/recommendations?childId=${child.id}` });
+      const first = (recs.json as { recommendations: Array<{ interventionId: string }> }).recommendations[0].interventionId;
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: [first, first], idempotencyKey: `apply-dup-${child.id}` },
+      });
+      expect(res.status).toBe(200);
+      expect((await storage.listCarePlanItems(child.id)).map((s) => s.interventionId)).toEqual([first]);
+    });
+  });
+
+  it("returns 409 RECOMMENDATIONS_CHANGED and adds nothing when a sent id is no longer recommended", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const recs = await request({ method: "GET", path: `/api/behavior/recommendations?childId=${child.id}` });
+      const ids = (recs.json as { recommendations: Array<{ interventionId: string }> }).recommendations.map(
+        (r) => r.interventionId,
+      );
+      const { INTERVENTION_CATALOG } = await import("@shared/behavior/interventionCatalog");
+      const notRecommended = Object.keys(INTERVENTION_CATALOG).find((id) => !ids.includes(id));
+      expect(notRecommended).toBeDefined();
+
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: [ids[0], notRecommended], idempotencyKey: `apply-stale-${child.id}` },
+      });
+      expect(res.status).toBe(409);
+      expect((res.json as { message: string }).message).toBe("RECOMMENDATIONS_CHANGED");
+      expect(await storage.listCarePlanItems(child.id)).toEqual([]);
+    });
+  });
+
+  it("a care-plan items save failure returns the generic 500 message, not the database text (SEC-09)", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    vi.spyOn(storage as MemoryStorage, "replaceCarePlanItems").mockRejectedValueOnce(
+      new Error('insert or update on table "care_plan_items" violates foreign key constraint'),
+    );
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({ method: "POST", path: "/api/care-plan/items", body: { childId: child.id, items: [] } });
+      expect(res.status).toBe(500);
+      expect((res.json as { message: string }).message).toBe("Internal Server Error");
+    });
+  });
+
+  it("rejects a body that sends both interventionIds and recommendationRanks", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: ["PRE_TRANSITION_VISUAL_SCHEDULE"], recommendationRanks: [1] },
+      });
+      expect(res.status).toBe(400);
+    });
+  });
 });
 
 describe("POST /api/behavior/interventions/complete", () => {
