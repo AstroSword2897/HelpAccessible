@@ -127,7 +127,8 @@ describe("LearnModePanel ladder", () => {
     expect(screen.queryByRole("button", { name: "More" })).toBeNull();
   });
 
-  it("uses the step-by-step template and starts configured prompts sooner at Level 3", () => {
+  // Owner review (Gate 3): Level 3 adds help through the template, never by shortening the caregiver's wait.
+  it("uses the step-by-step template and keeps the caregiver's prompt wait at Level 3", () => {
     render(
       <Router>
         <LearnModePanel
@@ -153,7 +154,7 @@ describe("LearnModePanel ladder", () => {
     expect(panel).toHaveAttribute("data-adaptive-template", "step-by-step");
     expect(panel).toHaveAttribute("data-prompting-level", "high");
 
-    act(() => vi.advanceTimersByTime(499));
+    act(() => vi.advanceTimersByTime(999));
     expect(screen.queryByText("Hint")).toBeNull();
     act(() => vi.advanceTimersByTime(1));
     expect(screen.getByText("Hint")).toBeInTheDocument();

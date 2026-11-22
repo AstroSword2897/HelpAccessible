@@ -126,25 +126,25 @@ export function supportLevelUi(
   };
 }
 
+/** The schema maximum for a caregiver's wait (instructionalSupportSchema). */
+const MAX_WAIT_MS_BEFORE_PROMPT = 60_000;
+
 /**
- * Applies the effective assistance level without bypassing caregiver prompt limits.
- * Higher assistance starts configured prompts sooner; lower assistance allows more
- * independent wait time and uses at most one prompt per item.
+ * Applies the effective assistance level inside the caregiver's settings, which are hard limits: the wait before a
+ * prompt is never shorter than configured and prompts per item never exceed the configured maximum (Gate 3 owner
+ * review). Levels 2 and 3 use the settings unchanged; showing prompts sooner than the caregiver chose would need
+ * their approval. Level 1 (less help) may wait longer, up to the schema maximum, and uses at most one prompt.
+ * Depends only on the target level and the settings, so an abrupt level change has no carry-over.
  */
 export function instructionalSupportForLevel(
   configured: InstructionalSupport,
   ui: Pick<SupportLevelUi, "level">,
 ): InstructionalSupport {
-  if (ui.level === 2) return configured;
-  if (ui.level === 1) {
-    return {
-      ...configured,
-      waitTimeMsBeforePrompt: Math.min(60_000, Math.round(configured.waitTimeMsBeforePrompt * 1.5)),
-      maxPromptsPerItem: Math.min(configured.maxPromptsPerItem, 1),
-    };
-  }
+  if (ui.level !== 1) return configured;
+  const longerWait = Math.min(MAX_WAIT_MS_BEFORE_PROMPT, Math.round(configured.waitTimeMsBeforePrompt * 1.5));
   return {
     ...configured,
-    waitTimeMsBeforePrompt: Math.max(0, Math.round(configured.waitTimeMsBeforePrompt * 0.5)),
+    waitTimeMsBeforePrompt: Math.max(configured.waitTimeMsBeforePrompt, longerWait),
+    maxPromptsPerItem: Math.min(configured.maxPromptsPerItem, 1),
   };
 }
