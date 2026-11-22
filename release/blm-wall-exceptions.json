@@ -55,6 +55,17 @@
         "shared/behavior/engine/measurementFixes.test.ts",
         "shared/behavior/interventionRules.ts"
       ]
+    },
+    {
+      "ticket": "Land BLM stack M4-M13 on main (#274-#276 merged into stacked branches, not main; docs/behavior/BLM_MEASUREMENT_FIXES.md)",
+      "rulesetVersion": "blm-ruleset-6",
+      "approvedBy": "AstroSword2897",
+      "paths": [
+        "shared/behavior/engine/matchers/abCorrelation.ts",
+        "shared/behavior/engine/matchers/lowRecoveryRate.ts",
+        "shared/behavior/engine/measurementFixes.test.ts",
+        "shared/behavior/interventionRules.ts"
+      ]
     }
   ]
 }
