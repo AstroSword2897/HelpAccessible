@@ -32,9 +32,9 @@ const emptyRecs = {
   },
   clinicianReviewRequired: false,
   measurementQuality: {
-    status: "abstained",
+    status: "sufficient",
     analysisPeriod: "intervention",
-    abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+    abstentionReasons: [],
     baselineObservationCount: 0,
     interventionObservationCount: 0,
     excludedBaselineObservationCount: 0,

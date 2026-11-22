@@ -228,8 +228,8 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     eventsSkipped: metrics.skippedEventCount,
     eventsTruncated: Boolean(input.loadMeta?.eventsTruncated),
     insufficientSample: heldBack.length,
-    noInterventionObservations:
-      measurementQuality.abstentionReasons.includes("NO_INTERVENTION_OBSERVATIONS"),
+    noInterventionObservations: measurementQuality.interventionObservationCount === 0,
+    tabletEventsTruncated: Boolean(input.loadMeta?.eventsTruncated && !input.loadMeta?.abcEventsTruncated),
   });
   const warningCodes = serializePipelineWarnings(structuredWarnings);
 

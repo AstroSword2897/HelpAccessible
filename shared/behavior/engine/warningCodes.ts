@@ -7,6 +7,7 @@ export const PIPELINE_WARNING_CODES = [
   "EVENTS_TRUNCATED",
   "INSUFFICIENT_SAMPLE",
   "NO_INTERVENTION_OBSERVATIONS",
+  "TABLET_EVENTS_TRUNCATED",
 ] as const;
 
 export type PipelineWarningCode = (typeof PIPELINE_WARNING_CODES)[number];
@@ -15,6 +16,8 @@ export const pipelineWarningSchema = z.discriminatedUnion("code", [
   z.object({ code: z.literal("PROFILE_INCOMPLETE") }),
   z.object({ code: z.literal("EVENTS_TRUNCATED") }),
   z.object({ code: z.literal("NO_INTERVENTION_OBSERVATIONS") }),
+  /** Only the tablet history hit the loader's cap; the BLM still runs (owner review of #278). */
+  z.object({ code: z.literal("TABLET_EVENTS_TRUNCATED") }),
   z.object({
     code: z.literal("EVENTS_SKIPPED"),
     count: z.number().int().nonnegative(),
@@ -35,6 +38,7 @@ export const WARNING_CODE_ORDER: readonly PipelineWarningCode[] = [
   "EVENTS_TRUNCATED",
   "INSUFFICIENT_SAMPLE",
   "NO_INTERVENTION_OBSERVATIONS",
+  "TABLET_EVENTS_TRUNCATED",
 ];
 
 export function serializePipelineWarnings(
@@ -50,6 +54,7 @@ export function buildPipelineWarnings(input: {
   eventsTruncated: boolean;
   insufficientSample?: number;
   noInterventionObservations?: boolean;
+  tabletEventsTruncated?: boolean;
 }): PipelineWarning[] {
   const out: PipelineWarning[] = [];
   if (input.profileIncomplete) {
@@ -66,6 +71,9 @@ export function buildPipelineWarnings(input: {
   }
   if (input.noInterventionObservations) {
     out.push({ code: "NO_INTERVENTION_OBSERVATIONS" });
+  }
+  if (input.tabletEventsTruncated) {
+    out.push({ code: "TABLET_EVENTS_TRUNCATED" });
   }
   return out;
 }

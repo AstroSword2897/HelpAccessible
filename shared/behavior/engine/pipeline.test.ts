@@ -221,6 +221,7 @@ describe("measurement quality and abstention", () => {
       ...input,
       loadMeta: {
         eventsTruncated: true,
+        abcEventsTruncated: true,
         eventsLoadedAbc: 8,
         eventsInWindowAbc: 12,
         eventsLoadedTablet: 0,
@@ -248,11 +249,14 @@ describe("measurement quality and abstention", () => {
       now: FIXED_NOW,
     });
 
+    // Owner review of #278 (2026-11-21): no intervention-period entries is a warning, not abstention. Baseline entries
+    // still never count, so nothing is detected or recommended from them.
     expect(result.recommendations).toEqual([]);
     expect(result.patterns).toEqual([]);
+    expect(result.engineTrace.warnings).toContain("NO_INTERVENTION_OBSERVATIONS");
     expect(result.measurementQuality).toMatchObject({
-      status: "abstained",
-      abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+      status: "sufficient",
+      abstentionReasons: [],
       baselineObservationCount: 3,
       interventionObservationCount: 0,
       baselineComparison: "available_not_used_for_eligibility",

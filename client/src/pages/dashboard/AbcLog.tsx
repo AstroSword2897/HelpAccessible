@@ -279,11 +279,9 @@ export default function AbcLog() {
               More observations are needed
             </h2>
             <p className="text-sm text-muted-foreground">
-              {recommendations.measurementQuality.abstentionReasons.includes(
-                "EVENTS_TRUNCATED",
-              )
-                ? "The available history was incomplete, so AuXel withheld a recommendation instead of analyzing a partial record."
-                : "There are not enough intervention-period observations in this window to support a recommendation yet."}
+              {/* Only a cut-off ABC history abstains (owner review of #278); no ABC entries is a warning, not this. */}
+              The available history was incomplete, so AuXel withheld a recommendation instead of analyzing a partial
+              record.
             </p>
           </section>
         )}

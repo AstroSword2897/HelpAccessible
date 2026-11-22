@@ -113,7 +113,13 @@ export type OutcomeContext = {
 };
 
 export type PipelineLoadMeta = {
+  /** Any input was cut off by the loader's cap (ABC or tablet): a data-quality flag. */
   eventsTruncated: boolean;
+  /**
+   * The ABC history itself was cut off. Only this makes the BLM abstain (owner review of #278, 2026-11-21): a tablet
+   * cap alone is a warning, because every Talk tap is an event and an active Talk user reaches it quickly.
+   */
+  abcEventsTruncated: boolean;
   eventsLoadedAbc: number;
   eventsInWindowAbc: number;
   eventsLoadedTablet: number;

@@ -2,10 +2,11 @@ import { z } from "zod";
 import type { BehaviorEvent } from "../../schema";
 import type { PipelineLoadMeta } from "./types";
 
-export const measurementAbstentionReasonSchema = z.enum([
-  "EVENTS_TRUNCATED",
-  "NO_INTERVENTION_OBSERVATIONS",
-]);
+/**
+ * Why the BLM withheld its result. Only a cut-off ABC history abstains (owner review of #278, 2026-11-21). No ABC
+ * entries, or a tablet-event cap, are warnings (warningCodes.ts): tablet-based patterns still run, as before.
+ */
+export const measurementAbstentionReasonSchema = z.enum(["EVENTS_TRUNCATED"]);
 
 export type MeasurementAbstentionReason = z.infer<
   typeof measurementAbstentionReasonSchema
@@ -74,11 +75,8 @@ export function evaluateMeasurementQuality(input: {
   }
 
   const abstentionReasons: MeasurementAbstentionReason[] = [];
-  if (input.loadMeta?.eventsTruncated) {
+  if (input.loadMeta?.abcEventsTruncated) {
     abstentionReasons.push("EVENTS_TRUNCATED");
-  }
-  if (interventionObservationCount === 0) {
-    abstentionReasons.push("NO_INTERVENTION_OBSERVATIONS");
   }
 
   return {

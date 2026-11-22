@@ -70,11 +70,13 @@ describe("behavior pattern taxonomy", () => {
 
     expect(summary.abcEventCount).toBe(0);
     expect(summary.detectedPatterns).toEqual([]);
+    // Owner review of #278 (2026-11-21): no intervention-period entries is a warning, not abstention. Baseline
+    // entries still never count, so nothing is detected from them.
     expect(summary.measurementQuality).toMatchObject({
-      status: "abstained",
+      status: "sufficient",
       baselineObservationCount: 2,
       interventionObservationCount: 0,
-      abstentionReasons: ["NO_INTERVENTION_OBSERVATIONS"],
+      abstentionReasons: [],
     });
   });
 
