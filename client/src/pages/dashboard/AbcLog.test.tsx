@@ -159,7 +159,7 @@ describe("AbcLog", () => {
       expect(screen.getByText("Use a transition visual before changes")).toBeInTheDocument();
       // Plain pattern name (owner decision 2026-10-27), never the engine's title for it.
       expect(
-        screen.getByText("Why we suggest this: the same thing often happens right before a hard moment"),
+        screen.getByText("Why we suggest this: you have logged the same thing happening before a hard moment several times"),
       ).toBeInTheDocument();
       expect(screen.queryByText(/Often happens around transitions/)).toBeNull();
       expect(screen.queryByText(/A_B_HIGH_CORRELATION/)).not.toBeInTheDocument();
@@ -280,7 +280,7 @@ describe("AbcLog", () => {
     render(<AbcLog />, { wrapper: createWrapper() });
     expect(
       await screen.findByText(
-        "The same thing often happens right before a hard moment, and those moments are getting more intense",
+        "You have logged the same thing happening before a hard moment several times, and you rated many of those moments high",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/antecedent|correlation/i)).toBeNull();

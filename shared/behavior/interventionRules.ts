@@ -433,5 +433,20 @@ export function evaluateInterventionRecommendations(input: {
     });
   }
 
-  return { recommendations, suppressed, trace: globalTrace };
+  return { recommendations, suppressed: finalizeSuppressions(suppressed, selectedIds), trace: globalTrace };
+}
+
+/**
+ * M12 (docs/behavior/BLM_MEASUREMENT_FIXES.md): one entry per (intervention, reason), and none for an intervention that
+ * was emitted through another path. Which path wins (the shortest cooldown) is unchanged until the owner decides.
+ */
+function finalizeSuppressions(entries: SuppressionEntry[], emitted: ReadonlySet<InterventionId>): SuppressionEntry[] {
+  const seen = new Set<string>();
+  return entries.filter((entry) => {
+    if (emitted.has(entry.interventionId)) return false;
+    const key = `${entry.interventionId}:${entry.reason}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
 }

@@ -55,8 +55,11 @@ const ruleR1: InferenceRule = {
   enabled: true,
   when: (ctx) => {
     const rs = ctx.metrics.recoveryStats;
+    // M4: LOW_RECOVERY_RATE must itself be present (it abstains with no Talk channel or too few moments), so a raw
+    // rate of 0 from missing tablet data can't raise an urgent review.
     return (
       findInsight(ctx, "SEVERITY_RISING") != null &&
+      findInsight(ctx, "LOW_RECOVERY_RATE") != null &&
       rs != null &&
       rs.recoveryRate < 0.3
     );
@@ -66,7 +69,7 @@ const ruleR1: InferenceRule = {
     const ant = dominantAntecedent(ctx);
     const rs = ctx.metrics.recoveryStats!;
     const rationale = [
-      `Recovery rate ${(rs.recoveryRate * 100).toFixed(0)}% with rising high-severity rate.`,
+      `Talk followed ${(rs.recoveryRate * 100).toFixed(0)}% of logged hard moments, with a rising high-severity share.`,
       ...(rs.recoveryConfidenceRationale ? [rs.recoveryConfidenceRationale] : []),
       ...profileDeferredNote(ctx),
     ];
@@ -89,7 +92,7 @@ const ruleR1: InferenceRule = {
 
     return {
       priority,
-      summary: "High-severity trend with low communication recovery — review urgently",
+      summary: "High-severity trend with little Talk use after logged hard moments — review urgently",
       rationale,
       suggestedActions,
       confirmed: false,
@@ -98,34 +101,21 @@ const ruleR1: InferenceRule = {
   },
 };
 
-/** R2 — antecedent audit */
+/**
+ * R2 — antecedent audit. M11 (docs/behavior/BLM_MEASUREMENT_FIXES.md): reads every qualifying trigger loop
+ * (metrics.triggerLoops), not the A→B patterns, which are capped at two and so could never show three antecedents.
+ */
+function loopAntecedents(ctx: InferenceContext): string[] {
+  return Array.from(new Set(ctx.metrics.triggerLoops.map((loop) => loop.antecedentNorm).filter(Boolean)));
+}
+
 const ruleR2: InferenceRule = {
   id: "R2",
   enabled: true,
-  when: (ctx) => {
-    const loops = findAllInsights(ctx, "A_B_HIGH_CORRELATION").concat(
-      findAllInsights(ctx, "A_B_HIGH_CORRELATION_ESCALATING"),
-    );
-    const antecedents = new Set<string>();
-    for (const p of loops) {
-      for (const a of p.evidence.antecedents ?? p.evidence.sampleLabels ?? []) {
-        if (a) antecedents.add(a);
-      }
-    }
-    return antecedents.size >= 3;
-  },
+  when: (ctx) => loopAntecedents(ctx).length >= 3,
   build: (ctx) => {
     const profile = ctx.learnerProfile;
-    const loops = findAllInsights(ctx, "A_B_HIGH_CORRELATION").concat(
-      findAllInsights(ctx, "A_B_HIGH_CORRELATION_ESCALATING"),
-    );
-    const antecedents = [
-      ...Array.from(
-        new Set(
-          loops.flatMap((p) => p.evidence.antecedents ?? p.evidence.sampleLabels ?? []),
-        ),
-      ),
-    ];
+    const antecedents = loopAntecedents(ctx);
     const tags: string[] = [];
     const suggestedActions = [`Review antecedent patterns: ${antecedents.slice(0, 5).join(", ")}`];
 
@@ -143,9 +133,9 @@ const ruleR2: InferenceRule = {
 
     return {
       priority: 2,
-      summary: "Multiple antecedent correlations detected — antecedent audit recommended",
+      summary: "Several different antecedents logged repeatedly — antecedent review suggested",
       rationale: [
-        `${antecedents.length} distinct antecedents correlate with behavior in this window.`,
+        `${antecedents.length} different antecedents were each logged in a repeated antecedent-and-behavior pattern at least twice in this window.`,
         ...profileDeferredNote(ctx),
       ],
       suggestedActions,
