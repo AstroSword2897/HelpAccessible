@@ -151,6 +151,12 @@ export type PipelineInput = {
   behaviorDataRevision?: number;
   /** Loader truncation metadata; does not change ranking/confidence formulas. */
   loadMeta?: PipelineLoadMeta;
+  /**
+   * Crisis (safety) evaluation: never abstain and count every logged event, whatever its analysis period. A cut-off
+   * ABC history or a baseline tag must not silence crisis detection (review of #278). Measurement quality is still
+   * computed and returned. Caregiver recommendations never set this.
+   */
+  safetyEvaluation?: boolean;
 };
 
 export type PipelineResult = {

@@ -77,6 +77,7 @@
         "shared/behavior/engine/pipeline.test.ts",
         "shared/behavior/engine/pipeline.ts",
         "shared/behavior/engine/pipelineCacheEnvelope.ts",
+        "shared/behavior/engine/pipelineCacheIdentity.ts",
         "shared/behavior/engine/types.ts",
         "shared/behavior/engine/warningCodes.ts"
       ]

@@ -190,11 +190,13 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
       windowEndMs: nowMs,
       promptLevelObservations: promptLevelDistribution,
     });
-  const shouldAbstain = measurementQuality.status === "abstained";
+  // Crisis (safety) evaluation never abstains and counts every logged event (review of #278).
+  const shouldAbstain = !input.safetyEvaluation && measurementQuality.status === "abstained";
+  const analysedBehaviorEvents = input.safetyEvaluation ? input.behaviorEvents : interventionEvents;
 
   const t1 = performance.now();
   const metrics = computePatternMetrics({
-    behaviorEvents: interventionEvents,
+    behaviorEvents: analysedBehaviorEvents,
     tabletEvents: input.tabletEvents,
     windowDays: config.windowDays,
     now,
@@ -323,7 +325,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
       windowStart: new Date(windowStartMs).toISOString(),
       windowEnd: now.toISOString(),
       totalEventsProcessed:
-        interventionEvents.length + input.tabletEvents.length - metrics.skippedEvents.length,
+        analysedBehaviorEvents.length + input.tabletEvents.length - metrics.skippedEvents.length,
       skippedEventCount: metrics.skippedEventCount,
       warnings: warningCodes,
     },
