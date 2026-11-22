@@ -239,7 +239,9 @@ export function RecommendationSources({ evidence }: { evidence: EvidenceAnnotati
   if (!evidence) return null;
   return (
     <section aria-label="Sources" className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm">
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Sources</h4>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+        Published evidence and safety information
+      </h4>
       {evidence.rule === "E3" ? (
         <p className="mt-1 text-muted-foreground">{EVIDENCE_COPY.noSourceEvidence}</p>
       ) : (
