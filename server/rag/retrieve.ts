@@ -108,10 +108,12 @@ export async function retrieveEvidence(
  */
 export async function evidenceForRecommendations(
   index: EvidenceIndex,
-  recommendations: readonly { interventionId: string; triggeredByPatterns: readonly string[] }[],
+  recommendations: readonly { interventionId: string; triggeredByPatterns: readonly string[]; eligible?: boolean }[],
   options: { now?: Date; budgetMs?: number } = {},
 ): Promise<EvidenceSet | null> {
-  const queries = recommendations.map((r) => ({
+  // Owner review of #278 (Gate 4): an idea the safety gate refused is never shown, so it gets no evidence.
+  const allowed = recommendations.filter((r) => r.eligible !== false);
+  const queries = allowed.map((r) => ({
     interventionId: r.interventionId as InterventionId,
     patternIds: r.triggeredByPatterns.flatMap((p) => {
       const id = behaviorPatternIdSchema.safeParse(p);
@@ -119,5 +121,5 @@ export async function evidenceForRecommendations(
     }),
   }));
   const retrieved = await retrieveEvidence(index, queries, options);
-  return retrieved ? annotate(recommendations.map((r) => r.interventionId), retrieved) : null;
+  return retrieved ? annotate(allowed.map((r) => r.interventionId), retrieved) : null;
 }

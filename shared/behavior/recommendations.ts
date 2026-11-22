@@ -10,7 +10,6 @@ import {
   recommendationTraceStepSchema,
   type RecommendationEngineContext,
 } from "./interventionRules";
-import { evidenceSetSchema } from "../rag/evidence";
 
 export const behaviorRecommendationsSchema = z.object({
   childId: z.number().int().positive(),
@@ -40,8 +39,6 @@ export const behaviorRecommendationsSchema = z.object({
     eventsInWindowTablet: z.number().int().nonnegative().optional(),
   }),
   clinicianReviewRequired: z.boolean(),
-  /** Published evidence annotates the BLM result. It never changes selection, eligibility, or order. */
-  evidence: evidenceSetSchema.optional(),
   /** Present when requested via ?trace=1 or includeEngineTrace */
   engineTrace: behaviorEngineTraceSchema.optional(),
 });
