@@ -475,8 +475,7 @@
               "items": {
                 "type": "string",
                 "enum": [
-                  "EVENTS_TRUNCATED",
-                  "NO_INTERVENTION_OBSERVATIONS"
+                  "EVENTS_TRUNCATED"
                 ]
               }
             },
@@ -765,8 +764,7 @@
                   "items": {
                     "type": "string",
                     "enum": [
-                      "EVENTS_TRUNCATED",
-                      "NO_INTERVENTION_OBSERVATIONS"
+                      "EVENTS_TRUNCATED"
                     ]
                   }
                 },
