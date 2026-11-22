@@ -25,10 +25,13 @@ describe("supportLevelUi", () => {
     expect(levels.map((level) => level.promptingLevel)).toEqual(["minimal", "moderate", "high"]);
   });
 
-  it("uses enrolled profile complexity until an assessment supplies the baseline", () => {
-    expect(baselineSupportLevel(undefined, 1)).toBe(3);
-    expect(baselineSupportLevel(undefined, 3)).toBe(1);
-    expect(baselineSupportLevel(2, 1)).toBe(2);
+  // Owner decision (2026-11-21): no assessment means Level 2, as on main. Enrolment complexity is not an input.
+  it("uses the server's level, then the assessment's, and Level 2 before any assessment", () => {
+    expect(baselineSupportLevel(undefined, undefined)).toBe(2);
+    expect(baselineSupportLevel(null, null)).toBe(2);
+    expect(baselineSupportLevel(undefined, 3)).toBe(3);
+    expect(baselineSupportLevel(1, 3)).toBe(1);
+    expect(baselineSupportLevel.length).toBe(2);
   });
 
   it("changes prompt timing without exceeding caregiver prompt limits", () => {

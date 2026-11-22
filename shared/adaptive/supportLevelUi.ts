@@ -72,13 +72,16 @@ export function normalizeSupportLevel(value: number | null | undefined): Adaptiv
   return Math.max(1, Math.min(3, Math.round(numericLevel))) as AdaptiveSupportLevel;
 }
 
-/** Assessment wins; before assessment, enrollment complexity supplies the inverse support baseline. */
+/**
+ * The baseline before live adaptation: the server's level (adaptive UI contract), then the latest assessment's, then
+ * Level 2. Owner decision (2026-11-21): with no assessment the tablet uses Level 2, as before; enrolment complexity is
+ * not an input unless the owner approves that mapping later.
+ */
 export function baselineSupportLevel(
+  contractLevel: number | null | undefined,
   assessmentLevel: number | null | undefined,
-  profileComplexity: number | null | undefined,
 ): AdaptiveSupportLevel {
-  if (assessmentLevel != null) return normalizeSupportLevel(assessmentLevel);
-  return normalizeSupportLevel(4 - normalizeSupportLevel(profileComplexity));
+  return normalizeSupportLevel(contractLevel ?? assessmentLevel ?? 2);
 }
 
 function clampUnit(value: number): number {

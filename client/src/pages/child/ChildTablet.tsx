@@ -207,7 +207,7 @@ export default function ChildTablet() {
   const { mutateAsync: triggerChildSafetySignal } = useChildSafetySignal();
   const { data: uiContract, assessmentSupportLevel } = useAdaptiveUiContract(childId);
   // 2026-10-28: the assessed level comes with the adaptive state; a locked tablet is refused the assessment route.
-  const assessedSupportLevel = assessmentSupportLevel ?? assessment?.supportLevel ?? 2;
+  const assessedSupportLevel = baselineSupportLevel(assessmentSupportLevel, assessment?.supportLevel);
   const { mutateAsync: applyAdaptive, isPending: isApplyingAdaptive } = useApplyAdaptiveEvent(childId);
   const isBusy = isLogging || isApplyingAdaptive;
   // AU-PLAY-01 (Sev-1 fix): Break/Stop/Neutral-Stop previously rendered unconditionally and
@@ -220,10 +220,6 @@ export default function ChildTablet() {
 
   const hasAssessment = Boolean(assessment);
   const effectiveComplexity = assessment?.recommendedComplexity ?? profile?.complexityLevel ?? 1;
-  const enrolledSupportLevel = baselineSupportLevel(
-    assessment?.supportLevel,
-    profile?.complexityLevel,
-  );
   const domainScores = assessment?.domainScores;
 
   const board = useMemo(
@@ -272,7 +268,7 @@ export default function ChildTablet() {
   const showFeedback = (profile?.sensoryPreferences?.visualFeedback !== false) && (uiContract?.visualFeedbackEnabled ?? true);
   const allowedActions = new Set(uiContract?.allowedActions ?? ["communicate", "playVoice", "openAsl", "startPrompts", "startGames", "enterRegulationMode", "exitRegulationMode"]);
   const adaptiveAssistance = supportLevelUi(
-    enrolledSupportLevel,
+    assessedSupportLevel,
     uiContract
       ? {
           interactionDensity: uiContract.interactionDensity,
