@@ -83,6 +83,19 @@ export function claimApprovalProblem(input: {
   return null;
 }
 
+/**
+ * Why a claim can't be decided now, or null when it can: a decision is made once, while the claim is proposed. An
+ * approved or rejected claim is never silently re-decided (that would overwrite who reviewed it); re-propose it.
+ */
+export function claimDecisionProblem(claim: {
+  id: number;
+  status: "proposed" | "approved" | "rejected";
+  reviewedBy: string | null;
+}): string | null {
+  if (claim.status === "proposed") return null;
+  return `claim ${claim.id} is already ${claim.status} by ${claim.reviewedBy ?? "unknown"}; re-propose it to review it again`;
+}
+
 const normalizedContent = (c: ClaimContent) =>
   JSON.stringify({
     claimText: c.claimText.trim(),
@@ -250,51 +263,55 @@ async function proposeClaim(evidenceId: string, file: string, proposer: string) 
     safetyConsiderations: [...new Set(input.safetyConsiderations)],
     contextualInformation: input.contextualInformation ?? null,
   };
-  const [existing] = await db
-    .select()
-    .from(ragEvidenceClaims)
-    .where(
-      and(
-        eq(ragEvidenceClaims.chunkId, identity.chunkId),
-        eq(ragEvidenceClaims.relationship, identity.relationship),
-        eq(ragEvidenceClaims.interventionId, identity.interventionId),
-        eq(ragEvidenceClaims.patternId, identity.patternId),
-      ),
-    )
-    .limit(1);
-  const effect = reproposalEffect(
-    existing
-      ? {
-          id: existing.id,
-          status: existing.status,
-          reviewedBy: existing.reviewedBy,
-          reviewedOn: existing.reviewedOn == null ? null : String(existing.reviewedOn),
-          content: existing,
-        }
-      : undefined,
-    content,
-  );
-  if (effect.action === "unchanged") {
-    console.log(`claim ${existing!.id} for ${evidenceId} is unchanged; its ${existing!.status} status stands`);
-    return;
-  }
-  const values = {
-    ...identity,
-    ...content,
-    ageGroups: [...content.ageGroups],
-    communicationMethods: [...content.communicationMethods],
-    safetyConsiderations: [...content.safetyConsiderations],
-    proposedBy: proposer.trim(),
-    status: "proposed" as const,
-    reviewedBy: null,
-    reviewerRole: null,
-    reviewedOn: null,
-  };
-  if (effect.action === "reset" && effect.warning) console.warn(`warning: ${effect.warning}`);
-  const [claim] = existing
-    ? await db.update(ragEvidenceClaims).set(values).where(eq(ragEvidenceClaims.id, existing.id)).returning({ id: ragEvidenceClaims.id })
-    : await db.insert(ragEvidenceClaims).values(values).returning({ id: ragEvidenceClaims.id });
-  console.log(`claim ${claim.id} proposed for ${evidenceId} by ${proposer.trim()}; it is not retrievable until another person approves it`);
+  // One transaction with a row lock, so a concurrent decision can't slip between the read and the write.
+  await db.transaction(async (tx) => {
+    const [existing] = await tx
+      .select()
+      .from(ragEvidenceClaims)
+      .where(
+        and(
+          eq(ragEvidenceClaims.chunkId, identity.chunkId),
+          eq(ragEvidenceClaims.relationship, identity.relationship),
+          eq(ragEvidenceClaims.interventionId, identity.interventionId),
+          eq(ragEvidenceClaims.patternId, identity.patternId),
+        ),
+      )
+      .for("update")
+      .limit(1);
+    const effect = reproposalEffect(
+      existing
+        ? {
+            id: existing.id,
+            status: existing.status,
+            reviewedBy: existing.reviewedBy,
+            reviewedOn: existing.reviewedOn == null ? null : String(existing.reviewedOn),
+            content: existing,
+          }
+        : undefined,
+      content,
+    );
+    if (effect.action === "unchanged") {
+      console.log(`claim ${existing!.id} for ${evidenceId} is unchanged; its ${existing!.status} status stands`);
+      return;
+    }
+    const values = {
+      ...identity,
+      ...content,
+      ageGroups: [...content.ageGroups],
+      communicationMethods: [...content.communicationMethods],
+      safetyConsiderations: [...content.safetyConsiderations],
+      proposedBy: proposer.trim(),
+      status: "proposed" as const,
+      reviewedBy: null,
+      reviewerRole: null,
+      reviewedOn: null,
+    };
+    if (effect.action === "reset" && effect.warning) console.warn(`warning: ${effect.warning}`);
+    const [claim] = existing
+      ? await tx.update(ragEvidenceClaims).set(values).where(eq(ragEvidenceClaims.id, existing.id)).returning({ id: ragEvidenceClaims.id })
+      : await tx.insert(ragEvidenceClaims).values(values).returning({ id: ragEvidenceClaims.id });
+    console.log(`claim ${claim.id} proposed for ${evidenceId} by ${proposer.trim()}; it is not retrievable until another person approves it`);
+  });
 }
 
 async function decideClaim(
@@ -307,27 +324,36 @@ async function decideClaim(
   const reviewerRole = reviewerRoleSchema.parse(role);
   if (!person.trim()) throw new Error("a person's name is required to decide a claim");
   const db = requireDatabase();
-  const [claim] = await db
-    .select({
-      id: ragEvidenceClaims.id,
-      chunkId: ragEvidenceClaims.chunkId,
-      interventionId: ragEvidenceClaims.interventionId,
-      communicationMethods: ragEvidenceClaims.communicationMethods,
-      proposedBy: ragEvidenceClaims.proposedBy,
-    })
-    .from(ragEvidenceClaims)
-    .where(eq(ragEvidenceClaims.id, id))
-    .limit(1);
-  if (!claim) throw new Error(`unknown claim ${id}`);
-  if (decision === "approved") {
-    const tags = await db.select().from(ragChunkTags).where(eq(ragChunkTags.chunkId, claim.chunkId));
-    const problem = claimApprovalProblem({ claim, tags, reviewer: person, reviewerRole });
-    if (problem) throw new Error(`claim ${id} cannot be approved: ${problem}`);
-  }
-  await db
-    .update(ragEvidenceClaims)
-    .set({ status: decision, reviewedBy: person.trim(), reviewerRole, reviewedOn: todayIso() })
-    .where(eq(ragEvidenceClaims.id, id));
+  // One transaction with row locks: the claim can't change, and its passage's tags can't be rejected, between the
+  // checks and the update (review of the #278 split).
+  await db.transaction(async (tx) => {
+    const [claim] = await tx
+      .select({
+        id: ragEvidenceClaims.id,
+        chunkId: ragEvidenceClaims.chunkId,
+        interventionId: ragEvidenceClaims.interventionId,
+        communicationMethods: ragEvidenceClaims.communicationMethods,
+        proposedBy: ragEvidenceClaims.proposedBy,
+        status: ragEvidenceClaims.status,
+        reviewedBy: ragEvidenceClaims.reviewedBy,
+      })
+      .from(ragEvidenceClaims)
+      .where(eq(ragEvidenceClaims.id, id))
+      .for("update")
+      .limit(1);
+    if (!claim) throw new Error(`unknown claim ${id}`);
+    const notDecidable = claimDecisionProblem(claim);
+    if (notDecidable) throw new Error(notDecidable);
+    if (decision === "approved") {
+      const tags = await tx.select().from(ragChunkTags).where(eq(ragChunkTags.chunkId, claim.chunkId)).for("share");
+      const problem = claimApprovalProblem({ claim, tags, reviewer: person, reviewerRole });
+      if (problem) throw new Error(`claim ${id} cannot be approved: ${problem}`);
+    }
+    await tx
+      .update(ragEvidenceClaims)
+      .set({ status: decision, reviewedBy: person.trim(), reviewerRole, reviewedOn: todayIso() })
+      .where(and(eq(ragEvidenceClaims.id, id), eq(ragEvidenceClaims.status, "proposed")));
+  });
   console.log(`claim ${id}: ${decision} by ${person.trim()} (${reviewerRole})`);
 }
 

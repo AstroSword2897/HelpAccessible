@@ -27,6 +27,7 @@ A claim **explains** the evidence around a recommendation. It is never an input 
 | **Recording the proposer** | `propose-claim <evidenceId> <claim.json> <proposer>` records `proposed_by`. |
 | **No self-approval** | A claim can't be approved by the person who proposed it. Enforced in the CLI and by the database. |
 | **Re-proposal** | Re-proposing identical content leaves an existing review in place. Changed content returns the claim to `proposed` and prints a warning naming the reviewer and date being cleared. Nothing is cleared silently. |
+| **Decided once** | A claim is approved or rejected only while it is `proposed`. A decided claim is never silently re-decided, which would overwrite who reviewed it; it must be re-proposed. Proposing and deciding each run in one transaction with row locks, so the claim and its passage's tags can't change between the checks and the write. |
 | **Approval prerequisites** | The claim's passage must have an **approved intervention tag** for the claim's intervention; a pattern tag alone is not enough. Claims with communication methods need an `slp_aac` or `multidisciplinary` reviewer (unchanged). |
 | **Migration** | `085_rag_evidence_claims.sql`, renumbered from #278's `082`, which collided with `082_synthetic_personas.sql`. |
 

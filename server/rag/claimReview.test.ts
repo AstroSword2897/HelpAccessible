@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 // Owner review of #278 (Gate 4, professional review): who may approve a claim, and what a re-proposal does.
 import { describe, expect, it } from "vitest";
-import { claimApprovalProblem, reproposalEffect, type ClaimContent } from "./ingest";
+import { claimApprovalProblem, claimDecisionProblem, reproposalEffect, type ClaimContent } from "./ingest";
 
 const approvedInterventionTag = { kind: "intervention", value: "PRE_TRANSITION_VISUAL_SCHEDULE", status: "approved" };
 const claim = { proposedBy: "Om Patel", interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", communicationMethods: [] as string[] };
@@ -64,5 +64,17 @@ describe("reproposalEffect", () => {
   it("updates a still-proposed claim without a warning", () => {
     const existing = { id: 7, status: "proposed" as const, reviewedBy: null, reviewedOn: null, content };
     expect(reproposalEffect(existing, { ...content, limitations: "Different." })).toEqual({ action: "reset", warning: null });
+  });
+});
+
+// Review of #278 split (MEDIUM): a decided claim is never silently re-decided; it must be re-proposed first.
+describe("claimDecisionProblem", () => {
+  it("allows a decision only while the claim is proposed", () => {
+    expect(claimDecisionProblem({ id: 3, status: "proposed", reviewedBy: null })).toBeNull();
+  });
+
+  it("refuses to re-decide an approved or rejected claim, naming who decided it", () => {
+    expect(claimDecisionProblem({ id: 3, status: "approved", reviewedBy: "Dr. Reviewer" })).toMatch(/already approved by Dr\. Reviewer.*re-propose/i);
+    expect(claimDecisionProblem({ id: 3, status: "rejected", reviewedBy: "SLP" })).toMatch(/already rejected by SLP/i);
   });
 });
