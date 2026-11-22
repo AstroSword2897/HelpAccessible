@@ -51,13 +51,6 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
   { id: "lapIllustratedWorld", label: "Playtime illustrated world", serverEnv: "LAP_ILLUSTRATED_WORLD", requires: "learnAndPlay", developmentDefault: false, v1_0: false },
   { id: "lapGameFeel", label: "Playtime game feel", serverEnv: "LAP_GAME_FEEL", requires: "learnAndPlay", developmentDefault: false, v1_0: false },
   {
-    id: "ragEvidence",
-    label: "Reviewed published evidence on BLM recommendations",
-    serverEnv: "RAG_EVIDENCE",
-    developmentDefault: true,
-    v1_0: false,
-  },
-  {
     id: "assessmentAiAnalysis",
     label: "Assessment free text sent to OpenAI (VERIFY-4)",
     serverEnv: "ASSESSMENT_AI_ANALYSIS",
