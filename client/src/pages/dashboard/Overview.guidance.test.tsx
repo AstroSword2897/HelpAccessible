@@ -69,6 +69,13 @@ vi.mock("@/hooks/use-outcome-reports", () => ({
   useOutcomeReports: () => ({ data: { reports: [], latest: [] } }),
 }));
 
+const reviews = vi.hoisted(() => ({ list: [] as unknown[], ask: vi.fn(), decide: vi.fn() }));
+vi.mock("@/hooks/use-therapist-reviews", () => ({
+  useCaregiverReviews: () => ({ data: { reviews: reviews.list } }),
+  useRequestReview: () => ({ isPending: false, mutate: reviews.ask }),
+  useDecideReview: () => ({ isPending: false, mutate: reviews.decide }),
+}));
+
 import Overview from "./Overview";
 
 describe("Overview caregiver guidance (package 4)", () => {
@@ -100,5 +107,24 @@ describe("Overview caregiver guidance (package 4)", () => {
     const item = screen.getByRole("listitem", { name: "Show what's coming before a change" });
     expect(within(item).getByText(/Last done: Mon, Nov 23/)).toBeTruthy();
     expect(within(item).getByText(/Suggested by AuXel's rules/)).toBeTruthy();
+  });
+
+  it("shows a therapist review in 'Needs review' until the caregiver decides, and records the decision only (package 5)", () => {
+    reviews.list = [
+      {
+        id: 41, childId: 5, openedBy: "therapist", status: "reviewed", interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", carePlanItemId: 9,
+        finding: "suggested_change", note: "Try it before leaving the house.", reviewedAt: "2026-11-22T10:00:00.000Z",
+        decision: null, decidedAt: null, createdAt: "2026-11-22T10:00:00.000Z",
+      },
+    ];
+    render(<Overview />);
+    const card = screen.getByRole("listitem", { name: "Therapist review: Show what's coming before a change" });
+    expect(within(card).getByText(/Suggested change/)).toBeTruthy();
+    expect(within(card).getByText("Try it before leaving the house.")).toBeTruthy();
+    within(card).getByRole("button", { name: "Agree" }).click();
+    expect(reviews.decide).toHaveBeenCalledWith({ id: 41, decision: "agree" }, expect.anything());
+    expect(done.completeIdea).not.toHaveBeenCalled();
+    expect(done.applyIdeas).not.toHaveBeenCalled();
+    reviews.list = [];
   });
 });

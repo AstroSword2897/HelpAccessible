@@ -13,6 +13,8 @@ import {
 import { useBehaviorOutcomes } from "@/hooks/use-behavior-phase3";
 import { useCarePlanItems, useOutcomeReports } from "@/hooks/use-outcome-reports";
 import { useGuidanceActions } from "@/hooks/use-guidance-actions";
+import { useCaregiverReviews, useDecideReview, useRequestReview } from "@/hooks/use-therapist-reviews";
+import { awaitingDecision, openRequestFor } from "@/lib/therapistReviews";
 import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
 import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
@@ -70,6 +72,9 @@ export default function Overview() {
   const { data: carePlanItems = [] } = useCarePlanItems(activeChildId);
   const { data: outcomeReports } = useOutcomeReports(activeChildId);
   const actions = useGuidanceActions(activeChildId);
+  const { data: reviewData } = useCaregiverReviews(activeChildId);
+  const requestReview = useRequestReview();
+  const decideTherapistReview = useDecideReview(activeChildId);
   const { toast } = useToast();
   const triggerSos = useTriggerSos();
   const [sosNote, setSosNote] = useState("");
@@ -162,6 +167,31 @@ export default function Overview() {
     reports: outcomeReports?.latest ?? [],
     lastCompletedByIntervention,
   });
+  // Package 5: therapist reviews wait in "Needs review" until the caregiver decides; a decision changes nothing else.
+  const reviews = reviewData?.reviews ?? [];
+  const reviewChannel = {
+    awaiting: awaitingDecision(reviews),
+    requestFor: (item: (typeof placed.needsReview)[number]) => openRequestFor(item, reviews),
+    pending: requestReview.isPending || decideTherapistReview.isPending,
+    onAsk: (item: (typeof placed.needsReview)[number]) =>
+      activeChildId != null &&
+      item.interventionId &&
+      requestReview.mutate(
+        { childId: activeChildId, interventionId: item.interventionId, carePlanItemId: item.id },
+        {
+          onSuccess: () => toast({ title: "Sent to your therapist", description: "They'll see it on their dashboard." }),
+          onError: (e) => toast({ title: "Could not send", description: e.message, variant: "destructive" }),
+        },
+      ),
+    onDecide: (review: (typeof reviews)[number], decision: Parameters<typeof decideTherapistReview.mutate>[0]["decision"]) =>
+      decideTherapistReview.mutate(
+        { id: review.id, decision },
+        {
+          onSuccess: () => toast({ title: "Noted", description: "Your plan only changes if you change it." }),
+          onError: (e) => toast({ title: "Could not save that", description: e.message, variant: "destructive" }),
+        },
+      ),
+  };
   const recByIntervention = new Map(shownRecommendations.map((r) => [r.interventionId, r]));
   const unplannedIdeas = newIdeas(shownRecommendations, carePlanItems);
   const listedIdeas = unplannedIdeas.slice(0, 3);
@@ -302,7 +332,14 @@ export default function Overview() {
         <CaregiverGuidance
           observed={<ObservedPart journey={journey} assessment={assessment} />}
           plan={<PlanPart items={placed.inPlan} {...planActions} />}
-          review={<ReviewPart items={placed.needsReview} complexity={complexityMismatch(assessment, profile)} {...planActions} />}
+          review={
+            <ReviewPart
+              items={placed.needsReview}
+              complexity={complexityMismatch(assessment, profile)}
+              channel={reviewChannel}
+              {...planActions}
+            />
+          }
           next={
             recommendations ? (
               <NextPart
