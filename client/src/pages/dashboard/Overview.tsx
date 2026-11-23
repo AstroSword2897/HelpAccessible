@@ -1,4 +1,3 @@
-import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useSessionLogs, useSessionLogDailyCounts } from "@/hooks/use-session-logs";
 import { useChildProfile } from "@/hooks/use-child-profile";
@@ -11,15 +10,17 @@ import {
   useDecideInstructionalReview,
   useInstructionalReviewQueue,
 } from "@/hooks/use-instructional-safety";
-import {
-  useApplyCarePlanRecommendations,
-  useBehaviorOutcomes,
-  useCompleteIntervention,
-} from "@/hooks/use-behavior-phase3";
+import { useBehaviorOutcomes } from "@/hooks/use-behavior-phase3";
+import { useCarePlanItems, useOutcomeReports } from "@/hooks/use-outcome-reports";
+import { useGuidanceActions } from "@/hooks/use-guidance-actions";
 import { useToast } from "@/hooks/use-toast";
 import { CrisisBanner } from "@/components/CrisisBanner";
 import { ReviewQueueCard } from "@/components/instructional/ReviewQueueCard";
-import { RecommendationCard } from "@/components/behavior/RecommendationCard";
+import { CaregiverGuidance } from "@/components/guidance/CaregiverGuidance";
+import { ObservedPart } from "@/components/guidance/ObservedPart";
+import { PlanPart, ReviewPart } from "@/components/guidance/PlanParts";
+import { NextPart } from "@/components/guidance/NextPart";
+import { complexityMismatch, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
 import { recentSupportRequests } from "@/lib/activityLogCopy";
@@ -32,19 +33,14 @@ import {
   Target,
   Clock,
   BrainCircuit,
-  ListChecks,
   LifeBuoy,
 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { useState } from "react";
 import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
-import type { InterventionId } from "@shared/behavior/interventionCatalog";
-import { useActionCooldown } from "@/hooks/use-action-cooldown";
 
 export default function Overview() {
   const { children, activeChildId, setActiveChildId } = useActiveChild();
-  const applyCooldown = useActionCooldown(1000);
-  const completeCooldown = useActionCooldown(1000);
   const sevenDaysAgo = subDays(new Date(), 6);
   sevenDaysAgo.setHours(0, 0, 0, 0);
   const { data: logs, isLoading: logsLoading } = useSessionLogs({
@@ -71,13 +67,9 @@ export default function Overview() {
   const { data: reviewQueue = [] } = useInstructionalReviewQueue(activeChildId);
   const decideReview = useDecideInstructionalReview(activeChildId);
   const { data: outcomes } = useBehaviorOutcomes(activeChildId);
-  // The card list shows the first 3; the sentence counts exactly those.
-  const ideasDone = ideasDoneSentence(
-    shownRecommendations.slice(0, 3).map((r) => r.interventionId),
-    outcomes?.adherence7d.byIntervention ?? {},
-  );
-  const applyRecommendations = useApplyCarePlanRecommendations();
-  const completeIntervention = useCompleteIntervention();
+  const { data: carePlanItems = [] } = useCarePlanItems(activeChildId);
+  const { data: outcomeReports } = useOutcomeReports(activeChildId);
+  const actions = useGuidanceActions(activeChildId);
   const { toast } = useToast();
   const triggerSos = useTriggerSos();
   const [sosNote, setSosNote] = useState("");
@@ -154,100 +146,29 @@ export default function Overview() {
     ? format(new Date(logs[0].createdAt || Date.now()), "MMM d")
     : "No sessions yet";
 
-  const sevenDaysAgoMs = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  const createdAtMs = (value: unknown): number => {
-    const ms = new Date(String(value ?? "")).getTime();
-    return Number.isFinite(ms) ? ms : 0;
+  // Package 4 (docs/behavior/CAREGIVER_GUIDANCE.md): one "This week" section; each plan item and idea appears once.
+  const feedbackByIntervention = Object.fromEntries(allRecommendations.map((r) => [r.interventionId, r.feedback]));
+  const lastCompletedByIntervention = Object.fromEntries(
+    Object.entries(outcomes?.adherence7d.byIntervention ?? {}).map(([id, v]) => [id, v.lastCompletedAt]),
+  );
+  const placed = placePlanItems({
+    items: carePlanItems,
+    feedbackByIntervention,
+    reports: outcomeReports?.reports ?? [],
+    lastCompletedByIntervention,
+  });
+  const unplannedIdeas = newIdeas(shownRecommendations, carePlanItems);
+  const listedIdeas = unplannedIdeas.slice(0, 3);
+  const ideasDone = ideasDoneSentence(
+    listedIdeas.map((r) => r.interventionId),
+    outcomes?.adherence7d.byIntervention ?? {},
+  );
+  const planActions = {
+    onDone: (item: (typeof placed.inPlan)[number]) => item.interventionId && actions.completeIdea(item.interventionId, item.id),
+    onReport: (item: (typeof placed.inPlan)[number], report: Parameters<typeof actions.report>[2]) =>
+      item.interventionId && actions.report(item.interventionId, item.id, report),
+    pending: actions.planPending,
   };
-
-  const recentCommunicationCount = communicationLogs.filter((l) => createdAtMs(l.createdAt) >= sevenDaysAgoMs).length;
-  const recentPromptCount = promptLogs.filter((l) => createdAtMs(l.createdAt) >= sevenDaysAgoMs).length;
-
-  const supportTierMap: Record<number, { title: string; hint: string }> = {
-    1: { title: "Level 1 — Low amount of help", hint: "Focus on maintaining independence and rewarding new skills." },
-    2: { title: "Level 2 — Moderate amount of help", hint: "Use consistent structure and supportive prompts." },
-    3: { title: "Level 3 — High amount of help", hint: "Aim for highly structured steps and clear sensory access supports." },
-  };
-
-  const domainLabel: Record<string, string> = {
-    communication: "communication and requesting",
-    social: "social interaction",
-    adaptive: "daily routine flexibility",
-    play: "engagement and motivation",
-    physical: "movement and sensory-motor access",
-    advanced: "executive function and readiness",
-  };
-
-  const lowestDomain = (() => {
-    const scores = assessment?.domainScores;
-    if (!scores) return null;
-    const entries = Object.entries(scores) as Array<[keyof typeof scores, number]>;
-    const normalized = entries
-      .filter(([, v]) => typeof v === "number")
-      .sort((a, b) => a[1] - b[1])[0];
-    if (!normalized) return null;
-    const [k, v] = normalized;
-    return { key: String(k), score: v };
-  })();
-
-  const whyText = (() => {
-    if (!assessment) return "Run the assessment to tailor the tablet and generate a focused weekly plan.";
-    const tier = supportTierMap[assessment.supportLevel] ?? supportTierMap[2];
-    if (!lowestDomain) return `${tier.title}. Complete this week’s first practice step in the tablet.`;
-    return `${tier.title}. Most support is needed in ${domainLabel[lowestDomain.key] ?? lowestDomain.key}. This week, start with the tablet actions that strengthen that area.`;
-  })();
-
-  const actions: Array<{ href: string; title: string; description: string }> = [];
-
-  if (!assessment) {
-    actions.push({
-      href: "/assessment",
-      title: "Run the skill assessment",
-      description: "So the tablet supports match your child’s current profile.",
-    });
-  } else {
-    if (recentCommunicationCount < 2) {
-      actions.push({
-        href: "/child",
-        title: "Practice Talk with quick phrases",
-        description: "Use the Talk buttons to capture communication opportunities (aim for 2–3 uses this week).",
-      });
-    }
-
-    const canLearn = Boolean(adaptiveState?.uiContract.visibleModes.includes("prompts") || adaptiveState?.uiContract.allowedActions.includes("startPrompts"));
-    if (recentPromptCount < 1 && canLearn) {
-      actions.push({
-        href: "/child",
-        title: "Start a short Learn lesson",
-        description: "Tap Learn and complete one short practice cycle tailored by the assessment.",
-      });
-    }
-
-    if (profile && assessment.recommendedComplexity !== profile.complexityLevel) {
-      actions.push({
-        href: "/dashboard/config",
-        title: "Tune tablet complexity",
-        description: `Assessment recommends complexity ${assessment.recommendedComplexity}. Apply it in Configuration.`,
-      });
-    }
-
-    if (actions.length < 3) {
-      actions.push({
-        href: "/dashboard/config",
-        title: "Review configuration",
-        description: "Confirm theme, interface type, and sensory preferences match your child’s needs.",
-      });
-    }
-  }
-
-  // When there is no session data at all, the plan should nudge activity creation.
-  if ((logs?.length ?? 0) === 0) {
-    actions.unshift({
-      href: "/child",
-      title: "Generate live tablet activity",
-      description: "Use the tablet to create communication and practice events that power this dashboard.",
-    });
-  }
 
   return (
     <DashboardLayout>
@@ -366,241 +287,32 @@ export default function Overview() {
         </div>
       )}
 
-      {(journey?.feedback.nextStepRecommendations?.length ||
-        journey?.feedback.skillFeedback?.length ||
-        journey?.feedback.journeyStats) && (
-        <div className="mb-8 rounded-2xl border border-sky-200/80 bg-sky-50/50 p-6 dark:border-sky-900/50 dark:bg-sky-950/20">
-          <h2 className="text-lg font-semibold text-foreground">Learner journey</h2>
-          <p className="mt-1 text-sm text-muted-foreground">{journey?.feedback.windowSummary}</p>
-          {journey?.feedback.windowSummary?.includes("Complete the learner profile") ? (
-            <p className="mt-2 text-sm">
-              <Link href="/dashboard/config" className="text-primary font-medium underline-offset-2 hover:underline">
-                Open Configuration → Learner profile
-              </Link>
-            </p>
-          ) : null}
-          {journey?.feedback.journeyStats ? (
-            <dl className="mt-4 grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
-              <div>
-                <dt className="text-muted-foreground">Independent correct</dt>
-                <dd className="font-semibold">
-                  {journey.feedback.journeyStats.independentCorrectRate == null
-                    ? "—"
-                    : `${Math.round(journey.feedback.journeyStats.independentCorrectRate * 100)}%`}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Prompt rate</dt>
-                <dd className="font-semibold">
-                  {journey.feedback.journeyStats.promptRate == null
-                    ? "—"
-                    : `${Math.round(journey.feedback.journeyStats.promptRate * 100)}%`}
-                </dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Sessions</dt>
-                <dd className="font-semibold">{journey.feedback.journeyStats.sessionCount}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Novel settings</dt>
-                <dd className="font-semibold">{journey.feedback.journeyStats.novelSettingCount}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Novel people</dt>
-                <dd className="font-semibold">{journey.feedback.journeyStats.novelPersonCount}</dd>
-              </div>
-              <div>
-                <dt className="text-muted-foreground">Incorrect trials</dt>
-                <dd className="font-semibold">{journey.feedback.journeyStats.incorrectTrialCount}</dd>
-              </div>
-            </dl>
-          ) : null}
-          {journey?.feedback.skillFeedback && journey.feedback.skillFeedback.length > 0 ? (
-            <ul className="mt-4 space-y-2">
-              {journey.feedback.skillFeedback.slice(0, 6).map((skill) => (
-                <li key={skill.targetId} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
-                  <div className="font-medium text-foreground">{skill.label}</div>
-                  <p className="text-sm text-muted-foreground">
-                    {(skill.displayStatus ?? skill.phase).replaceAll("_", " ")}
-                    {skill.phaseIsProposal ? " (proposal)" : ""}
-                  </p>
-                </li>
-              ))}
-            </ul>
-          ) : null}
-          <ul className="mt-4 space-y-3">
-            {(journey?.feedback.nextStepRecommendations ?? []).slice(0, 2).map((step) => (
-              <li
-                key={step.stepId}
-                className="rounded-xl border border-border/60 bg-card/80 px-4 py-3"
-              >
-                <div className="font-medium text-foreground">{step.label}</div>
-                <p className="mt-1 text-sm text-muted-foreground">{step.rationale}</p>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-
-      {/* Caregiver action plan */}
       {children.length > 0 && (
-        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 shadow-sm hover:shadow-md transition-shadow">
-          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-lg font-semibold">Your weekly support plan</h2>
-              <p className="text-sm text-muted-foreground mt-1">Generated from the latest assessment and your child’s activity.</p>
-            </div>
-            {assessment?.completedAt ? (
-              <div className="text-sm text-muted-foreground">
-                Last updated:{" "}
-                {format(new Date(assessment.completedAt), "MMM d, yyyy")}
-              </div>
-            ) : (
-              <div className="text-sm text-muted-foreground">Assessment not completed yet</div>
-            )}
-          </div>
-
-          <p className="text-sm text-muted-foreground mb-5">{whyText}</p>
-
-          {assessment?.aiSummary ? (
-            <div className="mb-5 rounded-xl border border-border/60 bg-muted/30 p-4">
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
-                AI summary (saved)
-              </div>
-              <p className="text-sm text-foreground mt-2 whitespace-pre-wrap">
-                {assessment.aiSummary.length > 280 ? `${assessment.aiSummary.slice(0, 280)}…` : assessment.aiSummary}
-              </p>
-            </div>
-          ) : null}
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {actions.slice(0, 3).map((a) => (
-              <Link
-                key={a.href + a.title}
-                href={a.href}
-                className="rounded-2xl border border-border/70 bg-card p-4 shadow-sm transition-all hover:-translate-y-0.5 hover:shadow-md"
-              >
-                <div className="text-base font-semibold text-foreground">{a.title}</div>
-                <div className="mt-2 text-sm leading-6 text-muted-foreground">{a.description}</div>
-              </Link>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {recommendations && shownRecommendations.length > 0 && (
-        <div className="mb-8 rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
-          <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-3 mb-4">
-            <div>
-              <h2 className="text-lg font-semibold flex items-center gap-2">
-                <ListChecks className="w-5 h-5 text-primary" aria-hidden />
-                What to do next
-              </h2>
-              <p className="text-sm text-muted-foreground mt-1">
-                {RECOMMENDATION_DISCLOSURE}
-              </p>
-              {/* Owner decision 2026-10-27: a sentence about the ideas shown, not "7-day adherence: N%". */}
-              {outcomes && ideasDone ? <p className="text-sm text-foreground mt-2">{ideasDone}</p> : null}
-            </div>
-            <button
-              type="button"
-              disabled={
-                applyRecommendations.isPending ||
-                applyCooldown.coolingDown ||
-                activeChildId == null
-              }
-              onClick={() => {
-                applyCooldown.trigger(() => {
-                  if (activeChildId == null) return;
-                  // BLM-D-01 / UX-03: adopt only the ideas shown on this page (the same first 3 the list renders).
-                  const shownIds = shownRecommendations.slice(0, 3).map((r) => r.interventionId);
-                  if (shownIds.length === 0) return;
-                  applyRecommendations.mutate(
-                    { childId: activeChildId, interventionIds: shownIds as InterventionId[] },
-                    {
-                      onSuccess: (data) => {
-                        const n = data.inserted.length;
-                        const skipped = data.skipped.length;
-                        const held = data.skipped.filter((s) => s.reason === "gate_refused").length;
-                        const heldNote = held > 0 ? ` ${held} on hold by the safety check.` : "";
-                        toast({
-                          title: n > 0 ? "Added to care plan" : "Care plan unchanged",
-                          description:
-                            n > 0
-                              ? `${n} goal(s) added${skipped > 0 ? `; ${skipped} not added.` : "."}${heldNote}`
-                              : skipped > 0
-                                ? `Nothing new to add: already in your plan, recently done, or on hold.${heldNote}`
-                                : "No new goals to add.",
-                        });
-                      },
-                      onError: (e) => {
-                        toast({ title: "Could not update care plan", description: e.message, variant: "destructive" });
-                      },
-                    },
-                  );
-                });
-              }}
-              className="inline-flex shrink-0 items-center justify-center rounded-xl border border-primary/40 bg-primary/10 px-4 py-2 text-sm font-semibold text-primary disabled:opacity-50"
-            >
-              {applyRecommendations.isPending ? "Adding…" : "Add to care plan"}
-            </button>
-          </div>
-
-          <ul className="space-y-3">
-            {shownRecommendations.slice(0, 3).map((rec) => (
-              <RecommendationCard
-                key={rec.interventionId}
-                rec={rec}
-                evidence={recommendations?.evidence?.byIntervention[rec.interventionId]}
-                doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
-                onDone={() => {
-                  completeCooldown.trigger(() => {
-                    if (activeChildId == null) return;
-                    completeIntervention.mutate(
-                      { childId: activeChildId, interventionId: rec.interventionId },
-                      {
-                        onSuccess: (data) => {
-                          toast({
-                            title: data.isDuplicate ? "Already marked done" : "Marked done",
-                            description: data.cooldownExpiresAt
-                              ? `We won't suggest this again until ${format(new Date(data.cooldownExpiresAt), "EEE, MMM d")}.`
-                              : "Your suggestions update the next time this page loads.",
-                          });
-                        },
-                        onError: (e) => {
-                          toast({
-                            title: "Could not log completion",
-                            description: e.message,
-                            variant: "destructive",
-                          });
-                        },
-                      },
-                    );
-                  });
-                }}
+        <CaregiverGuidance
+          observed={<ObservedPart journey={journey} assessment={assessment} />}
+          plan={<PlanPart items={placed.inPlan} {...planActions} />}
+          review={<ReviewPart items={placed.needsReview} complexity={complexityMismatch(assessment, profile)} {...planActions} />}
+          next={
+            recommendations ? (
+              <NextPart
+                ideas={listedIdeas}
+                evidenceFor={(id) => recommendations.evidence?.byIntervention[id]}
+                ideasDone={outcomes ? ideasDone : null}
+                suppressedCount={recommendations.suppressed.length}
+                emptyMessage={nextEmptyMessage({
+                  awaitingClinicalReview,
+                  hasPatterns: recommendations.patterns.length > 0,
+                  allInPlan: shownRecommendations.length > 0 && unplannedIdeas.length === 0,
+                })}
+                onApply={() => actions.applyIdeas(listedIdeas.map((r) => r.interventionId))}
+                applyDisabled={actions.applyDisabled}
+                applyPending={actions.applyPending}
+                onDone={(rec) => actions.completeIdea(rec.interventionId)}
+                doneDisabled={actions.doneDisabled}
               />
-            ))}
-          </ul>
-
-          {recommendations.suppressed.length > 0 && (
-            <p className="text-xs text-muted-foreground mt-4">
-              {recommendations.suppressed.length === 1
-                ? "One idea is resting for now: it was tried recently, or it isn't a good fit at the moment."
-                : `${recommendations.suppressed.length} ideas are resting for now: they were tried recently, or aren't a good fit at the moment.`}
-            </p>
-          )}
-        </div>
-      )}
-
-      {/* 2.4: plain-language empty states; no internal ids or jargon shown to parents. */}
-      {recommendations && shownRecommendations.length === 0 && (
-        <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground" role="status">
-          {awaitingClinicalReview
-            ? "Suggestions will appear here once our clinical team has reviewed them. You can still log moments and use your care plan."
-            : recommendations.patterns.length > 0
-            ? "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more."
-            : "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here."}
-        </div>
+            ) : null
+          }
+        />
       )}
 
       {/* KPI Cards */}

@@ -1,0 +1,152 @@
+/**
+ * "In your plan" and "Needs review" (package 4). Each active plan item appears once: here when all is well, in review
+ * when the BLM marks it stalled or the caregiver's latest report asks for another look. "How did it go?" records a
+ * caregiver report (ADR-019 §4): stored apart from Done and never read by the BLM.
+ */
+import { format, parseISO } from "date-fns";
+import { CalendarClock, CheckCircle2, MessageCircle } from "lucide-react";
+import { Link } from "wouter";
+import {
+  CAREGIVER_OUTCOME_REPORT_LABELS,
+  caregiverOutcomeReportSchema,
+  type CaregiverOutcomeReport,
+} from "@shared/behavior/feedbackContract";
+import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
+import { currentGoalText } from "@shared/behavior/carePlanPatch";
+import { BarriersPrompt } from "@/components/behavior/RecommendationCard";
+import type { GuidancePlanItem } from "@/lib/caregiverGuidance";
+
+export type PlanItemActions = {
+  onDone: (item: GuidancePlanItem) => void;
+  onReport: (item: GuidancePlanItem, report: CaregiverOutcomeReport) => void;
+  pending: boolean;
+};
+
+function friendlyDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = parseISO(iso);
+  return Number.isNaN(date.getTime()) ? null : format(date, "EEE, MMM d");
+}
+
+function titleOf(item: GuidancePlanItem): string | null {
+  return item.interventionId ? INTERVENTION_CATALOG[item.interventionId as InterventionId]?.title ?? null : null;
+}
+
+function OutcomeReportControl({ item, onReport, pending }: { item: GuidancePlanItem } & Pick<PlanItemActions, "onReport" | "pending">) {
+  const current = item.latestReport?.report ?? null;
+  return (
+    <div role="group" aria-label={`How did it go with ${titleOf(item) ?? "this idea"}?`} className="space-y-2">
+      <p className="text-xs font-medium text-muted-foreground">How did it go?</p>
+      <div className="flex flex-wrap gap-2">
+        {caregiverOutcomeReportSchema.options.map((report) => (
+          <button
+            key={report}
+            type="button"
+            aria-pressed={current === report}
+            disabled={pending}
+            onClick={() => onReport(item, report)}
+            className={`rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-50 ${
+              current === report ? "border-primary bg-primary/10 text-primary" : "border-border text-foreground"
+            }`}
+          >
+            {CAREGIVER_OUTCOME_REPORT_LABELS[report]}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function PlanItemCard({ item, onDone, onReport, pending }: { item: GuidancePlanItem } & PlanItemActions) {
+  const title = titleOf(item);
+  const nextCheck = friendlyDate(item.reviewDate);
+  const lastDone = friendlyDate(item.lastCompletedAt);
+  const reported = item.latestReport;
+  return (
+    <li className="rounded-xl border border-border/60 bg-card/80 p-4" aria-label={title ?? item.goalText}>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0 space-y-2">
+          {title ? <div className="font-medium text-foreground">{title}</div> : null}
+          <p className="text-sm text-foreground">
+            {title ? <span className="font-medium">Your goal: </span> : null}
+            {currentGoalText(item.goalText)}
+          </p>
+          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            {nextCheck ? (
+              <span className="inline-flex items-center gap-1">
+                <CalendarClock className="h-3.5 w-3.5" aria-hidden />
+                Next check-in: {nextCheck}
+              </span>
+            ) : null}
+            {lastDone ? (
+              <span className="inline-flex items-center gap-1">
+                <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+                Last done: {lastDone}
+              </span>
+            ) : null}
+            {reported ? (
+              <span className="inline-flex items-center gap-1">
+                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                You said: {CAREGIVER_OUTCOME_REPORT_LABELS[reported.report]}
+                {friendlyDate(reported.reportedAt) ? `, ${friendlyDate(reported.reportedAt)}` : ""}
+              </span>
+            ) : null}
+          </div>
+          {item.reviewReason === "stalled" ? <BarriersPrompt /> : null}
+          {item.interventionId ? <OutcomeReportControl item={item} onReport={onReport} pending={pending} /> : null}
+        </div>
+        {item.interventionId ? (
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => onDone(item)}
+            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+          >
+            <CheckCircle2 className="h-4 w-4" aria-hidden />
+            Done
+          </button>
+        ) : null}
+      </div>
+    </li>
+  );
+}
+
+function PlanItemList({ items, ...actions }: { items: readonly GuidancePlanItem[] } & PlanItemActions) {
+  return (
+    <ul className="space-y-3">
+      {items.map((item) => (
+        <PlanItemCard key={item.id} item={item} {...actions} />
+      ))}
+    </ul>
+  );
+}
+
+export function PlanPart({ items, ...actions }: { items: readonly GuidancePlanItem[] } & PlanItemActions) {
+  if (items.length === 0) {
+    return <p className="text-sm text-muted-foreground">Nothing in your plan yet. Ideas you add appear here.</p>;
+  }
+  return <PlanItemList items={items} {...actions} />;
+}
+
+export function ReviewPart({
+  items,
+  complexity,
+  ...actions
+}: { items: readonly GuidancePlanItem[]; complexity: { recommended: number; applied: number } | null } & PlanItemActions) {
+  if (items.length === 0 && !complexity) {
+    return <p className="text-sm text-muted-foreground">Nothing needs review right now.</p>;
+  }
+  return (
+    <div className="space-y-3">
+      {complexity ? (
+        <p className="rounded-xl border border-border/60 bg-muted/30 p-3 text-sm text-foreground">
+          The assessment recommends tablet complexity {complexity.recommended}; the tablet is set to {complexity.applied}.{" "}
+          <Link href="/dashboard/config" className="font-medium text-primary underline-offset-2 hover:underline">
+            Review in Configuration
+          </Link>
+        </p>
+      ) : null}
+      {items.length > 0 ? <PlanItemList items={items} {...actions} /> : null}
+    </div>
+  );
+}

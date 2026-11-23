@@ -27,7 +27,8 @@ are different jobs, not advice.
 The weekly plan's activity nudges are removed: "Practice Talk ... (aim for 2–3 uses this week)", "Start a short Learn
 lesson" and "Generate live tablet activity ... that power this dashboard". Each one asked for more of the data the BLM
 and the dashboard then read, so the system would be steering what it measures. Talk stays available and encouraged by
-the tablet itself, with no target. "Aim for 2–3 uses" is added to the banned-copy list so it cannot return.
+the tablet itself, with no target. The page tests fail if any of these targets returns (the banned-copy scan
+bans clinical words, not phrases, so it is not the right guard).
 
 The remaining setup steps are not advice: "Run the skill assessment" appears in *What we've seen* when there is no
 assessment; a complexity mismatch appears in *Needs review* with a link to Configuration. The "Review configuration"
@@ -77,7 +78,8 @@ for a different intervention.
 | `server/storage/{db,memory}/outcomeReports.ts` | Insert and list reports |
 | `server/routes/registerOutcomeReportRoutes.ts` | `POST`/`GET /api/behavior/outcome-reports`: caregiver auth, ownership, item check |
 | `client/src/lib/caregiverGuidance.ts` | Pure placement: which plan items go to *In your plan* or *Needs review*; which ideas are new; latest report per idea |
-| `client/src/components/guidance/*` | The four parts and the report control |
+| `client/src/components/guidance/*` | The section (`CaregiverGuidance`) and its parts: `ObservedPart`, `PlanParts` (plan, review, report control), `NextPart` |
+| `client/src/hooks/use-outcome-reports.ts`, `use-guidance-actions.ts` | Fetch the plan and reports; the buttons' mutations, toasts and cooldowns |
 | `client/src/pages/dashboard/Overview.tsx` | Fetches and composes; no placement logic |
 
 ## 4. Tests

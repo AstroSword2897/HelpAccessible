@@ -1,0 +1,92 @@
+// Consolidation package 4 (docs/behavior/CAREGIVER_GUIDANCE.md §1) at page level: Overview has one "This week" section
+// in place of three advice surfaces, sets no usage target, and shows an idea that is in the plan once (in the plan).
+import React from "react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen, within } from "@testing-library/react";
+
+const done = vi.hoisted(() => ({ completeIdea: vi.fn(), report: vi.fn(), applyIdeas: vi.fn() }));
+
+vi.mock("@/components/layout/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
+vi.mock("@/components/CrisisBanner", () => ({ CrisisBanner: () => null }));
+vi.mock("wouter", () => ({ Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
+vi.mock("recharts", () => Object.fromEntries(["BarChart", "Bar", "XAxis", "YAxis", "Tooltip", "ResponsiveContainer", "Cell", "PieChart", "Pie"].map((n) => [n, () => null])));
+vi.mock("@/hooks/use-active-child", () => ({ useActiveChild: () => ({ children: [{ id: 5, name: "Kid" }], activeChildId: 5, setActiveChildId: vi.fn() }) }));
+vi.mock("@/hooks/use-session-logs", () => ({
+  useSessionLogs: () => ({ data: [], isLoading: false }),
+  useSessionLogDailyCounts: () => ({ data: [] }),
+}));
+vi.mock("@/hooks/use-child-profile", () => ({ useChildProfile: () => ({ data: { complexityLevel: 2 }, isLoading: false }) }));
+vi.mock("@/hooks/use-adaptive-state", () => ({ useAdaptiveState: () => ({ data: undefined, isLoading: false }) }));
+vi.mock("@/hooks/use-skill-assessment", () => ({
+  useSkillAssessment: () => ({
+    data: { supportLevel: 2, domainScores: { communication: 30 }, recommendedComplexity: 2, completedAt: "2026-11-01T00:00:00.000Z" },
+    isLoading: false,
+  }),
+}));
+vi.mock("@/hooks/use-learner-journey", () => ({
+  useLearnerJourney: () => ({
+    data: { feedback: { windowSummary: "Four sessions logged.", skillFeedback: [], nextStepRecommendations: [{ stepId: "s", label: "A journey next step", rationale: "r" }] } },
+    isLoading: false,
+  }),
+}));
+vi.mock("@/hooks/use-instructional-safety", () => ({ useInstructionalReviewQueue: () => ({ data: [] }), useDecideInstructionalReview: () => ({ isPending: false, mutate: vi.fn() }) }));
+vi.mock("@/hooks/use-tablet-events-list", () => ({ useTabletEventsList: () => ({ data: [] }) }));
+vi.mock("@/hooks/use-crisis-events", () => ({ useTriggerSos: () => ({ isPending: false, mutate: vi.fn() }) }));
+vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
+vi.mock("@/hooks/use-guidance-actions", () => ({
+  useGuidanceActions: () => ({ ...done, applyPending: false, applyDisabled: false, doneDisabled: false, planPending: false }),
+}));
+
+const rec = (interventionId: string, title: string) => ({
+  rank: 1,
+  interventionId,
+  title,
+  caregiverAction: `${title} action`,
+  href: "/child",
+  triggeredByPatterns: [],
+  eligible: true,
+});
+vi.mock("@/hooks/use-behavior-recommendations", () => ({
+  useBehaviorRecommendations: () => ({
+    data: {
+      recommendations: [rec("PRE_TRANSITION_VISUAL_SCHEDULE", "Idea already in the plan"), rec("ENABLE_REGULATION_MODE", "A new idea")],
+      patterns: [{}],
+      suppressed: [],
+    },
+    isLoading: false,
+  }),
+}));
+vi.mock("@/hooks/use-behavior-phase3", () => ({ useBehaviorOutcomes: () => ({ data: undefined }) }));
+vi.mock("@/hooks/use-outcome-reports", () => ({
+  useCarePlanItems: () => ({
+    data: [{ id: 9, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", goalText: "Use the picture schedule", reviewDate: "2026-12-01T00:00:00.000Z", status: "active" }],
+  }),
+  useOutcomeReports: () => ({ data: { reports: [] } }),
+}));
+
+import Overview from "./Overview";
+
+describe("Overview caregiver guidance (package 4)", () => {
+  it("has one 'This week' section and none of the old advice surfaces", () => {
+    render(<Overview />);
+    expect(screen.getAllByRole("region", { name: "This week" })).toHaveLength(1);
+    expect(screen.queryByText("Your weekly support plan")).toBeNull();
+    expect(screen.queryByText("Learner journey")).toBeNull();
+    expect(screen.queryByText("A journey next step")).toBeNull();
+    expect(screen.getByText("Four sessions logged.")).toBeTruthy();
+  });
+
+  it("sets no Talk or activity target", () => {
+    const { container } = render(<Overview />);
+    expect(container.textContent).not.toMatch(/aim for|uses this week|Practice Talk|Start a short Learn lesson|power this dashboard/i);
+  });
+
+  it("shows an idea in the plan once, under 'In your plan', and lists only the new idea under 'What to do next'", () => {
+    render(<Overview />);
+    const section = screen.getByRole("region", { name: "This week" });
+    expect(within(section).getAllByText("Show what's coming before a change")).toHaveLength(1);
+    expect(within(section).queryByText("Idea already in the plan")).toBeNull();
+    expect(within(section).getByText("A new idea")).toBeTruthy();
+    expect(within(section).getByRole("group", { name: /How did it go with Show what's coming before a change/ })).toBeTruthy();
+  });
+});
