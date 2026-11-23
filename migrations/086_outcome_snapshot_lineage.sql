@@ -6,5 +6,7 @@ ALTER TABLE outcome_snapshots
   ADD COLUMN IF NOT EXISTS recommendation_lineage JSONB NOT NULL
   DEFAULT '{"displayed": [], "selected": [], "gateAllowed": [], "gateRefused": [], "applied": [], "inPlan": []}'::jsonb;
 
+-- Drop first so the file stays re-runnable (CI applies every migration twice).
+ALTER TABLE outcome_snapshots DROP CONSTRAINT IF EXISTS outcome_snapshots_lineage_object;
 ALTER TABLE outcome_snapshots
   ADD CONSTRAINT outcome_snapshots_lineage_object CHECK (jsonb_typeof(recommendation_lineage) = 'object');
