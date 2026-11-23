@@ -427,7 +427,7 @@ describe("recommendation_neglect aging", () => {
     // ADR-019 / package 2: neglect also requires the idea in the care plan now.
     await storage.replaceCarePlanItems(
       child.id,
-      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as any,
+      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as never,
       { actorUserId: caregiver.id },
     );
 
