@@ -48,14 +48,36 @@ function toIso(value: string | Date | null): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-/** The newest report for each idea, by report time (not by the order the list arrives in). */
-export function latestReportByIntervention(reports: readonly GuidanceReport[]): Map<string, GuidanceReport> {
-  const latest = new Map<string, GuidanceReport>();
-  for (const report of reports) {
-    const current = latest.get(report.interventionId);
-    if (!current || Date.parse(report.reportedAt) > Date.parse(current.reportedAt)) latest.set(report.interventionId, report);
+function newest<T>(values: readonly T[], at: (v: T) => string): T | null {
+  let best: T | null = null;
+  for (const v of values) if (best === null || Date.parse(at(v)) > Date.parse(at(best))) best = v;
+  return best;
+}
+
+/**
+ * The newest report about this plan item, by report time: one that names the item, or one about the same idea that
+ * names no item. A report naming another item never applies here, even for the same idea.
+ */
+export function latestReportForItem(item: Pick<PlanItemInput, "id" | "interventionId">, reports: readonly GuidanceReport[]): GuidanceReport | null {
+  if (!item.interventionId) return null;
+  const mine = reports.filter(
+    (r) => r.carePlanItemId === item.id || (r.carePlanItemId === null && r.interventionId === item.interventionId),
+  );
+  return newest(mine, (r) => r.reportedAt);
+}
+
+/** The latest completion time per idea across several sources (each may be partial), as ISO strings. */
+export function latestCompletionByIntervention(
+  sources: ReadonlyArray<Readonly<Record<string, string | null | undefined>>>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const source of sources) {
+    for (const [id, at] of Object.entries(source)) {
+      if (!at || Number.isNaN(Date.parse(at))) continue;
+      if (!out[id] || Date.parse(at) > Date.parse(out[id])) out[id] = at;
+    }
   }
-  return latest;
+  return out;
 }
 
 function reviewReasonFor(feedback: InterventionFeedback | undefined, latest: GuidanceReport | null): ReviewReason | null {
@@ -70,10 +92,9 @@ export function placePlanItems(input: {
   reports: readonly GuidanceReport[];
   lastCompletedByIntervention: Readonly<Record<string, string | null | undefined>>;
 }): { inPlan: GuidancePlanItem[]; needsReview: GuidancePlanItem[] } {
-  const latest = latestReportByIntervention(input.reports);
   const placed = input.items.filter(isActivePlanItem).map((item): GuidancePlanItem => {
     const id = item.interventionId;
-    const latestReport = id ? latest.get(id) ?? null : null;
+    const latestReport = latestReportForItem(item, input.reports);
     return {
       id: item.id,
       interventionId: id,

@@ -20,12 +20,12 @@ import { CaregiverGuidance } from "@/components/guidance/CaregiverGuidance";
 import { ObservedPart } from "@/components/guidance/ObservedPart";
 import { PlanPart, ReviewPart } from "@/components/guidance/PlanParts";
 import { NextPart } from "@/components/guidance/NextPart";
-import { complexityMismatch, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
+import { complexityMismatch, latestCompletionByIntervention, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
+import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
 import { recentSupportRequests } from "@/lib/activityLogCopy";
 import { useTriggerSos } from "@/hooks/use-crisis-events";
-import { Link } from "wouter";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import {
   Activity,
@@ -147,16 +147,22 @@ export default function Overview() {
     : "No sessions yet";
 
   // Package 4 (docs/behavior/CAREGIVER_GUIDANCE.md): one "This week" section; each plan item and idea appears once.
-  const feedbackByIntervention = Object.fromEntries(allRecommendations.map((r) => [r.interventionId, r.feedback]));
-  const lastCompletedByIntervention = Object.fromEntries(
-    Object.entries(outcomes?.adherence7d.byIntervention ?? {}).map(([id, v]) => [id, v.lastCompletedAt]),
-  );
+  // Only ideas a parent may see drive the plan's review prompts (a gate-hidden idea stays quiet everywhere).
+  const feedbackByIntervention = Object.fromEntries(shownRecommendations.map((r) => [r.interventionId, r.feedback]));
+  // "Last done" from every source we have: the BLM's feedback, the 7-day list (covers an idea resting after Done), and
+  // the adherence map. A plan item whose idea is not recommended and was last done over 7 days ago shows none.
+  const lastCompletedByIntervention = latestCompletionByIntervention([
+    Object.fromEntries(shownRecommendations.map((r) => [r.interventionId, r.feedback?.lastCompletedAt])),
+    Object.fromEntries(Object.entries(outcomes?.adherence7d.byIntervention ?? {}).map(([id, v]) => [id, v.lastCompletedAt])),
+    ...(outcomes?.recentCompletions ?? []).map((c) => ({ [c.interventionId]: c.completedAt })),
+  ]);
   const placed = placePlanItems({
     items: carePlanItems,
     feedbackByIntervention,
-    reports: outcomeReports?.reports ?? [],
+    reports: outcomeReports?.latest ?? [],
     lastCompletedByIntervention,
   });
+  const recByIntervention = new Map(shownRecommendations.map((r) => [r.interventionId, r]));
   const unplannedIdeas = newIdeas(shownRecommendations, carePlanItems);
   const listedIdeas = unplannedIdeas.slice(0, 3);
   const ideasDone = ideasDoneSentence(
@@ -168,6 +174,11 @@ export default function Overview() {
     onReport: (item: (typeof placed.inPlan)[number], report: Parameters<typeof actions.report>[2]) =>
       item.interventionId && actions.report(item.interventionId, item.id, report),
     pending: actions.planPending,
+    detailsFor: (id: string) => {
+      const rec = recByIntervention.get(id as (typeof shownRecommendations)[number]["interventionId"]);
+      if (!rec) return undefined;
+      return { why: [...new Set(rec.triggeredByPatterns.map(patternPlainName))], evidence: recommendations?.evidence?.byIntervention[id] };
+    },
   };
 
   return (

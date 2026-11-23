@@ -47,8 +47,14 @@ Not a fit, Needs support**. A report:
 - names the care-plan item it is about when there is one; the item must belong to the child **and** be for the same
   intervention.
 
-The latest report per intervention is shown on its plan item ("You said: Helped, Mon, Nov 23"). The three review
-reports move the item to *Needs review*.
+The newest report about a plan item is shown on it ("You said: Helped, Mon, Nov 23"): one that names the item, or one
+about the same idea that names no item. The three review reports move the item to *Needs review*. The placement reads
+the newest report per (idea, plan item) **at any age** (the list endpoint's `latest`), so a review report never quietly
+expires; the dated `reports` list stays windowed (28 days by default, up to 90).
+
+A plan item whose idea is still recommended keeps what its card showed: why the BLM suggests it and the sources
+(when source evidence is on). "Last done" takes the newest completion from the BLM's feedback, the 7-day completion
+list (so it shows right after Done, while the idea rests) and the adherence map.
 
 ### Completion association (from the review's package 2 list)
 
@@ -94,6 +100,9 @@ for a different intervention.
   an idea in the plan appears once.
 
 ## 5. Known limits
+
+- A plan item whose idea is no longer recommended and was last done more than 7 days ago shows no "Last done" (no
+  source carries it to the page yet).
 
 - An idea not in the plan can't be reported on from Overview (its card has Done only); reports are about plan items.
 - "Stalled" comes from the BLM's feedback, which exists only for ideas currently recommended. A plan item whose idea

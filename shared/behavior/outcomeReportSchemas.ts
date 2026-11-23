@@ -41,6 +41,8 @@ export const outcomeReportListResponseSchema = z.object({
   childId: z.number().int().positive(),
   windowDays: z.number().int(),
   reports: z.array(outcomeReportSchema),
+  /** The newest report for each (idea, plan item) pair at any age: what the plan's placement reads. */
+  latest: z.array(outcomeReportSchema),
 });
 
 export type OutcomeReportBody = z.infer<typeof outcomeReportBodySchema>;

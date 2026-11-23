@@ -56,12 +56,17 @@ vi.mock("@/hooks/use-behavior-recommendations", () => ({
     isLoading: false,
   }),
 }));
-vi.mock("@/hooks/use-behavior-phase3", () => ({ useBehaviorOutcomes: () => ({ data: undefined }) }));
+vi.mock("@/hooks/use-behavior-phase3", () => ({
+  // The idea was just marked done: it rests (no adherence entry) but is in the 7-day list.
+  useBehaviorOutcomes: () => ({
+    data: { adherence7d: { byIntervention: {} }, recentCompletions: [{ interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", completedAt: "2026-11-23T10:00:00.000Z" }] },
+  }),
+}));
 vi.mock("@/hooks/use-outcome-reports", () => ({
   useCarePlanItems: () => ({
     data: [{ id: 9, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", goalText: "Use the picture schedule", reviewDate: "2026-12-01T00:00:00.000Z", status: "active" }],
   }),
-  useOutcomeReports: () => ({ data: { reports: [] } }),
+  useOutcomeReports: () => ({ data: { reports: [], latest: [] } }),
 }));
 
 import Overview from "./Overview";
@@ -88,5 +93,12 @@ describe("Overview caregiver guidance (package 4)", () => {
     expect(within(section).queryByText("Idea already in the plan")).toBeNull();
     expect(within(section).getByText("A new idea")).toBeTruthy();
     expect(within(section).getByRole("group", { name: /How did it go with Show what's coming before a change/ })).toBeTruthy();
+  });
+
+  it("an idea in the plan keeps its 'Last done' right after Done and its source note (review findings 1, 3)", () => {
+    render(<Overview />);
+    const item = screen.getByRole("listitem", { name: "Show what's coming before a change" });
+    expect(within(item).getByText(/Last done: Mon, Nov 23/)).toBeTruthy();
+    expect(within(item).getByText(/Suggested by AuXel's rules/)).toBeTruthy();
   });
 });

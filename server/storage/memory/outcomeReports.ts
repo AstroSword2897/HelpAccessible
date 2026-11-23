@@ -30,3 +30,15 @@ export async function listCaregiverOutcomeReports(
     .sort((a, b) => b.reportedAt.getTime() - a.reportedAt.getTime() || b.id - a.id)
     .slice(0, MAX_LISTED_OUTCOME_REPORTS);
 }
+
+export async function listLatestCaregiverOutcomeReports(store: MemoryStorage, childId: number): Promise<CaregiverOutcomeReportRow[]> {
+  const latest = new Map<string, CaregiverOutcomeReportRow>();
+  const newestFirst = store.caregiverOutcomeReportsList
+    .filter((r) => r.childId === childId)
+    .sort((a, b) => b.reportedAt.getTime() - a.reportedAt.getTime() || b.id - a.id);
+  for (const row of newestFirst) {
+    const key = `${row.interventionId}|${row.carePlanItemId ?? ""}`;
+    if (!latest.has(key)) latest.set(key, row); // the list is newest first
+  }
+  return [...latest.values()];
+}

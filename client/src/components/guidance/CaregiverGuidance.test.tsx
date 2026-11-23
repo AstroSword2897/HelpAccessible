@@ -96,6 +96,40 @@ describe("PlanPart", () => {
     expect(screen.getByRole("button", { name: "Tried it" }).getAttribute("aria-pressed")).toBe("false");
   });
 
+  it("keeps the report buttons focusable while a request is pending, and ignores clicks then (review finding 5)", () => {
+    const onReport = vi.fn();
+    render(<PlanPart items={[planItem()]} onDone={vi.fn()} onReport={onReport} pending />);
+    const helped = screen.getByRole("button", { name: "Helped" });
+    expect(helped.hasAttribute("disabled")).toBe(false);
+    expect(helped.getAttribute("aria-disabled")).toBe("true");
+    fireEvent.click(helped);
+    expect(onReport).not.toHaveBeenCalled();
+  });
+
+  it("pressing the report already chosen sends nothing again (review finding 6)", () => {
+    const onReport = vi.fn();
+    const latestReport = { interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", carePlanItemId: 11, report: "helped" as const, reportedAt: "2026-11-23T10:00:00.000Z" };
+    render(<PlanPart items={[planItem({ latestReport })]} onDone={vi.fn()} onReport={onReport} pending={false} />);
+    fireEvent.click(screen.getByRole("button", { name: "Helped" }));
+    expect(onReport).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Not a fit" }));
+    expect(onReport).toHaveBeenCalledWith(expect.objectContaining({ id: 11 }), "not_a_fit");
+  });
+
+  it("shows why the idea is suggested and its sources while it is still recommended (review finding 3)", () => {
+    render(
+      <PlanPart
+        items={[planItem()]}
+        onDone={vi.fn()}
+        onReport={vi.fn()}
+        pending={false}
+        detailsFor={(id) => (id === "PRE_TRANSITION_VISUAL_SCHEDULE" ? { why: ["changes between activities are hard"] } : undefined)}
+      />,
+    );
+    expect(screen.getByText(/Why we suggest this: changes between activities are hard/)).toBeTruthy();
+    expect(screen.getByText(/Suggested by AuXel's rules/)).toBeTruthy();
+  });
+
   it("a goal the caregiver wrote has no report choices and no Done", () => {
     render(<PlanPart items={[planItem({ interventionId: null, goalText: "Brush teeth together" })]} onDone={vi.fn()} onReport={vi.fn()} pending={false} />);
     expect(screen.getByText("Brush teeth together")).toBeTruthy();

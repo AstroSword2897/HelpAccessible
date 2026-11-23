@@ -500,6 +500,8 @@ export interface IStorage {
   recordCaregiverOutcomeReport(row: import("@shared/schema").InsertCaregiverOutcomeReport): Promise<import("@shared/schema").CaregiverOutcomeReportRow>;
   /** The child's reports at or after `since`, newest first (at most 200). */
   listCaregiverOutcomeReports(childId: number, since: Date): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** The newest report for each (idea, plan item) pair, at any age: what the plan shows, so a review report never quietly expires. */
+  listLatestCaregiverOutcomeReports(childId: number): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(

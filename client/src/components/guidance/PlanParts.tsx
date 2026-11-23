@@ -13,14 +13,19 @@ import {
 } from "@shared/behavior/feedbackContract";
 import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
 import { currentGoalText } from "@shared/behavior/carePlanPatch";
-import { BarriersPrompt } from "@/components/behavior/RecommendationCard";
+import { BarriersPrompt, RecommendationSources } from "@/components/behavior/RecommendationCard";
+import type { EvidenceAnnotation } from "@shared/rag/evidence";
 import type { GuidancePlanItem } from "@/lib/caregiverGuidance";
 
 export type PlanItemActions = {
   onDone: (item: GuidancePlanItem) => void;
   onReport: (item: GuidancePlanItem, report: CaregiverOutcomeReport) => void;
   pending: boolean;
+  /** Why the BLM suggests the idea and what sources say, while it is still recommended (shown as on its card). */
+  detailsFor?: (interventionId: string) => PlanItemDetails | undefined;
 };
+
+export type PlanItemDetails = { why: readonly string[]; evidence?: EvidenceAnnotation };
 
 function friendlyDate(iso: string | null): string | null {
   if (!iso) return null;
@@ -43,9 +48,13 @@ function OutcomeReportControl({ item, onReport, pending }: { item: GuidancePlanI
             key={report}
             type="button"
             aria-pressed={current === report}
-            disabled={pending}
-            onClick={() => onReport(item, report)}
-            className={`rounded-full border px-3 py-1 text-xs font-medium disabled:opacity-50 ${
+            // aria-disabled, not disabled: a disabled button drops keyboard focus while the request is in flight.
+            aria-disabled={pending}
+            onClick={() => {
+              if (pending || current === report) return;
+              onReport(item, report);
+            }}
+            className={`min-h-11 rounded-full border px-4 py-2 text-sm font-medium aria-disabled:opacity-50 ${
               current === report ? "border-primary bg-primary/10 text-primary" : "border-border text-foreground"
             }`}
           >
@@ -57,8 +66,19 @@ function OutcomeReportControl({ item, onReport, pending }: { item: GuidancePlanI
   );
 }
 
-function PlanItemCard({ item, onDone, onReport, pending }: { item: GuidancePlanItem } & PlanItemActions) {
+function ItemDetails({ details }: { details: PlanItemDetails }) {
+  return (
+    <div className="space-y-2">
+      {details.why.length > 0 ? <p className="text-sm text-foreground">Why we suggest this: {details.why.join("; ")}</p> : null}
+      <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
+      <RecommendationSources evidence={details.evidence} />
+    </div>
+  );
+}
+
+function PlanItemCard({ item, onDone, onReport, pending, detailsFor }: { item: GuidancePlanItem } & PlanItemActions) {
   const title = titleOf(item);
+  const details = item.interventionId ? detailsFor?.(item.interventionId) : undefined;
   const nextCheck = friendlyDate(item.reviewDate);
   const lastDone = friendlyDate(item.lastCompletedAt);
   const reported = item.latestReport;
@@ -84,23 +104,28 @@ function PlanItemCard({ item, onDone, onReport, pending }: { item: GuidancePlanI
                 Last done: {lastDone}
               </span>
             ) : null}
-            {reported ? (
-              <span className="inline-flex items-center gap-1">
-                <MessageCircle className="h-3.5 w-3.5" aria-hidden />
-                You said: {CAREGIVER_OUTCOME_REPORT_LABELS[reported.report]}
-                {friendlyDate(reported.reportedAt) ? `, ${friendlyDate(reported.reportedAt)}` : ""}
-              </span>
-            ) : null}
+            <span aria-live="polite" className="inline-flex items-center gap-1">
+              {reported ? (
+                <>
+                  <MessageCircle className="h-3.5 w-3.5" aria-hidden />
+                  You said: {CAREGIVER_OUTCOME_REPORT_LABELS[reported.report]}
+                  {friendlyDate(reported.reportedAt) ? `, ${friendlyDate(reported.reportedAt)}` : ""}
+                </>
+              ) : null}
+            </span>
           </div>
           {item.reviewReason === "stalled" ? <BarriersPrompt /> : null}
+          {details ? <ItemDetails details={details} /> : null}
           {item.interventionId ? <OutcomeReportControl item={item} onReport={onReport} pending={pending} /> : null}
         </div>
         {item.interventionId ? (
           <button
             type="button"
-            disabled={pending}
-            onClick={() => onDone(item)}
-            className="inline-flex shrink-0 items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
+            aria-disabled={pending}
+            onClick={() => {
+              if (!pending) onDone(item);
+            }}
+            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground aria-disabled:opacity-50"
           >
             <CheckCircle2 className="h-4 w-4" aria-hidden />
             Done

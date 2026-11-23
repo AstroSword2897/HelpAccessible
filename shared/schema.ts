@@ -1431,6 +1431,11 @@ export const caregiverOutcomeReports = pgTable(
   },
   (t) => ({
     caregiverOutcomeReportsChildIdx: index("idx_cor_child_reported_at").on(t.childId, t.reportedAt),
+    // Matches migration 087, so a db:push database refuses an unapproved report too.
+    caregiverOutcomeReportsReportKnown: check(
+      "caregiver_outcome_reports_report_known",
+      sql`${t.report} IN ('tried', 'helped', 'did_not_help', 'not_a_fit', 'needs_support')`,
+    ),
   }),
 );
 

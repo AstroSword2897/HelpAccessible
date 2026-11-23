@@ -162,6 +162,7 @@ export class DatabaseStorage implements IStorage {
   insertEvidenceWeights = evidenceFeedbackDb.insertEvidenceWeights;
   recordCaregiverOutcomeReport = outcomeReportsDb.recordCaregiverOutcomeReport;
   listCaregiverOutcomeReports = outcomeReportsDb.listCaregiverOutcomeReports;
+  listLatestCaregiverOutcomeReports = outcomeReportsDb.listLatestCaregiverOutcomeReports;
   listOutcomeSnapshots = behavior.listOutcomeSnapshots;
   ingestTabletEvents = behavior.ingestTabletEvents;
   listTabletEvents = behavior.listTabletEvents;

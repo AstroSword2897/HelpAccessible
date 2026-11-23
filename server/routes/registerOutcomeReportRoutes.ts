@@ -3,7 +3,8 @@
  * - POST /api/behavior/outcome-reports: the caregiver of the child records "Tried it", "Helped", "Didn't help",
  *   "Not a fit" or "Needs support" for an idea, optionally naming the plan item (which must be this child's and for
  *   the same idea).
- * - GET /api/behavior/outcome-reports?childId=&windowDays=: the child's reports in the window, newest first.
+ * - GET /api/behavior/outcome-reports?childId=&windowDays=: the caregiver's view of the child's reports in the window,
+ *   newest first, plus `latest`: the newest report per (idea, plan item) at any age, so a review report never expires.
  * A report is not a completion: it starts no cooldown, has no adaptive effect, and does not touch the BLM pipeline
  * cache. No BLM, crisis or rule-effectiveness module reads it (outcomeReportIsolation.test.ts).
  */
@@ -15,6 +16,7 @@ import {
   outcomeReportListResponseSchema,
   outcomeReportSchema,
 } from "@shared/behavior/outcomeReportSchemas";
+import { api } from "@shared/routes";
 import type { CaregiverOutcomeReportRow } from "@shared/schema";
 import { storage as defaultStorage } from "../storage";
 import type { IStorage } from "../storage/types";
@@ -23,7 +25,7 @@ import { assertOwnsChild } from "../security/authMiddleware";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { requireAuth } from "./httpContext";
 
-export const OUTCOME_REPORTS_PATH = "/api/behavior/outcome-reports";
+export const OUTCOME_REPORTS_PATH = api.behaviorOutcomeReports.create.path;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const toWire = (row: CaregiverOutcomeReportRow) =>
@@ -71,19 +73,23 @@ export function registerOutcomeReportRoutes(app: Express, storage: IStorage = de
 
   app.get(OUTCOME_REPORTS_PATH, behaviorReadRateLimit, async (req: Request, res: Response) => {
     try {
-      if (!requireAuth(req, res)) return;
+      if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
       const parsed = outcomeReportListQuerySchema.safeParse(req.query);
       if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       const { childId, windowDays } = parsed.data;
       if (!(await ownedChild(storage, req, res, childId))) return;
 
-      const rows = await storage.listCaregiverOutcomeReports(childId, new Date(Date.now() - windowDays * DAY_MS));
+      const [rows, latest] = await Promise.all([
+        storage.listCaregiverOutcomeReports(childId, new Date(Date.now() - windowDays * DAY_MS)),
+        storage.listLatestCaregiverOutcomeReports(childId),
+      ]);
       return res.json(
         outcomeReportListResponseSchema.parse({
           schemaVersion: VERSION_OUTCOME_REPORTS,
           childId,
           windowDays,
           reports: rows.map(toWire),
+          latest: latest.map(toWire),
         }),
       );
     } catch (err) {

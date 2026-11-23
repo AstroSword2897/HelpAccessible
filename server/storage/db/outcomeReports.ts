@@ -22,3 +22,18 @@ export async function listCaregiverOutcomeReports(childId: number, since: Date):
     .orderBy(desc(caregiverOutcomeReports.reportedAt), desc(caregiverOutcomeReports.id))
     .limit(MAX_LISTED_OUTCOME_REPORTS);
 }
+
+export async function listLatestCaregiverOutcomeReports(childId: number): Promise<CaregiverOutcomeReportRow[]> {
+  const db = requireDatabase();
+  return db
+    .selectDistinctOn([caregiverOutcomeReports.interventionId, caregiverOutcomeReports.carePlanItemId])
+    .from(caregiverOutcomeReports)
+    .where(eq(caregiverOutcomeReports.childId, childId))
+    .orderBy(
+      caregiverOutcomeReports.interventionId,
+      caregiverOutcomeReports.carePlanItemId,
+      desc(caregiverOutcomeReports.reportedAt),
+      desc(caregiverOutcomeReports.id),
+    )
+    .limit(MAX_LISTED_OUTCOME_REPORTS);
+}

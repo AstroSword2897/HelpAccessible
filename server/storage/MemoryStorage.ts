@@ -903,6 +903,10 @@ export class MemoryStorage implements IStorage {
     return outcomeReportsMem.listCaregiverOutcomeReports(this, childId, since);
   }
 
+  async listLatestCaregiverOutcomeReports(childId: number) {
+    return outcomeReportsMem.listLatestCaregiverOutcomeReports(this, childId);
+  }
+
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
     return behavior.insertOutcomeSnapshot(this, childId, snapshot);
   }

@@ -3,6 +3,7 @@
 import { describe, expect, it } from "vitest";
 import {
   complexityMismatch,
+  latestCompletionByIntervention,
   newIdeas,
   nextEmptyMessage,
   placePlanItems,
@@ -118,5 +119,30 @@ describe("nextEmptyMessage", () => {
     expect(nextEmptyMessage({ awaitingClinicalReview: true, hasPatterns: true, allInPlan: true })).toMatch(/clinical team has reviewed/);
     expect(nextEmptyMessage({ awaitingClinicalReview: false, hasPatterns: false, allInPlan: false })).toMatch(/Not enough observations yet/);
     expect(nextEmptyMessage({ awaitingClinicalReview: false, hasPatterns: true, allInPlan: false })).toMatch(/nothing new to suggest/);
+  });
+});
+
+describe("reports are matched to the plan item they name (review finding 4)", () => {
+  it("a report naming one item does not apply to another item for the same idea", () => {
+    const named = { interventionId: "A", carePlanItemId: 2, report: "not_a_fit" as const, reportedAt: "2026-11-20T10:00:00.000Z" };
+    const out = place([item(1, "A"), item(2, "A")], { reports: [named] });
+    expect(out.inPlan.map((i) => [i.id, i.latestReport])).toEqual([[1, null]]);
+    expect(out.needsReview.map((i) => i.id)).toEqual([2]);
+  });
+
+  it("a report naming no item applies to the idea's item", () => {
+    const out = place([item(1, "A")], { reports: [report("A", "needs_support", "2026-11-20T10:00:00.000Z")] });
+    expect(out.needsReview.map((i) => i.id)).toEqual([1]);
+  });
+});
+
+describe("latestCompletionByIntervention (review finding 1)", () => {
+  it("takes the newest time per idea across partial sources, ignoring empty or invalid values", () => {
+    const merged = latestCompletionByIntervention([
+      { A: "2026-11-10T00:00:00.000Z", B: null },
+      { A: "2026-11-20T00:00:00.000Z", C: "not a date" },
+      { B: "2026-11-15T00:00:00.000Z", A: "2026-11-01T00:00:00.000Z" },
+    ]);
+    expect(merged).toEqual({ A: "2026-11-20T00:00:00.000Z", B: "2026-11-15T00:00:00.000Z" });
   });
 });

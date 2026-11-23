@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import {
+  outcomeReportBodySchema,
+  outcomeReportListQuerySchema,
+  outcomeReportListResponseSchema,
+  outcomeReportSchema,
+} from "./behavior/outcomeReportSchemas";
+import {
   insertChildProfileSchema,
   insertPlaytimeSettingsSchema,
   insertSessionLogSchema,
@@ -935,6 +941,31 @@ export const api = {
       query: outcomesQuerySchema,
       responses: {
         200: outcomeResponseSchema,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
+  /** Consolidation package 4 (ADR-019 §4): caregiver outcome reports, kept apart from completions. */
+  behaviorOutcomeReports: {
+    create: {
+      method: "POST" as const,
+      path: "/api/behavior/outcome-reports" as const,
+      input: outcomeReportBodySchema,
+      responses: {
+        201: outcomeReportSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.validation,
+        404: errorSchemas.notFound,
+        422: errorSchemas.validation,
+      },
+    },
+    list: {
+      method: "GET" as const,
+      path: "/api/behavior/outcome-reports" as const,
+      query: outcomeReportListQuerySchema,
+      responses: {
+        200: outcomeReportListResponseSchema,
+        403: errorSchemas.validation,
         404: errorSchemas.notFound,
       },
     },

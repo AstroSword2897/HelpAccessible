@@ -182,6 +182,29 @@ describe("GET /api/behavior/outcome-reports", () => {
     });
   });
 
+  it("returns the newest report per idea and plan item at any age, so a review report never quietly expires", async () => {
+    const { caregiver, childId, planItem } = await family("report-latest");
+    const DAY = 86_400_000;
+    const at = (days: number) => new Date(Date.now() - days * DAY);
+    await mem().recordCaregiverOutcomeReport({ childId, interventionId: "ENABLE_REGULATION_MODE", carePlanItemId: planItem.id, report: "helped", reportedAt: at(200) });
+    await mem().recordCaregiverOutcomeReport({ childId, interventionId: "ENABLE_REGULATION_MODE", carePlanItemId: planItem.id, report: "not_a_fit", reportedAt: at(120) });
+    await mem().recordCaregiverOutcomeReport({ childId, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", carePlanItemId: null, report: "tried", reportedAt: at(1) });
+    await withApp(caregiver, async (req) => {
+      const body = (await req("GET", `${PATH}?childId=${childId}`)).json as { reports: { report: string }[]; latest: { interventionId: string; report: string }[] };
+      expect(body.reports.map((r) => r.report)).toEqual(["tried"]);
+      expect(body.latest.map((r) => [r.interventionId, r.report]).sort()).toEqual([
+        ["ENABLE_REGULATION_MODE", "not_a_fit"],
+        ["PRE_TRANSITION_VISUAL_SCHEDULE", "tried"],
+      ]);
+    });
+  });
+
+  it("refuses a therapist (403): therapists have their own read paths", async () => {
+    const { childId } = await family("report-get-therapist");
+    const therapist = await seedTherapist("report-get-t");
+    await withApp(therapist, async (req) => expect((await req("GET", `${PATH}?childId=${childId}`)).status).toBe(403));
+  });
+
   it("refuses another family's child (403)", async () => {
     const a = await family("report-get-a");
     const b = await family("report-get-b");
