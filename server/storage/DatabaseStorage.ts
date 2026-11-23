@@ -12,6 +12,7 @@ import * as assessment from "./db/assessment";
 import * as behavior from "./db/behavior";
 import * as ruleEffectiveness from "./db/ruleEffectiveness";
 import * as evidenceFeedbackDb from "./db/evidenceFeedback";
+import * as outcomeReportsDb from "./db/outcomeReports";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
 import * as playComm from "./db/playComm";
@@ -159,6 +160,8 @@ export class DatabaseStorage implements IStorage {
   listEvidenceMarksSince = evidenceFeedbackDb.listEvidenceMarksSince;
   latestEvidenceWeights = evidenceFeedbackDb.latestEvidenceWeights;
   insertEvidenceWeights = evidenceFeedbackDb.insertEvidenceWeights;
+  recordCaregiverOutcomeReport = outcomeReportsDb.recordCaregiverOutcomeReport;
+  listCaregiverOutcomeReports = outcomeReportsDb.listCaregiverOutcomeReports;
   listOutcomeSnapshots = behavior.listOutcomeSnapshots;
   ingestTabletEvents = behavior.ingestTabletEvents;
   listTabletEvents = behavior.listTabletEvents;
