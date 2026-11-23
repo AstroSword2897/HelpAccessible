@@ -25,6 +25,9 @@ same metric appears on two pages, both use the same selector:
 - **Talk uses**: the communication daily counts (the SQL aggregate). Progress used it already; the Visit Packet counted
   communication rows among its last 60 log entries, with no window. It now shows Talk uses over the last 28 days from
   the same counts.
+  The packet also showed a second tap count ("Tablet comm. taps", the BLM pattern window over `tablet_events`); it is
+  removed, so the page has one Talk number. Its lesson count is labelled "in the latest 60 log entries", which is what it
+  covers.
 - **Hard moments**, **calm breaks**, **support requests**: unchanged numbers on Progress, now labelled from the
   definitions.
 - **Ideas done / suggested (28 days)** on the therapist dashboard: labelled as completions over suggestions, "a Done
@@ -93,7 +96,8 @@ care plan, settings or logs.
 - Definitions: every metric has every field; calm breaks count episodes; ideas done count completions.
 - Selectors: Talk uses over a window from daily counts; the Visit Packet shows the same number Progress computes from
   the same counts.
-- Applied setting: applied / applying / not applied; Configuration shows *Not applied* after a failed update.
+- Applied setting: applied / applying / not applied. Status is derived from the saved profile, so after a failed
+  update every page reads *Not applied* (component test); the Visit Packet shows all three values.
 - Reviews: request, review (answering a request and standalone), decision; caregiver and therapist permissions;
   unlinked or expired therapist refused; decision before review refused (409); **care plan and profile unchanged** by a
   review and by every decision; isolation from BLM modules.

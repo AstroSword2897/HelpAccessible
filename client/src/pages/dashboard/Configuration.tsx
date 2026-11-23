@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { AppliedSetting } from "@/components/assessment/AppliedSetting";
 import { Link } from "wouter";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
@@ -1230,10 +1231,23 @@ export default function Configuration() {
                       }
                       className="w-full accent-primary"
                     />
-                    <p className="mt-1 text-sm text-muted-foreground">
-                      Level {assessmentForm.recommendedComplexity} (used by the tablet)
-                    </p>
+                    {/* Package 5 (F-06): the recommendation is not the applied setting; status below says which. */}
+                    <p className="mt-1 text-sm text-muted-foreground">Level {assessmentForm.recommendedComplexity}</p>
                   </div>
+                  {latestAssessment ? (
+                    <AppliedSetting
+                      recommended={latestAssessment.recommendedComplexity}
+                      applied={profile?.complexityLevel}
+                      applying={isPending}
+                      onApply={() =>
+                        profile?.id != null &&
+                        updateProfile(
+                          { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
+                          { onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }) },
+                        )
+                      }
+                    />
+                  ) : null}
                   <button
                     type="button"
                     onClick={handleSaveAssessment}
