@@ -424,6 +424,12 @@ describe("recommendation_neglect aging", () => {
     });
     await insertOutcomeSnapshotAt(storage, child.id, new Date("2026-06-28T12:00:00.000Z"), ["visual_schedule"]);
     await insertOutcomeSnapshotAt(storage, child.id, new Date("2026-07-06T12:00:00.000Z"), ["visual_schedule"]);
+    // ADR-019 / package 2: neglect also requires the idea in the care plan now.
+    await storage.replaceCarePlanItems(
+      child.id,
+      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as any,
+      { actorUserId: caregiver.id },
+    );
 
     const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
     const neglect = result.triggered.find((t) => t.triggerType === "recommendation_neglect");

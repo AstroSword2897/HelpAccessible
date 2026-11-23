@@ -70,6 +70,11 @@ describe("crisis evaluation duration (AUX-95)", () => {
       rows[rows.length - 1].createdAt = new Date(at);
     }
 
+    // ADR-019 / package 2: neglect also requires the idea in the care plan now.
+    await storage.replaceCarePlanItems(
+      child.id,
+      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as never,
+    );
     const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
     expect(result.triggered.length).toBeGreaterThan(0);
     expect(recordCrisisEvaluationDuration).toHaveBeenCalledWith(expect.any(Number), "fired");

@@ -27,7 +27,7 @@ Each apply snapshot gains `recommendationLineage` (migration `086_outcome_snapsh
 
 | Consumer | Before | After |
 |---|---|---|
-| **Crisis `recommendation_neglect`** | an id in `recommendationIds` across the last 2 fresh snapshots, not completed since first seen | an id in **`inPlan`** across the last 2 fresh snapshots, not completed since it was first in the plan. An idea that was never adopted (unseen, unselected or refused) **can never count as neglected**. |
+| **Crisis `recommendation_neglect`** | an id in `recommendationIds` across the last 2 fresh snapshots, not completed since first seen | an id in **`inPlan`** across the last 2 fresh snapshots, not completed since it was first in the plan. An idea that was never adopted (unseen, unselected or refused) **can never count as neglected**. The idea must also be **in the care plan now**: snapshots are written only on apply, so an idea removed from the plan since then is never flagged. |
 | **Rule effectiveness** (`ruleEffectiveness.ts`, "children who saw a rule at an apply") | `recommendationIds` | **`displayed`** |
 | **Engine context** (`recommendationCountsSince28d`, `behaviorPhase3.ts`) | `recommendationIds` | **unchanged**: it's a BLM input, and changing it would change BLM behaviour |
 
@@ -36,6 +36,10 @@ Each apply snapshot gains `recommendationLineage` (migration `086_outcome_snapsh
 - they don't count in the rule-effectiveness denominator.
 
 This is deliberately conservative (no false neglect). Neglect detection resumes from the first two snapshots taken after deployment.
+
+**Known limits (by design):**
+- **No snapshot, no lineage.** A snapshot is written only when the gate allows at least one new item. An apply where everything was refused, already in the plan or a duplicate records no lineage.
+- **Older clients.** A client that sends ranks instead of ids records `displayed: []`, so the rule-effectiveness denominator undercounts those applies until clients send ids. Overview already does.
 
 ### Intervention status (plan first)
 - `outcomeCalibration.interventionFeedback` checks the care plan **first**. An idea not in the plan is `new`, whatever its completions; `lastCompletedAt` is still reported.

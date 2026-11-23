@@ -178,7 +178,7 @@ async function evaluateCrisisTriggersInner(
   const suppressed: SuppressedTrigger[] = [];
   const evaluated: CrisisEvaluationResult["evaluated"] = [];
 
-  const { activeSuppression, outcomeSnapshots, signalSnapshots, lastCompletions, crisisInput } =
+  const { activeSuppression, outcomeSnapshots, signalSnapshots, lastCompletions, crisisInput, activePlanIds } =
     await withSpan("crisis.evaluate.load", crisisChildSpanAttrs(childId), async () => {
       const suppressionRules = await storage.getCrisisSuppressionRules(childId);
       const active = new Map(
@@ -189,8 +189,14 @@ async function evaluateCrisisTriggersInner(
       const outcomes = await storage.listOutcomeSnapshots(childId, 8);
       const signals = await storage.listCrisisSignalSnapshots(childId, 8);
       const completions = await storage.getLastCompletionsByChild(childId);
+      // Package 2 review: snapshots are written only on apply, so neglect also requires the idea in the plan NOW.
+      const planItems = await storage.listCarePlanItems(childId);
+      const planIds = new Set(
+        planItems.filter((item) => item.status === "active" && item.interventionId).map((item) => item.interventionId as string),
+      );
       const patternInput = await loadCrisisPatternInput(storage, childId, WINDOW_DAYS, now);
       return {
+        activePlanIds: planIds,
         activeSuppression: active,
         outcomeSnapshots: outcomes,
         signalSnapshots: signals,
@@ -286,7 +292,9 @@ async function evaluateCrisisTriggersInner(
       );
 
       if (freshSnapshots.length >= MIN_PERSISTENT_SNAPSHOTS) {
-        const recentPersistent = persistentIdsAcross(freshSnapshots.slice(0, MIN_PERSISTENT_SNAPSHOTS));
+        const recentPersistent = persistentIdsAcross(freshSnapshots.slice(0, MIN_PERSISTENT_SNAPSHOTS)).filter((id) =>
+          activePlanIds.has(id),
+        );
         const neglectedWithAge = recentPersistent
           .map((id) => {
             const firstSeenSnapshot = [...freshSnapshots]
