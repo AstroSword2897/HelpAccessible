@@ -166,16 +166,9 @@ export const recommendationTraceStepSchema = z.object({
   message: z.string(),
 });
 
-/** C-2 §3.1: feedback for one intervention, from its own records only (outcomeCalibration.ts). */
-export const interventionFeedbackSchema = z.object({
-  status: z.enum(["new", "in_plan", "practising", "stalled"]),
-  lastCompletedAt: z.string().datetime().optional(),
-  reviewPrompt: z.literal("barriers").optional(),
-  /** Added by the server from the care plan: the measurable goal for this intervention. */
-  suggestedTarget: z.string().optional(),
-  /** Added by the server from the care plan: when to look at progress next (ISO date). */
-  nextReviewAt: z.string().optional(),
-});
+/** C-2 §3.1: feedback for one intervention, from its own records only (outcomeCalibration.ts). ADR-019: one definition. */
+export { interventionFeedbackSchema } from "./feedbackContract";
+import { interventionFeedbackSchema } from "./feedbackContract";
 
 export const rankedInterventionSchema = z.object({
   interventionId: interventionIdSchema,

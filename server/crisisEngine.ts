@@ -88,11 +88,20 @@ function daysBetween(later: Date, earlier: Date): number {
   return Math.max(0, Math.floor((later.getTime() - earlier.getTime()) / 86_400_000));
 }
 
-function persistentIdsAcross<T extends { recommendationIds: string[] | null }>(
+/**
+ * ADR-019 / Package 2 (P0-6): the ideas the caregiver had ADOPTED at a snapshot (in the care plan after that apply).
+ * Never the generated list: an unseen, unselected or gate-refused idea can't be "neglected". Snapshots from before
+ * migration 086 carry an empty lineage, so they never count.
+ */
+function adoptedIds(snapshot: { recommendationLineage?: { inPlan?: string[] } | null }): string[] {
+  return snapshot.recommendationLineage?.inPlan ?? [];
+}
+
+function persistentIdsAcross<T extends { recommendationLineage?: { inPlan?: string[] } | null }>(
   snapshots: T[],
 ): string[] {
   if (snapshots.length === 0) return [];
-  const sets = snapshots.map((s) => new Set(s.recommendationIds ?? []));
+  const sets = snapshots.map((s) => new Set(adoptedIds(s)));
   return Array.from(sets[0]).filter((id) => sets.every((set) => set.has(id)));
 }
 
@@ -282,7 +291,7 @@ async function evaluateCrisisTriggersInner(
           .map((id) => {
             const firstSeenSnapshot = [...freshSnapshots]
               .reverse()
-              .find((s) => (s.recommendationIds ?? []).includes(id));
+              .find((s) => adoptedIds(s).includes(id));
             const firstSeenAt = firstSeenSnapshot
               ? new Date(firstSeenSnapshot.snapshotAt as Date)
               : now;

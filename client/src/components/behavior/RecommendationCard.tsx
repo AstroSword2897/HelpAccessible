@@ -3,6 +3,7 @@
  * look again. When an idea has not been started by its check-in date, it asks gently what is getting in the
  * way instead of repeating itself. Status is always words plus an icon, never colour alone.
  */
+import { CAREGIVER_CARD_STATE_LABELS, cardStateForStatus } from "@shared/behavior/feedbackContract";
 import { format, parseISO } from "date-fns";
 import {
   CalendarClock,
@@ -12,7 +13,7 @@ import {
   PauseCircle,
   Sparkles,
   Target,
-  TrendingUp,
+  History,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "wouter";
@@ -25,21 +26,22 @@ import { EVIDENCE_COPY, type EvidenceAnnotation } from "@shared/rag/evidence";
 type FeedbackStatus = NonNullable<RankedIntervention["feedback"]>["status"];
 
 const STATUS: Record<FeedbackStatus, { label: string; icon: LucideIcon; chip: string; accent: string }> = {
-  new: { label: "New idea", icon: Sparkles, chip: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100", accent: "border-l-sky-400" },
+  // ADR-019 approved labels (feedbackContract.CAREGIVER_CARD_STATE_LABELS); "Going well" is retired.
+  new: { label: CAREGIVER_CARD_STATE_LABELS[cardStateForStatus("new")], icon: Sparkles, chip: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-100", accent: "border-l-sky-400" },
   in_plan: {
-    label: "In your plan",
+    label: CAREGIVER_CARD_STATE_LABELS[cardStateForStatus("in_plan")],
     icon: ClipboardCheck,
     chip: "bg-violet-100 text-violet-900 dark:bg-violet-950 dark:text-violet-100",
     accent: "border-l-violet-400",
   },
   practising: {
-    label: "Going well",
-    icon: TrendingUp,
+    label: CAREGIVER_CARD_STATE_LABELS[cardStateForStatus("practising")],
+    icon: History,
     chip: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100",
     accent: "border-l-emerald-400",
   },
   stalled: {
-    label: "Not started yet",
+    label: CAREGIVER_CARD_STATE_LABELS[cardStateForStatus("stalled")],
     icon: Lightbulb,
     chip: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
     accent: "border-l-amber-400",

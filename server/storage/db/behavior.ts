@@ -31,6 +31,7 @@ import {
   outboxEvents,
   crisisEvents,
 } from "@shared/schema";
+import { EMPTY_RECOMMENDATION_LINEAGE } from "@shared/behavior/feedbackContract";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -194,6 +195,7 @@ export async function applyCarePlanWithOutcomeSnapshot(
       severityCounts: snapshot.severityCounts,
       abcEventCount: snapshot.abcEventCount,
       recommendationIds: snapshot.recommendationIds,
+      recommendationLineage: snapshot.recommendationLineage ?? EMPTY_RECOMMENDATION_LINEAGE,
       adherence7d: snapshot.adherence7d ?? null,
       rulesetVersion: snapshot.rulesetVersion ?? null,
     });
@@ -329,6 +331,7 @@ export async function insertOutcomeSnapshot(childId: number, snapshot: InsertOut
     severityCounts: snapshot.severityCounts,
     abcEventCount: snapshot.abcEventCount,
     recommendationIds: snapshot.recommendationIds,
+    recommendationLineage: snapshot.recommendationLineage ?? EMPTY_RECOMMENDATION_LINEAGE,
     adherence7d: snapshot.adherence7d ?? null,
     rulesetVersion: snapshot.rulesetVersion ?? null,
   });

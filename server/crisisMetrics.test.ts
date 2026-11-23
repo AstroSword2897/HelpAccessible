@@ -60,6 +60,8 @@ describe("crisis evaluation duration (AUX-95)", () => {
         severityCounts: { low: 0, medium: 0, high: 0 },
         abcEventCount: 0,
         recommendationIds: ["visual_schedule"],
+        // ADR-019 / Package 2: neglect reads adopted ideas, so the fixture's idea is in the plan.
+        recommendationLineage: { displayed: ["visual_schedule"], selected: ["visual_schedule"], gateAllowed: ["visual_schedule"], gateRefused: [], applied: ["visual_schedule"], inPlan: ["visual_schedule"] },
         adherence7d: null,
       });
       const rows = (storage as unknown as { outcomeSnapshotsList: Array<{ snapshotAt: Date; createdAt: Date }> })

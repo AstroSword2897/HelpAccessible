@@ -49,6 +49,8 @@ async function insertOutcomeSnapshotAt(
     severityCounts: { low: 0, medium: 0, high: 0 },
     abcEventCount: 0,
     recommendationIds,
+    // ADR-019 / Package 2: neglect reads ideas the caregiver adopted; these fixtures model adopted ideas.
+    recommendationLineage: { displayed: recommendationIds, selected: recommendationIds, gateAllowed: recommendationIds, gateRefused: [], applied: recommendationIds, inPlan: recommendationIds },
     adherence7d: null,
   });
   const rows = (storage as any).outcomeSnapshotsList as Array<{ snapshotAt: Date; createdAt: Date }>;
