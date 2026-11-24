@@ -51,6 +51,14 @@ describe("caregiver outcome reports never reach the BLM, crisis or rule effectiv
     for (const s of ["listTherapistReviews", "therapist_reviews", "TherapistReviewRow"]) expect(THERAPIST_REVIEW_REFERENCE.test(s)).toBe(true);
   });
 
+  // Package 6, review case 13: adaptive UI state is not a BLM input, so changing it can't change BLM decisions.
+  it("no guarded module imports adaptive code", () => {
+    const ADAPTIVE_IMPORT = /from\s+["'][^"']*(\/adaptive\/|adaptiveEngine|use-adaptive)/;
+    const offenders = files.filter((f) => ADAPTIVE_IMPORT.test(readFileSync(path.join(ROOT, f), "utf8")));
+    expect(offenders).toEqual([]);
+    expect(ADAPTIVE_IMPORT.test('import { x } from "@shared/adaptive/supportLevelUi";')).toBe(true);
+  });
+
   it("the pattern catches the names a reader would use", () => {
     for (const s of ["listCaregiverOutcomeReports", "caregiver_outcome_reports", "outcome-reports", "OutcomeReport"]) {
       expect(OUTCOME_REPORT_REFERENCE.test(s)).toBe(true);
