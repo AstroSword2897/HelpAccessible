@@ -33,6 +33,9 @@ same metric appears on two pages, both use the same selector:
 - **Ideas done / suggested (28 days)** on the therapist dashboard: labelled as completions over suggestions, "a Done
   is an attempt, not a result".
 
+Daily counts are bucketed by **UTC day** on the server, so window sums count UTC days too (comparing them with local
+days dropped a west-of-UTC caregiver's evening taps; review of package 5).
+
 The pages stay separate (Progress, Visit Packet, Therapist dashboard serve different readers); only definitions and
 selectors are shared.
 
@@ -64,6 +67,8 @@ care plan, settings or logs.
   therapist".
 - The therapist dashboard lists open requests and past reviews (with the caregiver's decision) and has the review
   form.
+- A later decision replaces an earlier one (for example *Let's discuss*, then *Agree* after talking). At most one
+  open request per child and topic (a partial unique index; a simultaneous second tap gets the same request).
 - A decision is a record only. "Agree" does not change the plan: the caregiver makes any change themselves.
 - Reviews are never read by the BLM, crisis or rule effectiveness (the isolation test covers them).
 

@@ -6,6 +6,7 @@
  *   request is returned instead of a second one.
  * - GET  /api/behavior/reviews?childId=: the child's requests and reviews, newest first.
  * - POST /api/behavior/reviews/:id/decision: Agree / Not now / Let's discuss, on a reviewed row only (409 otherwise).
+ *   A later decision replaces an earlier one (for example "Let's discuss", then "Agree" after talking).
  * Therapist (active, unexpired link):
  * - GET  /api/therapist/children/:childId/reviews
  * - POST /api/therapist/children/:childId/reviews: a finding and optional note; answers an open request (requestId) or
@@ -85,11 +86,14 @@ function registerCaregiverReviewRoutes(app: Express, storage: IStorage): void {
     const refusal = await planItemRefusal(storage, childId, carePlanItemId, interventionId);
     if (refusal) return res.status(refusal.status).json({ message: refusal.message });
 
-    const open = (await storage.listTherapistReviews(childId)).find(
-      (r) => r.status === "requested" && r.interventionId === (interventionId ?? null) && r.carePlanItemId === (carePlanItemId ?? null),
-    );
+    const findOpen = async () =>
+      (await storage.listTherapistReviews(childId)).find(
+        (r) => r.status === "requested" && r.interventionId === (interventionId ?? null) && r.carePlanItemId === (carePlanItemId ?? null),
+      );
+    const open = await findOpen();
     if (open) return res.status(200).json(toWireReview(open));
-    const row = await storage.insertTherapistReview({
+    const row = await storage
+      .insertTherapistReview({
       childId,
       openedBy: "caregiver",
       status: "requested",
@@ -101,7 +105,14 @@ function registerCaregiverReviewRoutes(app: Express, storage: IStorage): void {
       reviewedAt: null,
       decision: null,
       decidedAt: null,
-    });
+      })
+      .catch(async (err: unknown) => {
+        // A request made at the same moment won the one-open-request index (migration 088): return that one.
+        const raced = await findOpen();
+        if (raced) return { raced };
+        throw err;
+      });
+    if ("raced" in row) return res.status(200).json(toWireReview(row.raced as TherapistReviewRow));
     return res.status(201).json(toWireReview(row));
   }));
 

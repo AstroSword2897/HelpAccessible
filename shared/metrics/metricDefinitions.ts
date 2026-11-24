@@ -103,21 +103,23 @@ export function metricSourceLine(id: MetricId, windowLabel: string): string {
   return `${METRIC_SOURCE_LABELS[def.source]} · ${windowLabel} · ${def.countsNote}`;
 }
 
-function localDayKey(date: Date): string {
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${date.getFullYear()}-${m}-${d}`;
+/** The server buckets daily counts by UTC calendar day, so the window is counted in UTC days too. */
+function utcDayKey(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
-/** Sum of daily counts (`day` = local YYYY-MM-DD) over the last `windowDays` days, today being day 1. */
+/**
+ * Sum of daily counts (`day` = UTC YYYY-MM-DD, as the server buckets them) over the last `windowDays` UTC days,
+ * today (UTC) being day 1. Comparing against local days dropped the evening's taps for caregivers west of UTC.
+ */
 export function sumDailyCountsInWindow(
   days: ReadonlyArray<{ day: string; count: number }>,
   windowDays: number,
   today: Date = new Date(),
 ): number {
-  const last = localDayKey(today);
-  // Calendar arithmetic, not milliseconds, so a daylight-saving change never shifts the window by a day.
-  const first = localDayKey(new Date(today.getFullYear(), today.getMonth(), today.getDate() - (windowDays - 1)));
+  const last = utcDayKey(today);
+  // UTC calendar arithmetic: no daylight-saving shifts.
+  const first = utcDayKey(new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate() - (windowDays - 1))));
   return days
     .filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d.day) && d.day >= first && d.day <= last)
     .reduce((sum, d) => sum + d.count, 0);

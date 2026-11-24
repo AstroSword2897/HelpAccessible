@@ -33,7 +33,7 @@ describe("metric definitions", () => {
 });
 
 describe("sumDailyCountsInWindow", () => {
-  const today = new Date(2026, 10, 23, 15, 0); // local Nov 23
+  const today = new Date(Date.UTC(2026, 10, 23, 15, 0)); // UTC Nov 23
   const days = [
     { day: "2026-11-23", count: 2 },
     { day: "2026-11-20", count: 3 },
@@ -48,5 +48,19 @@ describe("sumDailyCountsInWindow", () => {
 
   it("ignores days in the future and malformed days", () => {
     expect(sumDailyCountsInWindow([...days, { day: "2026-11-24", count: 50 }, { day: "nope", count: 50 }], 7, today)).toBe(5);
+  });
+
+  // Review of package 5: the server buckets by UTC day. At 8pm on Nov 22 in Los Angeles it is already Nov 23 in UTC,
+  // and the evening's taps are in the "2026-11-23" bucket: they must count.
+  it("counts the UTC bucket that is 'tomorrow' for a caregiver west of UTC", () => {
+    const previous = process.env.TZ;
+    process.env.TZ = "America/Los_Angeles";
+    try {
+      const evening = new Date("2026-11-23T04:00:00.000Z"); // Nov 22, 8pm in Los Angeles
+      expect(sumDailyCountsInWindow([{ day: "2026-11-23", count: 5 }, { day: "2026-11-22", count: 2 }], 7, evening)).toBe(7);
+    } finally {
+      if (previous === undefined) delete process.env.TZ;
+      else process.env.TZ = previous;
+    }
   });
 });

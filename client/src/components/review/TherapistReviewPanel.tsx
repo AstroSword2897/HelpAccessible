@@ -113,11 +113,19 @@ export function TherapistReviewPanel({ childId, planItems }: { childId: number; 
   const { data } = useTherapistReviews(childId);
   const submit = useSubmitTherapistReview(childId);
   const [answering, setAnswering] = useState<number | null>(null);
+  /** Bumped after each sent review so the form starts empty (no accidental second send of the same review). */
+  const [sent, setSent] = useState(0);
   const reviews = data?.reviews ?? [];
   const requests = openRequests(reviews);
   const past = reviews.filter((r) => r.status === "reviewed");
   const request = requests.find((r) => r.id === answering);
-  const send = (input: TherapistReviewInput) => submit.mutate(input, { onSuccess: () => setAnswering(null) });
+  const send = (input: TherapistReviewInput) =>
+    submit.mutate(input, {
+      onSuccess: () => {
+        setAnswering(null);
+        setSent((n) => n + 1);
+      },
+    });
   return (
     <section aria-labelledby="reviews-heading" className="rounded-2xl border border-border bg-card p-6">
       <h3 id="reviews-heading" className="font-semibold">
@@ -141,7 +149,7 @@ export function TherapistReviewPanel({ childId, planItems }: { childId: number; 
       ) : null}
       <div className="mt-4">
         <TherapistReviewForm
-          key={request?.id ?? "new"}
+          key={`${request?.id ?? "new"}-${sent}`}
           request={request}
           planItems={planItems}
           pending={submit.isPending}

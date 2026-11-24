@@ -6,7 +6,7 @@
 import express from "express";
 import http from "node:http";
 import type { Server } from "node:http";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { linkTherapist, seedFamily, seedTherapist, type JsonResponse, type SessionUser } from "./behaviorTestHarness";
@@ -82,6 +82,23 @@ describe("caregiver asks for a review", () => {
       expect((again.json as Review).id).toBe((first.json as Review).id);
       expect((await req("POST", "/api/behavior/reviews/requests", { ...body, note: "free text" })).status).toBe(400);
     });
+    expect(await mem().listTherapistReviews(childId)).toHaveLength(1);
+  });
+
+  it("when a request made at the same moment wins the one-open-request index, returns that request (review of package 5)", async () => {
+    const { caregiver, childId } = await linkedFamily("rv-race");
+    const realInsert = mem().insertTherapistReview.bind(mem());
+    // The other tap's insert lands first; ours then hits the unique index (Postgres 23505).
+    const spy = vi.spyOn(mem(), "insertTherapistReview").mockImplementationOnce(async (row) => {
+      await realInsert(row);
+      throw Object.assign(new Error("duplicate key value violates unique constraint"), { code: "23505" });
+    });
+    await withApp(caregiver, async (req) => {
+      const res = await req("POST", "/api/behavior/reviews/requests", { childId });
+      expect(res.status).toBe(200);
+      expect(res.json).toMatchObject({ status: "requested" });
+    });
+    spy.mockRestore();
     expect(await mem().listTherapistReviews(childId)).toHaveLength(1);
   });
 

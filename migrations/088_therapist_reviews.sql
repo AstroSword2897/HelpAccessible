@@ -36,3 +36,8 @@ ALTER TABLE therapist_reviews ADD CONSTRAINT therapist_reviews_lifecycle CHECK (
 );
 
 CREATE INDEX IF NOT EXISTS idx_tr_child_created_at ON therapist_reviews (child_id, created_at);
+
+-- At most one open request per child and topic, so two quick "Ask your therapist" taps can't make two.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_tr_one_open_request
+  ON therapist_reviews (child_id, COALESCE(intervention_id, ''), COALESCE(care_plan_item_id, 0))
+  WHERE status = 'requested';

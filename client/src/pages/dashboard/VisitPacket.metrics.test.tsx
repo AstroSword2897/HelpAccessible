@@ -4,10 +4,10 @@
 import React from "react";
 import { describe, expect, it, vi } from "vitest";
 import { render, screen, within } from "@testing-library/react";
-import { format, subDays } from "date-fns";
 import { sumDailyCountsInWindow } from "@shared/metrics/metricDefinitions";
 
-const day = (n: number) => format(subDays(new Date(), n), "yyyy-MM-dd");
+/** The server buckets by UTC day. */
+const day = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
 const talkDays = vi.hoisted(() => ({ value: [] as { day: string; count: number }[] }));
 
 vi.mock("@/components/layout/DashboardLayout", () => ({ DashboardLayout: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));

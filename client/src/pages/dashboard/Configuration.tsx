@@ -68,6 +68,8 @@ export default function Configuration() {
   const { data: profile, isLoading } = useChildProfile(activeChildId);
   const { data: adaptiveState } = useAdaptiveState(profile?.id ?? null);
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
+  // Package 5: "Applying…" only for the complexity Apply, not for any other profile save in flight.
+  const [applyingComplexity, setApplyingComplexity] = useState(false);
   const { data: parentalControls } = useParentalControls();
   const { mutate: setParentalPin, isPending: settingPin } = useSetParentalPin();
   const { mutate: updateParentalSettings, isPending: updatingParentalSettings } =
@@ -1238,14 +1240,18 @@ export default function Configuration() {
                     <AppliedSetting
                       recommended={latestAssessment.recommendedComplexity}
                       applied={profile?.complexityLevel}
-                      applying={isPending}
-                      onApply={() =>
-                        profile?.id != null &&
+                      applying={applyingComplexity && isPending}
+                      onApply={() => {
+                        if (profile?.id == null) return;
+                        setApplyingComplexity(true);
                         updateProfile(
                           { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
-                          { onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }) },
-                        )
-                      }
+                          {
+                            onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }),
+                            onSettled: () => setApplyingComplexity(false),
+                          },
+                        );
+                      }}
                     />
                   ) : null}
                   <button

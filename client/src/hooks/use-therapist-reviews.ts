@@ -36,7 +36,7 @@ export function useRequestReview() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: { childId: number; interventionId?: string; carePlanItemId?: number }) => postJson("/api/behavior/reviews/requests", body),
-    onSuccess: (_d, vars) => qc.invalidateQueries({ queryKey: ["caregiverReviews", vars.childId] }),
+    onSettled: (_d, _e, vars) => qc.invalidateQueries({ queryKey: ["caregiverReviews", vars.childId] }),
   });
 }
 
@@ -44,7 +44,7 @@ export function useDecideReview(childId: number | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: ({ id, decision }: { id: number; decision: CaregiverReviewDecision }) => postJson(`/api/behavior/reviews/${id}/decision`, { decision }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["caregiverReviews", childId] }),
+    onSettled: () => qc.invalidateQueries({ queryKey: ["caregiverReviews", childId] }),
   });
 }
 
@@ -72,6 +72,7 @@ export function useSubmitTherapistReview(childId: number | null) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (body: TherapistReviewInput) => postJson(`/api/therapist/children/${childId}/reviews`, body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["therapistReviews", childId] }),
+    // Settled, not success: after a 409 ("already answered") the list must stop showing the request as open.
+    onSettled: () => qc.invalidateQueries({ queryKey: ["therapistReviews", childId] }),
   });
 }
