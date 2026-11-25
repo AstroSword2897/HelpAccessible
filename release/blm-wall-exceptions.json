@@ -70,8 +70,9 @@
     {
       "ticket": "Feedback consolidation package 2: plan-first status and one feedback schema (docs/behavior/FEEDBACK_LINEAGE.md, ADR-019)",
       "rulesetVersion": "blm-ruleset-9",
-      "approvedBy": "",
+      "approvedBy": "AstroSword2897",
       "paths": [
+        "server/crisisEngine.ts",
         "shared/behavior/engine/outcomeCalibration.test.ts",
         "shared/behavior/engine/outcomeCalibration.ts",
         "shared/behavior/engine/pipeline.test.ts",
