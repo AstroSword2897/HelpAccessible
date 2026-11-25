@@ -1,0 +1,19 @@
+# Feedback consolidation packages 5-6: the linked therapist sends a review; the family's plan is unchanged.
+id: therapist.send_review
+name: Linked therapist sends a review
+persona: therapist
+goal: The linked therapist sends a "No concern" review from the dashboard; it is recorded and the care plan is unchanged.
+severity: major
+timeout_ms: 120000
+# Nightly: each run adds one review to the pool family's history (reviews are kept, like any professional record).
+schedule: nightly
+spec_refs: ["docs/behavior/REPORTING_AND_REVIEW.md §1.3", "ADR-019 non-negotiables"]
+steps:
+  - action: login
+  - action: therapist_view_child
+  - action: therapist_send_review
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: therapist_review_recorded }
