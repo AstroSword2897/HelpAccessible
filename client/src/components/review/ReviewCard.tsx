@@ -2,6 +2,7 @@
  * Package 5: one therapist review. The caregiver sees the finding and note and records a decision (a record only: the
  * plan changes only if they change it); the therapist sees the same review and the caregiver's decision.
  */
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { format, parseISO } from "date-fns";
 import { Stethoscope } from "lucide-react";
 import {
@@ -45,6 +46,7 @@ export function ReviewCard({
       {onDecide ? (
         <div role="group" aria-label="Your decision" className="mt-3 space-y-2">
           <p className="text-xs text-muted-foreground">Your plan only changes if you change it.</p>
+          <MedicalNotice variant="component" component="therapistReview" />
           <div className="flex flex-wrap gap-2">
             {CAREGIVER_REVIEW_DECISIONS.map((decision) => (
               <button
