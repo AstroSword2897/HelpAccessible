@@ -120,7 +120,9 @@ export function TalkModePanel({
             onCompose={onPainCompose}
           />
         ) : (
-          <div className="flex-1 min-h-0">
+          // TALK_BOARD_MIN_HEIGHT: the board keeps room for its tiles; when controls and the screen-time banner take
+          // the rest, the panel scrolls instead of squeezing the tiles to nothing.
+          <div className="flex-1 min-h-48">
             <BoardTileGrid
               board={activeBoard}
               pageIndex={boardPageIndex}
