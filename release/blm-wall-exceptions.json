@@ -70,7 +70,7 @@
     {
       "ticket": "#278 measurement quality and abstention (docs/behavior/PR278_SPLIT_AND_MEASUREMENT.md)",
       "rulesetVersion": "blm-ruleset-7",
-      "approvedBy": "",
+      "approvedBy": "AstroSword2897",
       "paths": [
         "shared/behavior/engine/measurementQuality.test.ts",
         "shared/behavior/engine/measurementQuality.ts",
