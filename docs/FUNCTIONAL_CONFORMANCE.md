@@ -86,4 +86,5 @@ Mutation checks of the integration test, each run against its own revert:
 **Gaps still to close in this area:**
 - Hosted CI runs. GitHub Actions refused jobs on 2026-11-22/23 for an account payment or spending-limit problem.
 - Case 2's shown-but-not-chosen state.
-- A synthetic journey for outcome reports and therapist reviews.
+- ~~A synthetic journey for outcome reports and therapist reviews~~: added 2026-11-25 (`caregiver.feedback_lifecycle`,
+  `caregiver.ask_therapist`, `therapist.send_review`; all pass locally in both modes).
