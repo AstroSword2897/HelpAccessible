@@ -49,6 +49,8 @@ export async function loadCrisisPatternInput(
     applyOutcomeFeedback: false,
     usePatternRegistry: true,
     loadMeta: windowed.loadMeta,
+    // A safety path: never abstain on a cut-off ABC history, and count baseline-tagged entries too (review of #278).
+    safetyEvaluation: true,
   });
 
   return {

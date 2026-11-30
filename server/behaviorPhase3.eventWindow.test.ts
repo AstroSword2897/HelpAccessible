@@ -133,7 +133,7 @@ describe("legacy loader metadata", () => {
     const now = new Date();
     const { storage, childId } = await childWith(230, 210, now);
     const { loadMeta } = await loadBehaviorEventsForWindow(storage, childId, 28, now);
-    expect(loadMeta).toMatchObject({ eventsLoadedAbc: 200, eventsInWindowAbc: 230, eventsLoadedTablet: 200, eventsInWindowTablet: 210, eventsTruncated: true });
+    expect(loadMeta).toMatchObject({ eventsLoadedAbc: 200, eventsInWindowAbc: 230, eventsLoadedTablet: 200, eventsInWindowTablet: 210, eventsTruncated: true, abcEventsTruncated: true });
   });
 
   it("recommendations built on the slice report the real window and the truncation", async () => {
@@ -149,7 +149,8 @@ describe("legacy loader metadata", () => {
     const now = new Date();
     const { storage, childId } = await childWith(12, 205, now);
     const { loadMeta } = await loadBehaviorEventsForWindow(storage, childId, 28, now);
-    expect(loadMeta).toMatchObject({ eventsInWindowAbc: 12, eventsLoadedTablet: 200, eventsInWindowTablet: 205, eventsTruncated: true });
+    // Owner review of #278: a tablet-only cap is flagged, but the ABC history is complete, so the BLM still runs.
+    expect(loadMeta).toMatchObject({ eventsInWindowAbc: 12, eventsLoadedTablet: 200, eventsInWindowTablet: 205, eventsTruncated: true, abcEventsTruncated: false });
   });
 
   it("is not truncated when everything in the window was loaded", async () => {
@@ -157,6 +158,6 @@ describe("legacy loader metadata", () => {
     const now = new Date();
     const { storage, childId } = await childWith(12, 7, now);
     const { loadMeta } = await loadBehaviorEventsForWindow(storage, childId, 28, now);
-    expect(loadMeta).toMatchObject({ eventsInWindowAbc: 12, eventsInWindowTablet: 7, eventsTruncated: false });
+    expect(loadMeta).toMatchObject({ eventsInWindowAbc: 12, eventsInWindowTablet: 7, eventsTruncated: false, abcEventsTruncated: false });
   });
 });

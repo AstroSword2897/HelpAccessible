@@ -10,6 +10,10 @@ import type { LearnerProfile } from "../journey/types";
 import type { SkillStateMap } from "../journey/skillState";
 import { PATTERN_EVIDENCE_META, INTERVENTION_EVIDENCE_META } from "./evidenceMeta";
 import type { InterventionId } from "../interventionCatalog";
+import {
+  measurementQualitySchema,
+  type MeasurementQuality,
+} from "./measurementQuality";
 
 export const evidenceLevelSchema = z.enum(["strong", "moderate", "emerging"]);
 export type EvidenceLevel = z.infer<typeof evidenceLevelSchema>;
@@ -95,6 +99,7 @@ export const behaviorEngineTraceSchema = z.object({
   outcomeImpacts: z.array(outcomeImpactSchema),
   clinicianReviewRequired: z.boolean(),
   possibleAdverse: z.boolean().optional(),
+  measurementQuality: measurementQualitySchema,
 });
 
 export type BehaviorEngineTrace = z.infer<typeof behaviorEngineTraceSchema>;
@@ -108,7 +113,13 @@ export type OutcomeContext = {
 };
 
 export type PipelineLoadMeta = {
+  /** Any input was cut off by the loader's cap (ABC or tablet): a data-quality flag. */
   eventsTruncated: boolean;
+  /**
+   * The ABC history itself was cut off. Only this makes the BLM abstain (owner review of #278, 2026-11-21): a tablet
+   * cap alone is a warning, because every Talk tap is an event and an active Talk user reaches it quickly.
+   */
+  abcEventsTruncated: boolean;
   eventsLoadedAbc: number;
   eventsInWindowAbc: number;
   eventsLoadedTablet: number;
@@ -140,6 +151,12 @@ export type PipelineInput = {
   behaviorDataRevision?: number;
   /** Loader truncation metadata; does not change ranking/confidence formulas. */
   loadMeta?: PipelineLoadMeta;
+  /**
+   * Crisis (safety) evaluation: never abstain and count every logged event, whatever its analysis period. A cut-off
+   * ABC history or a baseline tag must not silence crisis detection (review of #278). Measurement quality is still
+   * computed and returned. Caregiver recommendations never set this.
+   */
+  safetyEvaluation?: boolean;
 };
 
 export type PipelineResult = {
@@ -156,6 +173,7 @@ export type PipelineResult = {
   recommendationTrace: RecommendationTraceStep[];
   engineTrace: BehaviorEngineTrace;
   clinicianReviewRequired: boolean;
+  measurementQuality: MeasurementQuality;
   metricsDigest: {
     abcEventCount: number;
     tabletEventCount: number;
