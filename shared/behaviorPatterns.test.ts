@@ -45,6 +45,41 @@ function tablet(partial: Partial<TabletEvent> & Pick<TabletEvent, "id" | "eventT
 }
 
 describe("behavior pattern taxonomy", () => {
+  it("reports baseline observations separately without turning them into active patterns", () => {
+    const baselineEvents = [
+      abc({
+        id: 91,
+        occurredAt: new Date("2026-05-27T10:00:00Z"),
+        severity: "high",
+        analysisPeriod: "baseline",
+      }),
+      abc({
+        id: 92,
+        occurredAt: new Date("2026-05-26T10:00:00Z"),
+        severity: "high",
+        analysisPeriod: "baseline",
+      }),
+    ];
+
+    const summary = computeBehaviorPatterns({
+      childId: 1,
+      behaviorEvents: baselineEvents,
+      tabletEvents: [],
+      now: NOW,
+    });
+
+    expect(summary.abcEventCount).toBe(0);
+    expect(summary.detectedPatterns).toEqual([]);
+    // Owner review of #278 (2026-11-21): no intervention-period entries is a warning, not abstention. Baseline
+    // entries still never count, so nothing is detected from them.
+    expect(summary.measurementQuality).toMatchObject({
+      status: "sufficient",
+      baselineObservationCount: 2,
+      interventionObservationCount: 0,
+      abstentionReasons: [],
+    });
+  });
+
   it("emits stable pattern IDs instead of ad-hoc insight strings", () => {
     const behaviorEvents: BehaviorEvent[] = [
       abc({ id: 1, occurredAt: new Date("2026-05-27T10:00:00Z"), severity: "high", antecedent: "math", behavior: "leave" }),

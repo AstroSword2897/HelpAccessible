@@ -270,6 +270,22 @@ export default function AbcLog() {
           )}
         </section>
 
+        {recommendations?.measurementQuality.status === "abstained" && (
+          <section
+            className="rounded-2xl border border-amber-300/60 bg-amber-50/60 p-6 shadow-sm dark:bg-amber-950/20"
+            role="status"
+          >
+            <h2 className="font-display font-semibold text-lg mb-2">
+              More observations are needed
+            </h2>
+            <p className="text-sm text-muted-foreground">
+              {/* Only a cut-off ABC history abstains (owner review of #278); no ABC entries is a warning, not this. */}
+              The available history was incomplete, so AuXel withheld a recommendation instead of analyzing a partial
+              record.
+            </p>
+          </section>
+        )}
+
         {/* SIGN-2: only suggestions a parent may see (A-12, A-13); the reason in plain words, never pattern ids. */}
         {shownRecommendations.length > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">

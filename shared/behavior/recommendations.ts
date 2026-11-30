@@ -3,6 +3,7 @@ import type { BehaviorEvent, TabletEvent } from "../schema";
 import { computeBehaviorPatterns, type BehaviorPatternSummary } from "../behaviorPatterns";
 import { runBehaviorPipeline } from "./engine/pipeline";
 import { behaviorEngineTraceSchema } from "./engine/types";
+import { measurementQualitySchema } from "./engine/measurementQuality";
 import { detectedPatternSchema } from "./patternTaxonomy";
 import {
   rankedInterventionSchema,
@@ -39,6 +40,7 @@ export const behaviorRecommendationsSchema = z.object({
     eventsInWindowTablet: z.number().int().nonnegative().optional(),
   }),
   clinicianReviewRequired: z.boolean(),
+  measurementQuality: measurementQualitySchema,
   /** Present when requested via ?trace=1 or includeEngineTrace */
   engineTrace: behaviorEngineTraceSchema.optional(),
 });
@@ -77,6 +79,7 @@ export function computeBehaviorRecommendations(input: {
     trace: pipelineResult.recommendationTrace,
     metricsDigest: pipelineResult.metricsDigest,
     clinicianReviewRequired: pipelineResult.clinicianReviewRequired,
+    measurementQuality: pipelineResult.measurementQuality,
     ...(input.includeEngineTrace ? { engineTrace: pipelineResult.engineTrace } : {}),
   });
 }

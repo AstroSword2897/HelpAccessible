@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-6";
+export const RULESET_VERSION = "blm-ruleset-7";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -21,4 +21,10 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
   "blm-ruleset-5": "71c0e9baee0c813c",
   /** M10-M13: deterministic loop order, R2 reachable, suppression bookkeeping; final measurement-fix ruleset. */
   "blm-ruleset-6": "71c0e9baee0c813c",
+  /**
+   * #278 measurement quality (docs/behavior/PR278_SPLIT_AND_MEASUREMENT.md): intervention-period analysis, abstain
+   * only when the ABC history is cut off, no-ABC and tablet-cap warnings, prompt level unknown. Rules, thresholds and
+   * outcome constants are unchanged (same fingerprint); the bump marks a change in output and refreshes the cache key.
+   */
+  "blm-ruleset-7": "71c0e9baee0c813c",
 };

@@ -86,7 +86,12 @@ describe("pipeline trace completeness", () => {
     expect(result.engineTrace.warnings).toContain("PROFILE_INCOMPLETE");
     expect(result.engineTrace.warnings).toContain("EVENTS_SKIPPED");
     for (const code of result.engineTrace.warnings) {
-      expect(["PROFILE_INCOMPLETE", "EVENTS_SKIPPED", "EVENTS_TRUNCATED"]).toContain(code);
+      expect([
+        "PROFILE_INCOMPLETE",
+        "EVENTS_SKIPPED",
+        "EVENTS_TRUNCATED",
+        "NO_INTERVENTION_OBSERVATIONS",
+      ]).toContain(code);
     }
     expect(result.analysis.meta.skippedEventCount).toBeGreaterThan(0);
   });
@@ -205,29 +210,85 @@ describe("pipeline performance budget", () => {
   });
 });
 
-describe("truncation is informational", () => {
-  it("does not change recommendation ranking or clinicianReviewRequired", () => {
+describe("measurement quality and abstention", () => {
+  it("withholds recommendations when the loaded event window is truncated", () => {
     const input = {
       childId: 1,
       ...severityRisingCase,
       now: FIXED_NOW,
     };
-    const baseline = runBehaviorPipeline(input);
     const truncated = runBehaviorPipeline({
       ...input,
       loadMeta: {
         eventsTruncated: true,
+        abcEventsTruncated: true,
         eventsLoadedAbc: 8,
         eventsInWindowAbc: 12,
         eventsLoadedTablet: 0,
         eventsInWindowTablet: 0,
       },
     });
-    expect(truncated.recommendations.map((r) => r.interventionId)).toEqual(
-      baseline.recommendations.map((r) => r.interventionId),
-    );
-    expect(truncated.engineTrace.clinicianReviewRequired).toBe(baseline.engineTrace.clinicianReviewRequired);
+    expect(truncated.recommendations).toEqual([]);
+    expect(truncated.patterns).toEqual([]);
+    expect(truncated.measurementQuality.status).toBe("abstained");
+    expect(truncated.measurementQuality.abstentionReasons).toContain("EVENTS_TRUNCATED");
+    expect(truncated.engineTrace.clinicianReviewRequired).toBe(false);
     expect(truncated.engineTrace.warnings).toContain("EVENTS_TRUNCATED");
     expect(truncated.metricsDigest.eventsTruncated).toBe(true);
+  });
+
+  it("keeps baseline observations out of current intervention recommendations", () => {
+    const baselineOnly = severityRisingCase.behaviorEvents.map((event) => ({
+      ...event,
+      analysisPeriod: "baseline" as const,
+    }));
+    const result = runBehaviorPipeline({
+      childId: 1,
+      behaviorEvents: baselineOnly,
+      tabletEvents: [],
+      now: FIXED_NOW,
+    });
+
+    // Owner review of #278 (2026-11-21): no intervention-period entries is a warning, not abstention. Baseline entries
+    // still never count, so nothing is detected or recommended from them.
+    expect(result.recommendations).toEqual([]);
+    expect(result.patterns).toEqual([]);
+    expect(result.engineTrace.warnings).toContain("NO_INTERVENTION_OBSERVATIONS");
+    expect(result.measurementQuality).toMatchObject({
+      status: "sufficient",
+      abstentionReasons: [],
+      baselineObservationCount: 3,
+      interventionObservationCount: 0,
+      baselineComparison: "available_not_used_for_eligibility",
+      skillStateUse: "context_only",
+    });
+  });
+
+  it("uses intervention observations without allowing skill state to change eligibility", () => {
+    const input = {
+      childId: 1,
+      ...escapeLoopCase,
+      now: FIXED_NOW,
+      inferenceRulesPhase4b: false,
+    };
+    const withoutSkillState = runBehaviorPipeline(input);
+    const withSkillState = runBehaviorPipeline({
+      ...input,
+      skillState: new Map([
+        [
+          1,
+          {
+            skillTargetId: 1,
+            promptDependencyLevel: "independent" as const,
+            masteryMet: true,
+            generalizationTrialCount: 5,
+            allKnownSettings: true,
+          } as never,
+        ],
+      ]),
+    });
+
+    expect(withSkillState.recommendations).toEqual(withoutSkillState.recommendations);
+    expect(withSkillState.measurementQuality.skillStateUse).toBe("context_only");
   });
 });

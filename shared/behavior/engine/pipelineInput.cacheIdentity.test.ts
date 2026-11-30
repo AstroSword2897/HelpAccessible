@@ -33,7 +33,8 @@ describe("CACHE_IDENTITY_MANIFEST completeness", () => {
           key === "usePatternRegistry" ||
           key === "applyOutcomeFeedback" ||
           key === "behaviorDataRevision" ||
-          key === "loadMeta",
+          key === "loadMeta" ||
+          key === "safetyEvaluation",
       ).toBe(true);
     }
   });
@@ -50,6 +51,7 @@ describe("CACHE_IDENTITY_MANIFEST completeness", () => {
         ...base,
         loadMeta: {
           eventsTruncated: true,
+          abcEventsTruncated: true,
           eventsLoadedAbc: 1,
           eventsInWindowAbc: 2,
           eventsLoadedTablet: 0,
@@ -57,6 +59,7 @@ describe("CACHE_IDENTITY_MANIFEST completeness", () => {
         },
       }),
     ).not.toBe(a);
+    expect(pipelineCacheDimensions({ ...base, safetyEvaluation: true })).not.toBe(a);
   });
 
   it("puts windowDays and revision in the cache key, not only maxAt", () => {

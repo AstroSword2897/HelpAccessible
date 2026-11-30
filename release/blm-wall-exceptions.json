@@ -66,6 +66,22 @@
         "shared/behavior/engine/measurementFixes.test.ts",
         "shared/behavior/interventionRules.ts"
       ]
+    },
+    {
+      "ticket": "#278 measurement quality and abstention (docs/behavior/PR278_SPLIT_AND_MEASUREMENT.md)",
+      "rulesetVersion": "blm-ruleset-7",
+      "approvedBy": "AstroSword2897",
+      "paths": [
+        "shared/behavior/engine/measurementQuality.test.ts",
+        "shared/behavior/engine/measurementQuality.ts",
+        "shared/behavior/engine/pipeline.test.ts",
+        "shared/behavior/engine/pipeline.ts",
+        "shared/behavior/engine/pipelineCacheEnvelope.ts",
+        "shared/behavior/engine/pipelineCacheIdentity.ts",
+        "shared/behavior/engine/pipelineInput.cacheIdentity.test.ts",
+        "shared/behavior/engine/types.ts",
+        "shared/behavior/engine/warningCodes.ts"
+      ]
     }
   ]
 }
