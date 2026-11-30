@@ -10,7 +10,15 @@ export type InferenceContext = {
   config: AnalyticsConfig;
   learnerProfile: LearnerProfile | null;
   skillState: SkillStateMap;
-  promptLevelDistribution?: { full: number; partial: number; independent: number };
+  promptLevelDistribution?: PromptLevelDistribution;
+};
+
+export type PromptLevelDistribution = {
+  full: number;
+  partial: number;
+  gesture: number;
+  independent: number;
+  unknown: number;
 };
 
 export type InferenceRule = {
@@ -149,7 +157,12 @@ const ruleR3: InferenceRule = {
   build: (ctx) => {
     const dist = ctx.promptLevelDistribution;
     const allFull =
-      dist != null && dist.full > 0 && dist.partial === 0 && dist.independent === 0;
+      dist != null &&
+      dist.full > 0 &&
+      dist.partial === 0 &&
+      dist.gesture === 0 &&
+      dist.independent === 0 &&
+      dist.unknown === 0;
 
     if (allFull) {
       return {
@@ -348,16 +361,18 @@ export function computePromptLevelDistribution(
   tabletEvents: { eventType: string; payload: Record<string, unknown>; occurredAt: unknown }[],
   windowStartMs: number,
   nowMs: number,
-): { full: number; partial: number; independent: number } {
-  const dist = { full: 0, partial: 0, independent: 0 };
+): PromptLevelDistribution {
+  const dist = { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 };
   for (const e of tabletEvents) {
     if (e.eventType !== "communication_tap") continue;
     const ms = new Date(String(e.occurredAt ?? "")).getTime();
     if (!Number.isFinite(ms) || ms < windowStartMs || ms > nowMs) continue;
-    const level = String(e.payload?.promptLevel ?? "independent");
+    const level = e.payload?.promptLevel;
     if (level === "full") dist.full += 1;
     else if (level === "partial") dist.partial += 1;
-    else dist.independent += 1;
+    else if (level === "gesture") dist.gesture += 1;
+    else if (level === "independent") dist.independent += 1;
+    else dist.unknown += 1;
   }
   return dist;
 }

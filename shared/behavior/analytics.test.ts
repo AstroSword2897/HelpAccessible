@@ -1,7 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { DEFAULT_ANALYTICS_CONFIG } from "./analytics/config";
 import { analyzeChild } from "./analytics";
-import { generateInferences, enableInferenceRulesPhase4b, INFERENCE_RULES } from "./inferenceEngine";
+import {
+  computePromptLevelDistribution,
+  generateInferences,
+  enableInferenceRulesPhase4b,
+  INFERENCE_RULES,
+} from "./inferenceEngine";
 import { computePatternMetrics, detectBehaviorPatterns } from "./patternDetection";
 import type { BehaviorEvent, TabletEvent } from "../schema";
 
@@ -244,9 +249,37 @@ describe("inference R3", () => {
       config: DEFAULT_ANALYTICS_CONFIG,
       learnerProfile: null,
       skillState: new Map(),
-      promptLevelDistribution: { full: 3, partial: 0, independent: 0 },
+      promptLevelDistribution: {
+        full: 3,
+        partial: 0,
+        gesture: 0,
+        independent: 0,
+        unknown: 0,
+      },
     });
     expect(built.tags).toContain("PROMPT_DEPENDENCY_STALLED");
+  });
+
+  it("does not treat a missing prompt level as independent performance", () => {
+    const dist = computePromptLevelDistribution(
+      [
+        {
+          eventType: "communication_tap",
+          payload: {},
+          occurredAt: NOW,
+        },
+      ],
+      NOW.getTime() - 1_000,
+      NOW.getTime(),
+    );
+
+    expect(dist).toEqual({
+      full: 0,
+      partial: 0,
+      gesture: 0,
+      independent: 0,
+      unknown: 1,
+    });
   });
 });
 

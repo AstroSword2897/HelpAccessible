@@ -230,6 +230,7 @@ export async function loadPipelineEvents(
     tabletEvents: tabletPage.rows,
     loadMeta: {
       eventsTruncated,
+      abcEventsTruncated: abcPage.truncated,
       eventsLoadedAbc: behaviorEvents.length,
       eventsInWindowAbc: abcInWindow,
       eventsLoadedTablet: tabletPage.rows.length,
@@ -293,6 +294,7 @@ async function loadLegacyEvents(
     loadMeta: {
       // M1: the latest-200 read can cut the prior trend half as well as the window; report either.
       eventsTruncated: abcInTrend > behaviorEventsRaw.length || tabletInTrend > tabletEvents.length,
+      abcEventsTruncated: abcInTrend > behaviorEventsRaw.length,
       eventsLoadedAbc: behaviorEvents.length,
       eventsInWindowAbc: abcInWindow,
       eventsLoadedTablet: tabletEvents.length,
