@@ -22,8 +22,9 @@ permission is recorded.
 - Retrieval reads only AuXel's own database. Queries hold BLM ids only, never child or account data.
 
 ## 3. Review before anything is shown
-- Ingestion only proposes tags. A named clinician or BCBA approves each tag (`approve-tag ... <name>`); untagged or
-  unapproved passages are never shown.
+- Ingestion only proposes tags and evidence claims. A reviewer with expertise relevant to the statement checks it
+  against the exact passage before approving it. Behavior claims require a named BCBA or equivalent designated
+  clinical reviewer; communication claims require an SLP/AAC-qualified reviewer. Unapproved material is never shown.
 - A caution tag (E2) is approved the same way.
 
 ## 4. Freshness, updates and removal
@@ -50,5 +51,6 @@ passages (`evidence_feedback`, plan 5.F) is child-linked and is deleted with the
 |---|---|
 | This policy | Owner |
 | A source's permission record | Owner |
-| A passage's tags and cautions | A named clinician or BCBA |
+| Behavior tags, claims, and cautions | A named BCBA or designated behavior-clinical reviewer |
+| Communication claims | A named SLP/AAC-qualified reviewer |
 | The evaluation spec and thresholds (`docs/rag/eval/EVAL_SPEC.md`) | Clinician, before the first run |
