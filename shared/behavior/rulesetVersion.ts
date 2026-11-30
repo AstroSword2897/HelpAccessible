@@ -22,10 +22,16 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
   /** M10-M13: deterministic loop order, R2 reachable, suppression bookkeeping; final measurement-fix ruleset. */
   "blm-ruleset-6": "71c0e9baee0c813c",
   /**
+   * #278 measurement quality (docs/behavior/PR278_SPLIT_AND_MEASUREMENT.md): intervention-period analysis, abstain
+   * only when the ABC history is cut off, no-ABC and tablet-cap warnings, prompt level unknown. Rules, thresholds and
+   * outcome constants are unchanged (same fingerprint); the bump marks a change in output and refreshes the cache key.
+   */
+  "blm-ruleset-7": "71c0e9baee0c813c",
+  /**
    * Feedback consolidation package 2 (docs/behavior/FEEDBACK_LINEAGE.md): intervention status checks the care plan
    * first, so a completion outside the plan stays "new". Same rules and constants (same fingerprint); the bump marks the
-   * output change and refreshes the cache key. Provisional number: #278 holds 7 and single-event support holds 8;
-   * whichever walled PR merges later takes the next free number.
+   * output change and refreshes the cache key. 7 is #278 (merged); 8 is reserved for single-event
+   * support (split PR 4).
    */
   "blm-ruleset-9": "71c0e9baee0c813c",
 };

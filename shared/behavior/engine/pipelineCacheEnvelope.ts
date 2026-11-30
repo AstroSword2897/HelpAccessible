@@ -1,8 +1,8 @@
 import { z } from "zod";
 import type { PipelineResult } from "./types";
 
-export const CURRENT_CACHE_SCHEMA_VERSION = 2;
-export const PIPELINE_OUTPUT_VERSION = "2026-08-31";
+export const CURRENT_CACHE_SCHEMA_VERSION = 3;
+export const PIPELINE_OUTPUT_VERSION = "2026-11-15";
 
 export const cachedPipelineResultSchema = z.object({
   cacheSchemaVersion: z.number().int(),

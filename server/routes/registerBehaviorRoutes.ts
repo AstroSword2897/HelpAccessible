@@ -229,7 +229,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
       const windowDays = parsed?.success ? parsed.data?.windowDays ?? 28 : 28;
-      const { behaviorEvents: behaviorEventsList, tabletEvents: tabletEventsList } =
+      const { behaviorEvents: behaviorEventsList, tabletEvents: tabletEventsList, loadMeta } =
         await loadBehaviorEventsForWindow(storage, childId, windowDays);
 
       const summary = computeBehaviorPatterns({
@@ -237,6 +237,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         behaviorEvents: behaviorEventsList,
         tabletEvents: tabletEventsList,
         windowDays,
+        loadMeta,
       });
       res.json(summary);
     } catch (err) {

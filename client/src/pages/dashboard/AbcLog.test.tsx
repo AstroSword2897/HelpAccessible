@@ -41,6 +41,17 @@ const emptyPatterns = {
   recoveryMinutesMedian: null,
   detectedPatterns: [],
   insights: [],
+  measurementQuality: {
+    status: "sufficient",
+    analysisPeriod: "intervention",
+    abstentionReasons: [],
+    baselineObservationCount: 0,
+    interventionObservationCount: 0,
+    excludedBaselineObservationCount: 0,
+    baselineComparison: "unavailable",
+    skillStateUse: "context_only",
+    promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+  },
 };
 
 const emptyRecs = {
@@ -57,6 +68,17 @@ const emptyRecs = {
     patternCount: 0,
   },
   clinicianReviewRequired: false,
+  measurementQuality: {
+    status: "sufficient",
+    analysisPeriod: "intervention",
+    abstentionReasons: [],
+    baselineObservationCount: 0,
+    interventionObservationCount: 0,
+    excludedBaselineObservationCount: 0,
+    baselineComparison: "unavailable",
+    skillStateUse: "context_only",
+    promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+  },
 };
 
 describe("AbcLog", () => {
@@ -70,9 +92,25 @@ describe("AbcLog", () => {
     );
   });
 
-  it("shows empty state when there are no ABC entries", async () => {
+  // Owner review of #278 (2026-11-21): no ABC entries is a warning, not abstention; only a cut-off ABC history abstains.
+  it("shows empty state when there are no ABC entries, without the 'more observations' notice", async () => {
     render(<AbcLog />, { wrapper: createWrapper() });
     expect(await screen.findByText("No ABC entries yet.")).toBeInTheDocument();
+    expect(screen.queryByText("More observations are needed")).toBeNull();
+  });
+
+  it("shows the 'more observations' notice when the ABC history was cut off", async () => {
+    server.use(
+      http.get("/api/behavior/recommendations*", () =>
+        HttpResponse.json(
+          { ...emptyRecs, measurementQuality: { ...emptyRecs.measurementQuality, status: "abstained", abstentionReasons: ["EVENTS_TRUNCATED"] } },
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<AbcLog />, { wrapper: createWrapper() });
+    expect(await screen.findByText("More observations are needed")).toBeInTheDocument();
+    expect(screen.getByText(/history was incomplete/i)).toBeInTheDocument();
   });
 
   it("keeps Save disabled when antecedent is empty", async () => {
