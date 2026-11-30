@@ -162,6 +162,7 @@ export function pipelineResultToRecommendations(
     trace: result.recommendationTrace,
     metricsDigest: result.metricsDigest,
     clinicianReviewRequired: result.clinicianReviewRequired,
+    measurementQuality: result.measurementQuality,
     ...(includeEngineTrace ? { engineTrace: result.engineTrace } : {}),
   };
 }

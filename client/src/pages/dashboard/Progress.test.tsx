@@ -116,6 +116,18 @@ describe("Progress", () => {
             recoveryMinutesMedian: null,
             detectedPatterns: [],
             insights: [],
+            // #278 made measurementQuality part of the patterns response; the page's schema check needs it.
+            measurementQuality: {
+              status: "sufficient",
+              analysisPeriod: "intervention",
+              abstentionReasons: [],
+              baselineObservationCount: 0,
+              interventionObservationCount: 15,
+              excludedBaselineObservationCount: 0,
+              baselineComparison: "unavailable",
+              skillStateUse: "context_only",
+              promptLevelObservations: { full: 0, partial: 0, gesture: 0, independent: 0, unknown: 0 },
+            },
           },
           { status: 200 },
         ),
