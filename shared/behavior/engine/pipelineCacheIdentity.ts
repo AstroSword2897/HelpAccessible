@@ -27,6 +27,7 @@ export const CACHE_IDENTITY_MANIFEST: Record<
   applyOutcomeFeedback: { strategy: "dimensions", reason: "Outcome calibration path" },
   behaviorDataRevision: { strategy: "key", reason: "Explicit per-child revision in Redis key" },
   loadMeta: { strategy: "dimensions", reason: "Truncation flags appear in metricsDigest" },
+  safetyEvaluation: { strategy: "dimensions", reason: "Crisis evaluation never abstains and counts baseline entries" },
 };
 
 export function stableHash(value: unknown): string {
@@ -41,6 +42,7 @@ export function pipelineCacheDimensions(input: PipelineInput): string {
     applyOutcomeFeedback: input.applyOutcomeFeedback ?? true,
     config: input.config ?? {},
     loadMeta: input.loadMeta ?? null,
+    safetyEvaluation: input.safetyEvaluation ?? false,
   });
 }
 

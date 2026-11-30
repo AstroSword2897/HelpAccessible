@@ -68,10 +68,27 @@
       ]
     },
     {
+      "ticket": "#278 measurement quality and abstention (docs/behavior/PR278_SPLIT_AND_MEASUREMENT.md)",
+      "rulesetVersion": "blm-ruleset-7",
+      "approvedBy": "AstroSword2897",
+      "paths": [
+        "shared/behavior/engine/measurementQuality.test.ts",
+        "shared/behavior/engine/measurementQuality.ts",
+        "shared/behavior/engine/pipeline.test.ts",
+        "shared/behavior/engine/pipeline.ts",
+        "shared/behavior/engine/pipelineCacheEnvelope.ts",
+        "shared/behavior/engine/pipelineCacheIdentity.ts",
+        "shared/behavior/engine/pipelineInput.cacheIdentity.test.ts",
+        "shared/behavior/engine/types.ts",
+        "shared/behavior/engine/warningCodes.ts"
+      ]
+    },
+    {
       "ticket": "Feedback consolidation package 2: plan-first status and one feedback schema (docs/behavior/FEEDBACK_LINEAGE.md, ADR-019)",
       "rulesetVersion": "blm-ruleset-9",
-      "approvedBy": "",
+      "approvedBy": "AstroSword2897",
       "paths": [
+        "server/crisisEngine.ts",
         "shared/behavior/engine/outcomeCalibration.test.ts",
         "shared/behavior/engine/outcomeCalibration.ts",
         "shared/behavior/engine/pipeline.test.ts",

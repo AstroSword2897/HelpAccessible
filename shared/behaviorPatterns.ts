@@ -8,6 +8,12 @@ import { detectedPatternSchema } from "./behavior/patternTaxonomy";
 import { inferenceSchema } from "./behavior/analytics/types";
 import { skippedEventSchema } from "./behavior/analytics/skippedEventSchema";
 import { normalizeLabel, displayLabel, toMs } from "./behavior/normalize";
+import {
+  evaluateMeasurementQuality,
+  measurementQualitySchema,
+} from "./behavior/engine/measurementQuality";
+import type { PipelineLoadMeta } from "./behavior/engine/types";
+import { computePromptLevelDistribution } from "./behavior/inferenceEngine";
 
 export const behaviorPatternInsightSchema = z.object({
   id: behaviorPatternIdSchema,
@@ -75,6 +81,7 @@ export const behaviorPatternSummarySchema = z.object({
   inferences: z.array(inferenceSchema).optional(),
   skippedEvents: z.array(skippedEventSchema).optional(),
   warnings: z.array(z.string()).optional(),
+  measurementQuality: measurementQualitySchema,
 });
 
 export type BehaviorPatternInsight = z.infer<typeof behaviorPatternInsightSchema>;
@@ -126,21 +133,35 @@ export function computeBehaviorPatterns(input: {
   tabletEvents: TabletEvent[];
   windowDays?: number;
   now?: Date;
+  loadMeta?: PipelineLoadMeta;
 }): BehaviorPatternSummary {
   const windowDays = input.windowDays ?? DEFAULT_WINDOW_DAYS;
   const now = input.now ?? new Date();
   const nowMs = now.getTime();
   const windowStartMs = nowMs - windowDays * MS_DAY;
+  const { interventionEvents, quality: measurementQuality } =
+    evaluateMeasurementQuality({
+      behaviorEvents: input.behaviorEvents,
+      loadMeta: input.loadMeta,
+      windowStartMs,
+      windowEndMs: nowMs,
+      promptLevelObservations: computePromptLevelDistribution(
+        input.tabletEvents,
+        windowStartMs,
+        nowMs,
+      ),
+    });
+  const shouldAbstain = measurementQuality.status === "abstained";
 
   const result = analyzeChild({
     childId: input.childId,
-    behaviorEvents: input.behaviorEvents,
+    behaviorEvents: interventionEvents,
     tabletEvents: input.tabletEvents,
     windowDays,
     now,
   });
 
-  const abcInWindow = input.behaviorEvents.filter((e) => {
+  const abcInWindow = interventionEvents.filter((e) => {
     const ms = toMs(e.occurredAt);
     return ms != null && ms >= windowStartMs && ms <= nowMs;
   });
@@ -202,10 +223,11 @@ export function computeBehaviorPatterns(input: {
           recoveryConfidenceRationale: metrics.recoveryStats.recoveryConfidenceRationale,
         }
       : null,
-    detectedPatterns: result.insights,
-    insights,
-    inferences: result.inferences,
+    detectedPatterns: shouldAbstain ? [] : result.insights,
+    insights: shouldAbstain ? [] : insights,
+    inferences: shouldAbstain ? [] : result.inferences,
     skippedEvents: result.skippedEvents,
     warnings: result.meta.warnings,
+    measurementQuality,
   });
 }
