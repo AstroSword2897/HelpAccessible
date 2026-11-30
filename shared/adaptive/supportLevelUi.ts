@@ -1,3 +1,5 @@
+import type { InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
+
 export type AdaptiveSupportLevel = 1 | 2 | 3;
 
 export type AdaptiveSupportRuntime = {
@@ -14,6 +16,8 @@ export type SupportLevelUi = {
   level: AdaptiveSupportLevel;
   adaptation: "increased" | "baseline" | "faded";
   helpAmount: "low" | "moderate" | "high";
+  template: "independent" | "guided" | "step-by-step";
+  promptingLevel: "minimal" | "moderate" | "high";
   density: "compact" | "comfortable" | "spacious";
   columnReduction: 0 | 1 | 2;
   tileMinHeightRem: number;
@@ -28,6 +32,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   1: {
     level: 1,
     helpAmount: "low",
+    template: "independent",
+    promptingLevel: "minimal",
     density: "compact",
     columnReduction: 0,
     tileMinHeightRem: 6.5,
@@ -38,6 +44,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   2: {
     level: 2,
     helpAmount: "moderate",
+    template: "guided",
+    promptingLevel: "moderate",
     density: "comfortable",
     columnReduction: 1,
     tileMinHeightRem: 7.5,
@@ -48,6 +56,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
   3: {
     level: 3,
     helpAmount: "high",
+    template: "step-by-step",
+    promptingLevel: "high",
     density: "spacious",
     columnReduction: 2,
     tileMinHeightRem: 9,
@@ -60,6 +70,18 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
 export function normalizeSupportLevel(value: number | null | undefined): AdaptiveSupportLevel {
   const numericLevel = typeof value === "number" && Number.isFinite(value) ? value : 2;
   return Math.max(1, Math.min(3, Math.round(numericLevel))) as AdaptiveSupportLevel;
+}
+
+/**
+ * The baseline before live adaptation: the server's level (adaptive UI contract), then the latest assessment's, then
+ * Level 2. Owner decision (2026-11-21): with no assessment the tablet uses Level 2, as before; enrolment complexity is
+ * not an input unless the owner approves that mapping later.
+ */
+export function baselineSupportLevel(
+  contractLevel: number | null | undefined,
+  assessmentLevel: number | null | undefined,
+): AdaptiveSupportLevel {
+  return normalizeSupportLevel(contractLevel ?? assessmentLevel ?? 2);
 }
 
 function clampUnit(value: number): number {
@@ -104,5 +126,28 @@ export function supportLevelUi(
     ...SUPPORT_LEVEL_UI[level],
     baselineLevel,
     adaptation: level > baselineLevel ? "increased" : level < baselineLevel ? "faded" : "baseline",
+  };
+}
+
+/** The schema maximum for a caregiver's wait (instructionalSupportSchema). */
+const MAX_WAIT_MS_BEFORE_PROMPT = 60_000;
+
+/**
+ * Applies the effective assistance level inside the caregiver's settings, which are hard limits: the wait before a
+ * prompt is never shorter than configured and prompts per item never exceed the configured maximum (Gate 3 owner
+ * review). Levels 2 and 3 use the settings unchanged; showing prompts sooner than the caregiver chose would need
+ * their approval. Level 1 (less help) may wait longer, up to the schema maximum, and uses at most one prompt.
+ * Depends only on the target level and the settings, so an abrupt level change has no carry-over.
+ */
+export function instructionalSupportForLevel(
+  configured: InstructionalSupport,
+  ui: Pick<SupportLevelUi, "level">,
+): InstructionalSupport {
+  if (ui.level !== 1) return configured;
+  const longerWait = Math.min(MAX_WAIT_MS_BEFORE_PROMPT, Math.round(configured.waitTimeMsBeforePrompt * 1.5));
+  return {
+    ...configured,
+    waitTimeMsBeforePrompt: Math.max(configured.waitTimeMsBeforePrompt, longerWait),
+    maxPromptsPerItem: Math.min(configured.maxPromptsPerItem, 1),
   };
 }
