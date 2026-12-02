@@ -1,16 +1,16 @@
 id: caregiver.tablet_pronunciation
-name: Tablet pronunciation feedback
+name: Pronunciation fix in Configuration
 persona: returning
 tester: functional
-goal: After TTS, caregiver can confirm pronunciation. UNTESTABLE if the Yes/Fix panel never appears.
+goal: >-
+  A caregiver adds a pronunciation fix for a word in Configuration, sees it listed, and deletes it. (The tablet's
+  in-context Yes/Fix prompt is not offered in child mode since AUTHZ-1 F-4; opening the tablet enters child mode.)
 severity: major
 timeout_ms: 120000
 schedule: nightly
 steps:
   - action: login
-  - action: tap_core_intent
-  - action: confirm_pronunciation_or_skip
-  - action: exit_child_mode
+  - action: add_and_remove_pronunciation_fix
 assertions:
   http_5xx: 0
   console_errors: 0

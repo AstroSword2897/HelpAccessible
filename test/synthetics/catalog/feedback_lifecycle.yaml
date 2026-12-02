@@ -1,0 +1,26 @@
+# Feedback consolidation package 6 (docs/FUNCTIONAL_CONFORMANCE.md §2): the caregiver feedback lifecycle on the UI.
+id: caregiver.feedback_lifecycle
+name: Report on a plan item, review it, mark it done
+# Disposable: a fresh household each run, so earlier reports and completions never leak into this one.
+persona: disposable
+goal: >-
+  An idea added to the plan can be reported on ("Not a fit"); the report doesn't change the suggestions, moves the item
+  to Needs review, and Done there is recorded against that plan item.
+severity: critical
+timeout_ms: 180000
+schedule: hourly
+spec_refs: ["ADR-019 §4", "docs/behavior/CAREGIVER_GUIDANCE.md", "docs/FUNCTIONAL_CONFORMANCE.md §2"]
+steps:
+  - action: login
+  - action: seed_abc_events
+  - action: add_to_care_plan
+  - action: report_not_a_fit
+  - action: assert_recommendations_unchanged
+  - action: assert_item_needs_review
+  - action: mark_reviewed_item_done
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: outcome_report_recorded }
+    - { kind: completion_linked_to_plan_item }
