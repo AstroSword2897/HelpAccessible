@@ -27,6 +27,13 @@ describe("findBannedCopy", () => {
     expect(words("const t = `Hi ${c ? \"a meltdown\" : \"calm\"} there`;")).toEqual(["meltdown"]);
   });
 
+  it("bans crisis copy that promises more than the system knows (P0-4)", () => {
+    expect(words(`notify("Help is on the way", "A grown-up has been notified.");`)).toEqual(["help is on the way", "has been notified"]);
+    expect(words(`const m = "A grown-up already knows.";`)).toEqual(["already knows"]);
+    expect(words(`const m = "A grown-up was just notified. Help is coming.";`)).toEqual(["was just notified", "help is coming"]);
+    expect(words(`const m = "Your message was recorded for your grown-up.";`)).toEqual([]);
+  });
+
   it("covers rule 6's words and the listed inflections, whole words only", () => {
     expect(BANNED_COPY_WORDS).toEqual(
       expect.arrayContaining(["stress", "overwhelmed", "dysregulated", "anxiety", "meltdown", "noncompliance", "motivation"]),

@@ -52,7 +52,7 @@ describe("handleCrisisPress", () => {
     const h = harness(async () => { if (fail) throw new Error("network down"); return { message: null }; });
 
     await handleCrisisPress(h.deps);
-    expect(h.notes[0][0]).toBe("Could not send alert");
+    expect(h.notes[0][0]).toBe("Could not send message");
 
     h.advance(1000);
     fail = false;
@@ -60,8 +60,8 @@ describe("handleCrisisPress", () => {
 
     expect(second).toBe("send");
     expect(h.sends).toHaveLength(2);
-    expect(h.notes[1][0]).toBe("Help is on the way");
-    expect(h.notes.some(([title]) => title === "Help already alerted")).toBe(false);
+    expect(h.notes[1]).toEqual(["Message sent", "Your message was recorded for your grown-up."]);
+    expect(h.notes.some(([, text]) => /already recorded/.test(text))).toBe(false);
   });
 
   it("a press while the first send is still in flight says 'Still sending' and does not send twice", async () => {
@@ -78,12 +78,24 @@ describe("handleCrisisPress", () => {
     await first;
   });
 
-  it("says 'Help already alerted' only after a confirmed send, within the cooldown", async () => {
-    const h = harness(async () => ({ message: "A grown-up has been notified." }));
+  it("says the message is already recorded only after a confirmed send, within the cooldown", async () => {
+    const h = harness(async () => ({ message: "Your message was recorded for your grown-up." }));
     await handleCrisisPress(h.deps);
     h.advance(CRISIS_SIGNAL_COOLDOWN_MS - 1);
     expect(await handleCrisisPress(h.deps)).toBe("already_alerted");
     expect(h.sends).toHaveLength(1);
-    expect(h.notes[1][0]).toBe("Help already alerted");
+    expect(h.notes[1]).toEqual(["Message sent", "Your message is already recorded for your grown-up."]);
+  });
+
+  it("never tells the child that a grown-up was notified or that help is on the way (P0-4)", async () => {
+    let fail = true;
+    const h = harness(async () => { if (fail) throw new Error("network down"); return { message: null }; });
+    await handleCrisisPress(h.deps);
+    fail = false;
+    h.advance(1000);
+    await handleCrisisPress(h.deps);
+    await handleCrisisPress(h.deps);
+    const said = h.notes.map(([title, text]) => `${title} ${text}`).join(" | ");
+    expect(said).not.toMatch(/on the way|notified|already knows|help is coming/i);
   });
 });

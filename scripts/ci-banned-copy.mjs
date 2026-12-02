@@ -39,6 +39,16 @@ export const CLINICAL_CLAIM_WORDS = [
 ];
 const CLAIMS = new RegExp(`\\b(${CLINICAL_CLAIM_WORDS.join("|")})\\b`, "gi");
 
+/**
+ * P0-4 (owner decision 2026-12-01, docs/crisis/CRISIS_BANNER_V1.md): crisis copy says only what the system knows.
+ * Delivery can fail and a sent notification is not a read one, so no copy may promise that someone was notified or
+ * that help is coming.
+ */
+export const FALSE_ASSURANCE_PHRASES = [
+  "help is on the way", "help is coming", "has been notified", "already knows", "was just notified",
+];
+const ASSURANCES = new RegExp(`\\b(${FALSE_ASSURANCE_PHRASES.join("|")})\\b`, "gi");
+
 /** Files never scanned. A path ending in "/" excludes the directory. */
 export const EXCLUDED_FILES = [
   { path: "shared/instructional-safety/mlTargetLabels.ts", reason: "Ban list of ML target labels: it must name inner-state words to forbid them." },
@@ -108,7 +118,7 @@ export function findBannedCopy(source, fileName) {
     if (text) {
       // A URL path ("/dashboard/diagnose") is a route, not copy; claims are only checked in readable text.
       const claims = /^\/[\w\-/:.?=&]*$/.test(text) ? [] : [...text.matchAll(CLAIMS)];
-      for (const match of [...text.matchAll(BANNED), ...claims]) {
+      for (const match of [...text.matchAll(BANNED), ...claims, ...text.matchAll(ASSURANCES)]) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
         findings.push({ file: fileName, line, word: match[1], text });
       }
