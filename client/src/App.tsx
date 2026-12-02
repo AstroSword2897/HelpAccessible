@@ -9,40 +9,44 @@ import NotFound from "@/pages/not-found";
 // Import Pages
 import Home from "./pages/Home";
 import ChildTablet from "./pages/child/ChildTablet";
-import Overview from "./pages/dashboard/Overview";
-import Configuration from "./pages/dashboard/Configuration";
-import Logs from "./pages/dashboard/Logs";
-import VoiceAnalytics from "./pages/dashboard/VoiceAnalytics";
-import AdaptiveExplainability from "./pages/dashboard/AdaptiveExplainability";
-import Progress from "./pages/dashboard/Progress";
-import Account from "./pages/dashboard/Account";
-import Diagnose from "./pages/dashboard/Diagnose";
-import TestInbox from "./pages/dashboard/TestInbox";
-import AbcLog from "./pages/dashboard/AbcLog";
-import SkillAssessment from "./pages/assessment/SkillAssessment";
 import Login from "./pages/Login";
 import Signup from "./pages/Signup";
 import ForgotPassword from "./pages/ForgotPassword";
 import ResetPassword from "./pages/ResetPassword";
-import Onboarding from "./pages/Onboarding";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { VoiceTelemetryOwnerSync } from "@/hooks/use-voice-telemetry-owner";
 import { useChildProfile } from "@/hooks/use-child-profile";
 import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
-import VisitPacket from "./pages/dashboard/VisitPacket";
-import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
-import TherapistAccept from "./pages/dashboard/TherapistAccept";
-import PlayHome from "./pages/learn-and-play/PlayHome";
-import DomainPlay from "./pages/learn-and-play/DomainPlay";
-import ActivityPlay from "./pages/learn-and-play/ActivityPlay";
-import RoutineRuntimePage from "./pages/learn-and-play/RoutineRuntimePage";
-import CaregiverLearnPlay from "./pages/dashboard/CaregiverLearnPlay";
-import LearnPlayTherapistPanel from "./pages/dashboard/LearnPlayTherapistPanel";
-import RoutineEditorPage from "./pages/dashboard/RoutineEditorPage";
 import { LearnAndPlayUnavailable } from "./pages/learn-and-play/LearnAndPlayUnavailable";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { LearnAndPlayOutboxReplay } from "@/lib/learn-and-play/useTrialOutboxReplay";
+
+// Dashboard, assessment, therapist and Learn & Play pages load on demand (main bundle was 1.72 MB). The child
+// tablet and the sign-in pages stay in the main bundle: Talk must open without waiting for another download.
+const Overview = React.lazy(() => import("./pages/dashboard/Overview"));
+const Configuration = React.lazy(() => import("./pages/dashboard/Configuration"));
+const Logs = React.lazy(() => import("./pages/dashboard/Logs"));
+const VoiceAnalytics = React.lazy(() => import("./pages/dashboard/VoiceAnalytics"));
+const AdaptiveExplainability = React.lazy(() => import("./pages/dashboard/AdaptiveExplainability"));
+const Progress = React.lazy(() => import("./pages/dashboard/Progress"));
+const Account = React.lazy(() => import("./pages/dashboard/Account"));
+const Diagnose = React.lazy(() => import("./pages/dashboard/Diagnose"));
+const TestInbox = React.lazy(() => import("./pages/dashboard/TestInbox"));
+const AbcLog = React.lazy(() => import("./pages/dashboard/AbcLog"));
+const SkillAssessment = React.lazy(() => import("./pages/assessment/SkillAssessment"));
+const Onboarding = React.lazy(() => import("./pages/Onboarding"));
+const VisitPacket = React.lazy(() => import("./pages/dashboard/VisitPacket"));
+const TherapistDashboard = React.lazy(() => import("./pages/dashboard/TherapistDashboard"));
+const TherapistAccept = React.lazy(() => import("./pages/dashboard/TherapistAccept"));
+const PlayHome = React.lazy(() => import("./pages/learn-and-play/PlayHome"));
+const DomainPlay = React.lazy(() => import("./pages/learn-and-play/DomainPlay"));
+const ActivityPlay = React.lazy(() => import("./pages/learn-and-play/ActivityPlay"));
+const RoutineRuntimePage = React.lazy(() => import("./pages/learn-and-play/RoutineRuntimePage"));
+const CaregiverLearnPlay = React.lazy(() => import("./pages/dashboard/CaregiverLearnPlay"));
+const LearnPlayTherapistPanel = React.lazy(() => import("./pages/dashboard/LearnPlayTherapistPanel"));
+const RoutineEditorPage = React.lazy(() => import("./pages/dashboard/RoutineEditorPage"));
+
 
 function LearnAndPlayGate({
   children,
@@ -57,8 +61,18 @@ function LearnAndPlayGate({
   return <>{children}</>;
 }
 
+/** Shown while an on-demand page downloads. */
+function PageLoading() {
+  return (
+    <div role="status" aria-live="polite" className="flex min-h-[40vh] items-center justify-center text-muted-foreground">
+      Loading…
+    </div>
+  );
+}
+
 function Router() {
   return (
+    <React.Suspense fallback={<PageLoading />}>
     <Switch>
       <Route path="/" component={Home} />
       <Route path="/login" component={Login} />
@@ -200,6 +214,7 @@ function Router() {
       {/* Fallback to 404 */}
       <Route component={NotFound} />
     </Switch>
+    </React.Suspense>
   );
 }
 
