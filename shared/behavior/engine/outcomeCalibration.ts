@@ -24,18 +24,9 @@ export const OutcomeCalibration = {
   adverseHighCountDelta: 2,
 } as const;
 
-export type InterventionFeedbackStatus = "new" | "in_plan" | "practising" | "stalled";
-
-export type InterventionFeedback = {
-  status: InterventionFeedbackStatus;
-  lastCompletedAt?: string;
-  /** Present when the caregiver should be asked what is in the way (stalled). */
-  reviewPrompt?: "barriers";
-  /** The measurable goal: the care-plan item's goal, or the template goal when not in the plan. */
-  suggestedTarget?: string;
-  /** The care-plan item's review date (YYYY-MM-DD), when in the plan. */
-  nextReviewAt?: string;
-};
+/** ADR-019: one definition, in the feedback contract; types derived from its Zod schema. */
+export type { InterventionFeedback, InterventionFeedbackStatus } from "../feedbackContract";
+import type { InterventionFeedback } from "../feedbackContract";
 
 /** The intervention's active care-plan item, as the engine context carries it. */
 export type CarePlanEntry = { appliedAt: string; reviewDate: string; goalText: string };
@@ -64,20 +55,20 @@ export function interventionFeedback(input: InterventionFeedbackInput): {
     nextReviewAt: plan ? new Date(plan.reviewDate).toISOString().slice(0, 10) : undefined,
   };
 
+  // ADR-019 / Package 2: the care plan first. An idea not in the plan is new whatever its completions (a completion
+  // records an attempt, not adoption or a result); lastCompletedAt is still reported.
+  if (!plan) return { feedback: { status: "new", ...base }, priorityAdjustment: 0 };
   if (lastCompletedAt && nowMs - lastMs <= OutcomeCalibration.practisingWindowDays * DAY_MS) {
     return { feedback: { status: "practising", ...base }, priorityAdjustment: 0 };
   }
-  if (plan) {
-    const triedSinceAdded = lastCompletedAt !== undefined && lastMs >= time(plan.appliedAt);
-    if (!triedSinceAdded && nowMs > time(plan.reviewDate)) {
-      return {
-        feedback: { status: "stalled", reviewPrompt: "barriers", ...base },
-        priorityAdjustment: OutcomeCalibration.stalledStepBack,
-      };
-    }
-    return { feedback: { status: "in_plan", ...base }, priorityAdjustment: 0 };
+  const triedSinceAdded = lastCompletedAt !== undefined && lastMs >= time(plan.appliedAt);
+  if (!triedSinceAdded && nowMs > time(plan.reviewDate)) {
+    return {
+      feedback: { status: "stalled", reviewPrompt: "barriers", ...base },
+      priorityAdjustment: OutcomeCalibration.stalledStepBack,
+    };
   }
-  return { feedback: { status: "new", ...base }, priorityAdjustment: 0 };
+  return { feedback: { status: "in_plan", ...base }, priorityAdjustment: 0 };
 }
 
 /**

@@ -83,7 +83,7 @@ describe("RecommendationCard (C-2)", () => {
 
   it("shows a new idea with its goal and why it is suggested, in plain words", () => {
     renderCard({ feedback: { status: "new", suggestedTarget: "Use the picture schedule at 4 of 5 transitions." } });
-    expect(screen.getByText("New idea")).toBeInTheDocument();
+    expect(screen.getByText("Suggested")).toBeInTheDocument();
     expect(screen.getByText("Use the picture schedule at 4 of 5 transitions.")).toBeInTheDocument();
     expect(
       screen.getByText("Why we suggest this: you have logged the same thing happening before a hard moment several times"),
@@ -110,15 +110,17 @@ describe("RecommendationCard (C-2)", () => {
     expect(screen.getByText(/Next check-in/)).toHaveTextContent(/Oct 23/);
   });
 
-  it("says it is going well and when it was last done", () => {
+  // ADR-019: a completion records an attempt, not a result, so the card never says "Going well".
+  it("says it was tried recently and when it was last done, never 'Going well'", () => {
     renderCard({ feedback: { status: "practising", lastCompletedAt: "2026-10-14T10:00:00.000Z" } });
-    expect(screen.getByText("Going well")).toBeInTheDocument();
+    expect(screen.getByText("Tried recently")).toBeInTheDocument();
+    expect(screen.queryByText("Going well")).toBeNull();
     expect(screen.getByText(/Last done/)).toHaveTextContent(/Oct 14/);
   });
 
   it("when stalled, asks gently what is getting in the way and suggests a smaller step or the BCBA", () => {
     renderCard({ feedback: { status: "stalled", reviewPrompt: "barriers", suggestedTarget: "Goal", nextReviewAt: "2026-10-01" } });
-    expect(screen.getByText("Not started yet")).toBeInTheDocument();
+    expect(screen.getByText("Needs review")).toBeInTheDocument();
     expect(screen.getByText(/What's getting in the way\?/)).toBeInTheDocument();
     expect(screen.getByText(/smaller first step/)).toBeInTheDocument();
     expect(screen.getByText(/BCBA/)).toBeInTheDocument();

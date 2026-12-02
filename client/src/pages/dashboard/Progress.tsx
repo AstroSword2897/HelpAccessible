@@ -4,6 +4,9 @@
  * backs the sentence up. Replaces "Adaptive Engine" in the caregiver menu (that page stays at /dashboard/adaptive).
  * Every number comes from an existing endpoint, bucketed into the outcome weeks so all pages agree.
  */
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
+import { MetricSource } from "@/components/metrics/MetricSource";
+import type { MetricId } from "@shared/metrics/metricDefinitions";
 import { format, parseISO } from "date-fns";
 import { Bar, BarChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
@@ -26,6 +29,9 @@ const DAYS_COVERED = 28;
 const EVENTS_PER_KIND = 200;
 
 type Series = { key: string; label: string; values: number[]; color: string };
+
+/** The window every Progress chart covers (the outcome weeks). */
+const PROGRESS_WINDOW_LABEL = "by week, last 4 weeks";
 
 export default function Progress() {
   const { children, activeChildId } = useActiveChild();
@@ -67,6 +73,9 @@ export default function Progress() {
           <p className="mt-1 text-muted-foreground">
             The last 4 weeks, from the tablet and the moments you logged. Each part compares this week with last week.
           </p>
+          <div className="mt-2">
+            <MedicalNotice variant="component" component="progress" />
+          </div>
         </header>
 
         {outcomes.isError ? (
@@ -84,12 +93,13 @@ export default function Progress() {
               weeks={weeks}
               chartLabel="Talk uses per week"
               series={[{ key: "talk", label: "Talk uses", values: talk, color: "hsl(var(--primary))" }]}
+              sources={[{ metric: "talk_uses" }]}
             />
             <ProgressArea
               title="Hard moments"
               sentence={hardMomentsSentence(...thisAndLast(hard), high[last] ?? 0)}
               extra={[tabletHardMomentsSentence(name, ...thisAndLast(reported)), topTag ? `Most often tagged: ${topTag}.` : null]}
-              note="This counts what you logged, not everything that happened."
+              sources={[{ metric: "hard_moments_logged", missingNote: true }, { metric: "hard_moments_said" }]}
               why="Seeing when hard moments happen, and what comes before them, helps you and your BCBA plan for them."
               weeks={weeks}
               chartLabel="Hard moments per week, logged and said on the tablet"
@@ -107,6 +117,7 @@ export default function Progress() {
               weeks={weeks}
               chartLabel="Calm breaks per week"
               series={[{ key: "calm", label: "Calm breaks", values: calm, color: "hsl(var(--primary))" }]}
+              sources={[{ metric: "calm_breaks" }]}
             />
             <ProgressArea
               title="Asking for support"
@@ -115,6 +126,7 @@ export default function Progress() {
               weeks={weeks}
               chartLabel="Requests for help, a break, more time, or to stop, per week"
               series={[{ key: "support", label: "Requests", values: supportTotals, color: "hsl(var(--primary))" }]}
+              sources={[{ metric: "support_requests" }]}
             />
           </>
         )}
@@ -127,7 +139,7 @@ function ProgressArea({
   title,
   sentence,
   extra,
-  note,
+  sources,
   why,
   weeks,
   chartLabel,
@@ -138,7 +150,8 @@ function ProgressArea({
   sentence: string;
   /** Further sentences, one paragraph each; null entries are skipped. */
   extra?: Array<string | null>;
-  note?: string;
+  /** Package 5: where each number comes from (shared metric definitions); missingNote adds the "not everything" line. */
+  sources: Array<{ metric: MetricId; missingNote?: boolean }>;
   why: string;
   weeks: readonly ProgressWeek[];
   chartLabel: string;
@@ -161,7 +174,9 @@ function ProgressArea({
         </p>
       ))}
       <p className="mt-2 text-sm text-muted-foreground">Why it matters: {why}</p>
-      {note ? <p className="mt-1 text-xs text-muted-foreground">{note}</p> : null}
+      {sources.map((s) => (
+        <MetricSource key={s.metric} metric={s.metric} window={PROGRESS_WINDOW_LABEL} showMissingNote={s.missingNote} />
+      ))}
       <div className="mt-4 h-48 w-full" role="img" aria-label={description}>
         <ResponsiveContainer width="100%" height="100%">
           <BarChart data={data}>

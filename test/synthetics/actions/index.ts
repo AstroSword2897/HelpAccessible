@@ -3,6 +3,7 @@ import type { SyntheticScenario } from "../../../shared/synthetics/scenario";
 import type { Lease } from "../runner/lease";
 import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { assertV1Backend, V1_ACTIONS, V1_BACKEND_CHECKS, type V1BackendCheck } from "./v1Journeys";
+import { assertFeedbackBackend, FEEDBACK_ACTIONS, FEEDBACK_BACKEND_CHECKS, type FeedbackBackendCheck } from "./feedbackJourneys";
 
 /** The PIN the server provisions synthetic accounts with (SYNTHETICS_CAREGIVER_PIN); never hard-coded. */
 export const SYNTHETIC_PIN = loadSyntheticsRunnerEnv().caregiverPin;
@@ -276,14 +277,32 @@ export async function double_tap_core_intent(ctx: ActionContext): Promise<void> 
   await expect(ctx.page.getByRole("button", { name: "Talk" })).toBeVisible({ timeout: 20_000 });
 }
 
-export async function confirm_pronunciation_or_skip(ctx: ActionContext): Promise<void> {
-  const yes = ctx.page.getByRole("button", { name: /Yes, pronunciation was correct/i });
-  try {
-    await expect(yes).toBeVisible({ timeout: 8_000 });
-  } catch {
-    untestable("pronunciation Yes/Fix panel did not appear after Talk tap (TTS review not shown)");
-  }
-  await yes.click();
+/**
+ * Configuration → Pronunciation exceptions: add a fix for a word, see it listed, then delete it so the pool account
+ * keeps no residue. (The tablet's in-context Yes/Fix prompt is never offered in child mode since AUTHZ-1 F-4, and
+ * opening the tablet always enters child mode, so pronunciation is a caregiver setting here.)
+ */
+export async function add_and_remove_pronunciation_fix(ctx: ActionContext): Promise<void> {
+  await exit_child_mode(ctx);
+  await ctx.page.goto("/dashboard/config");
+  // The panel is the box holding both its heading and its "Add fix" button (the innermost box with the heading is
+  // only the title block).
+  const panel = ctx.page
+    .locator("div")
+    .filter({ has: ctx.page.getByRole("heading", { name: "Pronunciation exceptions" }) })
+    .filter({ has: ctx.page.getByRole("button", { name: "Add fix" }) })
+    .last();
+  await expect(panel).toBeVisible({ timeout: 20_000 });
+  const term = `synword${Date.now().toString(36)}`;
+  await panel.getByPlaceholder("Word").fill(term, { timeout: 20_000 });
+  await panel.getByPlaceholder("Sounds like").fill("sin word", { timeout: 20_000 });
+  const saved = ctx.page.waitForResponse((r) => r.url().includes("/pronunciation") && r.request().method() === "POST", { timeout: 20_000 });
+  await panel.getByRole("button", { name: "Add fix" }).click();
+  expect((await saved).ok(), "pronunciation fix saved").toBeTruthy();
+  const row = panel.getByRole("listitem").filter({ hasText: term });
+  await expect(row).toBeVisible({ timeout: 20_000 });
+  await row.getByRole("button", { name: `Delete ${term}` }).click();
+  await expect(row).toHaveCount(0, { timeout: 20_000 });
 }
 
 export async function assert_logs_row(ctx: ActionContext): Promise<void> {
@@ -605,6 +624,7 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
     return;
   }
   if ((V1_BACKEND_CHECKS as readonly string[]).includes(kind)) return assertV1Backend(ctx, kind as V1BackendCheck);
+  if ((FEEDBACK_BACKEND_CHECKS as readonly string[]).includes(kind)) return assertFeedbackBackend(ctx, kind as FeedbackBackendCheck);
   throw new Error(`Unknown backend assertion ${kind}`);
 }
 
@@ -621,7 +641,7 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   use_talk_offline_then_sync,
   assert_v1_exclusions,
   double_tap_core_intent,
-  confirm_pronunciation_or_skip,
+  add_and_remove_pronunciation_fix,
   assert_logs_row,
   open_settings,
   logout,
@@ -647,4 +667,5 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   assert_unauthenticated_dashboard_redirect,
   assert_child_mode_locked,
   ...V1_ACTIONS,
+  ...FEEDBACK_ACTIONS,
 };

@@ -520,6 +520,36 @@ describe("POST /api/care-plan/apply-recommendations", () => {
     });
   });
 
+  // ADR-019 / Package 2: the snapshot records each lineage state separately; the generated list is unchanged.
+  it("records displayed, selected, allowed, applied and in-plan ideas separately in the outcome snapshot", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await seedHighAbc(child.id, [3, 4, 5, 12, 14]);
+
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const recs = await request({ method: "GET", path: `/api/behavior/recommendations?childId=${child.id}` });
+      const ids = (recs.json as { recommendations: Array<{ interventionId: string }> }).recommendations.map((r) => r.interventionId);
+      expect(ids.length).toBeGreaterThan(1);
+      const shown = ids.slice(0, 3);
+
+      const res = await request({
+        method: "POST",
+        path: "/api/care-plan/apply-recommendations",
+        body: { childId: child.id, interventionIds: [shown[0]], idempotencyKey: `apply-lineage-${child.id}` },
+      });
+      expect(res.status).toBe(200);
+      const [snap] = await storage.listOutcomeSnapshots(child.id);
+      expect(snap.recommendationIds).toEqual(ids);
+      expect(snap.recommendationLineage).toEqual({
+        displayed: [shown[0]],
+        selected: [shown[0]],
+        gateAllowed: [shown[0]],
+        gateRefused: [],
+        applied: [shown[0]],
+        inPlan: [shown[0]],
+      });
+    });
+  });
+
   it("returns 409 RECOMMENDATIONS_CHANGED and adds nothing when a sent id is no longer recommended", async () => {
     const { caregiver, child } = await seedCaregiverChild();
     await seedHighAbc(child.id, [3, 4, 5, 12, 14]);

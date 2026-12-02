@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { MEDICAL_NOTICE_SHORT } from "@shared/legal/medicalNotice";
 import { Link } from "wouter";
 import { useAuth } from "@/hooks/use-auth";
 import { getRecaptchaToken } from "@/lib/recaptcha";
@@ -118,6 +119,7 @@ export default function Signup() {
               {signup.error?.message}
             </p>
           )}
+          <p className="text-xs leading-5 text-muted-foreground">{MEDICAL_NOTICE_SHORT}</p>
           <button
             type="submit"
             disabled={signup.isPending}

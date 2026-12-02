@@ -8,6 +8,12 @@ import { DeleteAccountSection } from "./DeleteAccountSection";
 
 const requests: { password?: string }[] = [];
 
+/** The "Are you sure?" step (docs/legal/MEDICAL_NOTICE_AND_DELETION.md §1.2): only its Yes deletes. */
+function confirmDeletion() {
+  fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, delete my account" }));
+}
+
 function fill(password: string, confirmation: string) {
   fireEvent.change(screen.getByLabelText("Your password"), { target: { value: password } });
   fireEvent.change(screen.getByLabelText("Type DELETE to confirm"), { target: { value: confirmation } });
@@ -42,7 +48,7 @@ describe("DeleteAccountSection (S3-3)", () => {
     render(<DeleteAccountSection onDeleted={onDeleted} />);
 
     fill("secret", "DELETE");
-    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+    confirmDeletion();
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
     expect(requests).toEqual([{ password: "secret" }]);
@@ -54,7 +60,7 @@ describe("DeleteAccountSection (S3-3)", () => {
     render(<DeleteAccountSection onDeleted={onDeleted} />);
 
     fill("wrong", "DELETE");
-    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+    confirmDeletion();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Password is incorrect.");
     expect(onDeleted).not.toHaveBeenCalled();
@@ -70,8 +76,55 @@ describe("DeleteAccountSection (S3-3)", () => {
     render(<DeleteAccountSection onDeleted={vi.fn()} />);
 
     fill("secret", "DELETE");
-    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+    confirmDeletion();
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Account deletion is unavailable.");
+  });
+
+  it("asks 'Are you sure?' and lists what happens for a caregiver before anything is deleted", async () => {
+    server.use(
+      http.delete("/api/auth/account", async ({ request }) => {
+        requests.push((await request.json()) as { password?: string });
+        return HttpResponse.json({ ok: true });
+      }),
+    );
+    const onDeleted = vi.fn();
+    render(<DeleteAccountSection onDeleted={onDeleted} />);
+    fill("secret", "DELETE");
+    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+
+    const dialog = screen.getByRole("alertdialog", { name: "Are you sure?" });
+    expect(dialog).toHaveTextContent("Every child profile on your account is deleted");
+    expect(dialog).toHaveTextContent("therapist reviews and requests");
+    expect(dialog).toHaveTextContent("This can't be undone");
+    expect(dialog).toHaveTextContent("print or save the Visit Packet first");
+    expect(requests).toEqual([]);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("'Keep my account' closes the step and deletes nothing", async () => {
+    server.use(http.delete("/api/auth/account", async ({ request }) => {
+      requests.push((await request.json()) as { password?: string });
+      return HttpResponse.json({ ok: true });
+    }));
+    const onDeleted = vi.fn();
+    render(<DeleteAccountSection onDeleted={onDeleted} />);
+    fill("secret", "DELETE");
+    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep my account" }));
+
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await new Promise((r) => setTimeout(r, 20));
+    expect(requests).toEqual([]);
+    expect(onDeleted).not.toHaveBeenCalled();
+  });
+
+  it("tells a therapist that families keep their records but the therapist's reviews are deleted", () => {
+    render(<DeleteAccountSection onDeleted={vi.fn()} role="therapist" />);
+    fill("secret", "DELETE");
+    fireEvent.click(screen.getByRole("button", { name: /Delete my account/i }));
+    const dialog = screen.getByRole("alertdialog", { name: "Are you sure?" });
+    expect(dialog).toHaveTextContent("Families keep their children's records, but the reviews you wrote for them are deleted too.");
+    expect(dialog).not.toHaveTextContent("Every child profile on your account");
   });
 });

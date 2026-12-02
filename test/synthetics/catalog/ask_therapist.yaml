@@ -1,0 +1,21 @@
+# Feedback consolidation packages 5-6 (docs/behavior/REPORTING_AND_REVIEW.md §1.3): ask the therapist about a plan item.
+id: caregiver.ask_therapist
+name: Ask your therapist about a plan item
+persona: disposable
+goal: 'A "Needs support" report moves a plan item to Needs review, and "Ask your therapist" opens one review request for it.'
+severity: major
+timeout_ms: 180000
+schedule: hourly
+spec_refs: ["docs/behavior/REPORTING_AND_REVIEW.md §1.3", "docs/FUNCTIONAL_CONFORMANCE.md §2"]
+steps:
+  - action: login
+  - action: seed_abc_events
+  - action: add_to_care_plan
+  - action: report_needs_support
+  - action: ask_therapist
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: outcome_report_recorded }
+    - { kind: review_request_open }

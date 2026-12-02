@@ -32,6 +32,14 @@ describe("interventionFeedback (C-2 §3.1)", () => {
     expect(r.priorityAdjustment).toBe(0);
   });
 
+  // ADR-019 / Package 2: the care plan is checked first. A completion records an attempt; outside the plan it is new.
+  it("a recent completion of an idea not in the care plan is new, never practising", () => {
+    const r = interventionFeedback({ lastCompletedAt: daysAgo(2), now: NOW });
+    expect(r.feedback.status).toBe("new");
+    expect(r.feedback.lastCompletedAt).toBe(daysAgo(2));
+    expect(r.priorityAdjustment).toBe(0);
+  });
+
   it("practising: completed within 7 days keeps its place and reports when", () => {
     const r = interventionFeedback({ carePlan: plan(40, -10), lastCompletedAt: daysAgo(7), now: NOW });
     expect(r).toMatchObject({ feedback: { status: "practising", lastCompletedAt: daysAgo(7) }, priorityAdjustment: 0 });

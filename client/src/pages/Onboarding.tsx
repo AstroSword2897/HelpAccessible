@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { MEDICAL_NOTICE_ACKNOWLEDGEMENT } from "@shared/legal/medicalNotice";
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { useSearch } from "wouter";
 import { AppLogoLockup } from "@/components/AppLogo";
 import { useAuth } from "@/hooks/use-auth";
@@ -182,7 +184,7 @@ export default function Onboarding() {
                 className="mt-0.5 h-5 w-5 rounded accent-primary"
               />
               <span className="text-sm text-foreground">
-                I manage this child&apos;s data and understand AuXel is not emergency or medical care.
+                {MEDICAL_NOTICE_ACKNOWLEDGEMENT}
               </span>
             </label>
 
@@ -277,9 +279,11 @@ export default function Onboarding() {
           <details className="mt-6 text-xs text-muted-foreground">
             <summary className="cursor-pointer font-medium text-foreground">Privacy &amp; medical notice</summary>
             <p className="mt-2 leading-5">
-              Child data is caregiver-managed. Voice cloning requires explicit consent in Configuration. AuXel supports
-              communication and behavior tracking — it does not replace licensed clinical evaluation or emergency services.
+              Child data is caregiver-managed. Voice cloning requires explicit consent in Configuration.
             </p>
+            <div className="mt-2">
+              <MedicalNotice />
+            </div>
           </details>
         </section>
       </div>

@@ -18,18 +18,18 @@ function untestable(reason: string): never {
   throw new Error(`UNTESTABLE: ${reason}`);
 }
 
-async function headers(ctx: ActionContext): Promise<Record<string, string>> {
+export async function headers(ctx: ActionContext): Promise<Record<string, string>> {
   const cookie = (await ctx.page.context().cookies(ctx.baseUrl)).map((c) => `${c.name}=${c.value}`).join("; ");
   const secret = process.env.SYNTHETICS_SHARED_SECRET?.trim();
   return { Cookie: cookie, "Content-Type": "application/json", ...(secret ? { "X-Synthetic-Secret": secret } : {}) };
 }
 
-async function getJson<T>(ctx: ActionContext, path: string): Promise<{ status: number; body: T }> {
+export async function getJson<T>(ctx: ActionContext, path: string): Promise<{ status: number; body: T }> {
   const res = await ctx.request.get(`${ctx.baseUrl}${path}`, { headers: await headers(ctx) });
   return { status: res.status(), body: (await res.json().catch(() => null)) as T };
 }
 
-async function ownChildId(ctx: ActionContext): Promise<number> {
+export async function ownChildId(ctx: ActionContext): Promise<number> {
   const { status, body } = await getJson<{ id?: number }>(ctx, "/api/child-profile");
   expect(status, "child-profile").toBe(200);
   expect(body?.id, "child id").toBeGreaterThan(0);
@@ -49,7 +49,7 @@ async function recommendationSet(ctx: ActionContext, childId: number): Promise<R
   return body;
 }
 
-async function recommendations(ctx: ActionContext, childId: number): Promise<Recommendation[]> {
+export async function recommendations(ctx: ActionContext, childId: number): Promise<Recommendation[]> {
   return (await recommendationSet(ctx, childId)).recommendations;
 }
 
@@ -144,6 +144,10 @@ export async function delete_account_ui(ctx: ActionContext): Promise<void> {
   await section.getByLabel("Your password").fill(ctx.lease.password);
   await section.getByLabel(/Type DELETE to confirm/).fill("DELETE");
   await section.getByRole("button", { name: "Delete my account" }).click();
+  // The "Are you sure?" step says what will happen; only its Yes deletes (docs/legal/MEDICAL_NOTICE_AND_DELETION.md).
+  const confirm = section.getByRole("alertdialog", { name: "Are you sure?" });
+  await expect(confirm).toContainText("This can't be undone", { timeout: UI_MS });
+  await confirm.getByRole("button", { name: "Yes, delete my account" }).click();
   await ctx.page.waitForURL((url) => !url.pathname.startsWith("/dashboard"), { timeout: UI_MS });
 }
 

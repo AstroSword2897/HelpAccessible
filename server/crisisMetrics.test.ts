@@ -60,6 +60,8 @@ describe("crisis evaluation duration (AUX-95)", () => {
         severityCounts: { low: 0, medium: 0, high: 0 },
         abcEventCount: 0,
         recommendationIds: ["visual_schedule"],
+        // ADR-019 / Package 2: neglect reads adopted ideas, so the fixture's idea is in the plan.
+        recommendationLineage: { displayed: ["visual_schedule"], selected: ["visual_schedule"], gateAllowed: ["visual_schedule"], gateRefused: [], applied: ["visual_schedule"], inPlan: ["visual_schedule"] },
         adherence7d: null,
       });
       const rows = (storage as unknown as { outcomeSnapshotsList: Array<{ snapshotAt: Date; createdAt: Date }> })
@@ -68,6 +70,11 @@ describe("crisis evaluation duration (AUX-95)", () => {
       rows[rows.length - 1].createdAt = new Date(at);
     }
 
+    // ADR-019 / package 2: neglect also requires the idea in the care plan now.
+    await storage.replaceCarePlanItems(
+      child.id,
+      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as never,
+    );
     const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
     expect(result.triggered.length).toBeGreaterThan(0);
     expect(recordCrisisEvaluationDuration).toHaveBeenCalledWith(expect.any(Number), "fired");
