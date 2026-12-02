@@ -50,7 +50,8 @@ describe("ObservedPart", () => {
     render(<ObservedPart journey={journey as never} assessment={assessment as never} />);
     expect(screen.getByText("Over the last 28 days: 4 sessions.")).toBeTruthy();
     expect(screen.getByText("Requests help")).toBeTruthy();
-    expect(screen.getByText(/Level 2/)).toBeTruthy();
+    expect(screen.getByText(/Moderate day-to-day support/)).toBeTruthy();
+    expect(screen.queryByText(/Level 2|amount of help/)).toBeNull();
     expect(screen.getByText(/communication and requesting/)).toBeTruthy();
     expect(screen.getByText("Saved summary.")).toBeTruthy();
     expect(screen.queryByText("Try a new setting")).toBeNull();

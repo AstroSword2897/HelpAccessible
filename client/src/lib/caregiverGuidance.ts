@@ -130,7 +130,7 @@ export function complexityMismatch(
 /** What "What to do next" says when it has no new idea to show. */
 export function nextEmptyMessage(state: { awaitingClinicalReview: boolean; hasPatterns: boolean; allInPlan: boolean }): string {
   if (state.awaitingClinicalReview) {
-    return "Suggestions will appear here once our clinical team has reviewed them. You can still log moments and use your care plan.";
+    return "No reviewed suggestions are available yet. You can still log moments and use your care plan.";
   }
   if (state.allInPlan) return "Everything we'd suggest right now is already in your plan.";
   if (state.hasPatterns) {
