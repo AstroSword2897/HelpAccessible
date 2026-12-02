@@ -8,6 +8,7 @@ import {
 } from "@shared/instructional-safety/instructionalSupport";
 import type { LearnLadderStep } from "@shared/instructional-safety/learnLadder";
 import type { LearnerSupportAction } from "@shared/instructional-safety/learnerSupportActions";
+import { supportLevelUi, type SupportLevelUi } from "@shared/adaptive/supportLevelUi";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { PlayCommShell } from "@/components/learn-and-play/play-comm/PlayCommShell";
 import { SupportGridTakeover } from "@/components/learn-and-play/play-comm/SupportGridTakeover";
@@ -39,6 +40,7 @@ type Props = {
   canStartPrompts: boolean;
   maxSimultaneousChoices?: number;
   instructionalSupport?: InstructionalSupport;
+  assistanceUi?: SupportLevelUi;
   onStartLesson: () => void;
   onSubmitAnswer: (answer: string) => void;
   onAdvance: () => void;
@@ -76,6 +78,7 @@ export function MyWorldPanel({
   canStartPrompts,
   maxSimultaneousChoices = 4,
   instructionalSupport = DEFAULT_INSTRUCTIONAL_SUPPORT,
+  assistanceUi = supportLevelUi(2),
   onStartLesson,
   onSubmitAnswer,
   onAdvance,
@@ -126,6 +129,7 @@ export function MyWorldPanel({
             canStartPrompts={canStartPrompts}
             maxSimultaneousChoices={maxSimultaneousChoices}
             instructionalSupport={instructionalSupport}
+            assistanceUi={assistanceUi}
             onStartLesson={onStartLesson}
             onSubmitAnswer={onSubmitAnswer}
             onAdvance={onAdvance}
@@ -145,6 +149,8 @@ export function MyWorldPanel({
       style={chrome.quiet.cssVars as CSSProperties | undefined}
       data-quiet={chrome.quiet.active ? "1" : "0"}
       data-testid="my-world-panel"
+      data-adaptive-template={assistanceUi.template}
+      data-prompting-level={assistanceUi.promptingLevel}
     >
       {lapEnabled ? (
         <PlayCommShell

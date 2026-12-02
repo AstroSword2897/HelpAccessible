@@ -81,6 +81,68 @@ describe("retrieval (RAG-2)", () => {
     expect(ids(got, IV)).toEqual(["syn-ok:e:1"]);
   });
 
+  it("returns only reviewed claims and preserves context, safety, contradictions, and passage provenance", async () => {
+    const contextual: MemoryChunk = {
+      ...chunk("syn-ok:claims:1", "syn-ok", "A reviewed passage about visual schedules.", [tag("intervention", IV)]),
+      claims: [
+        {
+          claimId: 1,
+          relationship: "contradicts",
+          interventionId: IV,
+          patternId: P,
+          claimText: "The strategy did not help every participant in this setting.",
+          ageGroups: ["school age"],
+          communicationMethods: ["AAC", "speech"],
+          limitations: "Small sample",
+          safetyConsiderations: ["Stop if distress increases."],
+          contextualInformation: "Reviewed in a classroom setting.",
+          status: "approved",
+          reviewedBy: "Clinical reviewer",
+          reviewerRole: "multidisciplinary",
+          reviewedOn: "2026-10-17",
+        },
+        {
+          claimId: 2,
+          relationship: "supports",
+          interventionId: IV,
+          patternId: null,
+          claimText: "This unreviewed statement must not be returned.",
+          ageGroups: [],
+          communicationMethods: [],
+          limitations: null,
+          safetyConsiderations: [],
+          contextualInformation: null,
+          status: "proposed",
+          reviewedBy: null,
+          reviewerRole: null,
+          reviewedOn: null,
+        },
+      ],
+    };
+    const got = await retrieveEvidence(new MemoryEvidenceIndex(sources, [contextual]), [
+      { interventionId: IV, patternIds: [P] },
+    ], { now: NOW });
+    const passage = got?.get(IV)?.[0];
+    expect(passage?.caution).toBe(true);
+    expect(passage?.record.evidenceId).toBe("syn-ok:claims:1");
+    expect(passage?.record.claims).toEqual([
+      expect.objectContaining({
+        claimId: 1,
+        relationship: "contradicts",
+        ageGroups: ["school age"],
+        communicationMethods: ["AAC", "speech"],
+        safetyConsiderations: ["Stop if distress increases."],
+        reviewedBy: "Clinical reviewer",
+        reviewerRole: "multidisciplinary",
+      }),
+    ]);
+    expect(annotate([IV], got!).byIntervention[IV].cautions).toEqual([
+      EVIDENCE_COPY.caution,
+      "Small sample",
+      "Stop if distress increases.",
+    ]);
+  });
+
   it("a query holds BLM ids only: anything else is rejected", () => {
     expect(evidenceQuerySchema.safeParse({ interventionId: IV, patternIds: [], note: "child said..." }).success).toBe(false);
     expect(evidenceQuerySchema.safeParse({ interventionId: "MADE_UP", patternIds: [] }).success).toBe(false);

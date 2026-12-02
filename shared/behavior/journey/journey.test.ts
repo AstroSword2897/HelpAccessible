@@ -403,3 +403,19 @@ describe("window summary: Talk average", () => {
     expect(text).not.toMatch(/per day over the last/);
   });
 });
+
+// Package 3 (P0-7, owner decision 2026-11-22): the journey reports progress; it never quotes a BLM inference to caregivers.
+describe("window summary: no inference line", () => {
+  it("leaves out 'Most important this period' even when inferences exist", () => {
+    const text = buildWindowSummary({
+      inferences: [{ ruleId: "R5", priority: 1, summary: "Possible reinforcer satiation or motivating operation shift" }] as never,
+      metrics: { tabletEngagement: { avgCommunicationsPerDay: 2 } } as never,
+      skillStateMap: new Map(),
+      warnings: [],
+      windowDays: 28,
+    });
+    expect(text).not.toMatch(/Most important this period/);
+    expect(text).not.toMatch(/reinforcer satiation/);
+    expect(text).toContain("averaged 2.0 taps a day");
+  });
+});

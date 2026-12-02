@@ -23,31 +23,6 @@ export const recommendationLineageStateSchema = z.enum(RECOMMENDATION_LINEAGE_ST
 export type RecommendationLineageState = z.infer<typeof recommendationLineageStateSchema>;
 
 /**
- * What one apply snapshot records about each lineage state (Package 2). `generated` stays in the snapshot's
- * recommendationIds. `inPlan` is every active care-plan intervention after the apply (adopted now or before): the only
- * set crisis neglect may read.
- */
-export const recommendationLineageSchema = z.object({
-  displayed: z.array(z.string()),
-  selected: z.array(z.string()),
-  gateAllowed: z.array(z.string()),
-  gateRefused: z.array(z.string()),
-  applied: z.array(z.string()),
-  inPlan: z.array(z.string()),
-});
-export type RecommendationLineage = z.infer<typeof recommendationLineageSchema>;
-
-/** Snapshots written before lineage existed: nothing known, so nothing is treated as seen or adopted. */
-export const EMPTY_RECOMMENDATION_LINEAGE: RecommendationLineage = Object.freeze({
-  displayed: [],
-  selected: [],
-  gateAllowed: [],
-  gateRefused: [],
-  applied: [],
-  inPlan: [],
-}) as RecommendationLineage;
-
-/**
  * Intervention status. Only a care-plan item can be in_plan, practising or stalled; anything not in the plan is new
  * (ADR-019 §3). A recent completion records an attempt, not a result.
  */

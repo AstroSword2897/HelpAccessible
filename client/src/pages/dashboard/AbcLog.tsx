@@ -40,7 +40,6 @@ export default function AbcLog() {
   const canSubmit = antecedent.trim() && behavior.trim() && consequence.trim();
 
   const recent = useMemo(() => (events ?? []).slice(0, 12), [events]);
-
   return (
     <DashboardLayout>
       <div className="max-w-4xl mx-auto space-y-6">
