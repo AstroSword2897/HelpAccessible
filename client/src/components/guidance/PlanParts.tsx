@@ -3,6 +3,7 @@
  * when the BLM marks it stalled or the caregiver's latest report asks for another look. "How did it go?" records a
  * caregiver report (ADR-019 §4): stored apart from Done and never read by the BLM.
  */
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { format, parseISO } from "date-fns";
 import { CalendarClock, CheckCircle2, MessageCircle } from "lucide-react";
 import { Link } from "wouter";
@@ -187,7 +188,12 @@ export function PlanPart({ items, ...actions }: { items: readonly GuidancePlanIt
   if (items.length === 0) {
     return <p className="text-sm text-muted-foreground">Nothing in your plan yet. Ideas you add appear here.</p>;
   }
-  return <PlanItemList items={items} {...actions} />;
+  return (
+    <div className="space-y-3">
+      <MedicalNotice variant="component" component="outcomeReports" />
+      <PlanItemList items={items} {...actions} />
+    </div>
+  );
 }
 
 export function ReviewPart({

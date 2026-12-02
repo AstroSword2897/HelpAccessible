@@ -1,4 +1,5 @@
 import { useMemo } from "react";
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile } from "@/hooks/use-child-profile";
@@ -159,6 +160,9 @@ export default function VisitPacket() {
             <p className="text-sm text-muted-foreground mt-2">
               Not a diagnosis. Use for structured preparation and caregiver-clinician communication.
             </p>
+            <div className="mt-2">
+              <MedicalNotice variant="component" component="visitPacket" />
+            </div>
 
             {assessment ? (
               <>

@@ -44,6 +44,7 @@ export const EXCLUDED_FILES = [
   { path: "shared/instructional-safety/mlTargetLabels.ts", reason: "Ban list of ML target labels: it must name inner-state words to forbid them." },
   { path: "shared/instructional-safety/bannedExplanation.ts", reason: "Pattern that rejects banned words in generated explanations; it must contain them." },
   { path: "shared/learn-and-play/play-comm/reviewQueueCopy.ts", reason: "Blocklist that rejects inference words in review-queue copy; it must contain them." },
+  { path: "shared/legal/medicalNotice.ts", reason: "The medical-professional notice must deny diagnosis and treatment in so many words (\"does not diagnose\"); owner request 2026-11-25, legal review pending." },
   { path: "shared/behavior/severityScope.ts", reason: "Matches tags caregivers type into ABC logs; the words are input to classify, never shown as product copy." },
   { path: "shared/communicationBoards/", reason: "Child AAC vocabulary: a child's words are communication, not product copy, and Talk is never gated (rule 1)." },
   { path: "client/src/lib/aacTileIcons.tsx", reason: "Maps child AAC vocabulary words to icons; vocabulary is never gated (rule 1)." },

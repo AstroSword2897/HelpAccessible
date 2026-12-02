@@ -144,6 +144,10 @@ export async function delete_account_ui(ctx: ActionContext): Promise<void> {
   await section.getByLabel("Your password").fill(ctx.lease.password);
   await section.getByLabel(/Type DELETE to confirm/).fill("DELETE");
   await section.getByRole("button", { name: "Delete my account" }).click();
+  // The "Are you sure?" step says what will happen; only its Yes deletes (docs/legal/MEDICAL_NOTICE_AND_DELETION.md).
+  const confirm = section.getByRole("alertdialog", { name: "Are you sure?" });
+  await expect(confirm).toContainText("This can't be undone", { timeout: UI_MS });
+  await confirm.getByRole("button", { name: "Yes, delete my account" }).click();
   await ctx.page.waitForURL((url) => !url.pathname.startsWith("/dashboard"), { timeout: UI_MS });
 }
 

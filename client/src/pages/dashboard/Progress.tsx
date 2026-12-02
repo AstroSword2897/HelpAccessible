@@ -4,6 +4,7 @@
  * backs the sentence up. Replaces "Adaptive Engine" in the caregiver menu (that page stays at /dashboard/adaptive).
  * Every number comes from an existing endpoint, bucketed into the outcome weeks so all pages agree.
  */
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { MetricSource } from "@/components/metrics/MetricSource";
 import type { MetricId } from "@shared/metrics/metricDefinitions";
 import { format, parseISO } from "date-fns";
@@ -72,6 +73,9 @@ export default function Progress() {
           <p className="mt-1 text-muted-foreground">
             The last 4 weeks, from the tablet and the moments you logged. Each part compares this week with last week.
           </p>
+          <div className="mt-2">
+            <MedicalNotice variant="component" component="progress" />
+          </div>
         </header>
 
         {outcomes.isError ? (

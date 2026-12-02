@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { AppliedSetting } from "@/components/assessment/AppliedSetting";
 import { Link } from "wouter";
 import {
@@ -578,6 +579,9 @@ export default function SkillAssessment() {
                         {levelInfo?.title}
                       </h2>
                       <p className="text-muted-foreground mb-4">{levelInfo?.description}</p>
+                      <div className="mb-3">
+                        <MedicalNotice variant="component" component="assessment" />
+                      </div>
                       <AppliedSetting
                         recommended={recommendedComplexity}
                         applied={profile?.complexityLevel}
