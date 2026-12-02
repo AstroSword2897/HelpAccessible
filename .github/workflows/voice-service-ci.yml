@@ -32,7 +32,11 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0"
+          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0" "pytest>=8"
+      # pytest, not `unittest discover`: test_qwen_bootstrap.py and test_qwen_enrollment.py are plain pytest
+      # functions (parametrize, tmp_path, monkeypatch), which unittest never collects, so 11 tests and 26
+      # parametrized cases never ran. pytest also runs the unittest.TestCase classes. (Job id kept for any
+      # required-check settings.)
       - name: Test
         working-directory: voice-service
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest tests -v -p no:cacheprovider
