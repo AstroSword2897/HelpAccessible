@@ -37,6 +37,10 @@ Ticket: `docs/backlog/S3-4-deletion-gaps.md` §2.5. Gate: REL-5 in `release/test
    not finish: fix the cause and run it again.
 5. **Check** the output line. `skipped N` lists accounts created after their tombstone's deletion time;
    those are never deleted. In a correct restore N is 0, so investigate any skip before going live.
+   The "created after" test runs inside Postgres: `users.created_at` has no time zone, and read into the
+   app it was taken as the app server's local time, so an app server west of the database (Pacific app,
+   UTC database) skipped accounts it should have deleted. The restored database must keep the same
+   `TimeZone` setting as the one it replaces (managed Postgres defaults to UTC).
 6. Start the app. The hourly sweepers delete any object or voice embedding still pending, and the daily
    stream job removes the deleted children's event-stream entries.
 
@@ -52,4 +56,4 @@ Ticket: `docs/backlog/S3-4-deletion-gaps.md` §2.5. Gate: REL-5 in `release/test
 `test/system/account-deletion-restore.system.test.ts` deletes an account, simulates restoring a
 pre-deletion backup (rows back, tombstone gone, sequences rolled back), re-applies, and checks that the
 account and its rows are gone, that ids are not reused, and that an account created after a tombstone is
-never touched. A restore drill in staging against a real backup is still needed for gate REL-5.
+never touched, including when the app's time zone is west of the database's. A restore drill in staging against a real backup is still needed for gate REL-5.
