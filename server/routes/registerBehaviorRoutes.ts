@@ -1,4 +1,5 @@
 import type { Express } from "express";
+import type { RecommendationLineage } from "@shared/behavior/feedbackContract";
 import { clientErrorMessage } from "../security/clientErrorMessage";
 import { storage } from "../storage";
 import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
@@ -464,6 +465,26 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         message: `Not added: the safety check did not allow it right now (${decision.reason}).`,
       }));
 
+      // ADR-019 / Package 2: keep each lineage state apart. "generated" stays in recommendationIds.
+      const allowedIds = allowed.map((item) => item.interventionId as string);
+      const selectedIds =
+        requestedIds ??
+        (selectedRanks
+          ? recs.recommendations.filter((r) => selectedRanks!.includes(r.rank)).map((r) => r.interventionId)
+          : recs.recommendations.map((r) => r.interventionId));
+      const activeBefore = existingItems
+        .filter((item) => item.status === "active" && item.interventionId)
+        .map((item) => item.interventionId as string);
+      const recommendationLineage: RecommendationLineage = {
+        // Only the ids the page sent are known to have been shown; an older client sends none.
+        displayed: requestedIds ?? [],
+        selected: selectedIds,
+        gateAllowed: allowedIds,
+        gateRefused: refused.map(({ item }) => item.interventionId as string),
+        applied: allowedIds,
+        inPlan: Array.from(new Set([...activeBefore, ...allowedIds])),
+      };
+
       let inserted: import("@shared/schema").CarePlanItem[] = [];
       if (allowed.length > 0) {
         const auditResult = await applyRecommendationsWithAudit(storage, {
@@ -475,6 +496,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
             severityCounts,
             abcEventCount: recs.metricsDigest.abcEventCount,
             recommendationIds: recs.recommendations.map((r) => r.interventionId),
+            recommendationLineage,
             adherence7d: null,
             rulesetVersion: recs.rulesetVersion ?? RULESET_VERSION,
           },

@@ -213,6 +213,7 @@ export class MemoryStorage implements IStorage {
     severityCounts: { low: number; medium: number; high: number };
     abcEventCount: number;
     recommendationIds: string[];
+    recommendationLineage: import("@shared/behavior/feedbackContract").RecommendationLineage;
     adherence7d: number | null;
     rulesetVersion: string | null;
     createdAt: Date;

@@ -1398,7 +1398,13 @@ export const outcomeSnapshots = pgTable(
     patternIds: jsonb("pattern_ids").$type<string[]>().notNull().default([]),
     severityCounts: jsonb("severity_counts").$type<{ low: number; medium: number; high: number }>().notNull(),
     abcEventCount: integer("abc_event_count").notNull().default(0),
+    /** Every recommendation the BLM generated (ADR-019 "generated"); not what the caregiver saw or adopted. */
     recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
+    /** ADR-019 / migration 086: displayed, selected, gate allowed/refused, applied and in-plan ids, kept apart. */
+    recommendationLineage: jsonb("recommendation_lineage")
+      .$type<import("./behavior/feedbackContract").RecommendationLineage>()
+      .notNull()
+      .default({ displayed: [], selected: [], gateAllowed: [], gateRefused: [], applied: [], inPlan: [] }),
     adherence7d: jsonb("adherence_7d").$type<number | null>(),
     /** Plan 2.2: the BLM rule set whose recommendations this snapshot records (migration 080). */
     rulesetVersion: text("ruleset_version"),
@@ -1426,6 +1432,8 @@ export type InsertOutcomeSnapshot = {
   severityCounts: { low: number; medium: number; high: number };
   abcEventCount: number;
   recommendationIds: string[];
+  /** ADR-019: each lineage state apart. Omitted only by writers that have none (stored as all-empty). */
+  recommendationLineage?: import("./behavior/feedbackContract").RecommendationLineage;
   adherence7d?: number | null;
   /** Plan 2.2: stamped on the snapshot and the items applied with it. */
   rulesetVersion?: string | null;

@@ -41,7 +41,8 @@ export type RuleItem = {
   reviewDate: Date | null;
 };
 
-export type ChildSnapshot = { snapshotAt: Date; patternIds: string[]; recommendationIds: string[]; rulesetVersion: string | null };
+/** ADR-019 / Package 2: displayedRecommendationIds are the ideas the caregiver's page showed at that apply. */
+export type ChildSnapshot = { snapshotAt: Date; patternIds: string[]; displayedRecommendationIds: string[]; rulesetVersion: string | null };
 
 /** Everything the computation needs about one child, with no cap on any list. */
 export type ChildInput = {
@@ -132,7 +133,10 @@ function addOutcome(counts: WeekCounts, o: ItemOutcome): void {
 
 const keyOf = (version: string, ruleId: string, week: string) => `${version}\u0000${ruleId}\u0000${week}`;
 
-/** Children who saw the rule at an apply in each (version, rule, week): from snapshots, once per child per week. */
+/**
+ * Children who saw the rule at an apply in each (version, rule, week): from snapshots, once per child per week.
+ * "Saw" means displayed (ADR-019), not every idea the BLM generated.
+ */
 function recommendedChildren(children: ChildInput[], ruleIds: Iterable<string>): Map<string, Set<number>> {
   const out = new Map<string, Set<number>>();
   const rules = [...ruleIds].map((ruleId) => {
@@ -143,7 +147,7 @@ function recommendedChildren(children: ChildInput[], ruleIds: Iterable<string>):
     for (const snap of child.snapshots) {
       const week = isoWeekStart(snap.snapshotAt);
       for (const r of rules) {
-        if (!snap.patternIds.includes(r.patternId) || !snap.recommendationIds.includes(r.interventionId)) continue;
+        if (!snap.patternIds.includes(r.patternId) || !snap.displayedRecommendationIds.includes(r.interventionId)) continue;
         const key = keyOf(versionOf(snap.rulesetVersion), r.ruleId, week);
         const set = out.get(key) ?? new Set<number>();
         set.add(child.childId);

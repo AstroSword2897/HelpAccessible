@@ -49,6 +49,8 @@ async function insertOutcomeSnapshotAt(
     severityCounts: { low: 0, medium: 0, high: 0 },
     abcEventCount: 0,
     recommendationIds,
+    // ADR-019 / Package 2: neglect reads ideas the caregiver adopted; these fixtures model adopted ideas.
+    recommendationLineage: { displayed: recommendationIds, selected: recommendationIds, gateAllowed: recommendationIds, gateRefused: [], applied: recommendationIds, inPlan: recommendationIds },
     adherence7d: null,
   });
   const rows = (storage as any).outcomeSnapshotsList as Array<{ snapshotAt: Date; createdAt: Date }>;
@@ -422,6 +424,12 @@ describe("recommendation_neglect aging", () => {
     });
     await insertOutcomeSnapshotAt(storage, child.id, new Date("2026-06-28T12:00:00.000Z"), ["visual_schedule"]);
     await insertOutcomeSnapshotAt(storage, child.id, new Date("2026-07-06T12:00:00.000Z"), ["visual_schedule"]);
+    // ADR-019 / package 2: neglect also requires the idea in the care plan now.
+    await storage.replaceCarePlanItems(
+      child.id,
+      [{ childId: child.id, goalText: "Goal", reviewDate: now, status: "active", source: "rule_engine", interventionId: "visual_schedule" }] as never,
+      { actorUserId: caregiver.id },
+    );
 
     const result = await evaluateCrisisTriggers({ childId: child.id, now }, storage);
     const neglect = result.triggered.find((t) => t.triggerType === "recommendation_neglect");

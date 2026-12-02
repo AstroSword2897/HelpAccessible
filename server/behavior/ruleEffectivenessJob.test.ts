@@ -15,7 +15,9 @@ async function familyThatApplied(s: MemoryStorage, n: number) {
   await s.applyCarePlanWithOutcomeSnapshot(
     child.id,
     [{ goalText: "g", interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", sourcePatternId: "A_B_HIGH_CORRELATION", sourceRuleId: "A_B_HIGH_CORRELATION→PRE_TRANSITION_VISUAL_SCHEDULE", reviewDate: new Date(Date.now() + 14 * DAY), status: "active", source: "rule_engine", goalTextVersion: 1 } as never],
-    { windowDays: 28, patternIds: ["A_B_HIGH_CORRELATION"], severityCounts: { low: 0, medium: 0, high: 3 }, abcEventCount: 3, recommendationIds: ["PRE_TRANSITION_VISUAL_SCHEDULE"], rulesetVersion: "blm-ruleset-2" },
+    { windowDays: 28, patternIds: ["A_B_HIGH_CORRELATION"], severityCounts: { low: 0, medium: 0, high: 3 }, abcEventCount: 3, recommendationIds: ["PRE_TRANSITION_VISUAL_SCHEDULE"], rulesetVersion: "blm-ruleset-2",
+      // ADR-019: the apply records what was displayed; the denominator counts displayed ideas.
+      recommendationLineage: { displayed: ["PRE_TRANSITION_VISUAL_SCHEDULE"], selected: ["PRE_TRANSITION_VISUAL_SCHEDULE"], gateAllowed: ["PRE_TRANSITION_VISUAL_SCHEDULE"], gateRefused: [], applied: ["PRE_TRANSITION_VISUAL_SCHEDULE"], inPlan: ["PRE_TRANSITION_VISUAL_SCHEDULE"] } },
     { idempotencyKey: `re-${n}` },
   );
   return child.id;
