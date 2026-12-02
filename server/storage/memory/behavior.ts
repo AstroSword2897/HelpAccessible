@@ -59,7 +59,7 @@ import type {
   SkillSessionLogRow,
   InsertInterventionCompletion,
 } from "@shared/schema";
-import { analysisPeriodSchema, behaviorEventSeveritySchema, familiaritySchema, tabletEventTypeSchema } from "@shared/schema";
+import type { AnalysisPeriod, Familiarity, TabletEventType } from "@shared/schema";
 import { EMPTY_RECOMMENDATION_LINEAGE } from "@shared/behavior/feedbackContract";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -394,8 +394,9 @@ export async function ingestTabletEvents(store: MemoryStorage, childId: number, 
         id: store.nextTabletEventId++,
         childId,
         clientEventId: e.clientEventId,
-        // Same values the database accepts: an unknown type throws here as it would fail there.
-        eventType: tabletEventTypeSchema.parse(e.eventType),
+        // Parity with Postgres: tablet_events.event_type has no CHECK, so any string is stored (the ingest API accepts
+        // any string too). The union type is the known set, not a guarantee (audit finding: unknown types are kept).
+        eventType: e.eventType as TabletEventType,
         payload: e.payload,
         occurredAt: e.occurredAt,
         receivedAt: new Date(),
@@ -451,14 +452,15 @@ export async function createBehaviorEvent(store: MemoryStorage, event: InsertBeh
       antecedent: event.antecedent,
       behavior: event.behavior,
       consequence: event.consequence,
-      severity: behaviorEventSeveritySchema.parse(event.severity ?? "medium"),
+      // Parity with Postgres (no CHECK on these columns); the routes validate them with the schema enums.
+      severity: (event.severity ?? "medium") as BehaviorEvent["severity"],
       contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
       notes: event.notes ?? null,
       durationMs: event.durationMs ?? null,
       endedAt: event.endedAt ?? null,
-      settingFamiliarity: familiaritySchema.parse(event.settingFamiliarity ?? "known"),
-      personFamiliarity: familiaritySchema.parse(event.personFamiliarity ?? "known"),
-      analysisPeriod: analysisPeriodSchema.parse(event.analysisPeriod ?? "intervention"),
+      settingFamiliarity: (event.settingFamiliarity ?? "known") as Familiarity,
+      personFamiliarity: (event.personFamiliarity ?? "known") as Familiarity,
+      analysisPeriod: (event.analysisPeriod ?? "intervention") as AnalysisPeriod,
       occurredAt: event.occurredAt,
       createdAt: new Date(),
     };

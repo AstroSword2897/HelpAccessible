@@ -264,7 +264,7 @@ describe("feedback lifecycle, end to end (package 6)", () => {
     const at = Date.now() - 2 * DAY;
     await mem().ingestTabletEvents(fam.childId, [
       { childId: fam.childId, clientEventId: `calm-in-${fam.childId}`, eventType: "regulation_enter_requested", payload: {}, occurredAt: new Date(at) },
-      { childId: fam.childId, clientEventId: `calm-out-${fam.childId}`, eventType: "regulation_exit", payload: {}, occurredAt: new Date(at + 5 * 60_000) },
+      { childId: fam.childId, clientEventId: `calm-out-${fam.childId}`, eventType: "regulation_exit_requested", payload: {}, occurredAt: new Date(at + 5 * 60_000) },
     ] as never);
     await withApp(fam.caregiver, async (req) => {
       const res = await req("GET", `/api/behavior/outcomes?childId=${fam.childId}`);
