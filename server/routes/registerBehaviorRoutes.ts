@@ -127,7 +127,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         childId,
         contextTags,
         notes: input.notes ?? null,
-        occurredAt: input.occurredAt as any,
+        occurredAt: input.occurredAt,
       });
 
       // Verification-tagged events must not drive adaptive UI or crisis delivery.

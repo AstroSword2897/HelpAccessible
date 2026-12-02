@@ -10,6 +10,7 @@ import { RECOMMENDATION_DISCLOSURE, visibleRecommendations } from "@/lib/recomme
 import { RecommendationSources } from "@/components/behavior/RecommendationCard";
 import { ABC_OCCURRED_AT_MAX_AGE_DAYS, abcOccurredAtProblem } from "@shared/routes";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
+import { behaviorEventSeveritySchema } from "@shared/schema";
 
 const QUICK_TAGS = ["transition", "noise", "demand", "denied", "fatigue", "hunger", "sensory", "social"] as const;
 
@@ -122,7 +123,7 @@ export default function AbcLog() {
               <label className="text-sm font-medium text-foreground">Severity</label>
               <select
                 value={severity}
-                onChange={(e) => setSeverity(e.target.value as any)}
+                onChange={(e) => setSeverity(behaviorEventSeveritySchema.catch("medium").parse(e.target.value))}
                 className="mt-2 h-11 w-full rounded-xl border bg-background px-3 text-foreground"
               >
                 <option value="low">Low</option>
@@ -360,7 +361,7 @@ export default function AbcLog() {
                   </div>
                   {Array.isArray(e.contextTags) && e.contextTags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
-                      {e.contextTags.map((t: any) => (
+                      {e.contextTags.map((t) => (
                         <span key={String(t)} className="rounded-full bg-background border px-2.5 py-1 text-xs text-muted-foreground">
                           {String(t)}
                         </span>

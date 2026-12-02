@@ -69,7 +69,7 @@ export function useUpdateChildProfile() {
           ...previous,
           ...updates,
           sensoryPreferences:
-            (updates as any).sensoryPreferences ?? previous.sensoryPreferences ?? null,
+            (updates).sensoryPreferences ?? previous.sensoryPreferences ?? null,
         });
       }
 

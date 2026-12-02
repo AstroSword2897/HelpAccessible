@@ -59,6 +59,7 @@ import type {
   SkillSessionLogRow,
   InsertInterventionCompletion,
 } from "@shared/schema";
+import { analysisPeriodSchema, behaviorEventSeveritySchema, familiaritySchema, tabletEventTypeSchema } from "@shared/schema";
 import { EMPTY_RECOMMENDATION_LINEAGE } from "@shared/behavior/feedbackContract";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
@@ -167,7 +168,7 @@ export async function replaceCarePlanItems(
       id: store.nextCarePlanItemId++,
       childId,
       goalText: item.goalText,
-      reviewDate: item.reviewDate as any,
+      reviewDate: item.reviewDate,
       notes: item.notes ?? null,
       status: item.status ?? "active",
       interventionId: (item as CarePlanItem).interventionId ?? null,
@@ -216,7 +217,7 @@ export async function appendCarePlanItems(store: MemoryStorage, childId: number,
     id: store.nextCarePlanItemId++,
     childId,
     goalText: item.goalText,
-    reviewDate: item.reviewDate as any,
+    reviewDate: item.reviewDate,
     notes: null,
     status: item.status,
     interventionId: item.interventionId,
@@ -274,7 +275,7 @@ export async function recordInterventionCompletion(store: MemoryStorage,
     (r) =>
       r.childId === childId &&
       r.interventionId === completion.interventionId &&
-      new Date(r.completedAt as any).getTime() === completedAt.getTime(),
+      new Date(r.completedAt).getTime() === completedAt.getTime(),
   );
   if (dup) return dup;
 
@@ -319,7 +320,7 @@ export async function getLastCompletionsByChild(store: MemoryStorage, childId: n
   const result: Record<string, Date> = {};
   for (const r of store.interventionCompletionsList) {
     if (r.childId !== childId) continue;
-    const d = new Date(r.completedAt as any);
+    const d = new Date(r.completedAt);
     const prev = result[r.interventionId];
     if (!prev || d > prev) result[r.interventionId] = d;
   }
@@ -328,7 +329,7 @@ export async function getLastCompletionsByChild(store: MemoryStorage, childId: n
 
 export async function getCompletionsSince(store: MemoryStorage, childId: number, since: Date): Promise<InterventionCompletion[]> {
   return store.interventionCompletionsList.filter(
-    (r) => r.childId === childId && new Date(r.completedAt as any) >= since,
+    (r) => r.childId === childId && new Date(r.completedAt) >= since,
   );
 }
 
@@ -393,9 +394,10 @@ export async function ingestTabletEvents(store: MemoryStorage, childId: number, 
         id: store.nextTabletEventId++,
         childId,
         clientEventId: e.clientEventId,
-        eventType: e.eventType as any,
-        payload: e.payload as any,
-        occurredAt: e.occurredAt as any,
+        // Same values the database accepts: an unknown type throws here as it would fail there.
+        eventType: tabletEventTypeSchema.parse(e.eventType),
+        payload: e.payload,
+        occurredAt: e.occurredAt,
         receivedAt: new Date(),
       };
       store.tabletEvents.unshift(row);
@@ -449,15 +451,15 @@ export async function createBehaviorEvent(store: MemoryStorage, event: InsertBeh
       antecedent: event.antecedent,
       behavior: event.behavior,
       consequence: event.consequence,
-      severity: (event.severity as any) ?? "medium",
+      severity: behaviorEventSeveritySchema.parse(event.severity ?? "medium"),
       contextTags: normalizeTagsForStorage((event.contextTags as string[]) ?? []),
-      notes: (event.notes as any) ?? null,
-      durationMs: (event as any).durationMs ?? null,
-      endedAt: (event as any).endedAt ?? null,
-      settingFamiliarity: (event as any).settingFamiliarity ?? "known",
-      personFamiliarity: (event as any).personFamiliarity ?? "known",
-      analysisPeriod: (event as any).analysisPeriod ?? "intervention",
-      occurredAt: event.occurredAt as any,
+      notes: event.notes ?? null,
+      durationMs: event.durationMs ?? null,
+      endedAt: event.endedAt ?? null,
+      settingFamiliarity: familiaritySchema.parse(event.settingFamiliarity ?? "known"),
+      personFamiliarity: familiaritySchema.parse(event.personFamiliarity ?? "known"),
+      analysisPeriod: analysisPeriodSchema.parse(event.analysisPeriod ?? "intervention"),
+      occurredAt: event.occurredAt,
       createdAt: new Date(),
     };
     store.behaviorEvents.unshift(row);

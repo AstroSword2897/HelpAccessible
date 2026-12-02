@@ -29,17 +29,19 @@ export function useCreateBehaviorEvent() {
         body: JSON.stringify(validated),
       });
       if (!res.ok) {
-        const msg = ((await res.json().catch(() => ({}))) as any)?.message ?? res.statusText ?? "Request failed";
+        const msg = ((await res.json().catch(() => ({}))))?.message ?? res.statusText ?? "Request failed";
         throw new Error(msg);
       }
       return api.behaviorEvents.create.responses[201].parse(await res.json());
     },
-    onSuccess: (_row, vars: any) => {
-      qc.invalidateQueries({ queryKey: ["behaviorEvents", vars?.childId ?? null] });
+    onSuccess: (row) => {
+      // The saved row names its child (server-authoritative), so no untyped mutation input is read.
+      const childId = row.childId ?? null;
+      qc.invalidateQueries({ queryKey: ["behaviorEvents", childId] });
       qc.invalidateQueries({ queryKey: ["behaviorEvents"] });
-      qc.invalidateQueries({ queryKey: ["behaviorPatterns", vars?.childId ?? null] });
+      qc.invalidateQueries({ queryKey: ["behaviorPatterns", childId] });
       qc.invalidateQueries({ queryKey: ["behaviorPatterns"] });
-      qc.invalidateQueries({ queryKey: ["behaviorRecommendations", vars?.childId ?? null] });
+      qc.invalidateQueries({ queryKey: ["behaviorRecommendations", childId] });
       qc.invalidateQueries({ queryKey: ["behaviorRecommendations"] });
     },
   });

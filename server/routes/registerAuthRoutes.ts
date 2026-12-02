@@ -55,7 +55,7 @@ export function registerAuthRoutes(app: Express): void {
         passwordHash: await hashPassword(password),
         name: name ?? "Caregiver",
         role: "caregiver",
-      } as any);
+      });
       await storage.createChildProfile({
         userId: user.id,
         name: "My child",

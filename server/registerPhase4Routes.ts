@@ -146,7 +146,7 @@ async function buildTherapistSummary(storage: IStorage, therapistId: number, chi
 
   const adherence = computeAdherence7d(
     completions.map((c) => ({
-      interventionId: c.interventionId as any,
+      interventionId: c.interventionId,
       completedAt: new Date(c.completedAt as Date),
     })),
     recs.recommendations,
@@ -348,7 +348,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         role: "therapist",
         displayTitle: parsed.data.displayTitle ?? null,
         organization: parsed.data.organization ?? null,
-      } as any);
+      });
       mintSession = true;
     }
 
