@@ -86,6 +86,26 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     expect(next.id).toBeGreaterThan(user.id);
   });
 
+  it("re-deletes an account created just before its deletion even when the app's time zone is west of the database's", async () => {
+    // users.created_at has no time zone. node-postgres reads such a value as the app's local time, so with the
+    // app at UTC-12 and the database session at UTC (CI) or Pacific (a laptop), the account looked hours newer
+    // than its own deletion and the restore skipped it: the deleted account came back.
+    const storage = new DatabaseStorage();
+    const restored = await storage.createUser({ email: `tz-${randomUUID()}@example.com`, passwordHash: "h", name: "Restored", role: "caregiver" });
+    const tombstone = { accountId: restored.id, childIds: [], deletedAt: new Date(Date.now() + 60_000), reason: "user_request" as const };
+    const savedTz = process.env.TZ;
+    process.env.TZ = "Etc/GMT+12";
+    try {
+      const result = await reapplyAccountDeletions(pool!, storage, [tombstone], deps);
+      expect(result.skippedNewer).not.toContain(restored.id);
+      expect(result.redeleted).toContain(restored.id);
+    } finally {
+      if (savedTz === undefined) delete process.env.TZ;
+      else process.env.TZ = savedTz;
+    }
+    expect(await storage.getUserById(restored.id)).toBeUndefined();
+  });
+
   it("never deletes an account created after the tombstone's deletion time", async () => {
     const storage = new DatabaseStorage();
     const innocent = await storage.createUser({ email: `new-${randomUUID()}@example.com`, passwordHash: "h", name: "New", role: "caregiver" });

@@ -84,9 +84,15 @@ export async function reapplyAccountDeletions(
   const redeleted: number[] = [];
   const skippedNewer: number[] = [];
   for (const record of all) {
-    const { rows } = await pool.query<{ created_at: Date }>("SELECT created_at FROM users WHERE id = $1", [record.accountId]);
+    // users.created_at has no time zone: compare it in Postgres, which reads it in the session zone it was written
+    // in. Read into JavaScript, node-postgres takes it as the app's local time, so an app west of the database
+    // saw an account hours newer than its own deletion and skipped it.
+    const { rows } = await pool.query<{ newer: boolean }>(
+      "SELECT created_at > $2::timestamptz AS newer FROM users WHERE id = $1",
+      [record.accountId, record.deletedAt.toISOString()],
+    );
     if (rows.length === 0) continue;
-    if (rows[0].created_at.getTime() > record.deletedAt.getTime()) {
+    if (rows[0].newer) {
       skippedNewer.push(record.accountId);
       continue;
     }
