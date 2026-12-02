@@ -1,14 +1,13 @@
 import type { Express } from "express";
 import { randomBytes } from "crypto";
 import { storage } from "../storage";
-import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
+import { authApi } from "@shared/routes";
 import { z } from "zod";
 import {
   hashPassword,
   isLegacyScryptPasswordHash,
   verifyPassword,
-  verifyRecaptchaV3,
-  verifyRecaptchaV2,
+  verifyCaptcha,
 } from "../auth";
 import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "../security/token";
 import { checkOtpSendRateLimit } from "../security/otpSendRateLimit";
@@ -21,70 +20,21 @@ import { authRateLimit } from "../security/rateLimit";
 import { logger } from "../log";
 import { AccountDeletionRetryableError, AccountDeletionUnavailableError, deleteAccount } from "../accountDeletion/deleteAccount";
 import { syntheticRequestBypassesCaptcha } from "../synthetics/guard";
-import { assertOwnsChild } from "../security/authMiddleware";
 import { assertNotChildMode } from "../security/childModeGate";
-import { normalizeCommunicationBoard } from "@shared/communicationBoard";
-import { validateTabletEventPayload } from "@shared/communicationBoards";
-import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
-import { pipeline } from "node:stream/promises";
-import {
-  recordBehavioralVoiceEvent,
-  recordSystemVoiceEvent,
-  serializeVoiceSystemSummary,
-  serializeVoiceUsageSummary,
-} from "../voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
-import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
-import {
-  deletePronunciationOverride,
-  listPronunciationOverrides,
-  upsertPronunciationOverride,
-} from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
 import { getRuntimeSessionStore } from "../sessionStore";
-import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
-import {
-  getThirdPartyMessageDetail,
-  ingestThirdPartyWebhook,
-  syncThirdPartyTestInbox,
-} from "../mail/service";
-import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
-import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import {
-  carePlanPatchFromRecommendations,
-  toCarePlanItemSnapshot,
-} from "@shared/behavior/carePlanPatch";
-import {
-  applyRecommendationsBodySchema,
-  applyRecommendationsResponseSchema,
-  interventionCompleteBodySchema,
-  interventionCompleteResponseSchema,
-  outcomesQuerySchema,
-  outcomeResponseSchema,
-  VERSION_APPLY_RECS,
-  VERSION_COMPLETE,
-  VERSION_OUTCOMES,
-} from "@shared/behavior/phase3Schemas";
-import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/interventionCatalog";
-import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
-import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
-import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
-import { applyRecommendationsWithAudit } from "../behaviorAuditService";
-import { assessLearnerJourney } from "../journeyEngine";
-import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
-import { requireCaregiver } from "../phase4Middleware";
 import {
   requireAuth,
-  resolveRequestedChildId,
   setSessionCookie,
   parseCookie,
   serializePasswordResetMailResult,
-  parseProviderEventDate,
   requestWantsMailDebug,
-  ensureMvpData,
 } from "./httpContext";
 import { DEFAULT_CHILD_THEME } from "@shared/schema";
+
+/** The v2 checkbox has its own message; every other refusal reads the same. */
+function captchaRefusalMessage(reason: string): string {
+  return reason === "v2_checkbox_failed" ? "Please complete the reCAPTCHA checkbox." : "reCAPTCHA verification failed.";
+}
 
 export function registerAuthRoutes(app: Express): void {
   const sessionStore = getRuntimeSessionStore();
@@ -93,15 +43,9 @@ export function registerAuthRoutes(app: Express): void {
     try {
       const { email, password, name, recaptchaToken, recaptchaV2Token } = authApi.signup.input.parse(req.body);
       const skipCaptcha = syntheticRequestBypassesCaptcha(req);
-      const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
-      const hasV2 = Boolean(process.env.RECAPTCHA_V2_SECRET_KEY);
-      if (!skipCaptcha && hasV3) {
-        const v3 = await verifyRecaptchaV3(recaptchaToken ?? "", "signup");
-        if (!v3.success) return res.status(400).json({ message: "reCAPTCHA verification failed." });
-      }
-      if (!skipCaptcha && hasV2) {
-        const v2 = await verifyRecaptchaV2(recaptchaV2Token ?? "");
-        if (!v2.success) return res.status(400).json({ message: "Please complete the reCAPTCHA checkbox." });
+      if (!skipCaptcha) {
+        const captcha = await verifyCaptcha({ action: "signup", v3Token: recaptchaToken, v2Token: recaptchaV2Token, checkV2: true });
+        if (!captcha.ok) return res.status(400).json({ message: captchaRefusalMessage(captcha.reason) });
       }
       const existing = await storage.getUserByEmail(email);
       if (existing) return res.status(409).json({ message: "An account with this email already exists." });
@@ -144,15 +88,9 @@ export function registerAuthRoutes(app: Express): void {
     try {
       const { email, password, recaptchaToken, recaptchaV2Token } = authApi.login.input.parse(req.body);
       const skipCaptcha = syntheticRequestBypassesCaptcha(req);
-      const hasV3 = Boolean(process.env.RECAPTCHA_SECRET_KEY);
-      const hasV2 = Boolean(process.env.RECAPTCHA_V2_SECRET_KEY);
-      if (!skipCaptcha && hasV3) {
-        const v3 = await verifyRecaptchaV3(recaptchaToken ?? "", "login");
-        if (!v3.success) return res.status(400).json({ message: "reCAPTCHA verification failed." });
-      }
-      if (!skipCaptcha && hasV2) {
-        const v2 = await verifyRecaptchaV2(recaptchaV2Token ?? "");
-        if (!v2.success) return res.status(400).json({ message: "Please complete the reCAPTCHA checkbox." });
+      if (!skipCaptcha) {
+        const captcha = await verifyCaptcha({ action: "login", v3Token: recaptchaToken, v2Token: recaptchaV2Token, checkV2: true });
+        if (!captcha.ok) return res.status(400).json({ message: captchaRefusalMessage(captcha.reason) });
       }
       const user = await storage.getUserByEmail(email);
       if (!user || !(await verifyPassword(password, user.passwordHash))) {
@@ -304,7 +242,12 @@ export function registerAuthRoutes(app: Express): void {
 
   app.post(authApi.forgotPassword.path, authRateLimit, async (req, res) => {
     try {
-      const { email } = authApi.forgotPassword.input.parse(req.body);
+      const { email, recaptchaToken } = authApi.forgotPassword.input.parse(req.body);
+      // docs/security/CAPTCHA.md: the one unauthenticated route that sends mail. Same answer for every address.
+      if (!syntheticRequestBypassesCaptcha(req)) {
+        const captcha = await verifyCaptcha({ action: "forgot_password", v3Token: recaptchaToken });
+        if (!captcha.ok) return res.status(400).json({ message: captchaRefusalMessage(captcha.reason) });
+      }
       const mailService = getPasswordResetMailServiceStatus();
       const sendLimit = await checkOtpSendRateLimit(email);
       if (!sendLimit.ok) {

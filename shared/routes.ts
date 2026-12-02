@@ -1504,7 +1504,7 @@ export const authApi = {
   },
   forgotPassword: {
     path: '/api/auth/forgot-password' as const,
-    input: z.object({ email: z.string().email() }),
+    input: z.object({ email: z.string().email(), recaptchaToken: z.string().optional() }),
   },
   verifyResetOtp: {
     path: '/api/auth/verify-reset-otp' as const,
