@@ -283,3 +283,21 @@ describe("sendMailgunMessage keeps why Mailgun refused (MAIL-1)", () => {
     expect(await send()).toMatchObject({ ok: true, providerMessageId: "<m1@mg>", detail: "Queued. Thank you." });
   });
 });
+
+describe("sendMailgunMessage asks Mailgun not to track (docs/MAIL_DELIVERABILITY.md §2)", () => {
+  beforeEach(() => {
+    process.env.MAILGUN_API_KEY = "key-test";
+    process.env.MAILGUN_DOMAIN = "mg.example.com";
+  });
+  afterEach(() => {
+    process.env = { ...originalEnv };
+    vi.restoreAllMocks();
+  });
+
+  it("every send carries o:tracking, o:tracking-clicks and o:tracking-opens set to no", async () => {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(JSON.stringify({ id: "<m1@mg>" }), { status: 200 }));
+    await sendMailgunMessage({ from: "AuXel <noreply@mg.example.com>", to: "parent@example.com", subject: "s", html: "<p>h</p>", text: "t" });
+    const form = fetchSpy.mock.calls[0]?.[1]?.body as FormData;
+    expect([form.get("o:tracking"), form.get("o:tracking-clicks"), form.get("o:tracking-opens")]).toEqual(["no", "no", "no"]);
+  });
+});

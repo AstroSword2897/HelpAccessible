@@ -25,10 +25,13 @@ The code adds two avoidable signals, fixed here:
 
 - Every message sent through `sendMailgunMessage` (password reset, crisis alerts: all of it is transactional) carries
   `o:tracking=no`, `o:tracking-clicks=no` and `o:tracking-opens=no`.
-- At start-up in production, `assertMailDeliverabilityPolicy()` refuses to start when:
+- At start-up in production, when a mail transport is configured (Mailgun, SMTP or Resend),
+  `assertMailDeliverabilityPolicy()` refuses to start when:
   - `MAILGUN_DOMAIN`, or the domain of the address in `EMAIL_FROM`, is a Mailgun sandbox domain; or
   - the host of `PUBLIC_APP_URL` is `localhost`, a `.localhost` or `.local` name, or a loopback address.
 - Development and test are unchanged: a sandbox sender and `https://localhost` still work locally.
+- A production server with no mail transport is not checked: it sends no links. The deploy-rollback drill and the
+  test-inbox probe boot production this way with `https://localhost`.
 - The refusal names the setting, never its value.
 
 ## 3. Governance
