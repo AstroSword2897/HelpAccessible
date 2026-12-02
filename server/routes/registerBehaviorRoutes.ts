@@ -81,6 +81,7 @@ import { toISODate, addDays } from "@shared/behavior/primitives";
 import { loadBehaviorRecommendations, loadBehaviorEventsForWindow, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
 import { applyRecommendationsWithAudit } from "../behaviorAuditService";
 import { assessLearnerJourney } from "../journeyEngine";
+import { caregiverJourneyView } from "@shared/behavior/journey/caregiverView";
 import { invalidatePipelineCache } from "../behaviorPipelineCache";
 import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
 import { requireCaregiver } from "../phase4Middleware";
@@ -333,7 +334,8 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
       const windowDays = parsed?.success ? (parsed.data?.windowDays ?? 28) : 28;
       const result = await assessLearnerJourney(storage, childId, { windowDays });
-      res.json(result);
+      // Package 3 (P0-7): progress and milestones only; no next steps, function hypotheses or inferences.
+      res.json(caregiverJourneyView(result));
     } catch (err) {
       console.error("[behavior/journey]", err);
       res.status(500).json({ message: "Internal Server Error" });

@@ -64,10 +64,8 @@ export function buildWindowSummary(input: {
     parts.push("Complete the learner profile to unlock personalized recommendations.");
   }
 
-  const top = input.inferences.sort((a, b) => a.priority - b.priority)[0];
-  if (top) {
-    parts.push(`Most important this period: ${top.summary} (discuss with your clinical team).`);
-  }
+  // Package 3 (P0-7, owner decision 2026-11-22): the journey reports progress; it no longer quotes the top BLM
+  // inference (e.g. R5 "reinforcer satiation") to caregivers. Inferences are still computed by the BLM.
 
   const avg = input.metrics.tabletEngagement?.avgCommunicationsPerDay;
   if (avg != null) {
