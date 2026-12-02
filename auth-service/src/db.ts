@@ -13,6 +13,11 @@ export const pool = isDatabaseConfigured
     })
   : null;
 
+// As in the monolith (server/db.ts): an idle connection ended by Postgres must not exit the process.
+pool?.on("error", (err: Error & { code?: string }) => {
+  console.warn(JSON.stringify({ event_type: "db_pool_idle_client_error", code: err.code ?? null, errorType: err.name }));
+});
+
 export type Queryable = {
   query<T extends pg.QueryResultRow = pg.QueryResultRow>(
     queryText: string,
