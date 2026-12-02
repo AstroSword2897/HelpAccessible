@@ -19,6 +19,8 @@ const GUARDED = [
   "server/behavior/ruleEffectivenessJob.ts",
 ];
 const OUTCOME_REPORT_REFERENCE = /outcome[_-]?reports?\b|OutcomeReport|caregiver_outcome_reports/i;
+/** Package 5: therapist reviews are a professional record for the caregiver, never a BLM input either. */
+const THERAPIST_REVIEW_REFERENCE = /therapist[_-]?reviews?\b|TherapistReview|reviewDecision/i;
 
 function sourceFiles(rel: string): string[] {
   const abs = path.join(ROOT, rel);
@@ -41,6 +43,12 @@ describe("caregiver outcome reports never reach the BLM, crisis or rule effectiv
   it("no guarded module mentions outcome reports", () => {
     const offenders = files.filter((f) => OUTCOME_REPORT_REFERENCE.test(readFileSync(path.join(ROOT, f), "utf8")));
     expect(offenders).toEqual([]);
+  });
+
+  it("no guarded module mentions therapist reviews (package 5)", () => {
+    const offenders = files.filter((f) => THERAPIST_REVIEW_REFERENCE.test(readFileSync(path.join(ROOT, f), "utf8")));
+    expect(offenders).toEqual([]);
+    for (const s of ["listTherapistReviews", "therapist_reviews", "TherapistReviewRow"]) expect(THERAPIST_REVIEW_REFERENCE.test(s)).toBe(true);
   });
 
   it("the pattern catches the names a reader would use", () => {

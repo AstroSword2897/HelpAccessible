@@ -101,6 +101,7 @@ import * as behavior from "./memory/behavior";
 import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
 import * as outcomeReportsMem from "./memory/outcomeReports";
+import * as therapistReviewsMem from "./memory/therapistReviews";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
@@ -229,6 +230,8 @@ export class MemoryStorage implements IStorage {
   evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
   caregiverOutcomeReportsList: import("@shared/schema").CaregiverOutcomeReportRow[] = [];
   nextCaregiverOutcomeReportId = 1;
+  therapistReviewsList: import("@shared/schema").TherapistReviewRow[] = [];
+  nextTherapistReviewId = 1;
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -905,6 +908,22 @@ export class MemoryStorage implements IStorage {
 
   async listLatestCaregiverOutcomeReports(childId: number) {
     return outcomeReportsMem.listLatestCaregiverOutcomeReports(this, childId);
+  }
+
+  async insertTherapistReview(row: Parameters<IStorage["insertTherapistReview"]>[0]) {
+    return therapistReviewsMem.insertTherapistReview(this, row);
+  }
+
+  async getTherapistReview(id: number) {
+    return therapistReviewsMem.getTherapistReview(this, id);
+  }
+
+  async updateTherapistReviewIf(...args: Parameters<IStorage["updateTherapistReviewIf"]>) {
+    return therapistReviewsMem.updateTherapistReviewIf(this, ...args);
+  }
+
+  async listTherapistReviews(childId: number) {
+    return therapistReviewsMem.listTherapistReviews(this, childId);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {

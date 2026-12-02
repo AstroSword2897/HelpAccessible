@@ -87,6 +87,7 @@ export const SPECIAL_RULE_TABLES: readonly string[] = [
   "therapist_access_log", // by child, and by therapist: no row survives the therapist it names (owner, 2026-10-16)
   "therapist_child_links", // by child, caregiver or therapist
   "therapist_invites", // by child, caregiver or therapist
+  "therapist_reviews", // package 5: by child, and by therapist (a reviewed row names its therapist; as the access log)
   "users", // the account
   "assessment.assessment_responses", // via skill_assessments (FK cascade)
   "assessment.shadow_scores", // via skill_assessments (FK cascade)

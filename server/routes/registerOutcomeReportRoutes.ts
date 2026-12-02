@@ -24,6 +24,7 @@ import { requireCaregiver } from "../phase4Middleware";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { requireAuth } from "./httpContext";
+import { planItemRefusal } from "./planItemCheck";
 
 export const OUTCOME_REPORTS_PATH = api.behaviorOutcomeReports.create.path;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -50,13 +51,8 @@ export function registerOutcomeReportRoutes(app: Express, storage: IStorage = de
       const { childId, interventionId, carePlanItemId, report } = parsed.data;
       if (!(await ownedChild(storage, req, res, childId))) return;
 
-      if (carePlanItemId !== undefined) {
-        const item = (await storage.listCarePlanItems(childId)).find((i) => i.id === carePlanItemId);
-        if (!item) return res.status(403).json({ message: "carePlanItemId does not belong to this child" });
-        if (item.interventionId !== interventionId) {
-          return res.status(422).json({ message: "carePlanItemId is for a different idea" });
-        }
-      }
+      const refusal = await planItemRefusal(storage, childId, carePlanItemId, interventionId);
+      if (refusal) return res.status(refusal.status).json({ message: refusal.message });
 
       const row = await storage.recordCaregiverOutcomeReport({
         childId,

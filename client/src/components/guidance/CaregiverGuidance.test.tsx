@@ -172,4 +172,24 @@ describe("ReviewPart", () => {
     render(<ReviewPart items={[]} complexity={null} onDone={vi.fn()} onReport={vi.fn()} pending={false} />);
     expect(screen.getByText("Nothing needs review right now.")).toBeTruthy();
   });
+
+  it("offers 'Ask your therapist' on an item, or says it is waiting when a request is open (package 5)", () => {
+    const onAsk = vi.fn();
+    const channel = (open: boolean) => ({
+      awaiting: [],
+      onDecide: vi.fn(),
+      requestFor: () => (open ? ({ id: 1 } as never) : undefined),
+      onAsk,
+      pending: false,
+    });
+    const { unmount } = render(
+      <ReviewPart items={[planItem({ reviewReason: "stalled" })]} complexity={null} channel={channel(false)} onDone={vi.fn()} onReport={vi.fn()} pending={false} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Ask your therapist" }));
+    expect(onAsk).toHaveBeenCalledWith(expect.objectContaining({ id: 11 }));
+    unmount();
+    render(<ReviewPart items={[planItem({ reviewReason: "stalled" })]} complexity={null} channel={channel(true)} onDone={vi.fn()} onReport={vi.fn()} pending={false} />);
+    expect(screen.getByText("Waiting for your therapist.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Ask your therapist" })).toBeNull();
+  });
 });

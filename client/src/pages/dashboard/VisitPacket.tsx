@@ -2,7 +2,10 @@ import { useMemo } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile } from "@/hooks/use-child-profile";
-import { useSessionLogs } from "@/hooks/use-session-logs";
+import { useSessionLogDailyCounts, useSessionLogs } from "@/hooks/use-session-logs";
+import { MetricSource } from "@/components/metrics/MetricSource";
+import { AppliedSetting } from "@/components/assessment/AppliedSetting";
+import { sumDailyCountsInWindow } from "@shared/metrics/metricDefinitions";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
@@ -18,6 +21,11 @@ const SUPPORT_TIERS: Record<number, { title: string }> = {
   3: { title: "Level 3 — High amount of help" },
 };
 
+/** Package 5: the window the packet's Talk number covers, the same daily counts Progress uses. */
+const TALK_WINDOW_DAYS = 28;
+/** The log page the packet lists (its lesson count covers only these entries, and says so). */
+const LOG_PAGE = 60;
+
 function toMs(value: unknown): number {
   const ms = new Date(String(value ?? "")).getTime();
   return Number.isFinite(ms) ? ms : 0;
@@ -27,7 +35,9 @@ export default function VisitPacket() {
   const { activeChildId, activeChild } = useActiveChild();
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
-  const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId, limit: 60 });
+  const { data: logs, isLoading: logsLoading } = useSessionLogs({ childId: activeChildId, limit: LOG_PAGE });
+  const { data: talkDays } = useSessionLogDailyCounts({ childId: activeChildId, days: TALK_WINDOW_DAYS, eventType: "communication" });
+  const talkUses = sumDailyCountsInWindow(talkDays ?? [], TALK_WINDOW_DAYS);
   const { data: patterns, isLoading: patternsLoading } = useBehaviorPatterns(activeChildId);
   const { data: abcEvents, isLoading: abcLoading } = useBehaviorEvents(activeChildId);
   const { data: tabletTaps } = useTabletEventsList(activeChildId, {
@@ -157,10 +167,9 @@ export default function VisitPacket() {
                     <div className="text-xs text-muted-foreground">Completed</div>
                     <div className="font-semibold">{completedAtLabel ?? "—"}</div>
                   </div>
-                  <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                    <div className="text-xs text-muted-foreground">Recommended tablet complexity</div>
-                    <div className="font-semibold">{assessment.recommendedComplexity}</div>
-                  </div>
+                </div>
+                <div className="mt-3">
+                  <AppliedSetting recommended={assessment.recommendedComplexity} applied={profile?.complexityLevel} />
                 </div>
 
                 {aiSummaryText ? (
@@ -209,12 +218,14 @@ export default function VisitPacket() {
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">Communication events</div>
-                <div className="font-semibold">{communicationLogs.length}</div>
+                <div className="text-xs text-muted-foreground">Talk uses</div>
+                <div className="font-semibold">{talkUses}</div>
+                <MetricSource metric="talk_uses" window={`last ${TALK_WINDOW_DAYS} days`} />
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
                 <div className="text-xs text-muted-foreground">Lesson actions</div>
                 <div className="font-semibold">{promptLogs.length}</div>
+                <MetricSource metric="lesson_actions" window={`in the latest ${LOG_PAGE} log entries`} />
               </div>
             </div>
 
@@ -268,7 +279,7 @@ export default function VisitPacket() {
               Caregiver-logged antecedent-behavior-consequence entries and deterministic trend signals.
             </p>
 
-            <div className="mt-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
                 <div className="text-xs text-muted-foreground">ABC entries</div>
                 <div className="font-semibold">{patterns?.abcEventCount ?? 0}</div>
@@ -281,11 +292,9 @@ export default function VisitPacket() {
                 <div className="text-xs text-muted-foreground">Trigger loops</div>
                 <div className="font-semibold">{patterns?.triggerLoops.length ?? 0}</div>
               </div>
-              <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">Tablet comm. taps</div>
-                <div className="font-semibold">{patterns?.tabletEngagement.communicationTaps ?? 0}</div>
-              </div>
             </div>
+            {/* Package 5: one Talk number per page (Talk uses, above); the BLM's own tap count is an engine input. */}
+            <MetricSource metric="hard_moments_logged" window={`last ${patterns?.windowDays ?? 0} days`} showMissingNote />
 
             {patterns?.insights.length ? (
               <ul className="mt-4 text-sm space-y-2">

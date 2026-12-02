@@ -1449,6 +1449,35 @@ export type InsertCaregiverOutcomeReport = {
   reportedAt?: Date;
 };
 
+/**
+ * Consolidation package 5 (migration 088): the therapist review channel. A therapist's finding and the caregiver's
+ * decision; never applied to the care plan or settings automatically. Not read by the BLM, crisis or rule monitoring.
+ */
+export const therapistReviews = pgTable(
+  "therapist_reviews",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    openedBy: text("opened_by").$type<"caregiver" | "therapist">().notNull(),
+    status: text("status").$type<"requested" | "reviewed">().notNull(),
+    interventionId: text("intervention_id"),
+    carePlanItemId: integer("care_plan_item_id"),
+    therapistId: integer("therapist_id"),
+    finding: text("finding").$type<import("./behavior/therapistReviewContract").TherapistReviewFinding>(),
+    note: text("note"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }),
+    decision: text("decision").$type<import("./behavior/therapistReviewContract").CaregiverReviewDecision>(),
+    decidedAt: timestamp("decided_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    therapistReviewsChildIdx: index("idx_tr_child_created_at").on(t.childId, t.createdAt),
+  }),
+);
+
+export type TherapistReviewRow = typeof therapistReviews.$inferSelect;
+export type InsertTherapistReview = Omit<TherapistReviewRow, "id" | "createdAt"> & { createdAt?: Date };
+
 export type InterventionCompletion = typeof interventionCompletions.$inferSelect;
 export type InsertInterventionCompletion = {
   childId: number;

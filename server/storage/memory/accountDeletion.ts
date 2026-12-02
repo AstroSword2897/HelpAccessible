@@ -20,7 +20,7 @@ type Store = Record<string, unknown> & { childProfiles: Map<number, { id: number
 const CHILD_FIELDS = ["childId", "child_id"] as const;
 const USER_FIELDS = ["userId", "user_id", "caregiverId", "caregiver_id", "recipientId"] as const;
 /** Collections where the user may also be the therapist on the row (links and invites). */
-const THERAPIST_COLLECTIONS = new Set(["therapistChildLinksList", "therapistInvitesList"]);
+const THERAPIST_COLLECTIONS = new Set(["therapistChildLinksList", "therapistInvitesList", "therapistReviewsList"]);
 /** Fields that reference a user on someone else's row: cleared instead of deleting the row. */
 const ACTOR_FIELDS = ["actorUserId", "updatedByUserId"] as const;
 

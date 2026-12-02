@@ -20,6 +20,7 @@ import { registerBehaviorRoutes } from "./routes/registerBehaviorRoutes";
 import { registerRuleEffectivenessRoutes } from "./routes/registerRuleEffectivenessRoutes";
 import { registerEvidenceFeedbackRoutes } from "./routes/registerEvidenceFeedbackRoutes";
 import { registerOutcomeReportRoutes } from "./routes/registerOutcomeReportRoutes";
+import { registerTherapistReviewRoutes } from "./routes/registerTherapistReviewRoutes";
 import { registerAssessmentRoutes } from "./routes/registerAssessmentRoutes";
 import { registerAssessmentProxyRoutes } from "./routes/registerAssessmentProxyRoutes";
 import { isAssessmentViaService, getAssessmentServiceUrl } from "./assessmentServiceClient";
@@ -57,6 +58,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerRuleEffectivenessRoutes(app);
   registerEvidenceFeedbackRoutes(app);
   registerOutcomeReportRoutes(app);
+  registerTherapistReviewRoutes(app);
   if (isAssessmentViaService() && getAssessmentServiceUrl()) {
     registerAssessmentProxyRoutes(app);
   } else {

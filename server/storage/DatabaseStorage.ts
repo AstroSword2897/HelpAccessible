@@ -13,6 +13,7 @@ import * as behavior from "./db/behavior";
 import * as ruleEffectiveness from "./db/ruleEffectiveness";
 import * as evidenceFeedbackDb from "./db/evidenceFeedback";
 import * as outcomeReportsDb from "./db/outcomeReports";
+import * as therapistReviewsDb from "./db/therapistReviews";
 import * as outbox from "./db/outbox";
 import * as instructionalSafety from "./db/instructionalSafety";
 import * as playComm from "./db/playComm";
@@ -163,6 +164,10 @@ export class DatabaseStorage implements IStorage {
   recordCaregiverOutcomeReport = outcomeReportsDb.recordCaregiverOutcomeReport;
   listCaregiverOutcomeReports = outcomeReportsDb.listCaregiverOutcomeReports;
   listLatestCaregiverOutcomeReports = outcomeReportsDb.listLatestCaregiverOutcomeReports;
+  insertTherapistReview = therapistReviewsDb.insertTherapistReview;
+  getTherapistReview = therapistReviewsDb.getTherapistReview;
+  updateTherapistReviewIf = therapistReviewsDb.updateTherapistReviewIf;
+  listTherapistReviews = therapistReviewsDb.listTherapistReviews;
   listOutcomeSnapshots = behavior.listOutcomeSnapshots;
   ingestTabletEvents = behavior.ingestTabletEvents;
   listTabletEvents = behavior.listTabletEvents;
