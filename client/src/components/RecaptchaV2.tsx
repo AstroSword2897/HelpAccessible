@@ -31,6 +31,9 @@ interface RecaptchaV2Props {
 export function RecaptchaV2({ onReady }: RecaptchaV2Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [ready, setReady] = useState(false);
+  // A widget that cannot load is shown as an error: otherwise the caregiver sees nothing (or "Loading…" forever)
+  // and sign-in fails with "Please complete the reCAPTCHA checkbox".
+  const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     if (!V2_SITE_KEY || !containerRef.current) {
@@ -52,7 +55,10 @@ export function RecaptchaV2({ onReady }: RecaptchaV2Props) {
         el.setAttribute("data-recaptcha-v2-widget-id", String(widgetId));
         setReady(true);
         onReady?.();
-      } catch {}
+      } catch (err) {
+        console.warn("[recaptcha-v2] widget failed to render", err instanceof Error ? err.message : err);
+        setFailed(true);
+      }
     }
 
     if (window.grecaptcha) {
@@ -64,6 +70,7 @@ export function RecaptchaV2({ onReady }: RecaptchaV2Props) {
     script.src = `${SCRIPT_URL}?onload=onRecaptchaV2Load&render=explicit`;
     script.async = true;
     script.defer = true;
+    script.onerror = () => setFailed(true);
     document.head.appendChild(script);
     return () => {
       window.onRecaptchaV2Load = undefined;
@@ -74,7 +81,13 @@ export function RecaptchaV2({ onReady }: RecaptchaV2Props) {
   return (
     <div className="flex justify-center min-h-[78px] items-center">
       <div ref={containerRef} className="inline-block" />
-      {!ready && <span className="text-sm text-muted-foreground">Loading reCAPTCHA…</span>}
+      {failed ? (
+        <span role="alert" className="text-sm text-destructive">
+          The reCAPTCHA checkbox couldn't load. Check your connection, then refresh the page.
+        </span>
+      ) : (
+        !ready && <span className="text-sm text-muted-foreground">Loading reCAPTCHA…</span>
+      )}
     </div>
   );
 }
