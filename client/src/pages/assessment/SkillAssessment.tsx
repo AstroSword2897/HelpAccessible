@@ -568,7 +568,10 @@ export default function SkillAssessment() {
                           >
                             <span className="font-medium capitalize">{d.key}</span>
                             <span className="text-lg font-bold text-primary">
-                              {(scores as Record<string, number>)[d.key] ?? "—"}
+                              {(() => {
+                                const v = (scores as Record<string, number>)[d.key];
+                                return typeof v === "number" && v >= 1 ? v : "Not answered";
+                              })()}
                             </span>
                           </div>
                         ))}

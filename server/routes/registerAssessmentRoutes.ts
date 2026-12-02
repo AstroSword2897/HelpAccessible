@@ -45,13 +45,19 @@ export function registerAssessmentRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const { itemResponses, domainScores: clientDomainScores, ...rest } = input;
-      const { authoritativeScoresFromSubmit } = await import(
+      const { authoritativeScoresFromSubmit, IncompleteAssessmentError } = await import(
         "@shared/assessment/deterministicScoring"
       );
-      const authoritative = authoritativeScoresFromSubmit({
-        domainScores: clientDomainScores as import("@shared/schema").AssessmentDomainScores,
-        itemResponses,
-      });
+      let authoritative: ReturnType<typeof authoritativeScoresFromSubmit>;
+      try {
+        authoritative = authoritativeScoresFromSubmit({
+          domainScores: clientDomainScores as import("@shared/schema").AssessmentDomainScores,
+          itemResponses,
+        });
+      } catch (e) {
+        if (e instanceof IncompleteAssessmentError) return res.status(400).json({ code: e.code, message: e.message });
+        throw e;
+      }
       const assessment = await storage.createSkillAssessment({
         ...rest,
         childId,

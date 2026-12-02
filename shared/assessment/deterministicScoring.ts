@@ -38,9 +38,11 @@ export function domainScoresFromAnswers(answers: DomainAnswerMap): AssessmentDom
  * Verbatim thresholds from SkillAssessment.tsx.
  */
 export function computeSupportLevel(scores: AssessmentDomainScores): number {
-  const keys = (ASSESSMENT_DOMAIN_KEYS as readonly AssessmentFixedDomainKey[]).filter(
-    (k) => scores[k] != null,
-  );
+  // 0 means "not assessed" (domainScoresFromAnswers leaves an unanswered domain at 0): it must not lower the average.
+  const keys = (ASSESSMENT_DOMAIN_KEYS as readonly AssessmentFixedDomainKey[]).filter((k) => {
+    const v = scores[k];
+    return typeof v === "number" && v >= 1 && v <= 3;
+  });
   if (keys.length === 0) return 2;
   const sum = keys.reduce((a, k) => a + (scores[k] ?? 0), 0);
   const avg = sum / keys.length;
@@ -90,34 +92,27 @@ export type AuthoritativeSubmitScores = {
   recommendedComplexity: number;
 };
 
+/** A submit with no valid item response: there is nothing the server can score (audit 2026-12-02, P1). */
+export class IncompleteAssessmentError extends Error {
+  readonly code = "ASSESSMENT_NO_ITEM_RESPONSES";
+  constructor() {
+    super("Answer at least one question before submitting the assessment.");
+    this.name = "IncompleteAssessmentError";
+  }
+}
+
 /**
- * Server-authoritative scoring for skill-assessment submit.
- * Ignores client supportLevel / recommendedComplexity. Prefer itemResponses when present;
- * otherwise trust domainScores values but recompute support/complexity from them.
+ * Server-authoritative scoring for skill-assessment submit. Scores come only from the item responses: the
+ * client's domainScores, supportLevel and recommendedComplexity are ignored. A domain with no answered item is
+ * not assessed (0) and does not count toward the support level. A submit with no valid item response is refused.
  */
 export function authoritativeScoresFromSubmit(input: {
-  domainScores: AssessmentDomainScores;
+  domainScores?: AssessmentDomainScores;
   itemResponses?: ReadonlyArray<{ itemCode: string; response: number }>;
 }): AuthoritativeSubmitScores {
-  let domainScores: AssessmentDomainScores = { ...input.domainScores };
-
-  if (input.itemResponses && input.itemResponses.length > 0) {
-    const answers = answersFromItemResponses(input.itemResponses);
-    const answeredDomains = ASSESSMENT_DOMAIN_KEYS.filter((d) =>
-      Array.from({ length: 12 }, (_, i) => answers[`${d}-${i}`]).some((v) => typeof v === "number"),
-    );
-    if (answeredDomains.length > 0) {
-      const fromItems = domainScoresFromAnswers(answers);
-      domainScores = { ...input.domainScores };
-      for (const d of answeredDomains) {
-        const v = fromItems[d];
-        if (typeof v === "number" && v >= 1) {
-          domainScores[d] = v;
-        }
-      }
-    }
-  }
-
+  const answers = answersFromItemResponses(input.itemResponses ?? []);
+  if (Object.keys(answers).length === 0) throw new IncompleteAssessmentError();
+  const domainScores = domainScoresFromAnswers(answers);
   const supportLevel = computeSupportLevel(domainScores);
   const recommendedComplexity = computeRecommendedComplexity(supportLevel);
   return { domainScores, supportLevel, recommendedComplexity };

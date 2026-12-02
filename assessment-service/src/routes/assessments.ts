@@ -3,6 +3,7 @@ import { z } from "zod";
 import {
   authoritativeScoresFromSubmit,
   computeSupportLevelFromScaleAnswers,
+  IncompleteAssessmentError,
 } from "@shared/assessment/deterministicScoring";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
 import type { AssessmentStore } from "../store";
@@ -43,10 +44,20 @@ export function submitHandler(store: AssessmentStore) {
       return;
     }
     const { childId, domainScores, itemResponses } = parsed.data;
-    const authoritative = authoritativeScoresFromSubmit({
-      domainScores: domainScores as import("@shared/assessmentSchema").AssessmentDomainScores,
-      itemResponses,
-    });
+    let authoritative: ReturnType<typeof authoritativeScoresFromSubmit>;
+    try {
+      authoritative = authoritativeScoresFromSubmit({
+        domainScores: domainScores as import("@shared/assessmentSchema").AssessmentDomainScores,
+        itemResponses,
+      });
+    } catch (e) {
+      // Same rule as the monolith: no valid item response, nothing to score (client scores are not authoritative).
+      if (e instanceof IncompleteAssessmentError) {
+        res.status(400).json({ code: e.code, message: e.message });
+        return;
+      }
+      throw e;
+    }
     const row = store.create({
       childId,
       domainScores: authoritative.domainScores,

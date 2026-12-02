@@ -27,7 +27,10 @@ describe("assessment-service token (AUD-11)", () => {
 
   it("serves /v1 with the right token and keeps /health and /ready open", async () => {
     const app = createApp({ serviceToken: TOKEN });
-    const created = await request(app).post("/v1/skill-assessments").set(H, TOKEN).send({ childId: 5, domainScores: { communication: 0.4 } });
+    const created = await request(app)
+      .post("/v1/skill-assessments")
+      .set(H, TOKEN)
+      .send({ childId: 5, domainScores: { communication: 0.4 }, itemResponses: [{ itemCode: "communication.01", response: 2 }] });
     expect(created.status).toBe(201);
     expect((await request(app).get("/v1/skill-assessments/latest?childId=5").set(H, TOKEN)).status).toBe(200);
     expect((await request(app).get("/health")).status).toBe(200);

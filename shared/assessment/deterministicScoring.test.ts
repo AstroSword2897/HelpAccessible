@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   authoritativeScoresFromSubmit,
+  IncompleteAssessmentError,
   computeRecommendedComplexity,
   computeSupportLevel,
   domainScoresFromAnswers,
@@ -39,19 +40,30 @@ describe("deterministicScoring goldens", () => {
     expect(scores.social).toBe(1);
   });
 
-  it("authoritativeScoresFromSubmit ignores forged client supportLevel", () => {
-    const domainScores = {
-      communication: 1,
-      social: 1,
-      adaptive: 1,
-      play: 1,
-      physical: 1,
-      advanced: 1,
-    };
-    const result = authoritativeScoresFromSubmit({ domainScores });
-    expect(result.supportLevel).toBe(3);
-    expect(result.recommendedComplexity).toBe(1);
-    expect(result.domainScores.communication).toBe(1);
+  it("authoritativeScoresFromSubmit refuses a submission with no item responses: client domain scores are never authoritative", () => {
+    const domainScores = { communication: 1, social: 1, adaptive: 1, play: 1, physical: 1, advanced: 1 };
+    expect(() => authoritativeScoresFromSubmit({ domainScores })).toThrow(IncompleteAssessmentError);
+    expect(() => authoritativeScoresFromSubmit({ domainScores, itemResponses: [] })).toThrow(IncompleteAssessmentError);
+    // Responses that are not valid items count as none.
+    expect(() =>
+      authoritativeScoresFromSubmit({ domainScores, itemResponses: [{ itemCode: "communication.99", response: 2 }] }),
+    ).toThrow(IncompleteAssessmentError);
+  });
+
+  it("a domain the caregiver did not answer is not assessed: it keeps no client score and does not pull the level toward more support", () => {
+    const itemResponses = Array.from({ length: 12 }, (_, i) => ({ itemCode: `communication.${String(i + 1).padStart(2, "0")}`, response: 3 }));
+    const result = authoritativeScoresFromSubmit({
+      domainScores: { communication: 1, social: 1, adaptive: 1, play: 1 },
+      itemResponses,
+    });
+    expect(result.domainScores.communication).toBe(3);
+    expect([result.domainScores.social, result.domainScores.adaptive, result.domainScores.play]).toEqual([0, 0, 0]);
+    expect(result.supportLevel).toBe(1);
+  });
+
+  it("computeSupportLevel averages only assessed domains (1-3); 0 means not assessed", () => {
+    expect(computeSupportLevel({ communication: 3, social: 0, adaptive: 0, play: 0 })).toBe(1);
+    expect(computeSupportLevel({ communication: 0, social: 0, adaptive: 0, play: 0 })).toBe(2);
   });
 
   it("authoritativeScoresFromSubmit prefers itemResponses over forged domain scores", () => {

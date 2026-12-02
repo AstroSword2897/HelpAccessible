@@ -146,6 +146,14 @@ beforeEach(() => {
   resetStorageForTests();
 });
 
+
+/** Every fixed-form item answered with `response`. */
+function allItems(response: number) {
+  return ["communication", "social", "adaptive", "play", "physical", "advanced"].flatMap((domain) =>
+    Array.from({ length: 12 }, (_, i) => ({ itemCode: `${domain}.${String(i + 1).padStart(2, "0")}`, response })),
+  );
+}
+
 describe("registerAssessmentRoutes AuthZ + integrity", () => {
   it("returns 401 for unauthenticated analyze", async () => {
     await withAssessmentApp(null, async (request) => {
@@ -226,6 +234,23 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
     expect(latest?.aiSummary).not.toBe("PRIOR_SUMMARY");
   });
 
+  it("refuses a submission without item responses (400) and stores nothing (client scores are not authoritative)", async () => {
+    const { caregiver, child } = await seedCaregiverChildTherapist();
+    await withAssessmentApp(
+      { id: caregiver.id, email: caregiver.email, name: caregiver.name, role: "caregiver" },
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: { childId: child.id, domainScores: { communication: 3, social: 3, adaptive: 3, play: 3 }, supportLevel: 1, recommendedComplexity: 3 },
+        });
+        expect(res.status).toBe(400);
+      },
+      { defaultChildId: child.id },
+    );
+    expect(await storage.getLatestSkillAssessment(child.id)).toBeFalsy();
+  });
+
   it("recomputes supportLevel on submit despite forged client tier (Invariant A clean)", async () => {
     const { caregiver, child } = await seedCaregiverChildTherapist();
     const domainScores = {
@@ -248,6 +273,7 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
           body: {
             childId: child.id,
             domainScores,
+            itemResponses: allItems(1),
             supportLevel: 1,
             recommendedComplexity: 3,
           },
