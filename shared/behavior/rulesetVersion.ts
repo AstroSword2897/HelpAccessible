@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-9";
+export const RULESET_VERSION = "blm-ruleset-10";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -34,4 +34,11 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
    * support (split PR 4).
    */
   "blm-ruleset-9": "71c0e9baee0c813c",
+  /**
+   * V1 readiness audit (docs/behavior/PROMPT_DEPENDENCY_MEASUREMENT.md): HIGH_PROMPT_DEPENDENCY counts lesson starts
+   * (promptIndex 0), not every prompt start, and abstains on unclassified starts. Same rules, constants and thresholds
+   * (same fingerprint); the bump marks the output change and refreshes the cache key. Single-event support (split
+   * PR 4) takes the next number.
+   */
+  "blm-ruleset-10": "71c0e9baee0c813c",
 };

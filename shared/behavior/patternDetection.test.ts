@@ -274,3 +274,49 @@ describe("countAbcInHalfOpen via computePatternMetrics", () => {
     expect(metrics.priorHigh).toBe(0);
   });
 });
+
+/** docs/behavior/PROMPT_DEPENDENCY_MEASUREMENT.md: lessons are the unit, not prompts. */
+describe("HIGH_PROMPT_DEPENDENCY counts lessons, not prompts", () => {
+  let nextId = 1000;
+  const day = (d: number, h = 9) => new Date(Date.UTC(2026, 4, d, h));
+  /** One lesson of `prompts` prompts, started at `start`; `completed` adds the lesson's prompt_completed. */
+  function lesson(d: number, prompts: number, completed: boolean, upTo = prompts): TabletEvent[] {
+    const events: TabletEvent[] = [];
+    for (let i = 0; i < upTo; i++) {
+      events.push(tablet({ id: nextId++, eventType: "prompt_started", occurredAt: day(d, 9 + i), payload: { promptIndex: i, lessonPromptCount: prompts } }));
+    }
+    if (completed) events.push(tablet({ id: nextId++, eventType: "prompt_completed", occurredAt: day(d, 9 + prompts), payload: { count: prompts } }));
+    return events;
+  }
+  const detect = (tabletEvents: TabletEvent[]) => {
+    const metrics = computePatternMetrics({ behaviorEvents: [], tabletEvents, windowDays: 28, now: NOW });
+    return { metrics, hit: detectBehaviorPatterns(metrics, config).find((p) => p.patternId === "HIGH_PROMPT_DEPENDENCY") };
+  };
+
+  it("three-prompt lessons that are all finished do not fire (they used to: 3 starts vs 1 completion each)", () => {
+    const { metrics, hit } = detect([...lesson(20, 3, true), ...lesson(21, 3, true), ...lesson(22, 3, true)]);
+    expect(metrics.tabletEngagement.promptStarts).toBe(9);
+    expect(metrics.tabletEngagement.lessonStarts).toBe(3);
+    expect(hit).toBeUndefined();
+  });
+
+  it("lessons started and abandoned fire, counted by lesson starts", () => {
+    const { hit } = detect([...lesson(20, 3, false, 1), ...lesson(21, 3, false, 1), ...lesson(22, 3, false, 1), ...lesson(23, 3, true)]);
+    expect(hit).toBeDefined();
+    expect(hit!.evidence.count).toBe(4);
+    expect(hit!.summary).toMatch(/4 lesson starts vs 1 lesson completions/);
+  });
+
+  it("a lesson interrupted after its second prompt is one start with no completion", () => {
+    const { metrics } = detect(lesson(20, 3, false, 2));
+    expect(metrics.tabletEngagement.lessonStarts).toBe(1);
+    expect(metrics.tabletEngagement.promptCompletions).toBe(0);
+  });
+
+  it("abstains while the window holds prompt starts recorded before promptIndex existed", () => {
+    const legacy = [20, 21, 22, 23].map((d) => tablet({ id: nextId++, eventType: "prompt_started", occurredAt: day(d) }));
+    const { metrics, hit } = detect(legacy);
+    expect(metrics.tabletEngagement.unclassifiedPromptStarts).toBe(4);
+    expect(hit).toBeUndefined();
+  });
+});

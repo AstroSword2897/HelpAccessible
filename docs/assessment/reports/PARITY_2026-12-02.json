@@ -1,0 +1,19 @@
+{
+  "date": "2026-12-02",
+  "diffs": [
+    {
+      "tag": "expected",
+      "reason": "catalog_seed_match"
+    },
+    {
+      "tag": "expected",
+      "reason": "recompute_fixture_ok"
+    },
+    {
+      "tag": "expected",
+      "reason": "legacy_no_item_capture",
+      "detail": "DATABASE_URL unset — skipped live row counts"
+    }
+  ],
+  "defects": []
+}

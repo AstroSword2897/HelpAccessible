@@ -741,7 +741,8 @@ export default function ChildTablet() {
     setLessonIndex(0);
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
-    tabletEvents.enqueue("prompt_started", { promptText: lessonPrompts[0].promptText });
+    // promptIndex 0 marks a lesson start; HIGH_PROMPT_DEPENDENCY counts lessons (docs/behavior/PROMPT_DEPENDENCY_MEASUREMENT.md).
+    tabletEvents.enqueue("prompt_started", { promptText: lessonPrompts[0].promptText, promptIndex: 0, lessonPromptCount: lessonPrompts.length });
     await createLog("prompt_started", `Lesson started: ${lessonPrompts[0].promptText}`, {
       payload: { promptText: lessonPrompts[0].promptText },
     });
@@ -973,7 +974,7 @@ export default function ChildTablet() {
     setLessonIndex(nextIndex);
     setLessonFeedback(null);
     setLessonStartedAt(Date.now());
-    tabletEvents.enqueue("prompt_started", { promptText: nextPrompt.promptText });
+    tabletEvents.enqueue("prompt_started", { promptText: nextPrompt.promptText, promptIndex: nextIndex, lessonPromptCount: lessonPrompts.length });
     await createLog("prompt_started", `Next prompt: ${nextPrompt.promptText}`, {
       payload: { promptText: nextPrompt.promptText },
     });

@@ -58,6 +58,10 @@ export type PatternDetectionMetrics = {
     communicationTaps: number;
     promptCompletions: number;
     promptStarts: number;
+    /** prompt_started with payload.promptIndex === 0: the lesson unit HIGH_PROMPT_DEPENDENCY counts. */
+    lessonStarts: number;
+    /** prompt_started with no promptIndex (recorded before it existed): cannot be classified, so the rule abstains. */
+    unclassifiedPromptStarts: number;
     regulationRequests: number;
     avgCommunicationsPerDay: number | null;
   };
@@ -298,6 +302,12 @@ function avgCommunicationsPerDay(
   return commEvents.length / denominator;
 }
 
+/** The prompt's position in its lesson (0 = the lesson's first prompt), or null for an event recorded before it existed. */
+function promptIndexOf(event: TabletEvent): number | null {
+  const v = (event.payload as Record<string, unknown> | null)?.promptIndex;
+  return typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null;
+}
+
 export function computePatternMetrics(input: {
   behaviorEvents: BehaviorEvent[];
   tabletEvents: TabletEvent[];
@@ -377,6 +387,8 @@ export function computePatternMetrics(input: {
       communicationTaps: tabletInWindow.filter((e) => e.eventType === "communication_tap").length,
       promptCompletions: tabletInWindow.filter((e) => e.eventType === "prompt_completed").length,
       promptStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started").length,
+      lessonStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started" && promptIndexOf(e) === 0).length,
+      unclassifiedPromptStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started" && promptIndexOf(e) === null).length,
       // M6: one per calm-break opening; "Ready for more" (exit) closes the same episode and is not counted again.
       regulationRequests: tabletInWindow.filter((e) => e.eventType === "regulation_enter_requested").length,
       avgCommunicationsPerDay: recentAvgCommunicationsPerDay,
@@ -611,19 +623,22 @@ export function detectBehaviorPatternsDetailed(
     }
   }
 
-  const { promptStarts, promptCompletions } = metrics.tabletEngagement;
+  // docs/behavior/PROMPT_DEPENDENCY_MEASUREMENT.md: lessons, not prompts. A lesson emits one prompt_started per prompt
+  // but one prompt_completed, so counting every start made finished multi-prompt lessons look abandoned.
+  const { lessonStarts, unclassifiedPromptStarts, promptCompletions } = metrics.tabletEngagement;
   if (
-    promptStarts >= config.promptStartsMinCount &&
-    promptCompletions / Math.max(promptStarts, 1) < config.promptCompletionRatioMax
+    unclassifiedPromptStarts === 0 &&
+    lessonStarts >= config.promptStartsMinCount &&
+    promptCompletions / Math.max(lessonStarts, 1) < config.promptCompletionRatioMax
   ) {
     patterns.push(
       detectedPatternSchema.parse({
         patternId: "HIGH_PROMPT_DEPENDENCY",
         severity: "watch",
-        confidence: confidenceFromCount(promptStarts, config.promptStartsMinCount, refScale),
+        confidence: confidenceFromCount(lessonStarts, config.promptStartsMinCount, refScale),
         title: PATTERN_TAXONOMY_META.HIGH_PROMPT_DEPENDENCY.label,
-        summary: `${promptStarts} lesson starts vs ${promptCompletions} completions in ${windowDays} days.`,
-        evidence: { count: promptStarts, threshold: config.promptStartsMinCount, windowDays },
+        summary: `${lessonStarts} lesson starts vs ${promptCompletions} lesson completions in ${windowDays} days.`,
+        evidence: { count: lessonStarts, threshold: config.promptStartsMinCount, windowDays },
       }),
     );
   }

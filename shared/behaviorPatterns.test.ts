@@ -115,9 +115,9 @@ describe("behavior pattern taxonomy", () => {
       ],
       tabletEvents: [
         tablet({ id: 10, eventType: "communication_tap", occurredAt: new Date("2026-05-27T11:30:00Z") }),
-        tablet({ id: 11, eventType: "prompt_started", occurredAt: new Date("2026-05-26T10:00:00Z") }),
-        tablet({ id: 12, eventType: "prompt_started", occurredAt: new Date("2026-05-25T10:00:00Z") }),
-        tablet({ id: 13, eventType: "prompt_started", occurredAt: new Date("2026-05-24T10:00:00Z") }),
+        tablet({ id: 11, eventType: "prompt_started", occurredAt: new Date("2026-05-26T10:00:00Z"), payload: { promptIndex: 0, lessonPromptCount: 1 } }),
+        tablet({ id: 12, eventType: "prompt_started", occurredAt: new Date("2026-05-25T10:00:00Z"), payload: { promptIndex: 0, lessonPromptCount: 1 } }),
+        tablet({ id: 13, eventType: "prompt_started", occurredAt: new Date("2026-05-24T10:00:00Z"), payload: { promptIndex: 0, lessonPromptCount: 1 } }),
         tablet({ id: 14, eventType: "prompt_completed", occurredAt: new Date("2026-05-23T10:00:00Z") }),
       ],
       windowDays: 28,
