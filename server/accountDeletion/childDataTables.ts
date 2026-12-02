@@ -29,6 +29,7 @@ export const CHILD_ID_TABLES: readonly KeyedTable[] = [
   { schema: "public", table: "behavior_events" },
   { schema: "public", table: "care_plan_items" },
   { schema: "public", table: "care_plan_replace_audit" },
+  { schema: "public", table: "caregiver_outcome_reports" }, // consolidation package 4: caregiver reports on ideas
   { schema: "public", table: "evidence_feedback" }, // plan 5.F F-3: caregiver marks on passages
   { schema: "public", table: "child_mode_locks" },
   { schema: "public", table: "child_screen_time_usage" },

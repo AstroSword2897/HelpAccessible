@@ -100,6 +100,7 @@ import * as assessmentDomain from "./memory/assessment";
 import * as behavior from "./memory/behavior";
 import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
+import * as outcomeReportsMem from "./memory/outcomeReports";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
@@ -226,6 +227,8 @@ export class MemoryStorage implements IStorage {
   nextRuleEffectivenessFlagId = 1;
   evidenceFeedbackList: Array<import("./types").NewEvidenceFeedback & { createdAt: Date }> = [];
   evidenceWeightsList: Array<import("@shared/rag/evidenceWeights").EvidenceWeight & { version: number }> = [];
+  caregiverOutcomeReportsList: import("@shared/schema").CaregiverOutcomeReportRow[] = [];
+  nextCaregiverOutcomeReportId = 1;
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -890,6 +893,18 @@ export class MemoryStorage implements IStorage {
 
   async insertEvidenceWeights(version: number, weights: Parameters<IStorage["insertEvidenceWeights"]>[1]) {
     return evidenceFeedbackMem.insertEvidenceWeights(this, version, weights);
+  }
+
+  async recordCaregiverOutcomeReport(row: Parameters<IStorage["recordCaregiverOutcomeReport"]>[0]) {
+    return outcomeReportsMem.recordCaregiverOutcomeReport(this, row);
+  }
+
+  async listCaregiverOutcomeReports(childId: number, since: Date) {
+    return outcomeReportsMem.listCaregiverOutcomeReports(this, childId, since);
+  }
+
+  async listLatestCaregiverOutcomeReports(childId: number) {
+    return outcomeReportsMem.listLatestCaregiverOutcomeReports(this, childId);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {

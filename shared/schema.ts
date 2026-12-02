@@ -1415,6 +1415,40 @@ export const outcomeSnapshots = pgTable(
   }),
 );
 
+/**
+ * Consolidation package 4 / ADR-019 §4 (migration 087): a caregiver's report about trying an idea. Kept apart from
+ * completions; no BLM, crisis or rule-effectiveness module reads it (shared/behavior/outcomeReportIsolation.test.ts).
+ */
+export const caregiverOutcomeReports = pgTable(
+  "caregiver_outcome_reports",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    carePlanItemId: integer("care_plan_item_id"),
+    report: text("report").$type<import("./behavior/feedbackContract").CaregiverOutcomeReport>().notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    caregiverOutcomeReportsChildIdx: index("idx_cor_child_reported_at").on(t.childId, t.reportedAt),
+    // Matches migration 087, so a db:push database refuses an unapproved report too.
+    caregiverOutcomeReportsReportKnown: check(
+      "caregiver_outcome_reports_report_known",
+      sql`${t.report} IN ('tried', 'helped', 'did_not_help', 'not_a_fit', 'needs_support')`,
+    ),
+  }),
+);
+
+export type CaregiverOutcomeReportRow = typeof caregiverOutcomeReports.$inferSelect;
+export type InsertCaregiverOutcomeReport = {
+  childId: number;
+  interventionId: string;
+  carePlanItemId: number | null;
+  report: import("./behavior/feedbackContract").CaregiverOutcomeReport;
+  /** Defaults to now; set only by tests and backfills. */
+  reportedAt?: Date;
+};
+
 export type InterventionCompletion = typeof interventionCompletions.$inferSelect;
 export type InsertInterventionCompletion = {
   childId: number;

@@ -567,8 +567,13 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
       if (parsed.data.carePlanItemId !== undefined) {
         const items = await storage.listCarePlanItems(childId);
-        if (!items.some((i) => i.id === parsed.data.carePlanItemId)) {
+        const item = items.find((i) => i.id === parsed.data.carePlanItemId);
+        if (!item) {
           return res.status(403).json({ message: "carePlanItemId does not belong to this child" });
+        }
+        // Package 4: a completion is recorded against the item for the same idea, never another one.
+        if (item.interventionId !== parsed.data.interventionId) {
+          return res.status(422).json({ message: "carePlanItemId is for a different idea" });
         }
       }
 

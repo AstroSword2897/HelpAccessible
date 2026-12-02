@@ -178,7 +178,7 @@ function CheckInDates({ nextCheck, lastDone }: { nextCheck: string | null; lastD
   );
 }
 
-function BarriersPrompt() {
+export function BarriersPrompt() {
   return (
     <div className="rounded-xl bg-amber-50 p-3 text-sm text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
       <p className="font-medium">What's getting in the way?</p>
