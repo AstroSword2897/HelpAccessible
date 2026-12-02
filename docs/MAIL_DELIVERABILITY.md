@@ -1,0 +1,54 @@
+# Mail deliverability: what the code controls and what the sending domain must have
+
+Status: proposed with PR "fix(mail): no tracking on transactional mail; production refuses a sandbox sender and
+localhost links" (owner report 2026-12-01: a seed-list test scored LOW, 66.67% inbox, 26.00% spam, 7.33% missing).
+
+## 1. Why mail lands in spam
+
+Most of the score comes from **configuration**, not code:
+
+| Cause | Where | Who fixes it |
+|---|---|---|
+| The sender is a Mailgun **sandbox** domain (`sandbox….mailgun.org`). Sandbox domains are for testing: they deliver only to authorised recipients, share Mailgun's reputation, and cannot carry the product's own SPF, DKIM or DMARC. | `EMAIL_FROM`, `MAILGUN_DOMAIN` | Owner: add a sending subdomain you control (for example `mg.<your domain>`) in Mailgun, publish its SPF (TXT), DKIM (TXT) and MX records, add a DMARC record on the parent domain (start at `p=none` with a report address, then tighten), wait for Mailgun to mark the domain verified, then point `EMAIL_FROM` and `MAILGUN_DOMAIN` at it. |
+| Every link and the logo point to `https://localhost` (`PUBLIC_APP_URL`). Filters treat links to localhost, and links whose domain differs from the sender's, as phishing signals. | `PUBLIC_APP_URL` | Owner: the public https URL of the deployed app, on the same registered domain as the sender. |
+| The new domain has no sending history. | Mailgun | Owner: send low volume first; Mailgun's dedicated-IP warm-up is only for high volume. |
+
+The code adds two avoidable signals, fixed here:
+
+1. **Tracking.** Requests to Mailgun never say "no tracking", so account-level click and open tracking (if turned
+   on) rewrites the reset link through a tracking domain and adds a tracking pixel. For a security email that is
+   both a spam signal and a privacy cost.
+2. **Nothing stops production from mailing with a sandbox sender or localhost links.** Production already requires
+   an https `PUBLIC_APP_URL`, and `https://localhost` passes that check.
+
+## 2. Intended behaviour
+
+- Every message sent through `sendMailgunMessage` (password reset, crisis alerts: all of it is transactional) carries
+  `o:tracking=no`, `o:tracking-clicks=no` and `o:tracking-opens=no`.
+- At start-up in production, `assertMailDeliverabilityPolicy()` refuses to start when:
+  - `MAILGUN_DOMAIN`, or the domain of the address in `EMAIL_FROM`, is a Mailgun sandbox domain; or
+  - the host of `PUBLIC_APP_URL` is `localhost`, a `.localhost` or `.local` name, or a loopback address.
+- Development and test are unchanged: a sandbox sender and `https://localhost` still work locally.
+- The refusal names the setting, never its value.
+
+## 3. Governance
+
+- No change to what the emails say, who receives them, or the send and retry logic.
+- A start-up refusal only in production, matching the other `assert…Policy` checks in `server/index.ts`.
+
+## 4. Responsibilities
+
+| Unit | Owns |
+|---|---|
+| `server/mailgun.ts` | The tracking options on every send |
+| `server/mailDeliverabilityPolicy.ts` | The production refusal (sandbox sender, localhost links) |
+| `server/index.ts` | Calling it with the other start-up policies |
+
+## 5. Tests
+
+- A send carries the three no-tracking options.
+- Production with a sandbox `MAILGUN_DOMAIN`, or a sandbox address in `EMAIL_FROM`, is refused; the message names the
+  setting and not the value.
+- Production with `PUBLIC_APP_URL` of `https://localhost`, `https://127.0.0.1`, `https://app.local` is refused;
+  a real https host is accepted.
+- Development with the same values is accepted.
