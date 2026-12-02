@@ -30,6 +30,7 @@ import {
   requestWantsMailDebug,
 } from "./httpContext";
 import { DEFAULT_CHILD_THEME } from "@shared/schema";
+import { requireCaregiver } from "../phase4Middleware";
 
 /** The v2 checkbox has its own message; every other refusal reads the same. */
 function captchaRefusalMessage(reason: string): string {
@@ -420,7 +421,8 @@ export function registerAuthRoutes(app: Express): void {
   });
 
   app.post(authApi.createChild.path, async (req, res) => {
-    if (!requireAuth(req, res)) return;
+    // Only a caregiver owns children; a therapist reaches a child only through a caregiver's link (audit P1).
+    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
     try {
       const { name } = authApi.createChild.input.parse(req.body);
       const child = await storage.createChildProfile({
