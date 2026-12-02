@@ -102,7 +102,7 @@ export const skillAssessments = assessmentPgSchema.table(
     recommendedComplexity: integer("recommended_complexity").notNull().default(1),
     freeResponseData: jsonb("free_response_data").$type<Record<string, string>>(),
     aiSummary: text("ai_summary"),
-    completedAt: timestamp("completed_at").defaultNow(),
+    completedAt: timestamp("completed_at", { withTimezone: true, mode: "date" }).defaultNow(),
   },
   (t) => ({
     skillAssessmentsChildIdIdx: index("idx_skill_assessments_child_id").on(t.childId),

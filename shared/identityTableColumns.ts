@@ -15,7 +15,7 @@ export function buildUsersColumns() {
     role: text("role").$type<IdentityUserRole>().notNull().default("caregiver"),
     displayTitle: text("display_title"),
     organization: text("organization"),
-    createdAt: timestamp("created_at").defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow(),
   };
 }
 
@@ -25,8 +25,8 @@ export function buildSessionsColumns() {
     id: serial("id").primaryKey(),
     userId: integer("user_id").notNull(),
     token: text("token").notNull(),
-    expiresAt: timestamp("expires_at").notNull(),
-    createdAt: timestamp("created_at").defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow(),
   };
 }
 

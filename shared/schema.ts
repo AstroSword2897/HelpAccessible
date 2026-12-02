@@ -208,8 +208,8 @@ export const passwordResetTokens = pgTable(
     id: serial("id").primaryKey(),
     userId: integer("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
     tokenHash: text("token_hash").notNull().unique(),
-    expiresAt: timestamp("expires_at").notNull(),
-    createdAt: timestamp("created_at").defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "date" }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow(),
   },
   (t) => ({
     passwordResetTokensUserIdIdx: index("idx_password_reset_tokens_user_id").on(t.userId),
@@ -509,7 +509,7 @@ export const sessionLogs = pgTable(
     /** Structured dual-write body; details remains for legacy clients. */
     payload: jsonb("payload").$type<Record<string, unknown> | null>(),
     payloadSchemaVersion: integer("payload_schema_version").notNull().default(1),
-    createdAt: timestamp("created_at").defaultNow(),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow(),
     /** Prefer this timestamptz companion for filters/serialization (migration 041). */
     createdAtTz: timestamp("created_at_tz", { withTimezone: true, mode: "date" }),
   },
@@ -1352,7 +1352,7 @@ export const carePlanItems = pgTable("care_plan_items", {
   id: serial("id").primaryKey(),
   childId: integer("child_id").notNull(),
   goalText: text("goal_text").notNull(),
-  reviewDate: timestamp("review_date").notNull(),
+  reviewDate: timestamp("review_date", { withTimezone: true, mode: "date" }).notNull(),
   notes: text("notes"),
   status: text("status").default("active"),
   interventionId: text("intervention_id"),
@@ -1362,8 +1362,8 @@ export const carePlanItems = pgTable("care_plan_items", {
   rulesetVersion: text("ruleset_version"),
   appliedAt: timestamp("applied_at", { withTimezone: true, mode: "date" }),
   source: text("source").notNull().default("manual"),
-  createdAt: timestamp("created_at").defaultNow().notNull(),
-  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 });
 
 export const interventionCompletions = pgTable(
