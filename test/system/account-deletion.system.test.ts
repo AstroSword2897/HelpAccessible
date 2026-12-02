@@ -18,8 +18,7 @@ import {
   NON_ACCOUNT_TABLES,
   OPTIONAL_TABLES,
   SPECIAL_RULE_TABLES,
-  qualifiedTableName,
-} from "../../server/accountDeletion/childDataTables";
+  qualifiedTableName, DELETED_BY_CHILD_AND_THERAPIST } from "../../server/accountDeletion/childDataTables";
 import { seedGenericRow } from "./support/seedGenericRow";
 
 const hasDb = Boolean(process.env.DATABASE_URL?.trim());
@@ -27,6 +26,8 @@ const describeSystem = hasDb ? describe : describe.skip;
 
 /** CHECK constraints a generic value can't meet. */
 const OVERRIDES: Record<string, () => Record<string, unknown>> = {
+  // A generic text value fails caregiver_outcome_reports_report_known (migration 087).
+  caregiver_outcome_reports: () => ({ report: "tried" }),
   adaptive_audit_events: () => ({ event_id: randomUUID() }),
   adaptive_events: () => ({ event_id: randomUUID() }),
   adaptive_state_current: () => ({ last_event_id: randomUUID() }),
@@ -72,7 +73,7 @@ describeSystem("account deletion: every table is classified (S3-3 drift guard)",
        JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid
        WHERE a.attname = 'child_id' AND a.attnum > 0 AND NOT a.attisdropped`,
     );
-    const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
+    const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), ...DELETED_BY_CHILD_AND_THERAPIST]);
     expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
   });
 });
@@ -143,6 +144,11 @@ describeSystem("account deletion removes one family completely and leaves anothe
       await seed("public", "therapist_child_links", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
       await seed("public", "therapist_invites", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
       await seed("public", "therapist_access_log", { child_id: childId, therapist_id: ids.therapist });
+      await seed("public", "therapist_reviews", {
+        child_id: childId, therapist_id: ids.therapist, opened_by: "therapist", status: "reviewed",
+        finding: "no_concern", reviewed_at: new Date(), decision: null, decided_at: null, note: null,
+        intervention_id: null, care_plan_item_id: null,
+      });
       const fse = await seed("public", "functional_support_events", { child_id: childId });
       await seed("public", "partner_response_events", { functional_support_event_id: fse.id });
       const sa = await seed("assessment", "skill_assessments", { child_id: childId });
@@ -201,6 +207,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       ["therapist_child_links", "child_id = $1", [ids.a1], [ids.b1]],
       ["therapist_invites", "child_id = $1", [ids.a1], [ids.b1]],
       ["therapist_access_log", "child_id = $1", [ids.a1], [ids.b1]],
+      ["therapist_reviews", "child_id = $1", [ids.a1], [ids.b1]],
       ["sessions", "user_id = $1", [ids.userA], [ids.userB]],
       ["password_reset_tokens", "user_id = $1", [ids.userA], [ids.userB]],
       ["password_reset_otps", "user_id = $1", [ids.userA], [ids.userB]],
@@ -283,6 +290,29 @@ describeSystem("a deleted therapist leaves no access-log rows behind (owner deci
 
     expect(await count("therapist_access_log WHERE therapist_id = $1", [leaving.id])).toBe(0);
     expect(await count("therapist_access_log WHERE therapist_id = $1", [staying.id])).toBe(1);
+    expect(await count("child_profiles WHERE id = $1", [child.id])).toBe(1);
+  });
+
+  it("removes every therapist_reviews row naming the therapist, and keeps another therapist's reviews of the same child", async () => {
+    const storage = new DatabaseStorage();
+    const count = async (sql: string, params: unknown[]) =>
+      Number((await pool!.query<{ n: string }>(`SELECT count(*)::text AS n FROM ${sql}`, params)).rows[0].n);
+    const caregiver = await storage.createUser({ email: `cg-${randomUUID()}@example.com`, passwordHash: "h", name: "C", role: "caregiver" });
+    const child = await storage.createChildProfile({ userId: caregiver.id, name: "K", avatar: "a.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid" });
+    const leaving = await storage.createUser({ email: `th1-${randomUUID()}@example.com`, passwordHash: "h", name: "T1", role: "therapist" });
+    const staying = await storage.createUser({ email: `th2-${randomUUID()}@example.com`, passwordHash: "h", name: "T2", role: "therapist" });
+    for (const therapistId of [leaving.id, staying.id]) {
+      await pool!.query(
+        `INSERT INTO therapist_reviews (child_id, therapist_id, opened_by, status, finding, reviewed_at)
+         VALUES ($1, $2, 'therapist', 'reviewed', 'no_concern', now())`,
+        [child.id, therapistId],
+      );
+    }
+
+    await storage.deleteAccountData(leaving.id, []);
+
+    expect(await count("therapist_reviews WHERE therapist_id = $1", [leaving.id])).toBe(0);
+    expect(await count("therapist_reviews WHERE therapist_id = $1", [staying.id])).toBe(1);
     expect(await count("child_profiles WHERE id = $1", [child.id])).toBe(1);
   });
 });

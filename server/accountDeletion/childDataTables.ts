@@ -93,6 +93,17 @@ export const SPECIAL_RULE_TABLES: readonly string[] = [
   "assessment.shadow_scores", // via skill_assessments (FK cascade)
 ] as const;
 
+/**
+ * Special-rule tables that also carry child_id: deleted by child, and by the therapist (or caregiver) they name.
+ * The S3-3 drift guard reads this list, so a new dual-key table is added here once.
+ */
+export const DELETED_BY_CHILD_AND_THERAPIST: readonly string[] = [
+  "therapist_access_log",
+  "therapist_child_links",
+  "therapist_invites",
+  "therapist_reviews",
+] as const;
+
 /** Tables that hold no account or child data: content, configuration, or an operator's inbox. */
 export const NON_ACCOUNT_TABLES: readonly string[] = [
   "aac.boards", // AAC catalog content
