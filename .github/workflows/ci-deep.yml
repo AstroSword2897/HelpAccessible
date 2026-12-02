@@ -194,6 +194,17 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      # The runner's own pg_dump is newer than the postgres:15 service, and its dumps carry settings PostgreSQL 15
+      # rejects ("SET transaction_timeout"). The drill uses the client tools matching the server's major version.
+      - name: Install PostgreSQL 15 client tools (match the service)
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          if ! sudo apt-get install -y -qq postgresql-client-15; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq postgresql-client-15
+          fi
+          /usr/lib/postgresql/15/bin/pg_dump --version
       - name: Drill (good restore passes) + self-test (corrupted restore fails)
         run: bash scripts/drill-backup-restore.test.sh
 
