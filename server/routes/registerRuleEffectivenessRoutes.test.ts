@@ -8,6 +8,7 @@ import { MemoryStorage } from "../storage/MemoryStorage";
 import { registerRuleEffectivenessRoutes } from "./registerRuleEffectivenessRoutes";
 import type { IStorage } from "../storage/types";
 import { closedWeeklyRows, isoWeekStart, latestClosedWeek, type ChildInput, type WeeklyRow } from "@shared/behavior/ruleEffectiveness";
+import { listenOnLoopback } from "../../test/listenOnLoopback";
 
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
@@ -16,7 +17,7 @@ afterEach(() => vi.unstubAllEnvs());
 async function get(token?: string, storage: IStorage = new MemoryStorage()) {
   const app = express();
   registerRuleEffectivenessRoutes(app, storage);
-  const srv = app.listen(0);
+  const srv = await listenOnLoopback(app);
   try {
     const { port } = srv.address() as AddressInfo;
     const res = await fetch(`http://127.0.0.1:${port}/api/behavior/rule-effectiveness`, {

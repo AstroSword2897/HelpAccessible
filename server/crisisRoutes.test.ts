@@ -45,7 +45,7 @@ async function withCrisisApp(
   registerPhase4Routes(app, storage);
 
   const server = await new Promise<Server>((resolve) => {
-    const s = app.listen(0, () => resolve(s));
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   const { port } = server.address() as { port: number };
 

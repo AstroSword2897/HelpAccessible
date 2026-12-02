@@ -10,8 +10,11 @@ import { COOKIE_NAME } from "../src/http";
 
 type Reply = { status: number; type: string | undefined; body: string };
 
-function verify(cookie: string, lookup: (token: string) => Promise<null>): Promise<Reply> {
-  const server = createApp({ lookup }).listen(0);
+async function verify(cookie: string, lookup: (token: string) => Promise<null>): Promise<Reply> {
+  // Bind 127.0.0.1 and wait: listen(0) binds every interface and another server can hold 127.0.0.1 on that port.
+  const server = await new Promise<http.Server>((resolve) => {
+    const s = createApp({ lookup }).listen(0, "127.0.0.1", () => resolve(s));
+  });
   const port = (server.address() as { port: number }).port;
   return new Promise((resolve, reject) => {
     const req = http.request({ host: "127.0.0.1", port, path: "/v1/session/verify", method: "POST", headers: { cookie } }, (res) => {

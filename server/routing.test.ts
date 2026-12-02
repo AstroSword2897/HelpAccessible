@@ -14,7 +14,7 @@ async function withApp(run: (request: (path: string) => Promise<HttpResult>) => 
   const httpServer = http.createServer(app);
   await registerRoutes(httpServer, app);
 
-  await new Promise<void>((resolve) => httpServer.listen(0, () => resolve()));
+  await new Promise<void>((resolve) => httpServer.listen(0, "127.0.0.1", () => resolve()));
   const { port } = httpServer.address() as { port: number };
 
   const request = (path: string): Promise<HttpResult> =>

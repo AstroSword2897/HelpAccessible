@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { MemoryStorage } from "../storage/MemoryStorage";
 import { registerEvidenceFeedbackRoutes } from "./registerEvidenceFeedbackRoutes";
+import { listenOnLoopback } from "../../test/listenOnLoopback";
 
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
@@ -29,7 +30,7 @@ async function withApp(
     next();
   });
   registerEvidenceFeedbackRoutes(app, s, () => ragEnabled);
-  const srv = app.listen(0);
+  const srv = await listenOnLoopback(app);
   const { port } = srv.address() as AddressInfo;
   try {
     await run(async (user, body) => {
@@ -64,7 +65,7 @@ describe("POST /api/behavior/evidence-feedback (5.F F-3)", () => {
       next();
     });
     registerEvidenceFeedbackRoutes(app, s);
-    const srv = app.listen(0);
+    const srv = await listenOnLoopback(app);
     try {
       const { port } = srv.address() as AddressInfo;
       const res = await fetch(`http://127.0.0.1:${port}/api/behavior/evidence-feedback`, {

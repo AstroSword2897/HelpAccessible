@@ -18,7 +18,7 @@ async function getAs(storage: MemoryStorage, user: Record<string, unknown>, path
   });
   registerPhase4Routes(app, storage);
   const srv = await new Promise<Server>((resolve) => {
-    const s = app.listen(0, () => resolve(s));
+    const s = app.listen(0, "127.0.0.1", () => resolve(s));
   });
   const { port } = srv.address() as { port: number };
   const status = await new Promise<number>((resolve, reject) => {
