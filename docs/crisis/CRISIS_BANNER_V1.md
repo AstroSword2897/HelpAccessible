@@ -28,10 +28,23 @@ document is a defect.
 | `pattern_threshold` | The crisis engine: the same action-level pattern in the last two analysis windows | warning, urgent or critical by count | 72 h |
 | `recommendation_neglect` | The crisis engine: a suggested step not marked done for ≥ 5 days | by days | 48 h |
 
+- **What the child is told (owner decision 2026-12-01, P0-4).** Only what the system knows: the message was
+  recorded and delivery was attempted. Never that a grown-up has been notified, already knows, or that help is on
+  the way: delivery can fail, and a sent notification is not a read one.
+
+  | Moment | Title | Message |
+  |---|---|---|
+  | The server stored the alert | Message sent | Your message was recorded for your grown-up. |
+  | A repeat press joins an open alert, or a press within 5 s of a confirmed send | Message sent | Your message is already recorded for your grown-up. |
+  | A send is still in flight | Still sending | Your message is still being sent. |
+  | The send failed | Could not send message | The server's reason, or "Please try again." |
+
+  `scripts/ci-banned-copy.mjs` fails on "help is on the way", "help is coming", "has been notified", "already
+  knows" and "was just notified" anywhere in product copy.
 - **A person asking for help is never suppressed** (`server/crisisHumanSignal.ts`). Suppression exists only to
   stop the engine re-raising the same pattern from the same data.
 - **A repeat press.** While the earlier alert of that kind is unacknowledged and less than 10 minutes old, a new
-  press joins it (no second email burst). The child sees "A grown-up already knows. Help is on the way." In every
+  press joins it (no second email burst). The child sees "Your message is already recorded for your grown-up." In every
   other case (the earlier alert is acknowledged, escalated, or older), the earlier alert is closed with the note
   "Closed by AuXel: a new request for help replaced this alert." and a new alert goes out.
 - A synthetic-monitoring household (plan 1.3c) raises alerts like any other, and they show in app. No email is
