@@ -68,8 +68,9 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     await insertRows("users", backup.users);
     await insertRows("child_profiles", backup.children);
     await insertRows("session_logs", backup.logs);
-    await pool!.query("SELECT setval('users_id_seq', $1)", [user.id - 1]);
-    await pool!.query("SELECT setval('child_profiles_id_seq', $1)", [child.id - 1]);
+    // Next id = the deleted one (is_called false). setval(seq, id - 1) fails on a fresh database, where id - 1 is 0.
+    await pool!.query("SELECT setval('users_id_seq', $1, false)", [user.id]);
+    await pool!.query("SELECT setval('child_profiles_id_seq', $1, false)", [child.id]);
     expect(await storage.getUserById(user.id)).toBeDefined();
 
     const result = await reapplyAccountDeletions(pool!, storage, exported, deps);
