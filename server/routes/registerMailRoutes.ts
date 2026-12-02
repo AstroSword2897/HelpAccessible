@@ -1,84 +1,13 @@
 import type { Express } from "express";
-import { storage } from "../storage";
-import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
-import { z } from "zod";
-import {
-  hashPassword,
-  isLegacyScryptPasswordHash,
-  verifyPassword,
-  verifyRecaptchaV3,
-  verifyRecaptchaV2,
-} from "../auth";
-import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "../security/token";
-import { checkOtpSendRateLimit } from "../security/otpSendRateLimit";
-import { PASSWORD_RESET_OTP_TTL_MS } from "@shared/passwordReset";
-import {
-  getPasswordResetMailServiceStatus,
-  sendPasswordResetOtpEmail,
-} from "../passwordResetEmail";
-import { authRateLimit } from "../security/rateLimit";
 import { claimMailgunWebhookToken, mailgunWebhookToken, releaseMailgunWebhookToken } from "../mailgun";
-import { assertOwnsChild } from "../security/authMiddleware";
-import { normalizeCommunicationBoard } from "@shared/communicationBoard";
-import { validateTabletEventPayload } from "@shared/communicationBoards";
-import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
-import { pipeline } from "node:stream/promises";
-import {
-  recordBehavioralVoiceEvent,
-  recordSystemVoiceEvent,
-  serializeVoiceSystemSummary,
-  serializeVoiceUsageSummary,
-} from "../voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
-import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
-import {
-  deletePronunciationOverride,
-  listPronunciationOverrides,
-  upsertPronunciationOverride,
-} from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel } from "../adaptiveEngine";
-import { getRuntimeSessionStore } from "../sessionStore";
 import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
 import {
   getThirdPartyMessageDetail,
   ingestThirdPartyWebhook,
   syncThirdPartyTestInbox,
 } from "../mail/service";
-import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
-import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import {
-  carePlanPatchFromRecommendations,
-  toCarePlanItemSnapshot,
-} from "@shared/behavior/carePlanPatch";
-import {
-  applyRecommendationsBodySchema,
-  applyRecommendationsResponseSchema,
-  interventionCompleteBodySchema,
-  interventionCompleteResponseSchema,
-  outcomesQuerySchema,
-  outcomeResponseSchema,
-  VERSION_APPLY_RECS,
-  VERSION_COMPLETE,
-  VERSION_OUTCOMES,
-} from "@shared/behavior/phase3Schemas";
-import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/interventionCatalog";
-import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
-import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
-import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
-import { applyRecommendationsWithAudit } from "../behaviorAuditService";
-import { assessLearnerJourney } from "../journeyEngine";
-import { runCrisisEvaluationForChildWithDelivery } from "../registerPhase4Routes";
-import { requireCaregiver } from "../phase4Middleware";
 import {
   requireAuth,
-  resolveRequestedChildId,
-  setSessionCookie,
-  parseCookie,
-  serializePasswordResetMailResult,
-  parseProviderEventDate,
-  requestWantsMailDebug,
-  ensureMvpData,
 } from "./httpContext";
 
 /** Only `NODE_ENV=development` (the dev server); production, test and any other value: off. */

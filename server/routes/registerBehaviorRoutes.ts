@@ -1,57 +1,18 @@
 import type { Express } from "express";
 import { clientErrorMessage } from "../security/clientErrorMessage";
 import { storage } from "../storage";
-import { api, authApi, VOICE_CLIP_MAX_BYTES, VOICE_CLIPS_MAX_TOTAL_BYTES } from "@shared/routes";
+import { api } from "@shared/routes";
 import { z } from "zod";
-import {
-  hashPassword,
-  isLegacyScryptPasswordHash,
-  verifyPassword,
-  verifyRecaptchaV3,
-  verifyRecaptchaV2,
-} from "../auth";
-import { generatePasswordResetOtp, hashDigestsEqual, hashToken } from "../security/token";
-import { checkOtpSendRateLimit } from "../security/otpSendRateLimit";
-import { PASSWORD_RESET_OTP_TTL_MS } from "@shared/passwordReset";
-import {
-  getPasswordResetMailServiceStatus,
-  sendPasswordResetOtpEmail,
-} from "../passwordResetEmail";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess } from "../security/childAccess";
-import { normalizeCommunicationBoard } from "@shared/communicationBoard";
-import { validateTabletEventPayload } from "@shared/communicationBoards";
-import { deleteVoiceSample, getVoiceSample, storeVoiceSample } from "../voiceSamples";
-import { pipeline } from "node:stream/promises";
-import {
-  recordBehavioralVoiceEvent,
-  recordSystemVoiceEvent,
-  serializeVoiceSystemSummary,
-  serializeVoiceUsageSummary,
-} from "../voiceTelemetry";
-import { proxyVoiceEnroll, proxyVoiceSynthesis, proxyVoiceSynthesisStream, probeVoiceServiceHealth, warmVoiceService } from "../voiceTtsProxy";
-import { prepareSpeakableForChild } from "../pronunciation/prepareForChild";
-import {
-  deletePronunciationOverride,
-  listPronunciationOverrides,
-  upsertPronunciationOverride,
-} from "../pronunciation/store";
-import { applyAdaptiveEvent, getAdaptiveReadModel, reconcileAdaptiveBaseline } from "../adaptiveEngine";
+import { applyAdaptiveEvent, reconcileAdaptiveBaseline } from "../adaptiveEngine";
 import { applyInterventionAdaptiveEffects } from "@shared/behavior/adaptiveBridge";
-import { learnerProfileInputSchema } from "@shared/behavior/learnerProfileSchema";
 import { behaviorEventInScope } from "@shared/behavior/severityScope";
-import { getRuntimeSessionStore } from "../sessionStore";
 import { instructionalContextForChild } from "../instructionalContext";
 import { commitCarePlanChoices, splitByGate } from "../behaviorGate";
 import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
-import { createMailgunReceivingAdapter } from "../mail/providers/mailgunAdapter";
-import {
-  getThirdPartyMessageDetail,
-  ingestThirdPartyWebhook,
-  syncThirdPartyTestInbox,
-} from "../mail/service";
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import {
@@ -78,7 +39,7 @@ import { INTERVENTION_CATALOG, interventionIdSchema } from "@shared/behavior/int
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
 import { computeAdherence7d, computeFrequencyTrend, computeRegulationTrend } from "@shared/behavior/outcomes";
 import { toISODate, addDays } from "@shared/behavior/primitives";
-import { loadBehaviorRecommendations, loadBehaviorEventsForWindow, severityCountsFromAbcEvents, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
+import { loadBehaviorRecommendations, loadBehaviorEventsForWindow, buildRecommendationsIdempotencyKey } from "../behaviorPhase3";
 import { applyRecommendationsWithAudit } from "../behaviorAuditService";
 import { assessLearnerJourney } from "../journeyEngine";
 import { caregiverJourneyView } from "@shared/behavior/journey/caregiverView";
@@ -94,12 +55,6 @@ import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import {
   requireAuth,
   resolveRequestedChildId,
-  setSessionCookie,
-  parseCookie,
-  serializePasswordResetMailResult,
-  parseProviderEventDate,
-  requestWantsMailDebug,
-  ensureMvpData,
 } from "./httpContext";
 
 /** READY-1 §1: the shortest rest after Done, for an idea no rule gives a cooldown; covers a double tap or a retry. */
