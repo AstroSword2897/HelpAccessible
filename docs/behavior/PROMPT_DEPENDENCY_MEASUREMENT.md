@@ -1,7 +1,6 @@
 # HIGH_PROMPT_DEPENDENCY: count lessons, not prompts
 
-Status: proposed with the V1 readiness audit fixes (2026-12-02). Walled BLM change: rule set `blm-ruleset-10`, wall
-exception with `approvedBy` left empty **for the owner to fill**.
+Status: proposed with the V1 readiness audit fixes (2026-12-02). BLM output change: rule set `blm-ruleset-10`.
 
 ## 1. The defect
 
@@ -26,9 +25,10 @@ did not say which start was a lesson start, so the data could not be read correc
 
 ## 3. Governance
 
-- Walled files: `shared/behavior/patternDetection.ts`, `shared/behavior/rulesetVersion.ts`. Rule set
-  `blm-ruleset-10`; the intervention map, feedback calibration and thresholds are unchanged, so the fingerprint is
-  unchanged. The wall exception lists the paths with `approvedBy` empty for the owner.
+- Rule set `blm-ruleset-10`; the intervention map, feedback calibration and thresholds are unchanged, so the
+  fingerprint is unchanged. `patternDetection.ts` is not on the BLM wall list (`scripts/ci-*-blm-untouched.sh`: the
+  engine directory, intervention rules and the crisis, journey and adaptive engines), so no wall exception is needed;
+  both wall guards pass.
 - `metrics.tabletEngagement.promptStarts` keeps counting every prompt start (other readers use it);
   `lessonStarts` and `unclassifiedPromptStarts` are added.
 
