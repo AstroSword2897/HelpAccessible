@@ -1,4 +1,5 @@
 import { isSyntheticEmail } from "@shared/synthetics/email";
+import { CHILD_CRISIS_COPY } from "@shared/crisis/childCrisisCopy";
 import type { Express, Request, Response } from "express";
 import { createHash } from "node:crypto";
 import { z } from "zod";
@@ -642,7 +643,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
         firedAt: new Date(existing.firedAt as Date).toISOString(),
         isDuplicate: true,
         // The child's tablet shows this message.
-        message: "Your message is already recorded for your grown-up.",
+        message: CHILD_CRISIS_COPY.alreadyRecorded,
         deliverySummary,
       });
     }
@@ -684,7 +685,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       status: event.status,
       firedAt: new Date(event.firedAt as Date).toISOString(),
       isDuplicate: false,
-      message: "Your message was recorded for your grown-up.",
+      message: CHILD_CRISIS_COPY.recorded,
       deliverySummary,
     });
   });

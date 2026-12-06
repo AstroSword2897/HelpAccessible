@@ -1,9 +1,11 @@
 /**
  * SAF-02: decides what a press of the child's safety tile does.
  *
- * The cooldown starts only when the server has CONFIRMED an alert, so the tablet never tells a child that a grown-up
- * was notified when the send failed or has not finished.
+ * The cooldown starts only when the server has CONFIRMED an alert. No copy ever claims that a grown-up was notified
+ * or that help is coming, confirmed or not: delivery can fail and a sent notification is not a read one (P0-4).
  */
+import { CHILD_CRISIS_COPY } from "@shared/crisis/childCrisisCopy";
+
 export const CRISIS_SIGNAL_COOLDOWN_MS = 5000;
 
 export type CrisisSignalState = {
@@ -29,18 +31,12 @@ export type CrisisPressDeps = {
   now: () => number;
   send: () => Promise<{ message?: string | null }>;
   notify: (title: string, description: string) => void;
+  /** Receives the technical reason for a failed send; the child is only ever told "Please try again." */
+  onError?: (err: unknown) => void;
 };
 
 /** What the child is told: only what the system knows (owner decision P0-4, docs/crisis/CRISIS_BANNER_V1.md). */
-export const CRISIS_COPY = {
-  sentTitle: "Message sent",
-  recorded: "Your message was recorded for your grown-up.",
-  alreadyRecorded: "Your message is already recorded for your grown-up.",
-  sendingTitle: "Still sending",
-  sending: "Your message is still being sent.",
-  failedTitle: "Could not send message",
-  failed: "Please try again.",
-} as const;
+export const CRISIS_COPY = CHILD_CRISIS_COPY;
 
 /** One safety-tile press. Never says a grown-up was notified or that help is on the way: delivery can fail. */
 export async function handleCrisisPress(deps: CrisisPressDeps): Promise<CrisisSignalDecision> {
@@ -61,7 +57,9 @@ export async function handleCrisisPress(deps: CrisisPressDeps): Promise<CrisisSi
   } catch (err) {
     // A failure records no confirmation, so the next press sends again.
     deps.state.current = { ...deps.state.current, inFlight: false };
-    deps.notify(CRISIS_COPY.failedTitle, err instanceof Error ? err.message : CRISIS_COPY.failed);
+    // "Failed to fetch" or "Child not found." means nothing to a child; the reason goes to onError instead.
+    deps.onError?.(err);
+    deps.notify(CRISIS_COPY.failedTitle, CRISIS_COPY.failed);
   }
   return decision;
 }

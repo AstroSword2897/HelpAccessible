@@ -45,9 +45,12 @@ const CLAIMS = new RegExp(`\\b(${CLINICAL_CLAIM_WORDS.join("|")})\\b`, "gi");
  * that help is coming.
  */
 export const FALSE_ASSURANCE_PHRASES = [
-  "help is on the way", "help is coming", "has been notified", "already knows", "was just notified",
+  "help is on the way", "help is on its way", "help is coming",
+  "has been notified", "have been notified", "was notified", "were notified", "was just notified",
+  "has been alerted", "was alerted", "already knows",
 ];
-const ASSURANCES = new RegExp(`\\b(${FALSE_ASSURANCE_PHRASES.join("|")})\\b`, "gi");
+// Words may be split by any whitespace, including a line break in JSX text.
+const ASSURANCES = new RegExp(`\\b(${FALSE_ASSURANCE_PHRASES.map((p) => p.replace(/ /g, "\\s+")).join("|")})\\b`, "gi");
 
 /** Files never scanned. A path ending in "/" excludes the directory. */
 export const EXCLUDED_FILES = [

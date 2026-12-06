@@ -39,8 +39,8 @@ document is a defect.
   | A send is still in flight | Still sending | Your message is still being sent. |
   | The send failed | Could not send message | Please try again. |
 
-  The failure message is always "Please try again." A technical reason ("Failed to fetch", "Child not found") is
-  logged for the caregiver side and never shown to the child. The copy lives once, in `shared/crisis/childCrisisCopy.ts`.
+  The failure message is always "Please try again." A technical reason ("Failed to fetch", "Child not found") goes to
+  the tablet's error handler (logged in development) and is never shown to the child. The copy lives once, in `shared/crisis/childCrisisCopy.ts`.
   The tablet and the server's SOS and child-signal routes both use it, so the child never sees two wordings for the
   same state.
 

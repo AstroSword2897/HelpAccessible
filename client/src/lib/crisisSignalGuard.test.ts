@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { crisisSignalDecision, CRISIS_SIGNAL_COOLDOWN_MS, handleCrisisPress } from "./crisisSignalGuard";
+import { CHILD_CRISIS_COPY } from "@shared/crisis/childCrisisCopy";
+import { CRISIS_COPY, crisisSignalDecision, CRISIS_SIGNAL_COOLDOWN_MS, handleCrisisPress } from "./crisisSignalGuard";
 
 // SAF-02: the tablet may say "already alerted" only after the server confirmed an alert.
 describe("crisisSignalDecision", () => {
@@ -46,6 +47,21 @@ describe("handleCrisisPress", () => {
     };
     return { deps, notes, sends, advance: (ms: number) => { t += ms; } };
   }
+
+  it.each([new TypeError("Failed to fetch"), new Error("Child not found."), "string rejection"])(
+    "a failed send always tells the child \"Please try again.\" and reports the technical reason elsewhere (%s)",
+    async (failure) => {
+      const reported: unknown[] = [];
+      const h = harness(async () => { throw failure; });
+      await handleCrisisPress({ ...h.deps, onError: (err: unknown) => reported.push(err) });
+      expect(h.notes).toEqual([["Could not send message", "Please try again."]]);
+      expect(reported).toEqual([failure]);
+    },
+  );
+
+  it("the tablet copy is the shared copy the server routes use", () => {
+    expect(CRISIS_COPY).toBe(CHILD_CRISIS_COPY);
+  });
 
   it("after a failed send, a second press within 5 s sends again and never says a grown-up was notified", async () => {
     let fail = true;
