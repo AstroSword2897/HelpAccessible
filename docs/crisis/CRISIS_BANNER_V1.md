@@ -37,10 +37,19 @@ document is a defect.
   | The server stored the alert | Message sent | Your message was recorded for your grown-up. |
   | A repeat press joins an open alert, or a press within 5 s of a confirmed send | Message sent | Your message is already recorded for your grown-up. |
   | A send is still in flight | Still sending | Your message is still being sent. |
-  | The send failed | Could not send message | The server's reason, or "Please try again." |
+  | The send failed | Could not send message | Please try again. |
 
-  `scripts/ci-banned-copy.mjs` fails on "help is on the way", "help is coming", "has been notified", "already
-  knows" and "was just notified" anywhere in product copy.
+  The failure message is always "Please try again." A technical reason ("Failed to fetch", "Child not found") is
+  logged for the caregiver side and never shown to the child. The copy lives once, in `shared/crisis/childCrisisCopy.ts`.
+  The tablet and the server's SOS and child-signal routes both use it, so the child never sees two wordings for the
+  same state.
+
+  `scripts/ci-banned-copy.mjs` fails on any of these anywhere in product copy, matched across any whitespace,
+  including line breaks:
+  - "help is on the way", "help is on its way", "help is coming";
+  - "has been notified", "have been notified", "was notified", "were notified", "was just notified";
+  - "has been alerted", "was alerted";
+  - "already knows".
 - **A person asking for help is never suppressed** (`server/crisisHumanSignal.ts`). Suppression exists only to
   stop the engine re-raising the same pattern from the same data.
 - **A repeat press.** While the earlier alert of that kind is unacknowledged and less than 10 minutes old, a new
