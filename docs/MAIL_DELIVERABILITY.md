@@ -28,8 +28,15 @@ The code adds two avoidable signals, fixed here:
 - At start-up in production, when a mail transport is configured (Mailgun, SMTP or Resend),
   `assertMailDeliverabilityPolicy()` refuses to start when:
   - `MAILGUN_DOMAIN`, or the domain of the address in `EMAIL_FROM`, is a Mailgun sandbox domain; or
-  - the host of `PUBLIC_APP_URL` is `localhost`, a `.localhost` or `.local` name, or a loopback address.
+  - the host mail links are built from is local. That host comes from `PUBLIC_APP_URL`, else `APP_URL`, else
+    `https://localhost`, the same order `getAppUrl()` uses. "Local" means:
+    - `localhost`, a `.localhost` or `.local` name, with or without a trailing dot;
+    - a loopback address (`127.0.0.0/8`, `::1`) or an unspecified address (`0.0.0.0`, `::`);
+    - either of those written as an IPv4-mapped IPv6 address (`::ffff:127.0.0.1`).
 - Development and test are unchanged: a sandbox sender and `https://localhost` still work locally.
+- "Production" means `NODE_ENV=production`. That includes the `docker compose --profile app` stack and any staging
+  host, so either one refuses to start with mail configured and a local or sandbox setting. To run such a stack
+  locally, leave the mail transport unset. Whether staging may use a sandbox sender is an open owner decision.
 - A production server with no mail transport is not checked: it sends no links. The deploy-rollback drill and the
   test-inbox probe boot production this way with `https://localhost`.
 - The refusal names the setting, never its value.
