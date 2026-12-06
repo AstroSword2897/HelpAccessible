@@ -359,7 +359,7 @@ export default function Account() {
           )}
         </section>
 
-        <DeleteAccountSection />
+        <DeleteAccountSection role={user?.role === "therapist" ? "therapist" : "caregiver"} />
 
         {/* Sign out */}
         <div className="pt-2">

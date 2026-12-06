@@ -4,6 +4,7 @@ import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
 import { authApi } from "@shared/routes";
 import { passwordMeetsPolicy, PASSWORD_POLICY_HINT, PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "@shared/passwordPolicy";
 import { useToast } from "@/hooks/use-toast";
+import { getRecaptchaToken } from "@/lib/recaptcha";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { AuthShell } from "@/components/AuthShell";
 import { Clock3, MailCheck, ShieldCheck } from "lucide-react";
@@ -124,7 +125,9 @@ export default function ForgotPassword() {
     setPending(true);
     try {
       const em = normalizedEmail();
-      const parsed = authApi.forgotPassword.input.safeParse({ email: em });
+      // docs/security/CAPTCHA.md: the server checks a v3 token for this action (undefined when no site key is set).
+      const recaptchaToken = await getRecaptchaToken("forgot_password");
+      const parsed = authApi.forgotPassword.input.safeParse({ email: em, recaptchaToken });
       if (!parsed.success) {
         setError(parsed.error.errors[0]?.message ?? "Invalid email");
         return;

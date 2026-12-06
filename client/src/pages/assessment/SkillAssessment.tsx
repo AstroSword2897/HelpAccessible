@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
+import { AppliedSetting } from "@/components/assessment/AppliedSetting";
 import { Link } from "wouter";
 import {
   ClipboardList,
@@ -130,7 +132,7 @@ export default function SkillAssessment() {
   const { mutateAsync: submitAssessment, isPending: isSubmitting } = useSubmitSkillAssessment();
   const { mutateAsync: runAnalyze, isPending: isAnalyzing } = useAssessmentAnalyze();
   const { data: profile } = useChildProfile(activeChildId);
-  const { mutate: updateProfile } = useUpdateChildProfile();
+  const { mutate: updateProfile, isPending: isApplying } = useUpdateChildProfile();
   const { toast } = useToast();
 
   const domain = BETA_TEST_DOMAINS[domainIndex];
@@ -577,9 +579,14 @@ export default function SkillAssessment() {
                         {levelInfo?.title}
                       </h2>
                       <p className="text-muted-foreground mb-4">{levelInfo?.description}</p>
-                      <p className="text-sm text-muted-foreground">
-                        Recommended tablet complexity: <strong className="text-foreground">Level {recommendedComplexity}</strong>
-                      </p>
+                      <div className="mb-3">
+                        <MedicalNotice variant="component" component="assessment" />
+                      </div>
+                      <AppliedSetting
+                        recommended={recommendedComplexity}
+                        applied={profile?.complexityLevel}
+                        applying={isApplying}
+                      />
                     </div>
                     {!aiAnalysisResult ? (
                       <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6">
