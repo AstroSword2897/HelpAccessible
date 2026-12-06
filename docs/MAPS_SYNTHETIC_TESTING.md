@@ -59,6 +59,23 @@ Run the catalog twice against a throwaway server and database: once with `ENABLE
 - With it **on**, `release.v1_exclusions` is blocked (it cannot check exclusion), and the Playtime journeys run.
 - Talk journeys (`tablet_talk`, `tablet_talk_offline`, `tablet_talk_support_words`, `screen_time`) must pass in both modes. The offline journey counts taps queued on the device across every child's queue (`auxel_tablet_event_queue_v2:<childId>`).
 
+### Local run checklist (2026-11-25)
+
+What stopped local runs, and the fix for each (none weakens a check):
+
+| Symptom | Cause | Fix |
+|---|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT is required` before any journey | The runner requires it, so CI can never skip silently | Set it; with no collector listening, failed exports are logged and the run goes on |
+| Server exits: `TELEMETRY_HASH_SECRET (or SESSION_SECRET) is required outside development/test` | `AUXEL_ENV=local` is not development, so child pseudonyms need a real key | Give the throwaway server its own random `TELEMETRY_HASH_SECRET` (48+ hex) |
+| `reset_password` blocked: no verification-code source | No local mailbox | Run `npx tsx test/synthetics/support/smtpSink.ts --port 2525 --dir <dir>`; set `SMTP_URL=smtp://127.0.0.1:2525` and `SYNTHETICS_OTP_SOURCE=smtp-sink:<dir>`. **Blank `MAILGUN_API_KEY`/`MAILGUN_DOMAIN`**: Mailgun takes precedence over SMTP, so with it set, codes go to the real provider |
+| `staging /ready 503` on the first journey | A restarted server was started before the old one released the port; the old one was draining | Wait for the port to be free before starting the new server, and check the listener's working directory |
+| `release.v1_exclusions` blocked | Learn & Play defaults on outside production | The two modes above: V1 is `ENABLE_LEARN_AND_PLAY=0`, `VITE_ENABLE_LEARN_AND_PLAY=0` |
+
+Last full local result (#287 + the Talk layout fix), both modes, 42 journeys: Learn & Play **off**, 39 passed, 3
+blocked (`play_comm`, `tablet_playtime`: Playtime is excluded; `voice_enrollment`: the recorder step is not
+automated). Learn & Play **on**, 40 passed, 2 blocked (`release.v1_exclusions` by design; `voice_enrollment`).
+No failures in either.
+
 ## Regression registry
 
 Known defects: [`test/synthetics/regression-registry.json`](../test/synthetics/regression-registry.json)

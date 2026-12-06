@@ -33,7 +33,7 @@ function child(id: number, opts: { tried?: boolean; delta?: number; household?: 
     householdId,
     items: [{ childId: id, householdId, ruleId: RULE, interventionId: IV, patternId: "A_B_HIGH_CORRELATION", rulesetVersion: "blm-ruleset-2", appliedAt: APPLIED, reviewDate: new Date(APPLIED.getTime() + 14 * DAY) }],
     completions: opts.tried ? [{ interventionId: IV, completedAt: new Date(APPLIED.getTime() + 3 * DAY) }] : [],
-    snapshots: [{ snapshotAt: APPLIED, patternIds: ["A_B_HIGH_CORRELATION"], recommendationIds: [IV], rulesetVersion: "blm-ruleset-2" }],
+    snapshots: [{ snapshotAt: APPLIED, patternIds: ["A_B_HIGH_CORRELATION"], displayedRecommendationIds: [IV], rulesetVersion: "blm-ruleset-2" }],
     highSeverityAt: high,
   };
 }
@@ -49,6 +49,16 @@ describe("cohort weeks", () => {
   it("an open week is never reported", () => {
     const recent = { ...child(1), items: [{ ...child(1).items[0], appliedAt: new Date("2026-10-01T10:00:00Z") }] };
     expect(closedWeeklyRows([recent], [RULE], NOW).filter((r) => r.appliedWeek === "2026-09-28")).toEqual([]);
+  });
+});
+
+// ADR-019 / Package 2: "children who saw the rule" counts what the caregiver's page displayed, not every generated idea.
+describe("recommended denominator", () => {
+  it("counts a child only when the idea was displayed at the apply", () => {
+    const shown = child(1);
+    const notShown = { ...child(2), snapshots: [{ ...child(2).snapshots[0], displayedRecommendationIds: [] }] };
+    const [row] = closedWeeklyRows([shown, notShown], [RULE], NOW);
+    expect(row.recommended).toBe(1);
   });
 });
 

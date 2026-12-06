@@ -84,6 +84,11 @@ export const syntheticScenarioSchema = z.object({
         "therapist_link_exists",
         "user_exists",
         "assessment_saved",
+        // Feedback consolidation package 6 (test/synthetics/actions/feedbackJourneys.ts FEEDBACK_BACKEND_CHECKS).
+        "outcome_report_recorded",
+        "completion_linked_to_plan_item",
+        "review_request_open",
+        "therapist_review_recorded",
       ]),
     })).optional(),
   }).default({ http_5xx: 0, console_errors: 0 }),

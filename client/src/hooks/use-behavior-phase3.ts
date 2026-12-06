@@ -61,6 +61,7 @@ export function useApplyCarePlanRecommendations() {
       const cid = vars.childId ?? null;
       qc.invalidateQueries({ queryKey: ["behaviorRecommendations", cid] });
       qc.invalidateQueries({ queryKey: ["behaviorOutcomes", cid] });
+      qc.invalidateQueries({ queryKey: ["carePlanItems", cid] });
     },
     onError: (err, vars) => {
       if (err instanceof RecommendationsChangedError) {
@@ -76,6 +77,8 @@ export function useCompleteIntervention() {
     mutationFn: async (body: {
       childId?: number;
       interventionId: string;
+      /** Package 4: the plan item this Done is for, when the idea is in the plan. */
+      carePlanItemId?: number;
       notes?: string;
     }) => {
       const validated = api.behaviorInterventionComplete.input.parse(body);

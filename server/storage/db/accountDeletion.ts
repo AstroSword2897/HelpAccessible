@@ -133,12 +133,15 @@ async function deleteChildRows(tx: Tx, childIds: readonly number[]): Promise<voi
     sql`DELETE FROM outbox_events WHERE payload->>'childId' IN (${sql.join(childIds.map((id) => sql`${String(id)}`), sql`, `)})`,
   );
   await tx.execute(sql`DELETE FROM therapist_access_log WHERE child_id IN (${ids})`);
+  await tx.execute(sql`DELETE FROM therapist_reviews WHERE child_id IN (${ids})`);
 }
 
 /** Access-log rows naming the user as therapist, and links and invites for the children or the user. */
 async function deleteTherapistRows(tx: Tx, userId: number, childIds: readonly number[]): Promise<void> {
   // Owner decision 2026-10-16: no access-log row survives the therapist it names.
   await tx.execute(sql`DELETE FROM therapist_access_log WHERE therapist_id = ${userId}`);
+  // Package 5: likewise no review survives the therapist who wrote it.
+  await tx.execute(sql`DELETE FROM therapist_reviews WHERE therapist_id = ${userId}`);
 
   // Therapist links and invites: for the user's children, as caregiver, or as the therapist.
   const linkScope = childIds.length > 0 ? sql`child_id IN (${intList(childIds)}) OR ` : sql``;

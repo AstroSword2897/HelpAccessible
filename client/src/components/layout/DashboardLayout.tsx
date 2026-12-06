@@ -1,4 +1,5 @@
 import { type ReactNode, useState } from "react";
+import { MedicalNotice } from "@/components/legal/MedicalNotice";
 import { Link, useLocation } from "wouter";
 import {
   LayoutDashboard,
@@ -160,6 +161,10 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
       <main className="flex-1 flex flex-col min-w-0 md:pt-0 pt-16">
         <div className="flex-1 p-6 md:p-8 max-w-6xl mx-auto w-full">{children}</div>
+        {/* docs/legal/MEDICAL_NOTICE_AND_DELETION.md §1.1: the notice on every caregiver and therapist page. */}
+        <footer className="border-t border-border/60 px-6 md:px-8 py-5 max-w-6xl mx-auto w-full">
+          <MedicalNotice />
+        </footer>
       </main>
     </div>
   );

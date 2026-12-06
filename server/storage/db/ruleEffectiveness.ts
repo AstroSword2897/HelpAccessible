@@ -81,7 +81,7 @@ export async function listRuleEffectivenessInputs(since: Date): Promise<ChildInp
     completions: completions.filter((c) => c.childId === childId).map(({ interventionId, completedAt }) => ({ interventionId, completedAt })),
     snapshots: snapshots
       .filter((s) => s.childId === childId)
-      .map((s) => ({ snapshotAt: s.snapshotAt, patternIds: s.patternIds, recommendationIds: s.recommendationIds, rulesetVersion: s.rulesetVersion })),
+      .map((s) => ({ snapshotAt: s.snapshotAt, patternIds: s.patternIds, displayedRecommendationIds: s.recommendationLineage?.displayed ?? [], rulesetVersion: s.rulesetVersion })),
     highSeverityAt: highEvents.filter((e) => e.childId === childId).map((e) => e.occurredAt),
   }));
 }
