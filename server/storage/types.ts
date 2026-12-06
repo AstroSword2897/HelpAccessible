@@ -100,6 +100,14 @@ export type NewRuleEffectivenessFlag = {
   metricsJson: Record<string, number | null>;
 };
 
+/** Package 5: the fields a review's lifecycle step may set. */
+export type TherapistReviewPatch = Partial<
+  Pick<
+    import("@shared/schema").TherapistReviewRow,
+    "status" | "finding" | "note" | "therapistId" | "reviewedAt" | "interventionId" | "carePlanItemId" | "decision" | "decidedAt"
+  >
+>;
+
 /** Plan 5.F F-3: one caregiver mark on a passage. */
 export type NewEvidenceFeedback = {
   childId: number;
@@ -496,6 +504,23 @@ export interface IStorage {
   listEvidenceMarksSince(weekStart: string): Promise<import("@shared/rag/evidenceWeights").EvidenceMark[]>;
   latestEvidenceWeights(): Promise<{ version: number; weights: import("@shared/rag/evidenceWeights").EvidenceWeight[] }>;
   insertEvidenceWeights(version: number, weights: readonly import("@shared/rag/evidenceWeights").EvidenceWeight[]): Promise<void>;
+  /** Consolidation package 4 (ADR-019 §4): a caregiver's report on an idea. Never read by the BLM, crisis or rule monitoring. */
+  recordCaregiverOutcomeReport(row: import("@shared/schema").InsertCaregiverOutcomeReport): Promise<import("@shared/schema").CaregiverOutcomeReportRow>;
+  /** The child's reports at or after `since`, newest first (at most 200). */
+  listCaregiverOutcomeReports(childId: number, since: Date): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** The newest report for each (idea, plan item) pair, at any age: what the plan shows, so a review report never quietly expires. */
+  listLatestCaregiverOutcomeReports(childId: number): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** Package 5: the therapist review channel (never read by the BLM, crisis or rule monitoring). */
+  insertTherapistReview(row: import("@shared/schema").InsertTherapistReview): Promise<import("@shared/schema").TherapistReviewRow>;
+  getTherapistReview(id: number): Promise<import("@shared/schema").TherapistReviewRow | undefined>;
+  /** Applies the patch only while the row is in `expectedStatus`; undefined when it is not (wrong step or a race). */
+  updateTherapistReviewIf(
+    id: number,
+    expectedStatus: import("@shared/behavior/therapistReviewContract").ReviewStatus,
+    patch: TherapistReviewPatch,
+  ): Promise<import("@shared/schema").TherapistReviewRow | undefined>;
+  /** The child's reviews and requests, newest first (at most 100). */
+  listTherapistReviews(childId: number): Promise<import("@shared/schema").TherapistReviewRow[]>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(

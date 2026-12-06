@@ -81,3 +81,39 @@ describe("a second Done while the idea rests (READY-1 §1)", () => {
     expect(await completionsOf(childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).toHaveLength(1);
   });
 });
+
+describe("Done names the right plan item (consolidation package 4)", () => {
+  it("refuses a carePlanItemId whose item is for a different idea (422) and records nothing", async () => {
+    // seedFamily's plan item is ENABLE_REGULATION_MODE.
+    const { caregiver, childId } = await seedFamily("done-wrong-item");
+    const [item] = await storage.listCarePlanItems(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const res = await request("POST", "/api/behavior/interventions/complete", {
+        childId,
+        interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+        source: "manual",
+        carePlanItemId: item.id,
+      });
+      expect(res.status).toBe(422);
+      expect(res.json).toMatchObject({ message: expect.stringMatching(/different idea/) });
+    });
+    expect(await completionsOf(childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).toEqual([]);
+  });
+
+  it("records a Done against the plan item for the same idea", async () => {
+    const { caregiver, childId } = await seedFamily("done-right-item");
+    const [item] = await storage.listCarePlanItems(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const res = await request("POST", "/api/behavior/interventions/complete", {
+        childId,
+        interventionId: "ENABLE_REGULATION_MODE",
+        source: "manual",
+        completedAt: new Date(Date.now() - 30 * 24 * HOUR).toISOString(),
+        carePlanItemId: item.id,
+      });
+      expect(res.status).toBe(200);
+    });
+    const done = await completionsOf(childId, "ENABLE_REGULATION_MODE");
+    expect(done.map((c) => c.carePlanItemId)).toContain(item.id);
+  });
+});

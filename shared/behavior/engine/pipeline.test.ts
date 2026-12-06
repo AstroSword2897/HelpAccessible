@@ -152,18 +152,34 @@ describe("clinical scenario smoke tests", () => {
     ).toBe(true);
   });
 
-  it("completion_boost_case: the completed intervention is practising; pattern confidence is unchanged (C-2 §3.1)", () => {
+  it("completion_boost_case: the completed plan item is practising; pattern confidence is unchanged (C-2 §3.1)", () => {
     const base = {
       childId: 1,
       ...severity_rising_regulation_case,
       now: FIXED_NOW,
       applyOutcomeFeedback: true,
     };
+    // ADR-019 / Package 2: only a care-plan item can be practising, so the scenario puts it in the plan.
+    const inPlan = {
+      ENABLE_REGULATION_MODE: {
+        appliedAt: new Date("2026-05-20T10:00:00Z").toISOString(),
+        reviewDate: new Date("2026-06-10T10:00:00Z").toISOString(),
+        goalText: "Offer regulation mode before escalation occurs.",
+      },
+    };
     const quiet = runBehaviorPipeline({ ...base, engineContext: { now: FIXED_NOW } });
-    const result = runBehaviorPipeline({ ...base, engineContext: { ...completion_boost_case.engineContext, now: FIXED_NOW } });
+    const result = runBehaviorPipeline({
+      ...base,
+      engineContext: { ...completion_boost_case.engineContext, carePlanByIntervention: inPlan, now: FIXED_NOW },
+    });
+    const notInPlan = runBehaviorPipeline({ ...base, engineContext: { ...completion_boost_case.engineContext, now: FIXED_NOW } });
 
     const reg = result.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
     expect(reg?.feedback).toMatchObject({ status: "practising" });
+    // The same completion without a plan item records an attempt only: the idea stays new.
+    expect(notInPlan.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE")?.feedback).toMatchObject({
+      status: "new",
+    });
     expect(result.scoredPatterns.map((p) => p.engineConfidence)).toEqual(quiet.scoredPatterns.map((p) => p.engineConfidence));
   });
 

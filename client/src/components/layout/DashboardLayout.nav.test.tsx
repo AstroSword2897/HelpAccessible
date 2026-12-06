@@ -98,3 +98,11 @@ describe("DashboardLayout Progress nav", () => {
     expect(screen.queryByRole("link", { name: /Adaptive Engine/, ...hidden })).not.toBeInTheDocument();
   });
 });
+
+describe("medical notice on every dashboard page (docs/legal/MEDICAL_NOTICE_AND_DELETION.md §1.1)", () => {
+  it("the layout footer carries the full notice", () => {
+    renderLayout();
+    expect(screen.getByRole("complementary", { name: "Medical notice" })).toHaveTextContent("qualified professional");
+  });
+});
+

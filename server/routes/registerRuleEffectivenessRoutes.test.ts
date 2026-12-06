@@ -66,7 +66,7 @@ describe("what the operator route releases (D-20)", () => {
     householdId: household,
     items: [{ childId: id, householdId: household, ruleId: RULE, interventionId: IV, patternId: "A_B_HIGH_CORRELATION", rulesetVersion: "blm-ruleset-2", appliedAt, reviewDate: new Date(appliedAt.getTime() + 14 * DAY) }],
     completions: [],
-    snapshots: [{ snapshotAt: appliedAt, patternIds: ["A_B_HIGH_CORRELATION"], recommendationIds: [IV], rulesetVersion: "blm-ruleset-2" }],
+    snapshots: [{ snapshotAt: appliedAt, patternIds: ["A_B_HIGH_CORRELATION"], displayedRecommendationIds: [IV], rulesetVersion: "blm-ruleset-2" }],
     highSeverityAt: [],
   });
   const stub = (children: ChildInput[], weeks: WeeklyRow[]) =>

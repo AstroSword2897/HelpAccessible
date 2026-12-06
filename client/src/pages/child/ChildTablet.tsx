@@ -1186,7 +1186,10 @@ export default function ChildTablet() {
         />
       )}
 
-      <main className="flex-1 relative p-6">
+      {/* min-h-0: without it this flex child can't shrink below its content, so with the screen-time banner above it
+          the Talk board was pushed under the clipped bottom edge and its tiles couldn't be reached (synthetics
+          caregiver.screen_time, 2026-11-25). overflow-y-auto: when the screen is too short, Talk scrolls. */}
+      <main className="flex-1 min-h-0 overflow-y-auto relative p-6">
         <AnimatePresence mode="wait">
           {activeMode === "communicate" && (
             <TalkModePanel
