@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   CAREGIVER_CARD_STATE_LABELS,
   CAREGIVER_OUTCOME_REPORT_LABELS,
+  EMPTY_RECOMMENDATION_LINEAGE,
   FEEDBACK_OWNERS,
   RECOMMENDATION_LINEAGE_STATES,
   cardStateForStatus,
@@ -57,4 +58,16 @@ describe("feedback contract (ADR-019)", () => {
     expect(FEEDBACK_OWNERS.caregiverRecommendations).toBe("blm_behind_safety_gate");
     expect(FEEDBACK_OWNERS.learnerJourney).toBe("skill_progress_only");
   });
+});
+
+describe("EMPTY_RECOMMENDATION_LINEAGE", () => {
+  // Every pre-lineage snapshot shares this one object (server/storage/{db,memory}/behavior.ts). If a caller could
+  // push into it, every other old snapshot would report that id as displayed or in the plan.
+  it.each(["displayed", "selected", "gateAllowed", "gateRefused", "applied", "inPlan"] as const)(
+    "%s cannot be changed by a caller",
+    (key) => {
+      expect(() => EMPTY_RECOMMENDATION_LINEAGE[key].push("rec-1")).toThrow(TypeError);
+      expect(EMPTY_RECOMMENDATION_LINEAGE[key]).toEqual([]);
+    },
+  );
 });

@@ -37,14 +37,20 @@ export const recommendationLineageSchema = z.object({
 });
 export type RecommendationLineage = z.infer<typeof recommendationLineageSchema>;
 
-/** Snapshots written before lineage existed: nothing known, so nothing is treated as seen or adopted. */
+/** A frozen empty list: a push on it throws instead of changing every snapshot that shares it. */
+const frozenEmpty = (): string[] => Object.freeze([]) as unknown as string[];
+
+/**
+ * Snapshots written before lineage existed: nothing known, so nothing is treated as seen or adopted. One shared object
+ * for every such snapshot, so it and each of its arrays are frozen.
+ */
 export const EMPTY_RECOMMENDATION_LINEAGE: RecommendationLineage = Object.freeze({
-  displayed: [],
-  selected: [],
-  gateAllowed: [],
-  gateRefused: [],
-  applied: [],
-  inPlan: [],
+  displayed: frozenEmpty(),
+  selected: frozenEmpty(),
+  gateAllowed: frozenEmpty(),
+  gateRefused: frozenEmpty(),
+  applied: frozenEmpty(),
+  inPlan: frozenEmpty(),
 }) as RecommendationLineage;
 
 /**
