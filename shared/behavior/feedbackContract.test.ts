@@ -12,6 +12,7 @@ import {
   caregiverOutcomeReportSchema,
   interventionFeedbackSchema,
   interventionFeedbackStatusSchema,
+  recommendationLineageSchema,
 } from "./feedbackContract";
 
 describe("feedback contract (ADR-019)", () => {
@@ -61,13 +62,23 @@ describe("feedback contract (ADR-019)", () => {
 });
 
 describe("EMPTY_RECOMMENDATION_LINEAGE", () => {
-  // Every pre-lineage snapshot shares this one object (server/storage/{db,memory}/behavior.ts). If a caller could
-  // push into it, every other old snapshot would report that id as displayed or in the plan.
-  it.each(["displayed", "selected", "gateAllowed", "gateRefused", "applied", "inPlan"] as const)(
-    "%s cannot be changed by a caller",
-    (key) => {
-      expect(() => EMPTY_RECOMMENDATION_LINEAGE[key].push("rec-1")).toThrow(TypeError);
-      expect(EMPTY_RECOMMENDATION_LINEAGE[key]).toEqual([]);
-    },
-  );
+  // A snapshot written without lineage gets this one object, and the memory store shares it by reference. If a caller
+  // could change it, every such snapshot would report that id as displayed or in the plan.
+  const keys = Object.keys(recommendationLineageSchema.shape) as Array<keyof typeof EMPTY_RECOMMENDATION_LINEAGE>;
+
+  it("has every lineage field, each empty", () => {
+    expect(Object.keys(EMPTY_RECOMMENDATION_LINEAGE).sort()).toEqual([...keys].sort());
+  });
+
+  it.each(keys)("%s cannot be changed by a caller", (key) => {
+    expect(() => EMPTY_RECOMMENDATION_LINEAGE[key].push("rec-1")).toThrow(TypeError);
+    expect(EMPTY_RECOMMENDATION_LINEAGE[key]).toEqual([]);
+  });
+
+  it("no field can be replaced", () => {
+    expect(Object.isFrozen(EMPTY_RECOMMENDATION_LINEAGE)).toBe(true);
+    expect(() => {
+      (EMPTY_RECOMMENDATION_LINEAGE as { inPlan: string[] }).inPlan = ["rec-1"];
+    }).toThrow(TypeError);
+  });
 });
