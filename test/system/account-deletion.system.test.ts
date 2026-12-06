@@ -33,6 +33,9 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
   crisis_alert_deliveries: () => ({ status: "pending" }),
+  // Migrations 087/088: CHECK constraints a generic text value cannot meet.
+  caregiver_outcome_reports: () => ({ report: "tried" }),
+  therapist_reviews: () => ({ opened_by: "caregiver", status: "requested" }),
   // VERIFY-2: the id is 64 lowercase hex characters, one per row.
   voice_enrollments: () => ({ enrollment_id: randomBytes(32).toString("hex") }),
 };
@@ -72,7 +75,7 @@ describeSystem("account deletion: every table is classified (S3-3 drift guard)",
        JOIN pg_catalog.pg_attribute a ON a.attrelid = t.oid
        WHERE a.attname = 'child_id' AND a.attnum > 0 AND NOT a.attisdropped`,
     );
-    const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites"]);
+    const byChild = new Set([...CHILD_ID_TABLES.map(qualifiedTableName), "therapist_access_log", "therapist_child_links", "therapist_invites", "therapist_reviews"]);
     expect(rows.map((r) => r.name).filter((t) => !byChild.has(t))).toEqual([]);
   });
 });
@@ -143,6 +146,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       await seed("public", "therapist_child_links", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
       await seed("public", "therapist_invites", { child_id: childId, caregiver_id: owner, therapist_id: ids.therapist });
       await seed("public", "therapist_access_log", { child_id: childId, therapist_id: ids.therapist });
+      await seed("public", "therapist_reviews", { child_id: childId, therapist_id: ids.therapist });
       const fse = await seed("public", "functional_support_events", { child_id: childId });
       await seed("public", "partner_response_events", { functional_support_event_id: fse.id });
       const sa = await seed("assessment", "skill_assessments", { child_id: childId });
@@ -201,6 +205,7 @@ describeSystem("account deletion removes one family completely and leaves anothe
       ["therapist_child_links", "child_id = $1", [ids.a1], [ids.b1]],
       ["therapist_invites", "child_id = $1", [ids.a1], [ids.b1]],
       ["therapist_access_log", "child_id = $1", [ids.a1], [ids.b1]],
+      ["therapist_reviews", "child_id = $1", [ids.a1], [ids.b1]],
       ["sessions", "user_id = $1", [ids.userA], [ids.userB]],
       ["password_reset_tokens", "user_id = $1", [ids.userA], [ids.userB]],
       ["password_reset_otps", "user_id = $1", [ids.userA], [ids.userB]],
