@@ -29,7 +29,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE="${ADMIN_DATABASE_URL%/*}"
 SRC="auxel_drill_src_$$"
 RST="auxel_drill_restore_$$"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/auxel-drill.XXXXXX")"
+WORK="" # created after the trap below, so an early exit leaves no temp directory
 APP_PID=""
 APP_PORT="${DRILL_APP_PORT:-5099}"
 
@@ -69,6 +69,7 @@ cleanup() {
   rm -rf -- "$WORK"
 }
 trap cleanup EXIT
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/auxel-drill.XXXXXX")"
 
 start_app() { # start_app <database-url> <log-file>
   if curl -s -o /dev/null "http://127.0.0.1:$APP_PORT/health"; then die "port $APP_PORT already in use (set DRILL_APP_PORT)"; fi
