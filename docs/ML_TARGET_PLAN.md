@@ -125,7 +125,8 @@ Every exposure records the fields below; every communication tap records `exposu
 | `ranking_applied` | Boolean | Not stored |
 | `model_version` | Which model produced the ranking | Returned by inference; not stored |
 | `confidence` | Score at ranking time | Returned by inference; not stored |
-| `board_id`, `occurred_at` | Existing (on the tap) | Stored on taps only |
+| `board_id` | Which board the exposure was on, so a no-tap outcome can be grouped by board | Stored on taps only |
+| `shown_at` | When the board was shown; the no-tap timeout counts from here | Not recorded (taps carry `occurred_at`) |
 | `shadow_ranking` + `shadow_model_version` | What the model would have shown (shadow only) | Not stored |
 | `child_id_hash` only | Privacy | The warehouse stores hashes; the bootstrap export also writes the raw `child_id` |
 
@@ -175,7 +176,7 @@ The current count-based unigram/bigram model can remain as a strong baseline and
 
 | Stage | What happens | Output | Gate / check | Builds on |
 |---|---|---|---|---|
-| Capture | Full contract on every tap | Valid event | Schema test fails if missing | `tablet_events`, `server/events/outboxEnvelopes.ts`, aac-service `predictTiles` |
+| Capture | Full contract on every exposure; taps reference `exposure_id` | Valid event | Schema test fails if missing | `tablet_events`, `server/events/outboxEnvelopes.ts`, aac-service `predictTiles` |
 | Warehouse | `EventConsumer` → `events_raw` (hashes only) | Immutable events | No raw `child_id` | `mlplatform/etl/event_consumer.py`, `mlplatform/Dockerfile` |
 | Dataset | Extract by window + ingestion cutoff; hash over the exact event ids and contents | `dataset_versions` row | Same version id → same contents and hash | `dataset_versions` (migration 038), `LineageService` |
 | Features | Materialize from dataset version | `feature_values_raw` | Quality gate | `FeaturePipeline`, `DataQualityService` |
@@ -206,7 +207,7 @@ ML policy
 ## 7. What done looks like
 
 - A real model is loaded in inference-service in every environment.
-- Every ranking decision is logged against the actual tile the child tapped.
+- Every exposure is logged with what was shown and the tap or no-tap that followed.
 - Shadow evidence shows zero tier violations and good agreement before any child sees a ranking; lift is shown by the gated canary against its control.
 - Every ranking a child sees has passed `evaluate()`; there is no ungated ranking path.
 - Caregiver observations and tablet events continuously improve the policy through the closed loop.
@@ -260,10 +261,10 @@ ML policy
 
 | # | Work | Owner area | Done when |
 |---|---|---|---|
-| 2.0 | Route the ranker through the gate ([D-1](#decisions-required) decides the mechanism) | aac-service + instructional-safety | Every ranking that could be shown is emitted as a `source: "ml"` candidate and passes `evaluate()` (permitted target, tier and choice checks, halt flags) before display; a rejected or unevaluated ranking falls back to catalog order; `reorderTilesWithinTiers` is no longer reachable without a decision; tests prove a rejected ranking is never shown |
+| 2.0 | Route the ranker through the gate ([D-1](#decisions-required) decides the mechanism) | aac-service + instructional-safety | Every ranking that could be shown, exploration orders included, is emitted as a `source: "ml"` candidate and passes `evaluate()` (permitted target, tier and choice checks, halt flags) before display; a rejected or unevaluated ranking falls back to catalog order; `reorderTilesWithinTiers` is no longer reachable without a decision; tests prove a rejected ranking is never shown |
 | 2.1 | Shadow ranking | aac-service + inference | The rank is computed and logged per exposure (section 3), but catalog order is still shown. Shadow taps are never written as rewards |
 | 2.2 | Shadow metrics + alerts | observability | Agreement (Hit@1 / Hit@3 / MRR of the tapped tile under the shadow ranking), reported as biased toward catalog; tier violations = 0; fallback rate tracked |
-| 2.3 | Canary cohort (requires 2.0) | aac-service + flags | A hashed small % of children receive **gated** rankings; a control group stays on catalog; a small, logged-propensity exploration share allows off-policy estimates |
+| 2.3 | Canary cohort (requires 2.0) | aac-service + flags | A hashed small % of children receive **gated** rankings; a control group stays on catalog; a small, logged-propensity exploration share allows off-policy estimates. An exploration order is drawn only within safety tiers, goes through the 2.0 path and `evaluate()` like any ranking, and its propensity is logged after the gate; a refused exploration order falls back to catalog |
 | 2.4 | Promotion decision | Product + clinical | Named review of shadow and canary results; decision recorded ([D-4](#decisions-required)) |
 
 **Entry criterion for 2.3:** 2.0 is merged and its tests pass. No ranking reaches a child before then.
