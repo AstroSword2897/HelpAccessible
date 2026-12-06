@@ -39,8 +39,18 @@ Ticket: `docs/backlog/S3-4-deletion-gaps.md` §2.5. Gate: REL-5 in `release/test
    those are never deleted. In a correct restore N is 0, so investigate any skip before going live.
    The "created after" test runs inside Postgres: `users.created_at` has no time zone, and read into the
    app it was taken as the app server's local time, so an app server west of the database (Pacific app,
-   UTC database) skipped accounts it should have deleted. The restored database must keep the same
-   `TimeZone` setting as the one it replaces (managed Postgres defaults to UTC).
+   UTC database) skipped accounts it should have deleted. The time zone that counts is the reapply
+   session's `TimeZone`. It must match the one the app wrote with. Check all three places it can be set:
+   - the server default (managed Postgres defaults to UTC);
+   - a per-role setting (`ALTER ROLE … SET TimeZone`);
+   - a per-connection option in the connection string (`options=-c TimeZone=…`).
+
+   A per-role or per-connection setting overrides the server default. Run the script as the app's own role,
+   with no TimeZone option.
+
+   `unknown age N` lists accounts whose `created_at` is empty. Nothing shows whether such an account is the
+   deleted one or a newer one holding the same id, so it is never deleted automatically. Investigate each one
+   by hand before going live.
 6. Start the app. The hourly sweepers delete any object or voice embedding still pending, and the daily
    stream job removes the deleted children's event-stream entries.
 
