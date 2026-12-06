@@ -155,6 +155,15 @@ describe("Progress", () => {
     expect(screen.getAllByText(/^Why it matters:/)).toHaveLength(4);
   });
 
+  it("names each number's source, window and counting rule from the shared definitions (package 5)", async () => {
+    render(<Progress />, { wrapper: createWrapper() });
+    await screen.findByText("My child used Talk 34 times this week, up from 21 last week.");
+    expect(screen.getByText("From the child's tablet · by week, last 4 weeks · each tap counted")).toBeInTheDocument();
+    expect(screen.getByText(/^From moments you logged · by week, last 4 weeks · each entry counted/)).toBeInTheDocument();
+    expect(screen.getByText("From the child's tablet · by week, last 4 weeks · one per break")).toBeInTheDocument();
+    expect(screen.getByText("From the child's tablet · by week, last 4 weeks · each request counted")).toBeInTheDocument();
+  });
+
   it("each chart has a text description with every week's number", async () => {
     render(<Progress />, { wrapper: createWrapper() });
     expect(

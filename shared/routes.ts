@@ -1,5 +1,11 @@
 import { z } from 'zod';
 import {
+  outcomeReportBodySchema,
+  outcomeReportListQuerySchema,
+  outcomeReportListResponseSchema,
+  outcomeReportSchema,
+} from "./behavior/outcomeReportSchemas";
+import {
   insertChildProfileSchema,
   insertPlaytimeSettingsSchema,
   insertSessionLogSchema,
@@ -939,6 +945,31 @@ export const api = {
       },
     },
   },
+  /** Consolidation package 4 (ADR-019 §4): caregiver outcome reports, kept apart from completions. */
+  behaviorOutcomeReports: {
+    create: {
+      method: "POST" as const,
+      path: "/api/behavior/outcome-reports" as const,
+      input: outcomeReportBodySchema,
+      responses: {
+        201: outcomeReportSchema,
+        400: errorSchemas.validation,
+        403: errorSchemas.validation,
+        404: errorSchemas.notFound,
+        422: errorSchemas.validation,
+      },
+    },
+    list: {
+      method: "GET" as const,
+      path: "/api/behavior/outcome-reports" as const,
+      query: outcomeReportListQuerySchema,
+      responses: {
+        200: outcomeReportListResponseSchema,
+        403: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+  },
   behaviorJourney: {
     get: {
       method: "GET" as const,
@@ -1473,7 +1504,7 @@ export const authApi = {
   },
   forgotPassword: {
     path: '/api/auth/forgot-password' as const,
-    input: z.object({ email: z.string().email() }),
+    input: z.object({ email: z.string().email(), recaptchaToken: z.string().optional() }),
   },
   verifyResetOtp: {
     path: '/api/auth/verify-reset-otp' as const,

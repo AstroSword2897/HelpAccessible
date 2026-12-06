@@ -45,7 +45,7 @@ export async function listRuleEffectivenessInputs(store: MemoryStorage, since: D
       .map((c) => ({ interventionId: c.interventionId, completedAt: new Date(c.completedAt) })),
     snapshots: store.outcomeSnapshotsList
       .filter((s) => s.childId === childId && s.snapshotAt.getTime() >= sinceMs)
-      .map((s) => ({ snapshotAt: s.snapshotAt, patternIds: s.patternIds, recommendationIds: s.recommendationIds, rulesetVersion: s.rulesetVersion })),
+      .map((s) => ({ snapshotAt: s.snapshotAt, patternIds: s.patternIds, displayedRecommendationIds: s.recommendationLineage?.displayed ?? [], rulesetVersion: s.rulesetVersion })),
     highSeverityAt: store.behaviorEvents
       .filter((e) => e.childId === childId && e.severity === "high" && new Date(e.occurredAt).getTime() >= eventsFrom)
       .map((e) => new Date(e.occurredAt)),

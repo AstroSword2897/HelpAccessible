@@ -59,6 +59,7 @@ import type {
   SkillSessionLogRow,
   InsertInterventionCompletion,
 } from "@shared/schema";
+import { EMPTY_RECOMMENDATION_LINEAGE } from "@shared/behavior/feedbackContract";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import { hashToken } from "../../security/token";
@@ -341,6 +342,7 @@ export async function insertOutcomeSnapshot(store: MemoryStorage, childId: numbe
     severityCounts: snapshot.severityCounts,
     abcEventCount: snapshot.abcEventCount,
     recommendationIds: snapshot.recommendationIds,
+    recommendationLineage: snapshot.recommendationLineage ?? EMPTY_RECOMMENDATION_LINEAGE,
     adherence7d: snapshot.adherence7d ?? null,
     rulesetVersion: snapshot.rulesetVersion ?? null,
     createdAt: new Date(),
@@ -365,6 +367,7 @@ export async function listOutcomeSnapshots(store: MemoryStorage, childId: number
       severityCounts: s.severityCounts,
       abcEventCount: s.abcEventCount,
       recommendationIds: s.recommendationIds,
+      recommendationLineage: s.recommendationLineage,
       adherence7d: s.adherence7d,
       rulesetVersion: s.rulesetVersion,
       createdAt: s.createdAt,

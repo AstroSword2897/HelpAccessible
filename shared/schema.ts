@@ -1398,7 +1398,13 @@ export const outcomeSnapshots = pgTable(
     patternIds: jsonb("pattern_ids").$type<string[]>().notNull().default([]),
     severityCounts: jsonb("severity_counts").$type<{ low: number; medium: number; high: number }>().notNull(),
     abcEventCount: integer("abc_event_count").notNull().default(0),
+    /** Every recommendation the BLM generated (ADR-019 "generated"); not what the caregiver saw or adopted. */
     recommendationIds: jsonb("recommendation_ids").$type<string[]>().notNull().default([]),
+    /** ADR-019 / migration 086: displayed, selected, gate allowed/refused, applied and in-plan ids, kept apart. */
+    recommendationLineage: jsonb("recommendation_lineage")
+      .$type<import("./behavior/feedbackContract").RecommendationLineage>()
+      .notNull()
+      .default({ displayed: [], selected: [], gateAllowed: [], gateRefused: [], applied: [], inPlan: [] }),
     adherence7d: jsonb("adherence_7d").$type<number | null>(),
     /** Plan 2.2: the BLM rule set whose recommendations this snapshot records (migration 080). */
     rulesetVersion: text("ruleset_version"),
@@ -1408,6 +1414,69 @@ export const outcomeSnapshots = pgTable(
     outcomeSnapshotsChildIdx: index("idx_os_child_snapshot").on(t.childId, t.snapshotAt),
   }),
 );
+
+/**
+ * Consolidation package 4 / ADR-019 §4 (migration 087): a caregiver's report about trying an idea. Kept apart from
+ * completions; no BLM, crisis or rule-effectiveness module reads it (shared/behavior/outcomeReportIsolation.test.ts).
+ */
+export const caregiverOutcomeReports = pgTable(
+  "caregiver_outcome_reports",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    interventionId: text("intervention_id").notNull(),
+    carePlanItemId: integer("care_plan_item_id"),
+    report: text("report").$type<import("./behavior/feedbackContract").CaregiverOutcomeReport>().notNull(),
+    reportedAt: timestamp("reported_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    caregiverOutcomeReportsChildIdx: index("idx_cor_child_reported_at").on(t.childId, t.reportedAt),
+    // Matches migration 087, so a db:push database refuses an unapproved report too.
+    caregiverOutcomeReportsReportKnown: check(
+      "caregiver_outcome_reports_report_known",
+      sql`${t.report} IN ('tried', 'helped', 'did_not_help', 'not_a_fit', 'needs_support')`,
+    ),
+  }),
+);
+
+export type CaregiverOutcomeReportRow = typeof caregiverOutcomeReports.$inferSelect;
+export type InsertCaregiverOutcomeReport = {
+  childId: number;
+  interventionId: string;
+  carePlanItemId: number | null;
+  report: import("./behavior/feedbackContract").CaregiverOutcomeReport;
+  /** Defaults to now; set only by tests and backfills. */
+  reportedAt?: Date;
+};
+
+/**
+ * Consolidation package 5 (migration 088): the therapist review channel. A therapist's finding and the caregiver's
+ * decision; never applied to the care plan or settings automatically. Not read by the BLM, crisis or rule monitoring.
+ */
+export const therapistReviews = pgTable(
+  "therapist_reviews",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull(),
+    openedBy: text("opened_by").$type<"caregiver" | "therapist">().notNull(),
+    status: text("status").$type<"requested" | "reviewed">().notNull(),
+    interventionId: text("intervention_id"),
+    carePlanItemId: integer("care_plan_item_id"),
+    therapistId: integer("therapist_id"),
+    finding: text("finding").$type<import("./behavior/therapistReviewContract").TherapistReviewFinding>(),
+    note: text("note"),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true, mode: "date" }),
+    decision: text("decision").$type<import("./behavior/therapistReviewContract").CaregiverReviewDecision>(),
+    decidedAt: timestamp("decided_at", { withTimezone: true, mode: "date" }),
+    createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
+  },
+  (t) => ({
+    therapistReviewsChildIdx: index("idx_tr_child_created_at").on(t.childId, t.createdAt),
+  }),
+);
+
+export type TherapistReviewRow = typeof therapistReviews.$inferSelect;
+export type InsertTherapistReview = Omit<TherapistReviewRow, "id" | "createdAt"> & { createdAt?: Date };
 
 export type InterventionCompletion = typeof interventionCompletions.$inferSelect;
 export type InsertInterventionCompletion = {
@@ -1426,6 +1495,8 @@ export type InsertOutcomeSnapshot = {
   severityCounts: { low: number; medium: number; high: number };
   abcEventCount: number;
   recommendationIds: string[];
+  /** ADR-019: each lineage state apart. Omitted only by writers that have none (stored as all-empty). */
+  recommendationLineage?: import("./behavior/feedbackContract").RecommendationLineage;
   adherence7d?: number | null;
   /** Plan 2.2: stamped on the snapshot and the items applied with it. */
   rulesetVersion?: string | null;

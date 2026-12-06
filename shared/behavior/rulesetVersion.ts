@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-7";
+export const RULESET_VERSION = "blm-ruleset-9";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -27,4 +27,11 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
    * outcome constants are unchanged (same fingerprint); the bump marks a change in output and refreshes the cache key.
    */
   "blm-ruleset-7": "71c0e9baee0c813c",
+  /**
+   * Feedback consolidation package 2 (docs/behavior/FEEDBACK_LINEAGE.md): intervention status checks the care plan
+   * first, so a completion outside the plan stays "new". Same rules and constants (same fingerprint); the bump marks the
+   * output change and refreshes the cache key. 7 is #278 (merged); 8 is reserved for single-event
+   * support (split PR 4).
+   */
+  "blm-ruleset-9": "71c0e9baee0c813c",
 };

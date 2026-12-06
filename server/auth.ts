@@ -17,11 +17,6 @@ function captchaIsRequired(): boolean {
   return process.env.REQUIRE_CAPTCHA === "1" || process.env.REQUIRE_CAPTCHA?.trim().toLowerCase() === "true";
 }
 
-/** Captcha may be skipped only when secrets are unset and captcha is not required. */
-function captchaMaySkipWhenUnset(): boolean {
-  return !captchaIsRequired();
-}
-
 /** Production (and REQUIRE_CAPTCHA) must have a verify secret configured. */
 export function assertCaptchaPolicy(): void {
   if (!captchaIsRequired()) return;
@@ -32,44 +27,57 @@ export function assertCaptchaPolicy(): void {
   }
 }
 
-async function verifyRecaptcha(secret: string, response: string, action?: string) {
+/** Google's siteverify takes only `secret` and `response`; the action is checked on what comes back. */
+const RECAPTCHA_TIMEOUT_MS = 5_000;
+const RECAPTCHA_MIN_SCORE = 0.5;
+
+type SiteVerifyResponse = { success: boolean; score?: number; action?: string; "error-codes"?: string[] };
+
+async function verifyRecaptcha(secret: string, response: string): Promise<SiteVerifyResponse> {
   const res = await fetch(RECAPTCHA_VERIFY_URL, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({ secret, response, ...(action && { action }) }).toString(),
+    body: new URLSearchParams({ secret, response }).toString(),
+    signal: AbortSignal.timeout(RECAPTCHA_TIMEOUT_MS),
   });
-  return (await res.json()) as { success: boolean; score?: number; "error-codes"?: string[] };
+  return (await res.json()) as SiteVerifyResponse;
 }
 
-export async function verifyRecaptchaV3(
-  token: string,
-  action?: string
-): Promise<{ success: boolean; score?: number; error?: string }> {
-  const secret = process.env.RECAPTCHA_SECRET_KEY;
-  if (!secret) {
-    if (captchaMaySkipWhenUnset()) return { success: true };
-    return { success: false, error: "captcha_not_configured" };
-  }
-  try {
-    const data = await verifyRecaptcha(secret, token, action);
-    if (!data.success) return { success: false, error: data["error-codes"]?.[0] };
-    if (action && data.score != null && data.score < 0.5) return { success: false, error: "low_score" };
-    return { success: true, score: data.score };
-  } catch {
-    return { success: false, error: "verify_failed" };
-  }
+/** Why a v3 answer is refused for `action`, or null when it passes. */
+function v3Problem(data: SiteVerifyResponse, action: string): string | null {
+  if (!data.success) return data["error-codes"]?.[0] ?? "captcha_failed";
+  if (data.action !== action) return "action_mismatch";
+  if (data.score == null || data.score < RECAPTCHA_MIN_SCORE) return "low_score";
+  return null;
 }
 
-export async function verifyRecaptchaV2(token: string): Promise<{ success: boolean; error?: string }> {
-  const secret = process.env.RECAPTCHA_V2_SECRET_KEY;
-  if (!secret) {
-    if (captchaMaySkipWhenUnset()) return { success: true };
-    return { success: false, error: "captcha_not_configured" };
-  }
+export type CaptchaResult = { ok: true } | { ok: false; reason: string };
+
+/**
+ * The one captcha decision for every route (docs/security/CAPTCHA.md §2). Routes call this unconditionally (after
+ * the synthetics bypass) and never look at the environment themselves, so a missing key fails closed when captcha
+ * is required.
+ */
+export async function verifyCaptcha(input: {
+  action: string;
+  v3Token: string | undefined;
+  v2Token?: string | undefined;
+  checkV2?: boolean;
+}): Promise<CaptchaResult> {
+  const v3Secret = process.env.RECAPTCHA_SECRET_KEY?.trim();
+  const v2Secret = process.env.RECAPTCHA_V2_SECRET_KEY?.trim();
+  if (!v3Secret && captchaIsRequired()) return { ok: false, reason: "captcha_not_configured" };
   try {
-    const data = await verifyRecaptcha(secret, token);
-    return { success: !!data.success, error: data["error-codes"]?.[0] };
+    if (v3Secret) {
+      const problem = v3Problem(await verifyRecaptcha(v3Secret, input.v3Token ?? ""), input.action);
+      if (problem) return { ok: false, reason: problem };
+    }
+    if (v2Secret && input.checkV2) {
+      const data = await verifyRecaptcha(v2Secret, input.v2Token ?? "");
+      if (!data.success) return { ok: false, reason: "v2_checkbox_failed" };
+    }
   } catch {
-    return { success: false, error: "verify_failed" };
+    return { ok: false, reason: "verify_failed" };
   }
+  return { ok: true };
 }

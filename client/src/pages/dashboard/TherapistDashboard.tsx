@@ -3,6 +3,8 @@ import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useAuth } from "@/hooks/use-auth";
 import { useQuery } from "@tanstack/react-query";
 import { FileDown, Stethoscope } from "lucide-react";
+import { MetricSource } from "@/components/metrics/MetricSource";
+import { TherapistReviewPanel } from "@/components/review/TherapistReviewPanel";
 
 async function fetchSummary(childId: number) {
   const res = await fetch(`/api/therapist/children/${childId}/summary`, { credentials: "include" });
@@ -49,7 +51,8 @@ export default function TherapistDashboard() {
           Therapist view
         </h1>
         <p className="text-muted-foreground mb-6">
-          Read-only access for {user?.name}. You cannot edit care plans or log ABC events.
+          Read-only access for {user?.name}. You cannot edit care plans or log ABC events; you can send the caregiver a
+          review, and they decide.
         </p>
 
         {children.length === 0 ? (
@@ -80,8 +83,10 @@ export default function TherapistDashboard() {
                 <div className="rounded-2xl border border-border bg-card p-6">
                   <h2 className="text-lg font-semibold">{summary.childProfile.displayName}</h2>
                   <p className="text-sm text-muted-foreground mt-1">
-                    28-day adherence: {Math.round(summary.adherence28d.rate * 100)}%
+                    Ideas marked done: {summary.adherence28d.completedCount} of {summary.adherence28d.recommendedCount} suggested (
+                    {Math.round(summary.adherence28d.rate * 100)}%)
                   </p>
+                  <MetricSource metric="ideas_done" window="last 28 days" />
                   <button
                     type="button"
                     onClick={() => void handleExport()}
@@ -119,6 +124,7 @@ export default function TherapistDashboard() {
                     </ul>
                   </div>
                 )}
+                <TherapistReviewPanel childId={selectedId!} planItems={summary.carePlanItems} />
               </div>
             )}
           </>
