@@ -20,7 +20,8 @@ import type { Pool } from "pg";
 import type { AccountDeletionRecord, IStorage } from "../storage/types";
 import { deleteAccount, type AccountDeletionDeps } from "./deleteAccount";
 
-export type ReapplyResult = { merged: number; redeleted: number[]; skippedNewer: number[] };
+/** skippedUnknownAge: created_at is empty, so nothing shows whether the account is the deleted one; never deleted. */
+export type ReapplyResult = { merged: number; redeleted: number[]; skippedNewer: number[]; skippedUnknownAge: number[] };
 
 export async function exportAccountDeletions(pool: Pool): Promise<AccountDeletionRecord[]> {
   const { rows } = await pool.query<{ account_id: number; child_ids: number[]; deleted_at: Date; reason: AccountDeletionRecord["reason"] }>(
@@ -83,15 +84,21 @@ export async function reapplyAccountDeletions(
 
   const redeleted: number[] = [];
   const skippedNewer: number[] = [];
+  const skippedUnknownAge: number[] = [];
   for (const record of all) {
     // users.created_at has no time zone: compare it in Postgres, which reads it in the session zone it was written
     // in. Read into JavaScript, node-postgres takes it as the app's local time, so an app west of the database
     // saw an account hours newer than its own deletion and skipped it.
-    const { rows } = await pool.query<{ newer: boolean }>(
+    // An empty created_at makes the comparison NULL; it must not fall through to the delete.
+    const { rows } = await pool.query<{ newer: boolean | null }>(
       "SELECT created_at > $2::timestamptz AS newer FROM users WHERE id = $1",
       [record.accountId, record.deletedAt.toISOString()],
     );
     if (rows.length === 0) continue;
+    if (rows[0].newer === null) {
+      skippedUnknownAge.push(record.accountId);
+      continue;
+    }
     if (rows[0].newer) {
       skippedNewer.push(record.accountId);
       continue;
@@ -99,5 +106,5 @@ export async function reapplyAccountDeletions(
     await deleteAccount(storage, record.accountId, deps);
     redeleted.push(record.accountId);
   }
-  return { merged, redeleted, skippedNewer };
+  return { merged, redeleted, skippedNewer, skippedUnknownAge };
 }

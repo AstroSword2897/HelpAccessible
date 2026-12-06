@@ -107,6 +107,39 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     expect(await storage.getUserById(restored.id)).toBeUndefined();
   });
 
+  it("never deletes an account created after its tombstone even when the app's time zone is east of the database's", async () => {
+    // The old JavaScript comparison read created_at as app-local time: at UTC+12 an account looked 12 hours older
+    // than it is, so a tombstone written shortly before the account's creation deleted the newer, innocent account.
+    const storage = new DatabaseStorage();
+    const innocent = await storage.createUser({ email: `tz-east-${randomUUID()}@example.com`, passwordHash: "h", name: "New", role: "caregiver" });
+    const stale = { accountId: innocent.id, childIds: [], deletedAt: new Date(Date.now() - 60_000), reason: "user_request" as const };
+    const savedTz = process.env.TZ;
+    process.env.TZ = "Etc/GMT-12";
+    try {
+      const result = await reapplyAccountDeletions(pool!, storage, [stale], deps);
+      expect(result.skippedNewer).toContain(innocent.id);
+      expect(result.redeleted).not.toContain(innocent.id);
+    } finally {
+      if (savedTz === undefined) delete process.env.TZ;
+      else process.env.TZ = savedTz;
+    }
+    expect(await storage.getUserById(innocent.id)).toBeDefined();
+  });
+
+  it("never deletes an account whose created_at is empty: it is reported for review instead", async () => {
+    const storage = new DatabaseStorage();
+    const unknown = await storage.createUser({ email: `null-${randomUUID()}@example.com`, passwordHash: "h", name: "Unknown", role: "caregiver" });
+    await pool!.query("UPDATE users SET created_at = NULL WHERE id = $1", [unknown.id]);
+    const tombstone = { accountId: unknown.id, childIds: [], deletedAt: new Date(), reason: "user_request" as const };
+
+    const result = await reapplyAccountDeletions(pool!, storage, [tombstone], deps);
+
+    expect(result.skippedUnknownAge).toContain(unknown.id);
+    expect(result.redeleted).not.toContain(unknown.id);
+    expect(result.skippedNewer).not.toContain(unknown.id);
+    expect(await storage.getUserById(unknown.id)).toBeDefined();
+  });
+
   it("never deletes an account created after the tombstone's deletion time", async () => {
     const storage = new DatabaseStorage();
     const innocent = await storage.createUser({ email: `new-${randomUUID()}@example.com`, passwordHash: "h", name: "New", role: "caregiver" });
