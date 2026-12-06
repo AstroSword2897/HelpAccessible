@@ -37,14 +37,22 @@ export const recommendationLineageSchema = z.object({
 });
 export type RecommendationLineage = z.infer<typeof recommendationLineageSchema>;
 
-/** Snapshots written before lineage existed: nothing known, so nothing is treated as seen or adopted. */
+/** A frozen empty list: a push on it throws instead of changing every snapshot that shares it. */
+const frozenEmpty = (): string[] => Object.freeze([]) as unknown as string[];
+
+/**
+ * The lineage of a snapshot written without one (insertOutcomeSnapshot and the apply transaction in
+ * server/storage/{db,memory}/behavior.ts): nothing known, so nothing is treated as seen or adopted. The memory store
+ * shares this one object by reference, so it and each of its arrays are frozen. (Rows from before migration 086 get
+ * the jsonb column default instead.)
+ */
 export const EMPTY_RECOMMENDATION_LINEAGE: RecommendationLineage = Object.freeze({
-  displayed: [],
-  selected: [],
-  gateAllowed: [],
-  gateRefused: [],
-  applied: [],
-  inPlan: [],
+  displayed: frozenEmpty(),
+  selected: frozenEmpty(),
+  gateAllowed: frozenEmpty(),
+  gateRefused: frozenEmpty(),
+  applied: frozenEmpty(),
+  inPlan: frozenEmpty(),
 }) as RecommendationLineage;
 
 /**
