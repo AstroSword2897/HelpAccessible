@@ -37,6 +37,43 @@ describe("mailDeliverabilityProblems", () => {
     },
   );
 
+  it.each([
+    "https://0.0.0.0",
+    "https://[::]",
+    "https://localhost.",
+    "https://app.local.",
+    "https://127.8.9.10",
+    "https://[::ffff:127.0.0.1]",
+    "https://[::ffff:7f00:1]",
+    "https://[0:0:0:0:0:0:0:1]",
+  ])("refuses PUBLIC_APP_URL %s: a local host in another spelling", (url) => {
+    const problems = mailDeliverabilityProblems({ ...good, PUBLIC_APP_URL: url });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(/PUBLIC_APP_URL/);
+  });
+
+  it.each(["https://localhost-app.example.com", "https://127.example.com", "https://10.0.0.5", "https://[2001:db8::1]"])(
+    "accepts %s: not a local host",
+    (url) => {
+      expect(mailDeliverabilityProblems({ ...good, PUBLIC_APP_URL: url })).toEqual([]);
+    },
+  );
+
+  it("checks APP_URL when PUBLIC_APP_URL is unset, as getAppUrl() does", () => {
+    const { PUBLIC_APP_URL: _unused, ...noPublic } = good;
+    expect(mailDeliverabilityProblems({ ...noPublic, APP_URL: "https://localhost" })[0]).toMatch(/PUBLIC_APP_URL/);
+    expect(mailDeliverabilityProblems({ ...noPublic, APP_URL: "https://app.example.com" })).toEqual([]);
+  });
+
+  it("refuses when neither URL is set: getAppUrl() would fall back to https://localhost", () => {
+    const { PUBLIC_APP_URL: _unused, ...noPublic } = good;
+    expect(mailDeliverabilityProblems(noPublic)[0]).toMatch(/PUBLIC_APP_URL/);
+  });
+
+  it("PUBLIC_APP_URL wins over APP_URL, as in getAppUrl()", () => {
+    expect(mailDeliverabilityProblems({ ...good, APP_URL: "https://localhost" })).toEqual([]);
+  });
+
   it("production with no mail transport (the deploy drill and inbox probe) is not refused for https://localhost", () => {
     expect(mailDeliverabilityProblems({ NODE_ENV: "production", PUBLIC_APP_URL: "https://localhost" })).toEqual([]);
   });
