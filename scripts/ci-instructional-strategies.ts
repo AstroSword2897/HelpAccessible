@@ -64,7 +64,8 @@ for (const actionId of [...AUTO_LANDSCAPE_ACTION_IDS, ...AUTO_PROGRESSION_ACTION
     continue;
   }
   const row = lookupStrategy(strategyId);
-  if (!row || row.reviewState === "draft") {
+  // Anything short of approved (draft, under_review, expired, rejected, deprecated) cannot back an auto-apply action.
+  if (!row || row.reviewState !== "approved") {
     errors.push(`Auto-apply ${actionId} → ${strategyId} is not registry-approved`);
   }
 }
