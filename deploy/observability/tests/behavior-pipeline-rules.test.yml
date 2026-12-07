@@ -1,0 +1,80 @@
+rule_files:
+  - ../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: behavior error warning and critical fire, then recover
+    interval: 1m
+    input_series:
+      - series: auxel_behavior_pipeline_errors_total
+        values: 0+3x20 60+0x20
+      - series: auxel_behavior_pipeline_runs_total
+        values: 0+10x40
+    alert_rule_test:
+      - eval_time: 16m
+        alertname: BehaviorPipelineErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineerrorrate
+              summary: Behavior pipeline error rate above 5%
+              description: |
+                Compute exceptions exceeded 5% of pipeline runs for 10m. See docs/runbooks/behavior-pipeline-alerts.md.
+      - eval_time: 11m
+        alertname: BehaviorPipelineErrorRateCritical
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineerrorratecritical
+              summary: Behavior pipeline error rate above 20%
+              description: |
+                More than one in five cache-miss computations failed for five minutes. Treat caregiver recommendations as degraded and follow the behavior pipeline runbook.
+      - eval_time: 36m
+        alertname: BehaviorPipelineErrorRate
+        exp_alerts: []
+      - eval_time: 31m
+        alertname: BehaviorPipelineErrorRateCritical
+        exp_alerts: []
+
+  - name: invalid output fires immediately and clears when the five-minute window expires
+    interval: 1m
+    input_series:
+      - series: auxel_behavior_pipeline_output_validation_failures_total
+        values: 0 1+0x10
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: BehaviorPipelineOutputValidationFailure
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineoutputvalidationfailure
+              summary: Behavior pipeline emitted an invalid caregiver response
+              description: |
+                At least one BLM result failed its response contract and was refused. Inspect the release, keep the malformed output away from caregivers, and verify rollback readiness.
+      - eval_time: 8m
+        alertname: BehaviorPipelineOutputValidationFailure
+        exp_alerts: []
+
+  - name: collector scrape outage pages and recovery resolves it
+    interval: 1m
+    input_series:
+      - series: up{job="otel-collector", instance="otel-collector:8889"}
+        values: 0x7 1x5
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: PrometheusCollectorScrapeFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#prometheuscollectorscrapefailed
+              summary: Prometheus cannot scrape the OpenTelemetry collector
+              description: |
+                Every otel-collector scrape target has been down for five minutes. Domain alerts may be blind even if the application is healthy; restore the scrape path before trusting them.
+      - eval_time: 9m
+        alertname: PrometheusCollectorScrapeFailed
+        exp_alerts: []

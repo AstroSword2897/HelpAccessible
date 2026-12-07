@@ -161,6 +161,12 @@ behaviour before tuning anything. Missing data is never read as healthy.
 **Act:** restore the backend. Until then other alerts may be blind.
 **Owner:** on-call.
 
+## prometheuscollectorscrapefailed
+**Means:** Prometheus cannot scrape any OpenTelemetry collector target.
+**Check:** Prometheus target errors, the collector process, port `8889`, and the network route.
+**Act:** restore the scrape path before trusting domain alerts; confirm the alert resolves after `up{job="otel-collector"}` returns to 1.
+**Owner:** on-call.
+
 ## auxelappmetricsabsent
 **Means:** the collector is up but domain counters are missing, so the engine alerts cannot fire.
 **Check:** `OTEL_EXPORTER_OTLP_ENDPOINT` on the app; a collector restart (clears within one scrape after 15 minutes).
@@ -174,8 +180,20 @@ Detail for this group: [docs/runbooks/behavior-pipeline-alerts.md](../../docs/ru
 ## behaviorpipelineerrorrate
 **Means:** compute exceptions above 5% of pipeline runs. **Check:** error logs by stage. **Act:** fix or roll back. **Owner:** BLM code owner.
 
+## behaviorpipelineerrorratecritical
+**Means:** compute exceptions above 20% for five minutes. **Check:** the current release and recommendations endpoint failures. **Act:** treat recommendations as degraded and roll back the responsible change if service does not recover. **Owner:** BLM code owner.
+
 ## behaviorpipelinelatencyhigh
 **Means:** cache-miss p95 above 2.5 s. **Check:** `BEHAVIOR_WINDOW_LOADER`, `BEHAVIOR_PIPELINE_MAX_EVENTS`, `idx_behavior_events_child_occurred_id`. **Act:** fix the slow stage. **Owner:** BLM code owner.
+
+## behaviorpipelinelatencycritical
+**Means:** cache-miss p95 above 5 s for ten minutes. **Check:** event volume, SQL query plans, Redis health, and the latest BLM release. **Act:** identify the bottleneck or roll back; do not hide it by increasing timeouts. **Owner:** BLM code owner.
+
+## behaviorpipelineoutputvalidationfailure
+**Means:** a malformed BLM result was refused before it reached a caregiver. **Check:** logs for `behavior_pipeline_output_validation_failed` and compare the release output with `behaviorRecommendationsSchema`. **Act:** reproduce with non-identifying inputs and roll back if the contract cannot be restored quickly. **Owner:** BLM code owner.
+
+## behaviorevidencemissing
+**Means:** evidence retrieval is enabled but a recommendation has no approved supporting passage. **Check:** corpus ingestion, approved intervention tags, and evidence-index health. **Act:** repair ingestion or tagging; keep the honest no-evidence response and never invent a citation. **Owner:** BLM code owner.
 
 ## behaviorcachehitratiolow
 **Means:** cache hit ratio below 50%. **Check:** `behavior_data_revision` churn, `PIPELINE_CACHE_TTL_SEC`, Redis SCAN invalidation. **Act:** tune. **Owner:** on-call.

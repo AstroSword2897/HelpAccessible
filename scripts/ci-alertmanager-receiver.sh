@@ -43,6 +43,19 @@ if ! rg -q 'severity = "critical"' "$PROD" 2>/dev/null; then
   exit 1
 fi
 
+if ! rg -q 'severity = "warning"' "$PROD" 2>/dev/null; then
+  echo "Production Alertmanager config has no severity=warning route." >&2
+  exit 1
+fi
+
+# Recovery is part of the contract: both paging and chat destinations must notify when an incident clears.
+receiver_count="$(rg -c '^  - name:' "$PROD" 2>/dev/null || true)"
+resolved_count="$(rg -c 'send_resolved:\s*true' "$PROD" 2>/dev/null || true)"
+if [[ "$receiver_count" -eq 0 || "$resolved_count" -lt "$receiver_count" ]]; then
+  echo "Every production receiver must set send_resolved: true." >&2
+  exit 1
+fi
+
 # The local config is allowed to use a loopback sink, but must say so, so nobody
 # mounts it in a real environment by accident.
 if [[ -f "$LOCAL" ]] && ! rg -qi 'local development config only' "$LOCAL" 2>/dev/null; then
@@ -50,4 +63,4 @@ if [[ -f "$LOCAL" ]] && ! rg -qi 'local development config only' "$LOCAL" 2>/dev
   exit 1
 fi
 
-echo "ci-alertmanager-receiver: production receiver configured (file-based secrets, critical route present)"
+echo "ci-alertmanager-receiver: production receivers configured (warning + critical routing, recovery notifications, file-based secrets)"

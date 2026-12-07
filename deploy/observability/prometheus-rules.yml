@@ -251,6 +251,18 @@ groups:
 
   - name: auxel.otel
     rules:
+      - alert: PrometheusCollectorScrapeFailed
+        expr: max(up{job="otel-collector"}) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#prometheuscollectorscrapefailed
+          summary: Prometheus cannot scrape the OpenTelemetry collector
+          description: >
+            Every otel-collector scrape target has been down for five minutes. Domain alerts may be
+            blind even if the application is healthy; restore the scrape path before trusting them.
+
       - alert: OTelExporterFailures
         expr: rate(otelcol_exporter_send_failed_spans[5m]) > 0 or rate(otelcol_exporter_send_failed_metric_points[5m]) > 0
         for: 10m
@@ -303,6 +315,23 @@ groups:
             Compute exceptions exceeded 5% of pipeline runs for 10m.
             See docs/runbooks/behavior-pipeline-alerts.md.
 
+      - alert: BehaviorPipelineErrorRateCritical
+        expr: |
+          (
+            sum(rate(auxel_behavior_pipeline_errors_total[5m]))
+            /
+            clamp_min(sum(rate(auxel_behavior_pipeline_runs_total[5m])), 1e-9)
+          ) > 0.20
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineerrorratecritical
+          summary: Behavior pipeline error rate above 20%
+          description: >
+            More than one in five cache-miss computations failed for five minutes. Treat caregiver
+            recommendations as degraded and follow the behavior pipeline runbook.
+
       - alert: BehaviorPipelineLatencyHigh
         expr: |
           histogram_quantile(
@@ -318,6 +347,46 @@ groups:
           description: >
             Staging budget is cache-miss p95 < 2500ms. Confirm BEHAVIOR_WINDOW_LOADER,
             BEHAVIOR_PIPELINE_MAX_EVENTS, and idx_behavior_events_child_occurred_id.
+
+      - alert: BehaviorPipelineLatencyCritical
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum(rate(auxel_behavior_pipeline_duration_ms_milliseconds_bucket[5m])) by (le)
+          ) > 5000
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelinelatencycritical
+          summary: Behavior pipeline cache-miss p95 above 5s
+          description: >
+            Cache-miss p95 exceeded five seconds for ten minutes. Check event volume, database query
+            plans, Redis health, and recent BLM changes before increasing any timeout.
+
+      - alert: BehaviorPipelineOutputValidationFailure
+        expr: sum(increase(auxel_behavior_pipeline_output_validation_failures_total[5m])) > 0
+        for: 0m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorpipelineoutputvalidationfailure
+          summary: Behavior pipeline emitted an invalid caregiver response
+          description: >
+            At least one BLM result failed its response contract and was refused. Inspect the release,
+            keep the malformed output away from caregivers, and verify rollback readiness.
+
+      - alert: BehaviorEvidenceMissing
+        expr: sum(rate(auxel_behavior_pipeline_evidence_missing_total[15m])) > 0
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#behaviorevidencemissing
+          summary: Recommendations are missing approved supporting evidence
+          description: >
+            Evidence retrieval is enabled but at least one recommendation repeatedly received no
+            approved passage. Check corpus ingestion, intervention tags, and evidence-index health.
 
       - alert: BehaviorCacheHitRatioLow
         expr: |
