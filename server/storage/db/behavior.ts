@@ -83,6 +83,12 @@ export async function listCarePlanItems(childId: number): Promise<CarePlanItem[]
     .orderBy(asc(carePlanItems.reviewDate), asc(carePlanItems.id));
 }
 
+export async function countCarePlanItems(): Promise<number> {
+  const database = requireDatabase();
+  const [row] = await database.select({ count: sql<number>`count(*)::int` }).from(carePlanItems);
+  return Number(row?.count ?? 0);
+}
+
 export async function replaceCarePlanItems(
   childId: number,
   items: InsertCarePlanItem[],

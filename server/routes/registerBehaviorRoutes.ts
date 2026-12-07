@@ -88,6 +88,14 @@ import { isRagEvidenceEnabled } from "../rag/ragEnabled";
 import { defaultEvidenceIndex, type EvidenceIndex } from "../rag/evidenceIndex";
 import { evidenceForRecommendations } from "../rag/retrieve";
 import { logger } from "../log";
+import {
+  recordBehaviorCarePlanChange,
+  recordBehaviorCarePlanCompletion,
+  recordBehaviorCarePlanTriedRecently,
+  recordBehaviorPipelineEvidenceMissing,
+  recordBehaviorRecommendationLifecycle,
+  setBehaviorCarePlanItemsCurrent,
+} from "../observability/metrics";
 import type { EvidenceSet } from "@shared/rag/evidence";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import {
@@ -107,6 +115,67 @@ const DOUBLE_DONE_WINDOW_MS = 60_000;
 /** How recent an ABC moment must be to send its sensory signal to the live adaptive tablet. */
 const LIVE_ADAPTIVE_WINDOW_MS = 60 * 60 * 1000;
 
+type CarePlanComparable = {
+  goalText: string;
+  reviewDate: Date | string;
+  notes?: string | null;
+  status?: string | null;
+};
+
+function carePlanComparableKey(item: CarePlanComparable): string {
+  return JSON.stringify([
+    item.goalText.trim(),
+    new Date(item.reviewDate).toISOString(),
+    item.notes?.trim() ?? "",
+    item.status ?? "active",
+  ]);
+}
+
+/**
+ * The manual-plan endpoint replaces the complete list and does not accept item ids. Exact matches are
+ * unchanged; remaining old/new slots are updates, with any excess counted as creations or removals.
+ */
+export function carePlanChangeCounts(
+  prior: readonly CarePlanComparable[],
+  next: readonly CarePlanComparable[],
+): { created: number; updated: number; removed: number } {
+  const nextCounts = new Map<string, number>();
+  for (const item of next) {
+    const key = carePlanComparableKey(item);
+    nextCounts.set(key, (nextCounts.get(key) ?? 0) + 1);
+  }
+  let unchanged = 0;
+  for (const item of prior) {
+    const key = carePlanComparableKey(item);
+    const remaining = nextCounts.get(key) ?? 0;
+    if (remaining > 0) {
+      unchanged += 1;
+      nextCounts.set(key, remaining - 1);
+    }
+  }
+  const unmatchedPrior = prior.length - unchanged;
+  const unmatchedNext = next.length - unchanged;
+  const updated = Math.min(unmatchedPrior, unmatchedNext);
+  return {
+    updated,
+    created: unmatchedNext - updated,
+    removed: unmatchedPrior - updated,
+  };
+}
+
+/** Mirrors the caregiver display rule without importing client code into the server bundle. */
+export function presentedRecommendationCount(
+  recommendations: readonly Pick<RankedIntervention, "eligible" | "reason">[],
+): number {
+  return recommendations.filter(
+    (recommendation) =>
+      !(
+        recommendation.eligible === false &&
+        (recommendation.reason === "unsigned_rule" || recommendation.reason === "feature_off")
+      ),
+  ).length;
+}
+
 /** RAG-1 §3: source evidence joins the BLM's answer here, never inside the BLM. Injected so tests can switch it. */
 export type BehaviorRouteDeps = { ragEnabled: () => boolean; evidenceIndex: () => EvidenceIndex };
 const DEFAULT_DEPS: BehaviorRouteDeps = { ragEnabled: () => isRagEvidenceEnabled(), evidenceIndex: defaultEvidenceIndex };
@@ -120,8 +189,16 @@ async function evidenceOrNull(
   recommendations: readonly RankedIntervention[],
 ): Promise<EvidenceSet | null> {
   try {
-    return await evidenceForRecommendations(openIndex(), recommendations);
+    const evidence = await evidenceForRecommendations(openIndex(), recommendations);
+    if (!evidence) {
+      recordBehaviorPipelineEvidenceMissing(recommendations.length);
+      return null;
+    }
+    const missingCount = Object.values(evidence.byIntervention).filter((entry) => entry.rule === "E3").length;
+    recordBehaviorPipelineEvidenceMissing(missingCount);
+    return evidence;
   } catch (err) {
+    recordBehaviorPipelineEvidenceMissing(recommendations.length);
     logger.warn(
       { err: err instanceof Error ? err.message : String(err), event_type: "rag_evidence_failed" },
       "source evidence failed; recommendations returned without it",
@@ -131,6 +208,14 @@ async function evidenceOrNull(
 }
 
 export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = DEFAULT_DEPS): void {
+  const refreshCarePlanInventory = async (): Promise<void> => {
+    try {
+      setBehaviorCarePlanItemsCurrent(await storage.countCarePlanItems());
+    } catch {
+      // The inventory gauge remains absent until storage can be sampled successfully.
+    }
+  };
+  void refreshCarePlanInventory();
   // —— Behavior events (ABC/FBA logging) ——
   app.get(api.behaviorEvents.list.path, behaviorReadRateLimit, async (req, res) => {
     if (!requireAuth(req, res)) return;
@@ -305,11 +390,29 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       const evidence = deps.ragEnabled()
         ? await evidenceOrNull(deps.evidenceIndex, recommendations.recommendations)
         : null;
+      recordBehaviorRecommendationLifecycle(
+        "presented",
+        presentedRecommendationCount(recommendations.recommendations),
+      );
       res.json(evidence ? { ...recommendations, evidence } : recommendations);
     } catch (err) {
       console.error("[behavior/recommendations]", err);
       res.status(500).json({ message: "Internal Server Error" });
     }
+  });
+
+  app.post(api.behaviorRecommendations.dismiss.path, behaviorAbcWriteLimit, async (req, res) => {
+    if (!requireAuth(req, res)) return;
+    if (!requireCaregiver(req, res)) return;
+    const parsed = api.behaviorRecommendations.dismiss.input.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    }
+    const childProfile = await storage.getChildProfile(parsed.data.childId);
+    if (!childProfile) return res.status(404).json({ message: "Profile not found" });
+    if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
+    recordBehaviorRecommendationLifecycle("dismissed");
+    return res.json({ ok: true as const });
   });
 
   app.get(api.behaviorJourney.get.path, behaviorReadRateLimit, async (req, res) => {
@@ -392,6 +495,12 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
   // —— Phase 3: care plan binding + completion + outcomes ——
   app.post(api.carePlanApplyRecommendations.path, behaviorAbcWriteLimit, async (req, res) => {
+    let applyFailureRecorded = false;
+    const recordApplyFailure = () => {
+      if (applyFailureRecorded) return;
+      applyFailureRecorded = true;
+      recordBehaviorRecommendationLifecycle("apply_failed");
+    };
     try {
       if (!requireAuth(req, res)) return;
       if (!requireCaregiver(req, res)) return;
@@ -410,7 +519,10 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
       if (recs.recommendations.length === 0) {
         // The parent saw ideas that are no longer recommended (BLM-D-01).
-        if (parsed.data.interventionIds) return res.status(409).json({ message: "RECOMMENDATIONS_CHANGED" });
+        if (parsed.data.interventionIds) {
+          recordApplyFailure();
+          return res.status(409).json({ message: "RECOMMENDATIONS_CHANGED" });
+        }
         const existing = await storage.listCarePlanItems(childId);
         return res.json(
           applyRecommendationsResponseSchema.parse({
@@ -431,6 +543,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (requestedIds) {
         const rankById = new Map(recs.recommendations.map((r) => [r.interventionId, r.rank]));
         if (requestedIds.some((id) => !rankById.has(id))) {
+          recordApplyFailure();
           return res.status(409).json({ message: "RECOMMENDATIONS_CHANGED" });
         }
         selectedRanks = requestedIds.map((id) => rankById.get(id) as number);
@@ -444,6 +557,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       );
 
       if (!patchResult.ok) {
+        recordApplyFailure();
         return res.status(400).json({ message: patchResult.error.code });
       }
 
@@ -484,8 +598,10 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
         if (!auditResult.ok) {
           if (auditResult.reason === "duplicate") {
+            recordBehaviorRecommendationLifecycle("duplicate");
             return res.status(409).json({ message: "Duplicate idempotency key" });
           }
+          recordApplyFailure();
           throw auditResult.error;
         }
         inserted = auditResult.inserted;
@@ -494,6 +610,11 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (chosen.length > 0) {
         await commitCarePlanChoices(storage, gateCtx, chosen);
       }
+
+      recordBehaviorRecommendationLifecycle("accepted", chosen.length);
+      recordBehaviorRecommendationLifecycle("saved", inserted.length);
+      recordBehaviorCarePlanChange("created", inserted.length);
+      await refreshCarePlanInventory();
 
       return res.json(
         applyRecommendationsResponseSchema.parse({
@@ -512,6 +633,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         }),
       );
     } catch (err) {
+      recordApplyFailure();
       console.error("[care-plan/apply-recommendations]", err);
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -540,12 +662,17 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         return res.status(400).json({ message: "completedAt must not be in the future" });
       }
 
+      const carePlanItems = await storage.listCarePlanItems(childId);
       if (parsed.data.carePlanItemId !== undefined) {
-        const items = await storage.listCarePlanItems(childId);
-        if (!items.some((i) => i.id === parsed.data.carePlanItemId)) {
+        if (!carePlanItems.some((i) => i.id === parsed.data.carePlanItemId)) {
           return res.status(403).json({ message: "carePlanItemId does not belong to this child" });
         }
       }
+      const belongsToCurrentPlan = carePlanItems.some(
+        (item) =>
+          item.id === parsed.data.carePlanItemId ||
+          (parsed.data.carePlanItemId === undefined && item.interventionId === parsed.data.interventionId),
+      );
 
       // READY-1 §1: the idea rests for its cooldown after Done; a second Done in that time is the same completion.
       const matchingRules = Object.values(PATTERN_INTERVENTION_MAP)
@@ -578,6 +705,11 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       }
 
       const recordedAt = new Date(completion.completedAt as Date);
+      recordBehaviorCarePlanCompletion({
+        membership: belongsToCurrentPlan ? "saved" : "unsaved",
+        duplicate: isDuplicate,
+      });
+      if (belongsToCurrentPlan && !isDuplicate) recordBehaviorCarePlanTriedRecently();
       const cooldownExpiresAt =
         maxCooldownHours > 0
           ? new Date(recordedAt.getTime() + maxCooldownHours * 3_600_000).toISOString()
@@ -719,6 +851,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
     const items = await storage.listCarePlanItems(childId);
+    await refreshCarePlanInventory();
     res.json(items);
   });
 
@@ -732,10 +865,16 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
 
+      const priorItems = await storage.listCarePlanItems(input.childId);
       const itemsWithChildId = input.items.map((item) => ({ ...item, childId: input.childId }));
       const saved = await storage.replaceCarePlanItems(input.childId, itemsWithChildId, {
         actorUserId: req.sessionUser.id,
       });
+      const changes = carePlanChangeCounts(priorItems, saved);
+      recordBehaviorCarePlanChange("updated", changes.updated);
+      recordBehaviorCarePlanChange("created", changes.created);
+      recordBehaviorCarePlanChange("removed", changes.removed);
+      await refreshCarePlanInventory();
       await invalidatePipelineCache(input.childId).catch(() => undefined);
       res.status(201).json(saved);
     } catch (err) {

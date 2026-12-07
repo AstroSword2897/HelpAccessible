@@ -808,6 +808,10 @@ export class MemoryStorage implements IStorage {
     return behavior.listCarePlanItems(this, childId);
   }
 
+  async countCarePlanItems(): Promise<number> {
+    return behavior.countCarePlanItems(this);
+  }
+
   async replaceCarePlanItems(
     childId: number,
     items: InsertCarePlanItem[],

@@ -7,6 +7,7 @@
  */
 import Redis from "ioredis";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
+import { behaviorRecommendationsSchema } from "@shared/behavior/recommendations";
 import type { PipelineInput } from "@shared/behavior/engine/types";
 import { buildPipelineCacheKey } from "@shared/behavior/engine/pipelineCacheIdentity";
 import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
@@ -21,6 +22,9 @@ import {
   recordBehaviorPipelineCacheMiss,
   recordBehaviorPipelineDuration,
   recordBehaviorPipelineError,
+  recordBehaviorPipelineOutcome,
+  recordBehaviorPipelineOutputValidationFailure,
+  recordBehaviorRecommendationLifecycle,
   recordBehaviorPipelineRun,
   recordBehaviorEventsTruncated,
   recordBehaviorCacheRedisUnavailable,
@@ -73,16 +77,22 @@ export function maxOccurredAtMs(
 }
 
 export async function getCachedPipelineResult(key: string): Promise<PipelineResult | null> {
+  return (await readCachedPipelineResult(key)).result;
+}
+
+export type CacheReadResult = { result: PipelineResult | null; degraded: boolean };
+
+async function readCachedPipelineResult(key: string): Promise<CacheReadResult> {
   const redis = getRedis();
-  if (!redis) return null;
+  if (!redis) return { result: null, degraded: false };
   try {
     if (redis.status !== "ready") await redis.connect();
     const raw = await redis.get(key);
-    if (!raw) return null;
-    return parseCachedPipelineResult(raw);
+    if (!raw) return { result: null, degraded: false };
+    return { result: parseCachedPipelineResult(raw), degraded: false };
   } catch {
     recordBehaviorCacheRedisUnavailable();
-    return null;
+    return { result: null, degraded: true };
   }
 }
 
@@ -120,14 +130,30 @@ export async function invalidatePipelineCache(childId: number): Promise<void> {
   }
 }
 
-export async function runBehaviorPipelineCached(input: PipelineInput): Promise<PipelineResult> {
+export type BehaviorPipelineRuntime = {
+  readCache: (key: string) => Promise<CacheReadResult>;
+  writeCache: (key: string, result: PipelineResult) => Promise<void>;
+  run: (input: PipelineInput) => PipelineResult;
+};
+
+const DEFAULT_RUNTIME: BehaviorPipelineRuntime = {
+  readCache: readCachedPipelineResult,
+  writeCache: setCachedPipelineResult,
+  run: runBehaviorPipeline,
+};
+
+export async function runBehaviorPipelineCached(
+  input: PipelineInput,
+  runtime: BehaviorPipelineRuntime = DEFAULT_RUNTIME,
+): Promise<PipelineResult> {
   const key = pipelineCacheKeyForInput(input);
-  const cached = await getCachedPipelineResult(key);
-  if (cached) {
+  const cacheRead = await runtime.readCache(key);
+  if (cacheRead.result) {
     recordBehaviorPipelineCacheHit();
-    return cached;
+    return cacheRead.result;
   }
   recordBehaviorPipelineCacheMiss();
+  if (cacheRead.degraded) recordBehaviorPipelineOutcome("fallback");
   recordBehaviorPipelineRun();
   const started = performance.now();
   try {
@@ -136,14 +162,23 @@ export async function runBehaviorPipelineCached(input: PipelineInput): Promise<P
       window_days: String(input.windowDays ?? 28),
       cache_hit: "false",
       events_truncated: String(Boolean(input.loadMeta?.eventsTruncated)),
-    }, async () => runBehaviorPipeline(input));
-    recordBehaviorPipelineDuration(performance.now() - started);
+    }, async () => runtime.run(input));
+    const response = pipelineResultToRecommendations(result);
+    if (!behaviorRecommendationsSchema.safeParse(response).success) {
+      recordBehaviorPipelineOutputValidationFailure();
+      throw new Error("behavior_pipeline_output_validation_failed");
+    }
+    recordBehaviorPipelineOutcome("success");
+    recordBehaviorRecommendationLifecycle("generated", result.recommendations.length);
     if (input.loadMeta?.eventsTruncated) recordBehaviorEventsTruncated();
-    await setCachedPipelineResult(key, result);
+    await runtime.writeCache(key, result);
     return result;
   } catch (error) {
     recordBehaviorPipelineError();
+    recordBehaviorPipelineOutcome("failure");
     throw error;
+  } finally {
+    recordBehaviorPipelineDuration(performance.now() - started);
   }
 }
 

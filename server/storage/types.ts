@@ -450,6 +450,7 @@ export interface IStorage {
   listShadowScores(skillAssessmentId: number): Promise<import("@shared/assessmentSchema").ShadowScoreRow[]>;
 
   listCarePlanItems(childId: number): Promise<CarePlanItem[]>;
+  countCarePlanItems(): Promise<number>;
   replaceCarePlanItems(
     childId: number,
     items: InsertCarePlanItem[],

@@ -5,7 +5,7 @@ import { useChildProfile } from "@/hooks/use-child-profile";
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
-import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
+import { useBehaviorRecommendations, useDismissBehaviorRecommendation } from "@/hooks/use-behavior-recommendations";
 import { useLearnerJourney } from "@/hooks/use-learner-journey";
 import {
   useDecideInstructionalReview,
@@ -61,9 +61,14 @@ export default function Overview() {
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
   const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  const dismissRecommendation = useDismissBehaviorRecommendation();
+  const [dismissedByChild, setDismissedByChild] = useState<Record<number, string[]>>({});
   // Plan 2.1 (A-12), A-13: refused unsigned and feature-off ideas are not shown to parents (SIGN-2: one rule for every page).
   const allRecommendations = recommendations?.recommendations ?? [];
-  const shownRecommendations = visibleRecommendations(allRecommendations);
+  const dismissedIds = new Set(activeChildId == null ? [] : dismissedByChild[activeChildId] ?? []);
+  const shownRecommendations = visibleRecommendations(allRecommendations).filter(
+    (recommendation) => !dismissedIds.has(recommendation.interventionId),
+  );
   const awaitingClinicalReview = isAwaitingClinicalReview(allRecommendations, shownRecommendations);
   const { data: recentTabletEvents } = useTabletEventsList(activeChildId, { limit: 100 });
   const supportRequests = recentSupportRequests(recentTabletEvents ?? []);
@@ -553,6 +558,26 @@ export default function Overview() {
                 rec={rec}
                 evidence={recommendations?.evidence?.byIntervention[rec.interventionId]}
                 doneDisabled={completeIntervention.isPending || completeCooldown.coolingDown || activeChildId == null}
+                dismissDisabled={dismissRecommendation.isPending || activeChildId == null}
+                onDismiss={() => {
+                  if (activeChildId == null) return;
+                  const childId = activeChildId;
+                  dismissRecommendation.mutate(
+                    { childId, interventionId: rec.interventionId },
+                    {
+                      onSuccess: () => {
+                        setDismissedByChild((current) => ({
+                          ...current,
+                          [childId]: [...new Set([...(current[childId] ?? []), rec.interventionId])],
+                        }));
+                        toast({ title: "Idea hidden for now", description: "It may appear again when the page is reloaded." });
+                      },
+                      onError: (error) => {
+                        toast({ title: "Could not hide this idea", description: error.message, variant: "destructive" });
+                      },
+                    },
+                  );
+                }}
                 onDone={() => {
                   completeCooldown.trigger(() => {
                     if (activeChildId == null) return;
@@ -595,8 +620,10 @@ export default function Overview() {
       {/* 2.4: plain-language empty states; no internal ids or jargon shown to parents. */}
       {recommendations && shownRecommendations.length === 0 && (
         <div className="mb-8 rounded-2xl border border-border/50 bg-card p-6 text-sm text-muted-foreground" role="status">
-          {awaitingClinicalReview
-            ? "Suggestions will appear here once our clinical team has reviewed them. You can still log moments and use your care plan."
+          {dismissedIds.size > 0 && visibleRecommendations(allRecommendations).length > 0
+            ? "You've hidden the available ideas for now. Reload the page whenever you want to see them again."
+            : awaitingClinicalReview
+            ? "No reviewed suggestions are available yet. You can still log moments and use your care plan."
             : recommendations.patterns.length > 0
             ? "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more."
             : "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here."}

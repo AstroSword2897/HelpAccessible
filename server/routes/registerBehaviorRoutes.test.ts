@@ -424,6 +424,39 @@ describe("GET /api/behavior/recommendations", () => {
   });
 });
 
+describe("POST /api/behavior/recommendations/dismiss", () => {
+  it("accepts a valid caregiver dismissal for their child", async () => {
+    const { caregiver, child } = await seedCaregiverChild();
+    await withBehaviorApp({ ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/recommendations/dismiss",
+        body: { childId: child.id, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE" },
+      });
+      expect(res.status).toBe(200);
+      expect(res.json).toEqual({ ok: true });
+    });
+  });
+
+  it("does not let another caregiver create a dismissal event for this child", async () => {
+    const { child } = await seedCaregiverChild();
+    const other = await (storage as MemoryStorage).createUser({
+      email: "dismiss-other@example.com",
+      passwordHash: "x",
+      name: "Other",
+      role: "caregiver",
+    } as Parameters<MemoryStorage["createUser"]>[0]);
+    await withBehaviorApp({ ...other, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/behavior/recommendations/dismiss",
+        body: { childId: child.id, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE" },
+      });
+      expect(res.status).toBe(403);
+    });
+  });
+});
+
 describe("POST /api/care-plan/apply-recommendations", () => {
   it("applies recommendations and returns inserted items", async () => {
     const { caregiver, child } = await seedCaregiverChild();

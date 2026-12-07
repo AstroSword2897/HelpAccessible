@@ -13,6 +13,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  X,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "wouter";
@@ -33,7 +34,7 @@ const STATUS: Record<FeedbackStatus, { label: string; icon: LucideIcon; chip: st
     accent: "border-l-violet-400",
   },
   practising: {
-    label: "Going well",
+    label: "Tried recently",
     icon: TrendingUp,
     chip: "bg-emerald-100 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100",
     accent: "border-l-emerald-400",
@@ -56,11 +57,13 @@ export type RecommendationCardProps = {
   rec: RankedIntervention;
   onDone: () => void;
   doneDisabled: boolean;
+  onDismiss: () => void;
+  dismissDisabled: boolean;
   /** RAG-1: what published sources say about this idea; absent while source evidence is off. */
   evidence?: EvidenceAnnotation;
 };
 
-export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled, onDismiss, dismissDisabled, evidence }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
@@ -109,6 +112,8 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
             href={INTERVENTION_CATALOG[rec.interventionId]?.offline ? null : rec.href}
             onDone={onDone}
             doneDisabled={doneDisabled}
+            onDismiss={onDismiss}
+            dismissDisabled={dismissDisabled}
           />
         ) : null}
       </div>
@@ -179,7 +184,19 @@ function BarriersPrompt() {
 }
 
 /** `href` null: the step is done with the child, away from the app, so there is nowhere to send the parent. */
-function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDone: () => void; doneDisabled: boolean }) {
+function CardActions({
+  href,
+  onDone,
+  doneDisabled,
+  onDismiss,
+  dismissDisabled,
+}: {
+  href: string | null;
+  onDone: () => void;
+  doneDisabled: boolean;
+  onDismiss: () => void;
+  dismissDisabled: boolean;
+}) {
   return (
     <div className="flex shrink-0 flex-row gap-2 sm:flex-col">
       {href ? (
@@ -200,6 +217,15 @@ function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDo
       >
         <CheckCircle2 className="h-4 w-4" aria-hidden />
         Done
+      </button>
+      <button
+        type="button"
+        disabled={dismissDisabled}
+        onClick={onDismiss}
+        className="inline-flex items-center justify-center gap-1 rounded-xl px-3 py-2 text-sm font-medium text-muted-foreground hover:bg-muted disabled:opacity-50"
+      >
+        <X className="h-4 w-4" aria-hidden />
+        Not now
       </button>
     </div>
   );

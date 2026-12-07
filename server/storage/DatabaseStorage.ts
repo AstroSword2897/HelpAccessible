@@ -142,6 +142,7 @@ export class DatabaseStorage implements IStorage {
   insertShadowScore = assessment.insertShadowScore;
   listShadowScores = assessment.listShadowScores;
   listCarePlanItems = behavior.listCarePlanItems;
+  countCarePlanItems = behavior.countCarePlanItems;
   replaceCarePlanItems = behavior.replaceCarePlanItems;
   appendCarePlanItems = behavior.appendCarePlanItems;
   applyCarePlanWithOutcomeSnapshot = behavior.applyCarePlanWithOutcomeSnapshot;

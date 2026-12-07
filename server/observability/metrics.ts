@@ -80,6 +80,9 @@ let instructionalAdverseLandscapeFlip: Counter | null = null;
 let behaviorPipelineRuns: Counter | null = null;
 let behaviorPipelineErrors: Counter | null = null;
 let behaviorPipelineDuration: Histogram | null = null;
+let behaviorPipelineOutcomes: Counter | null = null;
+let behaviorPipelineOutputValidationFailures: Counter | null = null;
+let behaviorPipelineEvidenceMissing: Counter | null = null;
 let behaviorPipelineCacheHits: Counter | null = null;
 let behaviorPipelineCacheMisses: Counter | null = null;
 let behaviorEventsTruncated: Counter | null = null;
@@ -87,6 +90,10 @@ let behaviorAbcCreated: Counter | null = null;
 let behaviorInterventionCompleted: Counter | null = null;
 let behaviorApplyDuplicates: Counter | null = null;
 let behaviorApplyTotal: Counter | null = null;
+let behaviorRecommendationLifecycle: Counter | null = null;
+let behaviorCarePlanChanges: Counter | null = null;
+let behaviorCarePlanCompletions: Counter | null = null;
+let behaviorCarePlanTriedRecently: Counter | null = null;
 let behaviorShadowPatternDiff: Counter | null = null;
 let behaviorShadowRecommendationDiff: Counter | null = null;
 let behaviorCacheRedisUnavailable: Counter | null = null;
@@ -112,6 +119,26 @@ export type LapLoadCache = "cached" | "cold" | "none" | "unavailable";
 let assessmentShadowRuns: Counter | null = null;
 let assessmentShadowErrors: Counter | null = null;
 let assessmentShadowSupportDiff: Counter | null = null;
+
+/** Null means inventory has not been sampled successfully yet; do not export a misleading zero. */
+let behaviorCarePlanItemsCurrentValue: number | null = null;
+
+export const BEHAVIOR_PIPELINE_OUTCOMES = ["success", "failure", "fallback"] as const;
+export type BehaviorPipelineOutcome = (typeof BEHAVIOR_PIPELINE_OUTCOMES)[number];
+
+export const RECOMMENDATION_LIFECYCLE_STAGES = [
+  "generated",
+  "presented",
+  "dismissed",
+  "accepted",
+  "saved",
+  "apply_failed",
+  "duplicate",
+] as const;
+export type RecommendationLifecycleStage = (typeof RECOMMENDATION_LIFECYCLE_STAGES)[number];
+
+export const CARE_PLAN_CHANGE_OPERATIONS = ["created", "updated", "removed"] as const;
+export type CarePlanChangeOperation = (typeof CARE_PLAN_CHANGE_OPERATIONS)[number];
 
 /** Latest stuck outbox count observed by the relay (for ObservableGauge). */
 let outboxStuckCountValue = 0;
@@ -282,6 +309,15 @@ function ensureInstruments(): void {
     description: "Behavior pipeline compute duration",
     unit: "ms",
   });
+  behaviorPipelineOutcomes = m.createCounter("behavior.pipeline.outcomes", {
+    description: "Behavior pipeline compute outcomes (success, failure, or degraded fallback)",
+  });
+  behaviorPipelineOutputValidationFailures = m.createCounter("behavior.pipeline.output_validation_failures", {
+    description: "Behavior pipeline results rejected by the caregiver-response contract",
+  });
+  behaviorPipelineEvidenceMissing = m.createCounter("behavior.pipeline.evidence_missing", {
+    description: "Recommendations without supporting source evidence while evidence retrieval is enabled",
+  });
   behaviorPipelineCacheHits = m.createCounter("behavior.pipeline.cache_hit", {
     description: "Behavior pipeline Redis cache hits",
   });
@@ -303,6 +339,26 @@ function ensureInstruments(): void {
   behaviorApplyTotal = m.createCounter("behavior.apply.total", {
     description: "Care-plan apply attempts that reached audit",
   });
+  behaviorRecommendationLifecycle = m.createCounter("behavior.recommendation.lifecycle", {
+    description: "Recommendation lifecycle events, separated from saved care-plan state",
+  });
+  behaviorCarePlanChanges = m.createCounter("behavior.care_plan.changes", {
+    description: "Care-plan item changes by caregiver operation (created, updated, or removed)",
+  });
+  behaviorCarePlanCompletions = m.createCounter("behavior.care_plan.completions", {
+    description: "Completion events separated by current care-plan membership and duplicate status",
+  });
+  behaviorCarePlanTriedRecently = m.createCounter("behavior.care_plan.tried_recently", {
+    description: "Saved care-plan items newly marked tried recently by a non-duplicate completion",
+  });
+  for (const outcome of BEHAVIOR_PIPELINE_OUTCOMES) behaviorPipelineOutcomes.add(0, { outcome });
+  for (const stage of RECOMMENDATION_LIFECYCLE_STAGES) behaviorRecommendationLifecycle.add(0, { stage });
+  for (const operation of CARE_PLAN_CHANGE_OPERATIONS) behaviorCarePlanChanges.add(0, { operation });
+  for (const membership of ["saved", "unsaved"] as const) {
+    for (const duplicate of ["true", "false"] as const) {
+      behaviorCarePlanCompletions.add(0, { membership, duplicate });
+    }
+  }
   behaviorShadowPatternDiff = m.createCounter("behavior.loader.shadow.pattern_diff_count", {
     description: "Shadow loader pattern-set mismatches vs legacy",
   });
@@ -376,6 +432,12 @@ function ensureInstruments(): void {
       "Outbox relay Redis client health (1=PING ok). Not cluster-wide Redis availability.",
   }).addCallback((obs) => {
     obs.observe(redisPublisherUpValue);
+  });
+
+  m.createObservableGauge("behavior.care_plan.items_current", {
+    description: "Current saved care-plan items across the configured storage",
+  }).addCallback((obs) => {
+    if (behaviorCarePlanItemsCurrentValue !== null) obs.observe(behaviorCarePlanItemsCurrentValue);
   });
 }
 
@@ -654,6 +716,22 @@ export function recordBehaviorPipelineDuration(ms: number): void {
   behaviorPipelineDuration!.record(Math.max(0, ms));
 }
 
+export function recordBehaviorPipelineOutcome(outcome: BehaviorPipelineOutcome): void {
+  ensureInstruments();
+  behaviorPipelineOutcomes!.add(1, { outcome });
+}
+
+export function recordBehaviorPipelineOutputValidationFailure(): void {
+  ensureInstruments();
+  behaviorPipelineOutputValidationFailures!.add(1);
+}
+
+export function recordBehaviorPipelineEvidenceMissing(count = 1): void {
+  if (count <= 0) return;
+  ensureInstruments();
+  behaviorPipelineEvidenceMissing!.add(count);
+}
+
 export function recordBehaviorPipelineCacheHit(): void {
   ensureInstruments();
   behaviorPipelineCacheHits!.add(1);
@@ -687,6 +765,42 @@ export function recordBehaviorApplyDuplicate(): void {
 export function recordBehaviorApplyTotal(): void {
   ensureInstruments();
   behaviorApplyTotal!.add(1);
+}
+
+export function recordBehaviorRecommendationLifecycle(
+  stage: RecommendationLifecycleStage,
+  count = 1,
+): void {
+  if (count <= 0) return;
+  ensureInstruments();
+  behaviorRecommendationLifecycle!.add(count, { stage });
+}
+
+export function recordBehaviorCarePlanChange(operation: CarePlanChangeOperation, count = 1): void {
+  if (count <= 0) return;
+  ensureInstruments();
+  behaviorCarePlanChanges!.add(count, { operation });
+}
+
+export function recordBehaviorCarePlanCompletion(args: {
+  membership: "saved" | "unsaved";
+  duplicate: boolean;
+}): void {
+  ensureInstruments();
+  behaviorCarePlanCompletions!.add(1, {
+    membership: args.membership,
+    duplicate: String(args.duplicate),
+  });
+}
+
+export function recordBehaviorCarePlanTriedRecently(): void {
+  ensureInstruments();
+  behaviorCarePlanTriedRecently!.add(1);
+}
+
+export function setBehaviorCarePlanItemsCurrent(count: number): void {
+  ensureInstruments();
+  behaviorCarePlanItemsCurrentValue = Math.max(0, Math.floor(count));
 }
 
 export function recordBehaviorShadowPatternDiff(): void {

@@ -144,6 +144,10 @@ export async function listCarePlanItems(store: MemoryStorage, childId: number): 
     });
 }
 
+export async function countCarePlanItems(store: MemoryStorage): Promise<number> {
+  return store.carePlanItems.length;
+}
+
 export async function replaceCarePlanItems(
   store: MemoryStorage,
   childId: number,

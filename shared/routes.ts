@@ -34,6 +34,7 @@ import { adaptiveEventEnvelopeSchema } from './adaptive/events';
 import { derivedUiContractSchema } from './adaptive/uiContract';
 import { behaviorPatternSummarySchema } from './behaviorPatterns';
 import { behaviorRecommendationsSchema } from './behavior/recommendations';
+import { interventionIdSchema } from './behavior/interventionCatalog';
 import { evidenceSetSchema } from './rag/evidence';
 import {
   applyRecommendationsBodySchema,
@@ -901,6 +902,20 @@ export const api = {
       responses: {
         // RAG-1 §2.1: `evidence` only with the ragEvidence flag on; every other field is the BLM's, unchanged.
         200: behaviorRecommendationsSchema.extend({ evidence: evidenceSetSchema.optional() }),
+        404: errorSchemas.notFound,
+      },
+    },
+    dismiss: {
+      method: "POST" as const,
+      path: "/api/behavior/recommendations/dismiss" as const,
+      input: z.object({
+        childId: z.number().int().positive(),
+        interventionId: interventionIdSchema,
+      }),
+      responses: {
+        200: z.object({ ok: z.literal(true) }),
+        400: errorSchemas.validation,
+        403: errorSchemas.validation,
         404: errorSchemas.notFound,
       },
     },

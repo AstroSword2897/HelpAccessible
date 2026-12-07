@@ -53,6 +53,64 @@
         { "expr": "sum(rate(auxel_behavior_apply_total[5m]))", "legendFormat": "apply/s", "refId": "C" },
         { "expr": "sum(rate(auxel_behavior_apply_duplicate_total[5m]))", "legendFormat": "apply duplicate/s", "refId": "D" }
       ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Pipeline outcomes (rate)",
+      "description": "Success and failure are terminal compute outcomes. Fallback means Redis was unavailable and the pipeline recomputed from source data; one fallback can also end in success or failure.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (outcome) (rate(auxel_behavior_pipeline_outcomes_total[5m]))", "legendFormat": "{{outcome}}/s", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Quality guard failures (rate)",
+      "description": "Output validation failures reject malformed BLM responses. Evidence missing counts recommendations with no approved supporting passage while evidence retrieval is enabled.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 16 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(rate(auxel_behavior_pipeline_output_validation_failures_total[5m]))", "legendFormat": "invalid output/s", "refId": "A" },
+        { "expr": "sum(rate(auxel_behavior_pipeline_evidence_missing_total[5m]))", "legendFormat": "missing evidence/s", "refId": "B" },
+        { "expr": "sum(rate(auxel_behavior_cache_redis_unavailable_total[5m]))", "legendFormat": "redis unavailable/s", "refId": "C" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Recommendation lifecycle (rate)",
+      "description": "Counts each stage separately. Presented means delivered by the recommendations endpoint; saved means a new care-plan row was inserted.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum by (stage) (rate(auxel_behavior_recommendation_lifecycle_total[5m]))", "legendFormat": "{{stage}}/s", "refId": "A" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Recommendation conversion (selected range)",
+      "description": "Stage-to-stage ratios over the dashboard time range. These are operational conversion signals, not clinical outcome measures.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 24 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "percentunit", "min": 0, "max": 1 }, "overrides": [] },
+      "targets": [
+        { "expr": "sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"accepted\"}[$__range])) / clamp_min(sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"presented\"}[$__range])), 1)", "legendFormat": "presented → accepted", "refId": "A" },
+        { "expr": "sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"saved\"}[$__range])) / clamp_min(sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"accepted\"}[$__range])), 1)", "legendFormat": "accepted → saved", "refId": "B" },
+        { "expr": "sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"dismissed\"}[$__range])) / clamp_min(sum(increase(auxel_behavior_recommendation_lifecycle_total{stage=\"presented\"}[$__range])), 1)", "legendFormat": "presented → dismissed", "refId": "C" }
+      ]
+    },
+    {
+      "type": "timeseries",
+      "title": "Care-plan state and changes",
+      "description": "Current items is a live inventory gauge. Created, updated and removed are change history. Completion series distinguish current plan items from unsaved suggestions and duplicate clicks.",
+      "gridPos": { "h": 8, "w": 24, "x": 0, "y": 32 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "targets": [
+        { "expr": "sum(auxel_behavior_care_plan_items_current)", "legendFormat": "current plan items", "refId": "A" },
+        { "expr": "sum by (operation) (increase(auxel_behavior_care_plan_changes_total[$__range]))", "legendFormat": "{{operation}}", "refId": "B" },
+        { "expr": "sum by (membership, duplicate) (increase(auxel_behavior_care_plan_completions_total[$__range]))", "legendFormat": "completion {{membership}} duplicate={{duplicate}}", "refId": "C" },
+        { "expr": "sum(increase(auxel_behavior_care_plan_tried_recently_total[$__range]))", "legendFormat": "saved items newly tried", "refId": "D" }
+      ]
     }
   ],
   "schemaVersion": 39,

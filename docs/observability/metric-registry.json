@@ -201,6 +201,47 @@
       "source": "server/observability/metrics.ts"
     },
     {
+      "name": "behavior.care_plan.changes",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_care_plan_changes_total",
+      "labels": [
+        "operation"
+      ],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.care_plan.completions",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_care_plan_completions_total",
+      "labels": [
+        "duplicate",
+        "membership"
+      ],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.care_plan.items_current",
+      "kind": "gauge",
+      "unit": null,
+      "prometheus": "auxel_behavior_care_plan_items_current",
+      "labels": [],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.care_plan.tried_recently",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_care_plan_tried_recently_total",
+      "labels": [],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
       "name": "behavior.intervention.completed",
       "kind": "counter",
       "unit": null,
@@ -264,10 +305,39 @@
       "source": "server/observability/metrics.ts"
     },
     {
+      "name": "behavior.pipeline.evidence_missing",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_pipeline_evidence_missing_total",
+      "labels": [],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
       "name": "behavior.pipeline.events_truncated",
       "kind": "counter",
       "unit": null,
       "prometheus": "auxel_behavior_pipeline_events_truncated_total",
+      "labels": [],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.pipeline.outcomes",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_pipeline_outcomes_total",
+      "labels": [
+        "outcome"
+      ],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.pipeline.output_validation_failures",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_pipeline_output_validation_failures_total",
       "labels": [],
       "owner": "BLM code owner",
       "source": "server/observability/metrics.ts"
@@ -278,6 +348,17 @@
       "unit": null,
       "prometheus": "auxel_behavior_pipeline_runs_total",
       "labels": [],
+      "owner": "BLM code owner",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "behavior.recommendation.lifecycle",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_behavior_recommendation_lifecycle_total",
+      "labels": [
+        "stage"
+      ],
       "owner": "BLM code owner",
       "source": "server/observability/metrics.ts"
     },

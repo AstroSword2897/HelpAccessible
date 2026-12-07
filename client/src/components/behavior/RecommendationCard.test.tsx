@@ -2,7 +2,7 @@
  * C-2 §3.1: each recommendation card shows its own feedback in plain words for a parent: status, the goal,
  * the next check-in, and, when stalled, a gentle "what's getting in the way" prompt. No internal codes.
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG, type InterventionId } from "@shared/behavior/interventionCatalog";
@@ -31,12 +31,33 @@ function renderCard(rec: Partial<RankedIntervention>) {
         rec={{ ...base, ...rec }}
         onDone={vi.fn()}
         doneDisabled={false}
+        onDismiss={vi.fn()}
+        dismissDisabled={false}
       />
     </ul>,
   );
 }
 
 describe("RecommendationCard (C-2)", () => {
+  it("lets a caregiver hide an eligible suggestion without treating it as completed", () => {
+    const onDismiss = vi.fn();
+    const onDone = vi.fn();
+    render(
+      <ul>
+        <RecommendationCard
+          rec={base}
+          onDone={onDone}
+          doneDisabled={false}
+          onDismiss={onDismiss}
+          dismissDisabled={false}
+        />
+      </ul>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Not now" }));
+    expect(onDismiss).toHaveBeenCalledOnce();
+    expect(onDone).not.toHaveBeenCalled();
+  });
+
   // Owner decision 2026-10-27: plain words for caregivers, and a reason they can understand.
   it("a goal saved with the old clinical wording is shown in today's plain wording", () => {
     renderCard({
@@ -98,7 +119,7 @@ describe("RecommendationCard (C-2)", () => {
 
   it("says it is going well and when it was last done", () => {
     renderCard({ feedback: { status: "practising", lastCompletedAt: "2026-10-14T10:00:00.000Z" } });
-    expect(screen.getByText("Going well")).toBeInTheDocument();
+    expect(screen.getByText("Tried recently")).toBeInTheDocument();
     expect(screen.getByText(/Last done/)).toHaveTextContent(/Oct 14/);
   });
 
@@ -227,7 +248,14 @@ describe("RecommendationCard sources (RAG-1)", () => {
   const withEvidence = (evidence: Parameters<typeof RecommendationCard>[0]["evidence"]) =>
     render(
       <ul>
-        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} evidence={evidence} />
+        <RecommendationCard
+          rec={base}
+          onDone={vi.fn()}
+          doneDisabled={false}
+          onDismiss={vi.fn()}
+          dismissDisabled={false}
+          evidence={evidence}
+        />
       </ul>,
     );
 
