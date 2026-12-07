@@ -18,7 +18,7 @@ export type JsonResponse = { status: number; json: Record<string, unknown>; setC
 export async function withRealSessionApp(
   register: (app: express.Express) => void,
   run: (opts: {
-    request: (method: string, path: string, body?: unknown, cookie?: string) => Promise<JsonResponse>;
+    request: (method: string, path: string, body?: unknown, cookie?: string, extraHeaders?: Record<string, string>) => Promise<JsonResponse>;
     loginAs: (user: { id: number; email: string; name: string }) => Promise<string>;
   }) => Promise<void>,
 ) {
@@ -38,10 +38,11 @@ export async function withRealSessionApp(
     path: string,
     body?: unknown,
     cookie?: string,
+    extraHeaders?: Record<string, string>,
   ): Promise<JsonResponse> =>
     new Promise((resolve, reject) => {
       const payload = body !== undefined ? JSON.stringify(body) : undefined;
-      const headers: Record<string, string> = {};
+      const headers: Record<string, string> = { ...extraHeaders };
       if (payload) {
         headers["Content-Type"] = "application/json";
         headers["Content-Length"] = String(Buffer.byteLength(payload));

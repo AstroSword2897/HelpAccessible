@@ -631,6 +631,9 @@ export default function ChildTablet() {
             tileId: hotspot.tileId,
           }),
         notify,
+        onError: (err) => {
+          if (import.meta.env.DEV) console.warn("[crisis] safety signal not sent; the child was asked to try again", err);
+        },
       });
 
       void speakPhrase(hotspot.speak, "boardTileTap");

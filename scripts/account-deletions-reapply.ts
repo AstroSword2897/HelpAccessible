@@ -31,9 +31,11 @@ async function main(): Promise<void> {
   const result = await reapplyAccountDeletions(pool, storage, exported);
   console.log(
     `account-deletions-reapply: merged ${result.merged}, re-deleted ${result.redeleted.length}, ` +
-      `skipped ${result.skippedNewer.length} account(s) created after their tombstone`,
+      `skipped ${result.skippedNewer.length} account(s) created after their tombstone, ` +
+      `unknown age ${result.skippedUnknownAge.length} (empty created_at: review by hand, never deleted)`,
   );
   if (result.skippedNewer.length > 0) console.log(`skipped account ids: ${result.skippedNewer.join(", ")}`);
+  if (result.skippedUnknownAge.length > 0) console.log(`unknown-age account ids: ${result.skippedUnknownAge.join(", ")}`);
 }
 
 main()

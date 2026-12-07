@@ -39,6 +39,19 @@ export const CLINICAL_CLAIM_WORDS = [
 ];
 const CLAIMS = new RegExp(`\\b(${CLINICAL_CLAIM_WORDS.join("|")})\\b`, "gi");
 
+/**
+ * P0-4 (owner decision 2026-12-01, docs/crisis/CRISIS_BANNER_V1.md): crisis copy says only what the system knows.
+ * Delivery can fail and a sent notification is not a read one, so no copy may promise that someone was notified or
+ * that help is coming.
+ */
+export const FALSE_ASSURANCE_PHRASES = [
+  "help is on the way", "help is on its way", "help is coming",
+  "has been notified", "have been notified", "was notified", "were notified", "was just notified",
+  "has been alerted", "was alerted", "already knows",
+];
+// Words may be split by any whitespace, including a line break in JSX text.
+const ASSURANCES = new RegExp(`\\b(${FALSE_ASSURANCE_PHRASES.map((p) => p.replace(/ /g, "\\s+")).join("|")})\\b`, "gi");
+
 /** Files never scanned. A path ending in "/" excludes the directory. */
 export const EXCLUDED_FILES = [
   { path: "shared/instructional-safety/mlTargetLabels.ts", reason: "Ban list of ML target labels: it must name inner-state words to forbid them." },
@@ -60,10 +73,7 @@ export const KNOWN_VIOLATIONS = [
   },
   { file: "shared/assessment/fixedForm.ts", text: "Accepts 'no' or denied access to a preferred item without prolonged meltdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
   { file: "shared/assessment/fixedForm.ts", text: "Tolerates typical sounds (e.g., vacuum, crowd) without prolonged meltdown or shutdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
-  // Clinical-claim wording (plan 2.4). The "Diagnose" label waits on the owner's new name (plan 6.1).
-  { file: "client/src/components/layout/DashboardLayout.tsx", text: "Diagnose", decision: "Plan 6.1 (owner): rename the Diagnose page" },
-  { file: "client/src/pages/Login.tsx", text: "Use the Diagnose and dashboard support flows after signing in if you need guided next steps.", decision: "Plan 6.1 (owner): rename the Diagnose page" },
-  { file: "client/src/pages/dashboard/Diagnose.tsx", text: "Diagnose &amp; care navigation", decision: "Plan 6.1 (owner): rename the Diagnose page" },
+  // Clinical-claim wording (plan 2.4). The "Diagnose" label became "Care guidance" (plan 6.1, docs/CAREGIVER_WORDING.md).
   {
     file: "client/src/pages/dashboard/Diagnose.tsx",
     text: "Nothing here diagnoses autism or any condition. Screening tools are for\n            education only. Always follow your physician, psychologist, or regional guidance.",
@@ -109,7 +119,7 @@ export function findBannedCopy(source, fileName) {
     if (text) {
       // A URL path ("/dashboard/diagnose") is a route, not copy; claims are only checked in readable text.
       const claims = /^\/[\w\-/:.?=&]*$/.test(text) ? [] : [...text.matchAll(CLAIMS)];
-      for (const match of [...text.matchAll(BANNED), ...claims]) {
+      for (const match of [...text.matchAll(BANNED), ...claims, ...text.matchAll(ASSURANCES)]) {
         const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
         findings.push({ file: fileName, line, word: match[1], text });
       }

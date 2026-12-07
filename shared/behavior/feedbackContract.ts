@@ -23,6 +23,39 @@ export const recommendationLineageStateSchema = z.enum(RECOMMENDATION_LINEAGE_ST
 export type RecommendationLineageState = z.infer<typeof recommendationLineageStateSchema>;
 
 /**
+ * What one apply snapshot records about each lineage state (Package 2). `generated` stays in the snapshot's
+ * recommendationIds. `inPlan` is every active care-plan intervention after the apply (adopted now or before): the only
+ * set crisis neglect may read.
+ */
+export const recommendationLineageSchema = z.object({
+  displayed: z.array(z.string()),
+  selected: z.array(z.string()),
+  gateAllowed: z.array(z.string()),
+  gateRefused: z.array(z.string()),
+  applied: z.array(z.string()),
+  inPlan: z.array(z.string()),
+});
+export type RecommendationLineage = z.infer<typeof recommendationLineageSchema>;
+
+/** A frozen empty list: a push on it throws instead of changing every snapshot that shares it. */
+const frozenEmpty = (): string[] => Object.freeze([]) as unknown as string[];
+
+/**
+ * The lineage of a snapshot written without one (insertOutcomeSnapshot and the apply transaction in
+ * server/storage/{db,memory}/behavior.ts): nothing known, so nothing is treated as seen or adopted. The memory store
+ * shares this one object by reference, so it and each of its arrays are frozen. (Rows from before migration 086 get
+ * the jsonb column default instead.)
+ */
+export const EMPTY_RECOMMENDATION_LINEAGE: RecommendationLineage = Object.freeze({
+  displayed: frozenEmpty(),
+  selected: frozenEmpty(),
+  gateAllowed: frozenEmpty(),
+  gateRefused: frozenEmpty(),
+  applied: frozenEmpty(),
+  inPlan: frozenEmpty(),
+}) as RecommendationLineage;
+
+/**
  * Intervention status. Only a care-plan item can be in_plan, practising or stalled; anything not in the plan is new
  * (ADR-019 §3). A recent completion records an attempt, not a result.
  */

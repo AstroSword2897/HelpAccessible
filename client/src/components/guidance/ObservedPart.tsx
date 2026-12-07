@@ -6,6 +6,7 @@
 import { format } from "date-fns";
 import { Link } from "wouter";
 import type { LearnerJourneyResult } from "@shared/behavior/journey/types";
+import { supportLevelLabel } from "@/lib/supportLevelCopy";
 
 type JourneyView = { feedback: Pick<LearnerJourneyResult["feedback"], "windowSummary" | "journeyStats" | "skillFeedback"> };
 type AssessmentView = {
@@ -13,12 +14,6 @@ type AssessmentView = {
   supportLevel: number;
   domainScores?: Record<string, number | null | undefined> | null;
   aiSummary?: string | null;
-};
-
-const SUPPORT_LEVEL_TITLE: Record<number, string> = {
-  1: "Level 1 — Low amount of help",
-  2: "Level 2 — Moderate amount of help",
-  3: "Level 3 — High amount of help",
 };
 
 const DOMAIN_LABEL: Record<string, string> = {
@@ -76,7 +71,7 @@ function AssessmentSummary({ assessment }: { assessment: AssessmentView | null |
       </p>
     );
   }
-  const level = SUPPORT_LEVEL_TITLE[assessment.supportLevel] ?? SUPPORT_LEVEL_TITLE[2];
+  const level = supportLevelLabel(assessment.supportLevel) ?? supportLevelLabel(2);
   const domain = lowestDomain(assessment.domainScores);
   const date = assessment.completedAt ? format(new Date(assessment.completedAt), "MMM d, yyyy") : null;
   const summary = assessment.aiSummary;

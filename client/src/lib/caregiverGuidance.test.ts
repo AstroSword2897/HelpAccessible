@@ -116,7 +116,9 @@ describe("nextEmptyMessage", () => {
   });
 
   it("keeps the clinical-review and not-enough-observations messages, in that priority", () => {
-    expect(nextEmptyMessage({ awaitingClinicalReview: true, hasPatterns: true, allInPlan: true })).toMatch(/clinical team has reviewed/);
+    expect(nextEmptyMessage({ awaitingClinicalReview: true, hasPatterns: true, allInPlan: true })).toBe(
+      "No reviewed suggestions are available yet. You can still log moments and use your care plan.",
+    );
     expect(nextEmptyMessage({ awaitingClinicalReview: false, hasPatterns: false, allInPlan: false })).toMatch(/Not enough observations yet/);
     expect(nextEmptyMessage({ awaitingClinicalReview: false, hasPatterns: true, allInPlan: false })).toMatch(/nothing new to suggest/);
   });
