@@ -230,3 +230,11 @@ Then refresh Grafana. **Requests / min**, **Request p95**, **Model loaded**, mod
 - Keep `/metrics` on the private monitoring network; it is intentionally unauthenticated for Prometheus scraping.
 - Run one Uvicorn worker per loaded model/accelerator. The process serializes model operations to protect Coqui state and exposes queue wait so capacity pressure is visible.
 - Scale with multiple GPU workers and a queue (Redis, etc.) per [docs/VOICE_COQUI_STACK.md](../docs/VOICE_COQUI_STACK.md).
+
+## Tests
+
+Run them with pytest from this directory: `python -m pytest tests -v`. CI does the same
+(`.github/workflows/voice-service-ci.yml`) with the CPU build of torch. `unittest discover` is not enough:
+the Qwen tests are plain pytest functions (parametrize, `tmp_path`, `monkeypatch`) that unittest never
+collects. Expected today: `43 passed, 26 subtests passed` (the 43 include the 11 Qwen tests; the 26 are
+unittest subtests in the existing TestCase classes).

@@ -8,11 +8,13 @@ on:
   pull_request:
     paths:
       - "voice-service/**"
+      - "scripts/start_qwen_voice_service.py" # loaded by tests/test_qwen_bootstrap.py
       - ".github/workflows/voice-service-ci.yml"
   push:
     branches: [main, master]
     paths:
       - "voice-service/**"
+      - "scripts/start_qwen_voice_service.py" # loaded by tests/test_qwen_bootstrap.py
       - ".github/workflows/voice-service-ci.yml"
 
 permissions:
@@ -32,7 +34,11 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0"
+          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0" "pytest>=8"
+      # pytest, not `unittest discover`: test_qwen_bootstrap.py and test_qwen_enrollment.py are plain pytest
+      # functions (parametrize, tmp_path, monkeypatch), which unittest never collects, so those 11 tests never
+      # ran. pytest also runs the unittest.TestCase classes and their 26 subtests. (Job id kept for any
+      # required-check settings.)
       - name: Test
         working-directory: voice-service
-        run: python -m unittest discover -s tests -v
+        run: python -m pytest tests -v -p no:cacheprovider
