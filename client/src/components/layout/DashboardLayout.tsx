@@ -48,7 +48,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     { name: "Progress", path: "/dashboard/progress", icon: TrendingUp },
     { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
     { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
-    { name: "Diagnose", path: "/dashboard/diagnose", icon: Stethoscope },
+    { name: "Care guidance", path: "/dashboard/diagnose", icon: Stethoscope },
     ...(showTestInbox
       ? [{ name: "Test Inbox", path: "/dashboard/test-inbox", icon: Inbox }]
       : []),

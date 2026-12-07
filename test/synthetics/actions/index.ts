@@ -414,7 +414,7 @@ export async function open_adaptive(ctx: ActionContext): Promise<void> {
 
 export async function open_diagnose(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/dashboard/diagnose");
-  await expect(ctx.page.getByRole("heading", { name: /Diagnose/i })).toBeVisible({ timeout: 20_000 });
+  await expect(ctx.page.getByRole("heading", { name: /Care guidance/i })).toBeVisible({ timeout: 20_000 });
 }
 
 export async function open_team_section(ctx: ActionContext): Promise<void> {

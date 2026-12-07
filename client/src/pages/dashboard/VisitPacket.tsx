@@ -15,12 +15,7 @@ import { useBehaviorEvents } from "@/hooks/use-behavior-events";
 import { format } from "date-fns";
 import { FileText, Activity, Stethoscope, AlertTriangle, Printer, TrendingUp } from "lucide-react";
 import { Link } from "wouter";
-
-const SUPPORT_TIERS: Record<number, { title: string }> = {
-  1: { title: "Level 1 — Low amount of help" },
-  2: { title: "Level 2 — Moderate amount of help" },
-  3: { title: "Level 3 — High amount of help" },
-};
+import { supportLevelLabel } from "@/lib/supportLevelCopy";
 
 /** Package 5: the window the packet's Talk number covers, the same daily counts Progress uses. */
 const TALK_WINDOW_DAYS = 28;
@@ -201,7 +196,7 @@ export default function VisitPacket() {
                 </div>
 
                 <div className="mt-4 text-sm text-muted-foreground">
-                  Support tier: {SUPPORT_TIERS[assessment.supportLevel]?.title ?? assessment.supportLevel}
+                  Support setting (from the caregiver's answers): {supportLevelLabel(assessment.supportLevel) ?? assessment.supportLevel}
                 </div>
               </>
             ) : (
