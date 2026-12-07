@@ -32,8 +32,8 @@ export type CrisisPressDeps = {
 };
 
 /**
- * One safety-tile press. Existing success/duplicate wording is unchanged (owner decision pending, REMAINING_WORK_PLAN
- * P0-4); the only new wording is the factual "Still sending" while a send is in flight.
+ * One safety-tile press. Messages describe only what the server confirmed; recording an alert does
+ * not prove that a caregiver has read it or that help is already on the way.
  */
 export async function handleCrisisPress(deps: CrisisPressDeps): Promise<CrisisSignalDecision> {
   const decision = crisisSignalDecision(deps.state.current, deps.now());
@@ -42,14 +42,14 @@ export async function handleCrisisPress(deps: CrisisPressDeps): Promise<CrisisSi
     return decision;
   }
   if (decision === "already_alerted") {
-    deps.notify("Help already alerted", "A grown-up was just notified. Help is on the way.");
+    deps.notify("Message already sent", "Your message is already recorded for your grown-up.");
     return decision;
   }
   deps.state.current = { ...deps.state.current, inFlight: true };
   try {
     const result = await deps.send();
     deps.state.current = { inFlight: false, lastConfirmedAtMs: deps.now() };
-    deps.notify("Help is on the way", result.message ?? "A grown-up has been notified.");
+    deps.notify("Message sent", result.message ?? "Your message was recorded for your grown-up.");
   } catch (err) {
     // A failure records no confirmation, so the next press sends again.
     deps.state.current = { ...deps.state.current, inFlight: false };

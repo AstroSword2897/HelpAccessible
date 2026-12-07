@@ -47,7 +47,7 @@ describe("handleCrisisPress", () => {
     return { deps, notes, sends, advance: (ms: number) => { t += ms; } };
   }
 
-  it("after a failed send, a second press within 5 s sends again and never says a grown-up was notified", async () => {
+  it("after a failed send, a second press within 5 s sends again and never says the message was already sent", async () => {
     let fail = true;
     const h = harness(async () => { if (fail) throw new Error("network down"); return { message: null }; });
 
@@ -60,8 +60,8 @@ describe("handleCrisisPress", () => {
 
     expect(second).toBe("send");
     expect(h.sends).toHaveLength(2);
-    expect(h.notes[1][0]).toBe("Help is on the way");
-    expect(h.notes.some(([title]) => title === "Help already alerted")).toBe(false);
+    expect(h.notes[1][0]).toBe("Message sent");
+    expect(h.notes.some(([title]) => title === "Message already sent")).toBe(false);
   });
 
   it("a press while the first send is still in flight says 'Still sending' and does not send twice", async () => {
@@ -78,12 +78,12 @@ describe("handleCrisisPress", () => {
     await first;
   });
 
-  it("says 'Help already alerted' only after a confirmed send, within the cooldown", async () => {
-    const h = harness(async () => ({ message: "A grown-up has been notified." }));
+  it("says the message was already sent only after a confirmed send, within the cooldown", async () => {
+    const h = harness(async () => ({ message: "Your message was recorded for your grown-up." }));
     await handleCrisisPress(h.deps);
     h.advance(CRISIS_SIGNAL_COOLDOWN_MS - 1);
     expect(await handleCrisisPress(h.deps)).toBe("already_alerted");
     expect(h.sends).toHaveLength(1);
-    expect(h.notes[1][0]).toBe("Help already alerted");
+    expect(h.notes[1][0]).toBe("Message already sent");
   });
 });

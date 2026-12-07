@@ -254,7 +254,7 @@ export async function submit_assessment(ctx: ActionContext): Promise<void> {
     if (label === "See results") break;
     await ctx.page.getByRole("button", { name: /^Continue to / }).click();
   }
-  await expect(ctx.page.getByRole("heading", { name: "Assessment complete" })).toBeVisible({ timeout: UI_MS });
+  await expect(ctx.page.getByRole("heading", { name: "Setup questionnaire saved" })).toBeVisible({ timeout: UI_MS });
 }
 
 // ── the vertical slice (vertical_slice.yaml) ───────────────────────────────────────────────────

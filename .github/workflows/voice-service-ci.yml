@@ -32,7 +32,8 @@ jobs:
           set -euo pipefail
           python -m pip install --upgrade pip
           pip install --index-url https://download.pytorch.org/whl/cpu torch torchaudio
-          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0"
+          pip install numpy soundfile fastapi python-multipart httpx "prometheus-client>=0.20.0" "psutil>=5.9.0" pytest
       - name: Test
         working-directory: voice-service
-        run: python -m unittest discover -s tests -v
+        # Some voice tests use pytest parametrization, so unittest discovery silently omits them.
+        run: python -m pytest tests -q

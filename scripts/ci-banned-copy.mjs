@@ -59,10 +59,7 @@ export const KNOWN_VIOLATIONS = [
   },
   { file: "shared/assessment/fixedForm.ts", text: "Accepts 'no' or denied access to a preferred item without prolonged meltdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
   { file: "shared/assessment/fixedForm.ts", text: "Tolerates typical sounds (e.g., vacuum, crowd) without prolonged meltdown or shutdown?", decision: "DR-20 (clinical): fixed-form assessment item wording" },
-  // Clinical-claim wording (plan 2.4). The "Diagnose" label waits on the owner's new name (plan 6.1).
-  { file: "client/src/components/layout/DashboardLayout.tsx", text: "Diagnose", decision: "Plan 6.1 (owner): rename the Diagnose page" },
-  { file: "client/src/pages/Login.tsx", text: "Use the Diagnose and dashboard support flows after signing in if you need guided next steps.", decision: "Plan 6.1 (owner): rename the Diagnose page" },
-  { file: "client/src/pages/dashboard/Diagnose.tsx", text: "Diagnose &amp; care navigation", decision: "Plan 6.1 (owner): rename the Diagnose page" },
+  // Clinical-claim wording (plan 2.4).
   {
     file: "client/src/pages/dashboard/Diagnose.tsx",
     text: "Nothing here diagnoses autism or any condition. Screening tools are for\n            education only. Always follow your physician, psychologist, or regional guidance.",

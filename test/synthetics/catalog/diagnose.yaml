@@ -1,7 +1,7 @@
 id: caregiver.diagnose
-name: Diagnose hub
+name: Care guidance hub
 persona: returning
-goal: Open Diagnose and care navigation without treating it as a medical diagnosis.
+goal: Open care guidance and support without treating it as a medical diagnosis.
 severity: major
 timeout_ms: 90000
 schedule: nightly

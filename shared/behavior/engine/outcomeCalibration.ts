@@ -64,7 +64,9 @@ export function interventionFeedback(input: InterventionFeedbackInput): {
     nextReviewAt: plan ? new Date(plan.reviewDate).toISOString().slice(0, 10) : undefined,
   };
 
-  if (lastCompletedAt && nowMs - lastMs <= OutcomeCalibration.practisingWindowDays * DAY_MS) {
+  // A completion is only evidence that an accepted plan item was tried. Without a plan, showing
+  // "practising" implies the suggested idea was saved and that its outcome is known.
+  if (plan && lastCompletedAt && nowMs - lastMs <= OutcomeCalibration.practisingWindowDays * DAY_MS) {
     return { feedback: { status: "practising", ...base }, priorityAdjustment: 0 };
   }
   if (plan) {

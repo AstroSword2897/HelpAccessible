@@ -147,7 +147,7 @@ describe("clinical scenario smoke tests", () => {
     ).toBe(true);
   });
 
-  it("completion_boost_case: the completed intervention is practising; pattern confidence is unchanged (C-2 §3.1)", () => {
+  it("completion_boost_case: an unsaved completed idea remains new; pattern confidence is unchanged (C-2 §3.1)", () => {
     const base = {
       childId: 1,
       ...severity_rising_regulation_case,
@@ -158,7 +158,7 @@ describe("clinical scenario smoke tests", () => {
     const result = runBehaviorPipeline({ ...base, engineContext: { ...completion_boost_case.engineContext, now: FIXED_NOW } });
 
     const reg = result.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
-    expect(reg?.feedback).toMatchObject({ status: "practising" });
+    expect(reg?.feedback).toMatchObject({ status: "new" });
     expect(result.scoredPatterns.map((p) => p.engineConfidence)).toEqual(quiet.scoredPatterns.map((p) => p.engineConfidence));
   });
 

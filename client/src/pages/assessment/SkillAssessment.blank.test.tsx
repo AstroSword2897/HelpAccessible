@@ -3,7 +3,7 @@
  */
 import React from "react";
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
@@ -79,7 +79,7 @@ describe("SkillAssessment blank after Next domain", () => {
         gateway == null &&
         stillDomain == null &&
         screen.queryByRole("heading", { name: /Skill assessment/i }) == null &&
-        screen.queryByText(/Assessment complete/i) == null;
+        screen.queryByText(/Setup questionnaire saved/i) == null;
       // Prefer asserting gateway appears (healthy). If blank, fail with clear message.
       expect(
         gateway,
@@ -122,14 +122,14 @@ describe("SkillAssessment blank after Next domain", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByText(/Assessment complete/i),
+        screen.queryByText(/Setup questionnaire saved/i),
         "blank or missing results after final domain",
       ).toBeTruthy();
     });
-    expect(screen.getByText(/Domain scores/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /Caregiver-reported responses/i })).toBeInTheDocument();
   });
 
-  // 2026-10-27 (found by the repeated synthetic runs): the results said "Assessment complete" before the server had
+  // 2026-10-27 (found by the repeated synthetic runs): the results said the questionnaire was saved before the server had
   // saved anything. A caregiver must never be told it is complete when the save failed.
   it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 20_000 }, async () => {
     server.use(
@@ -146,7 +146,7 @@ describe("SkillAssessment blank after Next domain", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Assessment not saved. Your answers are still here. Try again in a moment.",
     );
-    expect(screen.queryByText(/Assessment complete/i)).toBeNull();
+    expect(screen.queryByText(/Setup questionnaire saved/i)).toBeNull();
     expect(screen.getByText(/Domain 6 of/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /See results/i })).not.toBeDisabled();
     expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);

@@ -12,9 +12,8 @@ import {
   Sparkles,
   Activity,
   Brain,
-  Loader2,
 } from "lucide-react";
-import { useSubmitSkillAssessment, useAssessmentAnalyze } from "@/hooks/use-skill-assessment";
+import { useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useToast } from "@/hooks/use-toast";
@@ -81,31 +80,28 @@ const BETA_TEST_DOMAINS = DOMAINS;
 
 const SCALE_LABELS = ["Limited / rarely", "Sometimes / emerging", "Often / consistently"];
 
-// Detailed support tier descriptions (no numeric level labels in UI)
+// Caregiver-facing setup guidance. These labels deliberately avoid clinical severity levels: the
+// form is not a validated diagnostic instrument.
 const SUPPORT_TIERS: Record<number, { title: string; description: string }> = {
   1: {
-    title: "Level 1 — Low amount of help",
+    title: "Lower day-to-day support",
     description:
-      "Some support needed in social communication and flexibility. Strengths in many areas; therapy and daily supports can focus on specific goals. AAC and structure help when useful.",
+      "The responses suggest starting with lighter prompts and adding structure or AAC when it is useful.",
   },
   2: {
-    title: "Level 2 — Moderate amount of help",
+    title: "Moderate day-to-day support",
     description:
-      "Marked differences in social communication and flexibility. Benefits from structured, consistent interventions, visual supports, and predictable routines. Often benefits from AAC and sensory accommodations.",
+      "The responses suggest using consistent prompts, predictable routines, visual supports, and communication accommodations.",
   },
   3: {
-    title: "Level 3 — High amount of help",
+    title: "Higher day-to-day support",
     description:
-      "Significant support needed across communication, social, adaptive, and daily living areas. Best supported with highly structured, individualized approaches, AAC, and text-to-speech (TTS) for clarity and access.",
+      "The responses suggest beginning with more frequent prompts, clear structure, AAC, and text-to-speech where they improve access.",
   },
 };
 
-const FREE_RESPONSE_PROMPT = "Anything else you'd like to add about this area (observations, examples, or context for the assessor)?";
-
 /** Test flow steps: intro → domain (0..n) → gateway between each → results. Vocal abilities excluded from beta. */
 export type AssessmentStep = "intro" | "domain" | "gateway" | "results";
-
-const ASSESSMENT_STEPS: AssessmentStep[] = ["intro", "domain", "gateway", "results"];
 
 export default function SkillAssessment() {
   const [step, setStep] = useState<AssessmentStep>("intro");
@@ -121,14 +117,8 @@ export default function SkillAssessment() {
     recommendedComplexity: number;
     aiSummary?: string;
   } | null>(null);
-  const [aiAnalysisResult, setAiAnalysisResult] = useState<{
-    summary: string;
-    suggestedDomainScores?: Record<string, number>;
-    suggestedSupportLevel?: number;
-  } | null>(null);
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { mutateAsync: submitAssessment, isPending: isSubmitting } = useSubmitSkillAssessment();
-  const { mutateAsync: runAnalyze, isPending: isAnalyzing } = useAssessmentAnalyze();
   const { data: profile } = useChildProfile(activeChildId);
   const { mutate: updateProfile } = useUpdateChildProfile();
   const { toast } = useToast();
@@ -166,7 +156,6 @@ export default function SkillAssessment() {
     setFreeResponses({});
     setSubmitted(false);
     setLastResult(null);
-    setAiAnalysisResult(null);
     setSaveError(null);
   };
 
@@ -245,34 +234,6 @@ export default function SkillAssessment() {
       setStep("intro");
       setDomainIndex(0);
     }
-  };
-
-  const handleRunAIAnalysis = () => {
-    if (!profile?.id) {
-      toast({
-        title: "No child profile",
-        description: "Sign in and select a child profile before running analysis.",
-        variant: "destructive",
-      });
-      return;
-    }
-
-    runAnalyze({ childId: profile.id, scaleAnswers: answers, freeResponses })
-      .then((res) => {
-        setAiAnalysisResult({
-          summary: res.summary,
-          suggestedDomainScores: res.suggestedDomainScores,
-          suggestedSupportLevel: res.suggestedSupportLevel,
-        });
-        toast({ title: "Analysis complete", description: "AI summary is shown below." });
-      })
-      .catch((e) => {
-        toast({
-          title: "Analysis failed",
-          description: e instanceof Error ? e.message : "Analysis isn't available right now. Please try again.",
-          variant: "destructive",
-        });
-      });
   };
 
   const handleApplyToProfile = () => {
@@ -377,7 +338,6 @@ export default function SkillAssessment() {
                     setFreeResponses({});
                     setSubmitted(false);
                     setLastResult(null);
-                    setAiAnalysisResult(null);
                   }}
                   className="px-8 py-4 rounded-2xl font-semibold bg-primary text-primary-foreground shadow-md hover:bg-primary/90 transition-all flex items-center gap-2"
                 >
@@ -544,10 +504,10 @@ export default function SkillAssessment() {
                   <Sparkles className="w-8 h-8 text-accent" />
                 </div>
                 <h1 className="text-2xl font-display font-bold text-foreground mb-2">
-                  Assessment complete
+                  Setup questionnaire saved
                 </h1>
                 <p className="text-muted-foreground">
-                  Here are the results and recommended settings.
+                  These caregiver-reported responses can help configure the app.
                 </p>
               </div>
 
@@ -557,7 +517,7 @@ export default function SkillAssessment() {
                 return (
                   <div className="space-y-6">
                     <div className="rounded-2xl border bg-card p-6 shadow-sm">
-                      <h2 className="font-display font-semibold text-lg mb-4">Domain scores</h2>
+                      <h2 className="font-display font-semibold text-lg mb-4">Caregiver-reported responses</h2>
                       <div className="grid grid-cols-2 gap-4">
                         {DOMAINS.map((d) => (
                           <div
@@ -578,34 +538,12 @@ export default function SkillAssessment() {
                       </h2>
                       <p className="text-muted-foreground mb-4">{levelInfo?.description}</p>
                       <p className="text-sm text-muted-foreground">
-                        Recommended tablet complexity: <strong className="text-foreground">Level {recommendedComplexity}</strong>
+                        Suggested app assistance setting: <strong className="text-foreground">Level {recommendedComplexity}</strong>
+                      </p>
+                      <p className="mt-4 text-sm text-muted-foreground">
+                        This setup guide is based only on caregiver responses and is not a medical or professional assessment.
                       </p>
                     </div>
-                    {!aiAnalysisResult ? (
-                      <div className="rounded-2xl border border-dashed border-border bg-muted/30 p-6">
-                        <p className="text-sm text-muted-foreground mb-3">
-                          Optional: Run an LLM over your scale answers and free-response text for a deeper needs summary.
-                        </p>
-                        <button
-                          onClick={handleRunAIAnalysis}
-                          disabled={isAnalyzing}
-                          className="px-6 py-3 rounded-xl font-medium border-2 border-primary text-primary hover:bg-primary/10 transition-all flex items-center gap-2 disabled:opacity-50"
-                        >
-                          {isAnalyzing ? <Loader2 className="w-5 h-5 animate-spin" /> : null}
-                          {isAnalyzing ? "Analyzing…" : "Run AI analysis (free-response + scale)"}
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="rounded-2xl border bg-card p-6 shadow-sm">
-                        <h2 className="font-display font-semibold text-lg mb-2">AI analysis summary</h2>
-                        <p className="text-muted-foreground whitespace-pre-wrap">{aiAnalysisResult.summary}</p>
-                        {aiAnalysisResult.suggestedSupportLevel != null && (
-                          <p className="text-sm text-muted-foreground mt-2">
-                            Suggested support tier: {SUPPORT_TIERS[aiAnalysisResult.suggestedSupportLevel]?.title ?? aiAnalysisResult.suggestedSupportLevel}
-                          </p>
-                        )}
-                      </div>
-                    )}
                     <div className="flex flex-col sm:flex-row gap-3 justify-center">
                       <button
                         onClick={handleApplyToProfile}

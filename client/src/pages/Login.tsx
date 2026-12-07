@@ -56,7 +56,7 @@ export default function Login() {
         },
         {
           title: "Need support?",
-          description: "Use the Diagnose and dashboard support flows after signing in if you need guided next steps.",
+          description: "Use Care guidance and the dashboard support flows after signing in if you need guided next steps.",
           icon: <LifeBuoy className="h-5 w-5 text-primary" aria-hidden />,
         },
       ]}

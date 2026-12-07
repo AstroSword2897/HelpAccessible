@@ -84,7 +84,14 @@ export async function reapplyAccountDeletions(
   const redeleted: number[] = [];
   const skippedNewer: number[] = [];
   for (const record of all) {
-    const { rows } = await pool.query<{ created_at: Date }>("SELECT created_at FROM users WHERE id = $1", [record.accountId]);
+    // users.created_at is a legacy timestamp without time zone, but the application has always
+    // written UTC values to it. Normalize it in PostgreSQL before node-postgres converts it to a
+    // Date; otherwise a non-UTC server can shift the instant and mistake a restored account for a
+    // newer account that should be preserved.
+    const { rows } = await pool.query<{ created_at: Date }>(
+      "SELECT created_at AT TIME ZONE 'UTC' AS created_at FROM users WHERE id = $1",
+      [record.accountId],
+    );
     if (rows.length === 0) continue;
     if (rows[0].created_at.getTime() > record.deletedAt.getTime()) {
       skippedNewer.push(record.accountId);

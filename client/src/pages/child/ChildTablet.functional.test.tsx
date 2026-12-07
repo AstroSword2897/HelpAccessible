@@ -335,7 +335,7 @@ describe("ChildTablet user flows (functional)", () => {
     await waitFor(() => expect(crisisStarted).toHaveBeenCalled());
     expect(speakCommunicationPhrase).not.toHaveBeenCalled();
 
-    resolveCrisis({ message: "A grown-up has been notified." });
+    resolveCrisis({ message: "Your message was recorded for your grown-up." });
 
     await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalled());
     // TTS rejection must not surface as an unhandled failure after crisis completes.

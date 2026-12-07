@@ -1,9 +1,10 @@
-# Voice-cloning microservice (optional)
+# Voice-cloning service (optional)
 
-This directory is a **standalone Python service** that implements the stack described in **[docs/VOICE_COQUI_STACK.md](../docs/VOICE_COQUI_STACK.md)**:
+This directory contains two standalone Python workers behind the same AuXel voice API:
 
-- **Coqui TTS** with **XTTS v2** (pretrained multilingual voice cloning)
-- **FastAPI** + **uvicorn**
+- **Qwen3-TTS** in `qwen_main.py` is the recommended worker. It uses MLX on Apple Silicon and PyTorch on other supported hosts.
+- **Coqui XTTS v2** in `main.py` is the legacy rollback worker.
+- Both use **FastAPI** + **uvicorn** and expose the same enrollment and synthesis routes.
 - **`POST /synthesize`** — full `audio/wav`
 - **`POST /synthesize/stream`** — `AUX1`-framed sentence WAVs (see **[docs/VOICE_ELITE.md](../docs/VOICE_ELITE.md)**)
 
@@ -80,9 +81,9 @@ worker. It is never used in production. To call the worker directly from curl, b
 use another local tool, set `VOICE_SERVICE_TOKEN` explicitly and send that value in the
 `X-Auxel-Service-Token` header.
 
-## Quick start (GPU machine)
+## Legacy Coqui runtime
 
-Coqui **TTS requires Python 3.11** (not 3.12+). From the repo root:
+Use this only when testing or rolling back to XTTS. Coqui **TTS requires Python 3.11** (not 3.12+). From the repo root:
 
 ```bash
 # 1. Python 3.11 (macOS Homebrew example)
@@ -193,10 +194,10 @@ Re-record clips rejected as too quiet, clipped, shorter than 1.5 seconds, or lon
 Start the worker in terminal 1. The script now repairs an incomplete existing venv instead of assuming it is usable:
 
 ```bash
-./scripts/start-voice-service.sh
+./scripts/start-qwen-voice-service.sh
 ```
 
-In terminal 2, verify the lightweight endpoints before downloading/loading XTTS:
+In terminal 2, verify the lightweight endpoints before downloading or loading Qwen:
 
 ```bash
 curl -fsS http://127.0.0.1:8080/health | python3 -m json.tool

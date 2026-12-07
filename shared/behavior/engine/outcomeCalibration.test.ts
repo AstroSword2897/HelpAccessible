@@ -37,6 +37,20 @@ describe("interventionFeedback (C-2 §3.1)", () => {
     expect(r).toMatchObject({ feedback: { status: "practising", lastCompletedAt: daysAgo(7) }, priorityAdjustment: 0 });
   });
 
+  it("keeps an unsaved idea new even when an earlier completion shares its intervention id", () => {
+    expect(
+      interventionFeedback({ templateGoal: "Template goal", lastCompletedAt: daysAgo(2), now: NOW }),
+    ).toEqual({
+      feedback: {
+        status: "new",
+        lastCompletedAt: daysAgo(2),
+        suggestedTarget: "Template goal",
+        nextReviewAt: undefined,
+      },
+      priorityAdjustment: 0,
+    });
+  });
+
   it("stalled: review date passed with no completion since it was added steps back and asks about barriers", () => {
     const r = interventionFeedback({ carePlan: plan(40, -10), lastCompletedAt: daysAgo(60), now: NOW });
     expect(r).toMatchObject({

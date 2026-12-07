@@ -90,7 +90,7 @@ record() {
 }
 
 echo "Gate V: (a) system tests"
-if PGPASSWORD=auxel DATABASE_URL="$SYSTEM_URL" REDIS_URL="$REDIS_URL_V" REDIS_PREFIX="$RUN_ID" \
+if TZ=America/Los_Angeles PGPASSWORD=auxel DATABASE_URL="$SYSTEM_URL" REDIS_URL="$REDIS_URL_V" REDIS_PREFIX="$RUN_ID" \
   PUBLIC_APP_URL=https://localhost NODE_ENV=test npm run test:system; then
   record "(a) test:system" PASS
 else

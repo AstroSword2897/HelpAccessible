@@ -1,13 +1,13 @@
 # Voice enrollment & TTS on the communication board
 
-This document describes **usable voice cloning** in AuXel: caregiver enrollment, Server TTS on the tablet, and fallbacks when the ML service is down.
+This document describes voice cloning in AuXel: caregiver enrollment, server-side TTS on the tablet, and the browser-speech fallback used when the worker is unavailable. Qwen3-TTS is the recommended worker; Coqui XTTS remains a rollback path.
 
 ## Layered pronunciation (exceptions + G2P)
 
 Do **not** grow a giant hard-coded dictionary. Pipeline:
 
 ```text
-Text → normalize → DB exceptions (seed + caregiver) → G2P fallback → XTTS / browser
+Text → normalize → DB exceptions (seed + caregiver) → G2P fallback → Qwen3-TTS / browser
 ```
 
 | Layer | What |
@@ -20,7 +20,7 @@ APIs: `POST /api/voice/prepare-speakable`, `GET/POST/DELETE /api/voice/pronuncia
 
 ## Product flow (checklist)
 
-1. Start the voice service: `./scripts/start-voice-service.sh` (Python 3.11 + Coqui XTTS).
+1. Run `npm run dev`, which starts the Qwen3-TTS worker when local auto-start is enabled. To manage it separately, run `./scripts/start-qwen-voice-service.sh`.
 2. Set `VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080` in `.env` and restart the Node app.
 3. Configuration → enable **caregiver consent**.
 4. Run the **voice enrollment wizard** (multi-clip). Enrollment auto-sets **ttsMode = server**; the server stores the enrollment id in `voice_enrollments` (server-only: never in the board or any response; VERIFY-2).
@@ -52,10 +52,10 @@ Express API
     ├── Verify caregiver consent
     ├── Assert owns child
     ├── Validate text / prosody
-    ├── Exchange stored enrollment id for a single-use handle, or use speaker_wav
+    ├── Exchange the stored enrollment id for a short-lived sample handle
     ├── Log telemetry
     ▼
-Python XTTS service
+Python Qwen3-TTS service
     │
     ▼
 WAV or AUX1 sentence stream
@@ -95,9 +95,9 @@ Enrollment sets `server` automatically. Hard words are rewritten by `prepareSpea
 | `POST /api/voice/speak/stream` | AUX1 framed sentence WAVs — playback can start before the full phrase finishes |
 | `POST /api/voice/speak` | Single `audio/wav` — used if stream is unavailable |
 
-## Embedding cache
+## Enrollment cache
 
-Multi-clip **`POST /enroll`** averages speaker latents once and stores them under `enrollment_id` (a sha256 hex digest). The Node server keeps that id in `voice_enrollments`; clients never see or send it (VERIFY-2).
+Multi-clip **`POST /enroll`** validates each prompted recording and its exact transcript, then stores a bounded reference WAV and matching reference text under an `enrollment_id` (a SHA-256 hex digest). Qwen uses that aligned reference for in-context voice cloning. The Node server keeps the id in `voice_enrollments`; clients never see or send it (VERIFY-2).
 
 For each speak request the proxy calls **`POST /enrollments/handle`** with the id and gets a single-use handle (60 s TTL), then sends `enrollment_handle` to `/synthesize` instead of re-encoding WAV. The handle is consumed on first use; synthesis no longer accepts `enrollment_id`. If the voice service doesn't know the id (404), the server discards it, sets `enrollmentStatus: "none"` so the caregiver re-enrolls, and that request falls back to the reference sample.
 
@@ -120,16 +120,16 @@ Every voice-service route except `/health` and `/metrics` requires `X-Auxel-Serv
 | Storage | Object store key `voice-samples/{childId}.{ext}` (local `uploads/object-store/` if no bucket) |
 | Delete | Configuration “Remove enrollment” deletes sample + the stored enrollment id |
 | Consent | Required before upload/enroll/speak; revoking consent blocks new synthesis |
-| Encryption at rest | Depends on object-store / disk configuration (not app-layer encrypted today) |
+| Encryption at rest | Depends on object-store and worker-disk configuration; AuXel does not add application-layer encryption today |
 
-## Performance (illustrative)
+## Performance expectations
 
-| Hardware | Typical latency |
+| Hardware | Expectation |
 |----------|-----------------|
-| GPU (consumer RTX / cloud GPU) | ~1–3 s for a short phrase |
-| CPU only | ~10–40 s — smoke tests only |
+| Apple Silicon MLX or supported CUDA GPU | Intended interactive runtime; measure on the deployed model and hardware |
+| CPU only | Functional fallback, but often too slow for interactive use |
 
-Exact times depend on text length and cold-start model load.
+Latency depends on the backend, checkpoint, text length, reference audio, and whether the model is already loaded. Use the voice Grafana dashboard rather than treating a development-machine result as a production target.
 
 ## Files to know
 
@@ -144,11 +144,12 @@ Exact times depend on text length and cold-start model load.
 | Client TTS | `client/src/lib/voiceTts.ts`, `prepareSpeakableText.ts` |
 | Tablet | `client/src/pages/child/ChildTablet.tsx` |
 | Caregiver UI | `client/src/pages/dashboard/Configuration.tsx` |
-| Python service | `voice-service/main.py` |
-| Start script | `scripts/start-voice-service.sh` |
+| Recommended Python service | `voice-service/qwen_main.py` |
+| Qwen start script | `scripts/start-qwen-voice-service.sh` |
+| Legacy rollback worker | `voice-service/main.py`, `scripts/start-voice-service.sh` |
 
 ## Related
 
-- [VOICE_COQUI_STACK.md](./VOICE_COQUI_STACK.md) — Coqui stack details
+- [VOICE_COQUI_STACK.md](./VOICE_COQUI_STACK.md) — legacy Coqui rollback details
 - [VOICE_ELITE.md](./VOICE_ELITE.md) — streaming, prosody, worker queue notes
 - [voice-service/README.md](../voice-service/README.md) — install

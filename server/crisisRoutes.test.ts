@@ -308,6 +308,7 @@ describe("POST /api/crisis/child-signal", () => {
       });
       expect(res.status).toBe(201);
       expect(res.json.isDuplicate).toBe(false);
+      expect(res.json.message).toBe("Your message was recorded for your grown-up.");
       expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
       expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(
         expect.objectContaining({ childId: child.id, triggerType: "child_safety_signal" }),
@@ -693,7 +694,11 @@ describe("crisis transitions: who may change an alert (2.5, F-2)", () => {
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
       const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId: "suicide" } });
       expect(res.status).toBe(200);
-      expect(res.json).toMatchObject({ isDuplicate: true, eventId: event.id, message: "A grown-up already knows. Help is on the way." });
+      expect(res.json).toMatchObject({
+        isDuplicate: true,
+        eventId: event.id,
+        message: "Your message is already recorded for your grown-up.",
+      });
       expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
     });
   });

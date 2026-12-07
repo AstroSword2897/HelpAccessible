@@ -57,7 +57,7 @@ export default function Diagnose() {
         <div>
           <h1 className="text-2xl font-display font-bold text-foreground flex items-center gap-2">
             <Stethoscope className="w-7 h-7 text-primary" aria-hidden />
-            Diagnose &amp; care navigation
+            Care guidance and support
           </h1>
           <p className="text-muted-foreground mt-2">
             AUX-2: structured support for <strong className="text-foreground">screening, preparation, and next steps</strong>{" "}
