@@ -50,6 +50,21 @@ Earlier per-area notes: [behavior-deploy-rollback.md](behavior-deploy-rollback.m
 [docs/runbooks/assessment-psychometrics-rollback.md](../../docs/runbooks/assessment-psychometrics-rollback.md),
 [docs/runbooks/auth-verify-cutover.md](../../docs/runbooks/auth-verify-cutover.md).
 
+## When the drill fails at "build prev"
+
+Release N defaults to the merge-base of the candidate and `origin/main`, so on a PR it is the `main` commit the PR
+branched from. If that commit does not build, the drill stops at `build prev`, before anything is deployed. It names
+the cause: release N does not build, the candidate is not at fault, and `main` must be fixed first. Every PR's drill
+stays red until the fix is on `main` and the PR is updated with it (a re-run reuses the old merge commit). On
+2026-12-06 `main` (`5eef9d0`) lost the `EMPTY_RECOMMENDATION_LINEAGE` export; #296 restored it.
+
+Do not set `PREVIOUS_REF` to some other commit to turn the drill green. Set it only to name the release that is
+actually deployed. A release that cannot build was never deployed, and rolling back to it is impossible.
+
+The self-test proves this case: `DRILL_SELFTEST_BREAK_PREV_BUILD=1` adds an import of a missing export to release N's
+throwaway worktree, the way `5eef9d0` broke. The drill must then fail at `build prev` with that message, and never
+reach step 1.
+
 ## Not proven yet
 
 The drill runs on CI hosts, not on a hosting target with traffic switching. Gate G6 stays open for production until a

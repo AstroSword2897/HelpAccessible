@@ -333,6 +333,24 @@ describe("POST /api/crisis/child-signal", () => {
     });
   });
 
+  it("tells the child only that the message was recorded, even when delivery fails (P0-4)", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+    vi.mocked(crisisAlerts.deliverCrisisAlert).mockRejectedValueOnce(new Error("mail down"));
+    vi.spyOn(console, "error").mockImplementation(() => {});
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      const res = await request({
+        method: "POST",
+        path: "/api/crisis/child-signal",
+        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+      });
+      expect(res.status).toBe(201);
+      expect(res.json.message).toBe("Your message was recorded for your grown-up.");
+      expect(String(res.json.message)).not.toMatch(/notified|on the way/i);
+    });
+  });
+
   it("fires child-signal even when a suppression rule exists (2.5: a child's safety tile is never suppressed)", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
@@ -693,7 +711,7 @@ describe("crisis transitions: who may change an alert (2.5, F-2)", () => {
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
       const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId: "suicide" } });
       expect(res.status).toBe(200);
-      expect(res.json).toMatchObject({ isDuplicate: true, eventId: event.id, message: "A grown-up already knows. Help is on the way." });
+      expect(res.json).toMatchObject({ isDuplicate: true, eventId: event.id, message: "Your message is already recorded for your grown-up." });
       expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
     });
   });

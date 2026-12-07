@@ -53,6 +53,12 @@ describe("DashboardLayout Learn & Play nav", () => {
     isLearnAndPlayUiEnabled.mockReset();
   });
 
+  it("names the care section 'Care guidance', never 'Diagnose', and keeps its URL (docs/CAREGIVER_WORDING.md)", () => {
+    renderLayout();
+    expect(screen.getByRole("link", { name: /^Care guidance$/, ...hidden })).toHaveAttribute("href", "/dashboard/diagnose");
+    expect(screen.queryByRole("link", { name: /Diagnose/, ...hidden })).not.toBeInTheDocument();
+  });
+
   it("hides the Learn & Play nav link when the UI flag is off", () => {
     isLearnAndPlayUiEnabled.mockReturnValue(false);
     renderLayout();

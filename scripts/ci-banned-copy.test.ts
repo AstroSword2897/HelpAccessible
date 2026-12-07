@@ -27,6 +27,23 @@ describe("findBannedCopy", () => {
     expect(words("const t = `Hi ${c ? \"a meltdown\" : \"calm\"} there`;")).toEqual(["meltdown"]);
   });
 
+  it("bans crisis copy that promises more than the system knows (P0-4)", () => {
+    expect(words(`notify("Help is on the way", "A grown-up has been notified.");`)).toEqual(["help is on the way", "has been notified"]);
+    expect(words(`const m = "A grown-up already knows.";`)).toEqual(["already knows"]);
+    expect(words(`const m = "A grown-up was just notified. Help is coming.";`)).toEqual(["was just notified", "help is coming"]);
+    expect(words(`const m = "Your message was recorded for your grown-up.";`)).toEqual([]);
+  });
+
+  it("catches close variants of a false assurance, across any whitespace (#295 review)", () => {
+    const norm = (src: string) => words(src).map((w) => w.replace(/\s+/g, " "));
+    expect(norm(`notify("Help is on its way", "Your grown-up was notified.");`)).toEqual(["help is on its way", "was notified"]);
+    expect(norm(`const m = "Your grown-ups were notified and have been notified.";`)).toEqual(["were notified", "have been notified"]);
+    expect(norm(`const m = "Your teacher has been alerted. A grown-up was alerted.";`)).toEqual(["has been alerted", "was alerted"]);
+    expect(norm("const C = () => <p>help is\n    on the way</p>;")).toEqual(["help is on the way"]);
+    expect(norm(`const m = "help  is   coming";`)).toEqual(["help is coming"]);
+    expect(norm(`const m = "We notified nobody yet; your message is recorded.";`)).toEqual([]);
+  });
+
   it("covers rule 6's words and the listed inflections, whole words only", () => {
     expect(BANNED_COPY_WORDS).toEqual(
       expect.arrayContaining(["stress", "overwhelmed", "dysregulated", "anxiety", "meltdown", "noncompliance", "motivation"]),

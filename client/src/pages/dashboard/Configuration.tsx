@@ -38,6 +38,7 @@ import type {
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
 import { describeAllowedWindow, isValidHHMM } from "@shared/parentalControls";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
+import { supportLevelLabel } from "@/lib/supportLevelCopy";
 
 const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
   "communication",
@@ -55,12 +56,6 @@ const DOMAIN_LABELS: Record<string, string> = {
   play: "Play",
   physical: "Physical & sensory-motor",
   advanced: "Advanced (executive function)",
-};
-
-const SUPPORT_LEVEL_LABELS: Record<number, string> = {
-  1: "Level 1: Low amount of help",
-  2: "Level 2: Moderate amount of help",
-  3: "Level 3: High amount of help",
 };
 
 export default function Configuration() {
@@ -1212,7 +1207,7 @@ export default function Configuration() {
                     >
                       {[1, 2, 3].map((n) => (
                         <option key={n} value={n}>
-                          {SUPPORT_LEVEL_LABELS[n]}
+                          {supportLevelLabel(n)}
                         </option>
                       ))}
                     </select>

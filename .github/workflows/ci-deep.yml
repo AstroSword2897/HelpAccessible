@@ -261,7 +261,8 @@ jobs:
   # Gate G6 (AUDIT-2): deploy release N (merge-base with main), upgrade to this commit, roll back to
   # N — each a real production build run as dist/index.cjs, proven by the release ID /health reports
   # and a synthetic-user smoke test. The self-test ships a contract migration and requires the
-  # rollback to fail, so a green drill means rollbacks are actually safe.
+  # rollback to fail, so a green drill means rollbacks are actually safe. It also breaks release N's
+  # build and requires the drill to stop at "build prev" naming release N (main), not the candidate.
   deploy-rollback-drill:
     name: deploy-rollback-drill
     runs-on: ubuntu-latest

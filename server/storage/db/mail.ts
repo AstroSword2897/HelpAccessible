@@ -1,6 +1,4 @@
-import { db } from "../../db";
 import {
-  childProfiles,
   emailDeliveries,
   emailDeliveryEvents,
   emailInboxMessages,
@@ -9,35 +7,6 @@ import {
   mailProviderConnections,
   mailSyncCursors,
   mailboxes,
-  sessionLogs,
-  adaptiveAuditEvents,
-  adaptiveStateSnapshots,
-  voiceSystemEvents,
-  voiceUsageEvents,
-  prompts,
-  skillAssessments,
-  carePlanItems,
-  interventionCompletions,
-  outcomeSnapshots,
-  tabletEvents,
-  behaviorEvents,
-  learnerProfiles,
-  skillTargets,
-  skillSessionLogs,
-  type LearnerProfileRow,
-  type InsertLearnerProfile,
-  type SkillTargetRow,
-  type SkillSessionLogRow,
-  users,
-  sessions,
-  passwordResetTokens,
-  passwordResetOtps,
-  type InsertChildProfile,
-  type InsertSessionLog,
-  type InsertAdaptiveAuditEventRow,
-  type InsertAdaptiveStateSnapshotRow,
-  type InsertVoiceSystemEvent,
-  type InsertVoiceUsageEvent,
   type InsertEmailDelivery,
   type InsertEmailDeliveryEvent,
   type InsertEmailInboxMessage,
@@ -46,16 +15,6 @@ import {
   type InsertMailProviderConnection,
   type InsertMailSyncCursor,
   type InsertMailbox,
-  type InsertPrompt,
-  type InsertSkillAssessment,
-  type InsertUser,
-  type InsertSession,
-  type ChildProfile,
-  type SessionLog,
-  type AdaptiveAuditEventRow,
-  type AdaptiveStateSnapshotRow,
-  type VoiceSystemEvent,
-  type VoiceUsageEvent,
   type EmailDelivery,
   type EmailDeliveryEvent,
   type EmailInboxMessage,
@@ -64,45 +23,9 @@ import {
   type MailProviderConnection,
   type MailSyncCursor,
   type Mailbox,
-  type Prompt,
-  type SkillAssessment,
-  type CarePlanItem,
-  type InsertCarePlanItem,
-  type InsertInterventionCompletion,
-  type InterventionCompletion,
-  type InsertOutcomeSnapshot,
-  type OutcomeSnapshot,
-  type TabletEvent,
-  type InsertTabletEvent,
-  type BehaviorEvent,
-  type InsertBehaviorEvent,
-  type InsertCrisisEvent,
-  type InsertCrisisSignalSnapshot,
-  type CrisisEvent,
-  type CrisisSignalSnapshot,
-  type CrisisTriggerType,
-  type CrisisSuppressionRule,
-  type TherapistInvite,
-  type TherapistChildLink,
-  type User,
-  type Session,
-  type UpdateChildProfileRequest,
-  type OutboxEvent,
-  type InsertOutboxEvent,
-  outboxEvents,
 } from "@shared/schema";
-import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
-import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
-import type { AdaptiveAuditEntry, AdaptiveStateSnapshot } from "@shared/adaptive/snapshots";
-import * as phase4Db from "../../phase4StorageCore";
-import {
-  buildBehaviorCreatedOutbox,
-  buildCommunicationTapOutbox,
-  buildCrisisFiredOutbox,
-} from "../../events/outboxEnvelopes";
-import type { IStorage } from "../types";
-import { requireDatabase, outboxClaimEligibleWhere, summarizeVoiceUsageEvents, summarizeVoiceSystemEvents, outboxClaimLeaseMs } from "../helpers";
+import { and, desc, eq, isNull } from "drizzle-orm";
+import { requireDatabase } from "../helpers";
 // Domain: mail (DatabaseStorage)
 export async function createEmailDelivery(delivery: InsertEmailDelivery): Promise<EmailDelivery> {
   const database = requireDatabase();

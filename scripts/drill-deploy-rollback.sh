@@ -16,6 +16,9 @@
 # Env: ADMIN_DATABASE_URL (required; may CREATE/DROP databases), REDIS_URL (default
 #      redis://127.0.0.1:6379), PREVIOUS_REF, CANDIDATE_REF, DRILL_APP_PORT (default 5098),
 #      DRILL_READY_TIMEOUT_SEC (seconds to wait for /ready per start; default 120; running out is a failure).
+#      Self-test only: DRILL_SELFTEST_BREAK_ROLLBACK=1, DRILL_SELFTEST_BREAK_PREV_BUILD=1 (see the .test.sh).
+# If release N does not build, the drill stops at "build prev" and names release N as the cause: with the default N,
+# main itself is broken and must be fixed first (deploy/runbooks/rollback.md).
 # Local or CI only: never point it at production.
 set -euo pipefail
 
@@ -59,7 +62,9 @@ trap cleanup EXIT
 CAND_SHA="$(git -C "$ROOT" rev-parse "${CANDIDATE_REF:-HEAD}")"
 if [[ -n "${PREVIOUS_REF:-}" ]]; then
   PREV_SHA="$(git -C "$ROOT" rev-parse "$PREVIOUS_REF")"
+  PREV_FROM="PREVIOUS_REF=$PREVIOUS_REF"
 else
+  PREV_FROM="the merge-base with origin/main, so main itself does not build: fix main first, then update this branch with it"
   PREV_SHA="$(git -C "$ROOT" merge-base "$CAND_SHA" origin/main)"
   [[ "$PREV_SHA" == "$CAND_SHA" ]] && PREV_SHA="$(git -C "$ROOT" rev-parse "$CAND_SHA~1")"
 fi
@@ -68,10 +73,19 @@ log "release N+1 = $CAND_SHA"
 
 build_release() { # build_release <name> <sha>
   git -C "$ROOT" worktree add --detach "$WORK/$1" "$2" >/dev/null 2>&1 || die "worktree $1"
+  if [[ "$1" == "prev" && "${DRILL_SELFTEST_BREAK_PREV_BUILD:-}" == "1" ]]; then
+    # Self-test: break release N the way main broke on 2026-12-06 (an import of an export that does not exist).
+    log "SELF-TEST: importing a missing export into release N"
+    printf '\nimport { DRILL_SELFTEST_MISSING_EXPORT } from "../shared/behavior/feedbackContract";\nexport const drillSelftestMissingExport = DRILL_SELFTEST_MISSING_EXPORT;\n' >> "$WORK/$1/server/index.ts"
+  fi
   # Each release installs ITS OWN locked dependencies: a candidate that changes dependencies must not
   # lend them to the older release, or the rollback would run old source on new packages.
   (cd "$WORK/$1" && npm ci --no-audit --no-fund > "$WORK/npm-$1.log" 2>&1) || { tail -20 "$WORK/npm-$1.log" >&2; die "npm ci $1"; }
-  (cd "$WORK/$1" && AUXEL_BUILD_SHA="$2" npm run build > "$WORK/build-$1.log" 2>&1) || { tail -20 "$WORK/build-$1.log" >&2; die "build $1"; }
+  (cd "$WORK/$1" && AUXEL_BUILD_SHA="$2" npm run build > "$WORK/build-$1.log" 2>&1) || {
+    tail -20 "$WORK/build-$1.log" >&2
+    [[ "$1" == "prev" ]] && die "build prev: release N ($2) does not build; the candidate is not at fault. Release N is $PREV_FROM (deploy/runbooks/rollback.md)"
+    die "build $1"
+  }
 }
 build_release prev "$PREV_SHA"
 build_release cand "$CAND_SHA"
