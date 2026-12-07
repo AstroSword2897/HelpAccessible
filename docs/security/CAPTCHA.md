@@ -25,8 +25,13 @@ One function, `verifyCaptcha({ action, v3Token, v2Token, checkV2 })` in `server/
   code).
 - **v2 key set and `checkV2`:** Google must say `success` for the checkbox token.
 - **Google unreachable or slower than 5 seconds:** refuses (`verify_failed`).
-- The synthetics bypass (`x-synthetic-secret`, synthetics on) is unchanged and is checked by the route before the
-  captcha.
+- The synthetics bypass is checked by the route before the captcha. It needs **both** the secret
+  (`x-synthetic-secret`, synthetics on) **and** a synthetic account (`@synthetic.auxel.test`). That is the signed-in
+  account when there is a session, otherwise the email in the request body (sign-up, login, password reset). A body
+  email never overrides a session.
+- The same rule decides whether a request skips the rate limits (`server/security/rateLimit.ts`). A real family's
+  account is challenged and rate-limited even when the secret is sent. Before 2026-12-06 the secret alone lifted every
+  limit and the captcha for any account, which allowed unlimited password guessing (vulnerability sweep B-5).
 
 | Route | Action | v2 checkbox |
 |---|---|---|
