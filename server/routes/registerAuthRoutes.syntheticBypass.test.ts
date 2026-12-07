@@ -30,6 +30,8 @@ vi.mock("../security/otpSendRateLimit", () => ({ checkOtpSendRateLimit: async ()
 const SECRET = "synthetic-secret-for-tests-0001";
 const WITH_SECRET = { "X-Synthetic-Secret": SECRET };
 const AUTH_LIMIT = 10; // authRateLimit: 10 per 15 minutes per IP
+// Each login verifies a password hash; under the full parallel suite eleven of them can take longer than 5 s.
+const HASHING_TEST_TIMEOUT_MS = 20_000;
 const saved = { ...process.env };
 
 beforeAll(() => mswServer.close());
@@ -94,7 +96,7 @@ describe("captcha: the secret skips it only for a synthetic account", () => {
   });
 });
 
-describe("rate limits: the secret lifts them only for a synthetic account", () => {
+describe("rate limits: the secret lifts them only for a synthetic account", { timeout: HASHING_TEST_TIMEOUT_MS }, () => {
   it("password guessing against a real family's account with the secret hits 429 after the limit", async () => {
     const real = await account(`parent-${rand()}@example.org`);
     await withRealSessionApp(registerAuthRoutes, async ({ request }) => {
@@ -110,7 +112,8 @@ describe("rate limits: the secret lifts them only for a synthetic account", () =
   it("a synthetic account with the secret is not limited", async () => {
     const synthetic = await account(`su-${rand()}@synthetic.auxel.test`);
     await withRealSessionApp(registerAuthRoutes, async ({ request }) => {
-      for (let i = 0; i <= AUTH_LIMIT + 4; i++) {
+      // AUTH_LIMIT + 1 requests: the last is exactly where a limited account gets 429.
+      for (let i = 0; i <= AUTH_LIMIT; i++) {
         const res = await request("POST", "/api/auth/login", { email: synthetic.email, password: `wrong-${i}` }, undefined, WITH_SECRET);
         expect(res.status).toBe(401);
       }
