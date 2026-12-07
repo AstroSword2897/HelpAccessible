@@ -19,6 +19,23 @@ reported 29 advisories: 2 critical, 16 high, 10 moderate, 1 low.
 
 - **Not covered here:** Python dependencies (`pip-audit` was not run) and dev-only dependencies.
 
+## Result of the in-range change
+
+- **Before:** 29 advisories (2 critical, 16 high, 10 moderate, 1 low).
+- **After:** 11 (0 critical, 4 high, 7 moderate).
+- **Fixed:** body-parser, path-to-regexp, proxy-addr, cross-spawn, qs, ws, postcss, lodash, nanoid, @grpc/grpc-js,
+  systeminformation, fast-xml-parser, brace-expansion, source-map-js, sucrase, postcss-selector-parser and
+  @aws-sdk/xml-builder.
+- **Verified:** `tsc` clean, production build OK, 5,929 tests pass.
+
+Still open:
+- The majors in the table above.
+- Nested copies that npm lists as fixable but can't move, because their parent pins the range: picomatch 2.3.2,
+  minimatch 9.0.9, glob 10.5.0, rimraf 5.0.10, gaxios 7.1.3 and gcp-metadata 8.1.4.
+  - **Exposure is low.** The glob and minimatch advisories are ReDoS on glob patterns, and no request input reaches a
+    glob. gaxios and gcp-metadata are Google auth helpers.
+  - **To clear them:** `overrides` in `package.json` or upgrading the parent. That goes with the major PRs, not here.
+
 ## Responsibilities
 
 - `package-lock.json`: the only file this change touches, apart from this doc.
