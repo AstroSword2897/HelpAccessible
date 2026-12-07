@@ -1,12 +1,12 @@
 # AuXel (HelpAccessible)
 
-**AuXel** helps autistic children communicate and practice skills with **caregiver control**, while giving families a **clear, evidence-informed** picture of what to do next—not a diagnostic verdict and not a hidden behavior-scoring game.
+**AuXel** helps autistic children communicate and gives caregivers practical tools for planning day-to-day support. It combines an AAC tablet, caregiver-configured assistance, care plans, and traceable behavior-support suggestions. It is not a diagnostic tool or a replacement for professional care.
 
-The mission is to keep **Talk / AAC always reachable**, make practice **predictable and caregiver-configured**, and build an explicit bridge from **in-app practice → real-world generalization**—without turning Playtime into a BLM/ABA scoring engine, and without claiming psychometrics or cutovers that ops has not verified.
+The product is built around one rule: **Talk / AAC must remain reachable**. Caregivers control the child's setup, optional features stay behind explicit flags, and the app must not present an unverified score, recommendation, or deployment as established fact.
 
 This repo is the full-stack product: **React client**, **Express API**, **shared types** (Drizzle + Zod), **PostgreSQL** (in-memory fallback for local/tests), optional sidecars (**voice**, **aac**, **auth**, **inference**), and a **Vitest** suite.
 
-**Contributors:** clone → [Quickstart](#quickstart) → [Mission](#mission) → [docs/BEHAVIORAL_LEARNING.md](docs/BEHAVIORAL_LEARNING.md) for the caregiver closed-loop map. Module inventories: [BEHAVIORAL_LEARNING_NOTES.md](docs/BEHAVIORAL_LEARNING_NOTES.md), [ADAPTIVE_UI_NOTES.md](docs/ADAPTIVE_UI_NOTES.md), [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). Contracts: [ARCHITECTURE.md](./ARCHITECTURE.md). Governance: [docs/GOVERNANCE.md](docs/GOVERNANCE.md). **V1 release scope and order of work:** [docs/v1_intel](docs/v1_intel) (with the owner amendments in its §18) and [docs/V1_REMAINING_WORK.md](docs/V1_REMAINING_WORK.md). **Branching and review process:** [CONTRIBUTING.md](CONTRIBUTING.md).
+New contributors should start with the [Quickstart](#quickstart), then read [ARCHITECTURE.md](./ARCHITECTURE.md) and [CONTRIBUTING.md](CONTRIBUTING.md). The [documentation index](#documentation-index) links to the detailed behavior, adaptive UI, Playtime, security, and release notes.
 
 ---
 
@@ -53,10 +53,10 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 |----------|----------------------|
 | **Communication first** | Talk / AAC must remain available under overload and Quiet Mode contracts. Adaptive UI must not hide the essential communication path. |
 | **Playtime is behavior-blind** | Play-comm / My World must **not** read `behavior_events` / pattern IDs, write the BLM pipeline, infer emotion/compliance/engagement, or treat game progression as clinical mastery. See [PLAYTIME_NOTES.md](docs/PLAYTIME_NOTES.md). |
-| **Assessment is not a silent Rasch prod ship** | Deterministic skill assessment is the caregiver-facing path. Rasch/CAT/shadow tooling is **flag-gated**; adaptive psychometrics production requires a verified gate—see [docs/assessment/STATUS.md](docs/assessment/STATUS.md). Code never fabricates `GATE_VERDICT=VERIFIED`. |
+| **Assessment is a setup aid** | The caregiver questionnaire helps choose an initial assistance setting. It is not a diagnosis or validated clinical score. Rasch/CAT/shadow tooling remains flag-gated; see [docs/assessment/STATUS.md](docs/assessment/STATUS.md). |
 | **Caregiver / therapist AuthZ** | Writes that persist clinical-adjacent state (e.g. assessment analyze) require **write** access; therapists are not owners by default. |
-| **Not a diagnostic product** | Screening and “Diagnose” content is educational. Formal diagnosis stays with professionals. |
-| **Honesty over ticket theater** | `CODE_READY` ≠ production Done. Dual-run soaks, GATE sign-off, and flag cutovers need real ops evidence ([AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md), assessment STATUS). Prefer blocked/ops-gated status over optimistic Done. |
+| **Not a diagnostic product** | Care guidance and visit preparation are educational. Diagnosis stays with qualified professionals. |
+| **Evidence before release claims** | `CODE_READY` does not mean production-ready. Dual-run periods, sign-off gates, and flag cutovers require recorded operational evidence ([AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md), assessment STATUS). |
 
 ### Two loops (do not conflate)
 
@@ -87,8 +87,8 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 | **Auth** | `/login`, `/signup`, `/forgot-password`, `/reset-password` | Account + password recovery |
 | **Onboarding** | `/welcome` | First-run child profile + consent |
 | **Child tablet** | `/child` | AAC Talk, always available, including when Learn & Play is off and while offline. The six core support words (Help, Break, Stop, No, More time, All done) sit on Talk. Taps queue on the device per child and sync when the network is back. Playtime tab and, when the Learn & Play UI is on, Fast Support + Neutral Stop (play-comm) |
-| **Skill assessment** | `/assessment` | Six-domain ABA questionnaire → support tier + complexity |
-| **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
+| **Setup questionnaire** | `/assessment` | Caregiver-reported responses → suggested assistance setting and interface complexity |
+| **Caregiver dashboard** | `/dashboard/*` | Overview, configuration, logs, ABC records, care guidance, visit packet, account, adaptive state, and voice analytics |
 | **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. Includes **My World** (collections, caregiver-allowed decorations, caregiver-only world reset). **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`; **off in V1** (see below) |
 | **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child summary |
 | **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
@@ -200,9 +200,11 @@ npm run db:migrate # SQL migrations (outbox, indexes, FKs): needs DATABASE_URL e
 npm run dev        # default PORT=3000; or PORT=5001 npm run dev
 ```
 
-Open the URL printed in the terminal (typically **`http://localhost:3000`**).
+Open the URL printed in the terminal, normally **`http://localhost:3000`** in development. Production must use HTTPS.
 
-**One app, one port, everything on.** For local use, run a single app with Playtime and voice on:
+### Optional full local demo
+
+This enables the out-of-V1 Learn & Play interface and starts the local voice worker. It is useful for development, but it is not the approved V1 feature configuration.
 
 ```bash
 ENABLE_LEARN_AND_PLAY=1 VITE_ENABLE_LEARN_AND_PLAY=1 \
@@ -243,6 +245,7 @@ See [docs/VOICE.md](docs/VOICE.md) and [docs/VOICE_COQUI_STACK.md](docs/VOICE_CO
 
 ```bash
 docker compose up -d redis          # sessions + outbox → Streams — docs/REDIS.md
+export GRAFANA_ADMIN_PASSWORD="$(openssl rand -hex 16)"
 docker compose up -d otel-collector prometheus loki tempo grafana alertmanager
 # The app exports to OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318; Grafana on http://127.0.0.1:3001
 # Details: docs/OBSERVABILITY.md
@@ -254,7 +257,7 @@ docker compose up -d otel-collector prometheus loki tempo grafana alertmanager
 
 ```bash
 npm run dev                 # Dev server + Vite
-./scripts/start-voice-service.sh
+./scripts/start-qwen-voice-service.sh
 ./healthcheck.sh            # Probe Node /health (+ voice when configured)
 npm run check               # TypeScript
 npm test                    # Fast Vitest suite
@@ -296,6 +299,7 @@ Copy **`.env.example`** → **`.env`**. Full list and comments live there; highl
 | **`AUTH_VERIFY_VIA_SERVICE`** | Default `false`. When `true`, `sessionMiddleware` verifies sessions via auth-service (`POST /v1/session/verify`) instead of local Redis/`public.sessions`. Requires **`AUTH_SERVICE_URL`**. No silent fallback. See [ADR 003](docs/adr/003-auth-service-verify-reader.md). |
 | **`AUTH_SERVICE_URL`** | Auth-service base URL (no trailing slash), e.g. `http://127.0.0.1:4001`. Required only when `AUTH_VERIFY_VIA_SERVICE=true`. |
 | **`OTEL_EXPORTER_OTLP_ENDPOINT`** | Enables OpenTelemetry preload. |
+| **`GRAFANA_ADMIN_PASSWORD`** | Required by Docker Compose when Grafana is started. There is no default password. |
 | **`ASSESSMENT_AI_ANALYSIS`** | Default off. An `OPENAI_API_KEY` alone does **not** send anything: the assessment narrative (which includes caregiver free text) goes to OpenAI only when this is on **and** a key is set. Off in V1. |
 | **`OPENAI_API_KEY`** | Optional assessment narrative; used only with `ASSESSMENT_AI_ANALYSIS` on (else deterministic). |
 | **`ENABLE_LEARN_AND_PLAY`** / **`VITE_ENABLE_LEARN_AND_PLAY`** | Opt-in Learn & Play APIs + UI (incl. play-comm, My World). Production default: off. |
@@ -354,7 +358,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 | **Progress** | `/dashboard/progress` | Plain weekly sentences: Talk, hard moments (logged and said on the tablet), calm breaks, requests for help |
 | **Logs** | `/dashboard/analytics` | Session-log table |
 | **Visit Packet** | `/dashboard/visit-packet` | Clinician handoff export |
-| **Diagnose** | `/dashboard/diagnose` | Visit prep (not a diagnostic tool) |
+| **Care guidance** | `/dashboard/diagnose` | Educational visit preparation and next-step guidance. The legacy URL is preserved for existing links. |
 | **Adaptive** | `/dashboard/adaptive` | Adaptive state / UI contract explainability (not in the caregiver menu; Progress replaced it) |
 | **Voice Analytics** | `/dashboard/voice-analytics` | Privacy-safe TTS telemetry |
 | **Account** | `/dashboard/account` | Profile, children, therapist invite, **delete account** (asks for the password again, never available in child mode; removes the account, its children's data and stored objects; see Database & auth) |
@@ -362,7 +366,7 @@ reCAPTCHA vars are optional; signup/login work without them in development.
 
 ### Assessment, therapist, voice
 
-- **Assessment** (`/assessment`) — six ABA domains → support tier + complexity; optional LLM summary. Server recomputes scores; psychometrics shadow/CAT remain flag-gated ([assessment/STATUS.md](docs/assessment/STATUS.md)).
+- **Setup questionnaire** (`/assessment`) — caregiver-reported responses produce a suggested assistance setting and interface complexity. It is not a clinical assessment. The server recomputes the deterministic result; psychometrics shadow/CAT remain flag-gated ([assessment/STATUS.md](docs/assessment/STATUS.md)).
 - **Therapist** — invite from Account; read access expands via `assertChildAccess`; clinical writes stay caregiver-owner unless explicitly authorized.
 - **Crisis** — pattern thresholds, recommendation neglect, caregiver SOS, child safety signals (`server/crisisEngine.ts`).
 - **Voice** — enrollment wizard (checks the worker is reachable first) → Express proxy → `voice-service/` (Qwen3-TTS); browser TTS fallback.
