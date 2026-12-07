@@ -49,9 +49,9 @@ async function serverSpanQuery(pathAndQuery: string): Promise<string> {
 
 describe("incoming query strings in server spans", () => {
   it.each([
-    ["the therapist invite token", "/dashboard/therapist/accept?token=inv-secret-123", "inv-secret-123"],
+    ["the therapist invite token", "/dashboard/therapist/accept?token=fakeinvitetoken", "fakeinvitetoken"],
     ["the reset link's email", "/forgot-password?email=parent%40example.org", "parent"],
-    ["a returnTo that carries the invite token", `/login?returnTo=${encodeURIComponent("/dashboard/therapist/accept?token=inv-secret-123")}`, "inv-secret-123"],
+    ["a returnTo that carries the invite token", `/login?returnTo=${encodeURIComponent("/dashboard/therapist/accept?token=fakeinvitetoken")}`, "fakeinvitetoken"],
     ["a child's routine payload", "/play/routine?data=eyJjaGlsZCI6Ik1heWEifQ", "eyJjaGlsZCI6Ik1heWEifQ"],
     ["a cloud signature (library default, kept)", "/download?X-Amz-Signature=abc123sig", "abc123sig"],
   ])("redacts %s", async (_label, url, secret) => {
