@@ -43,3 +43,25 @@ describe("SMTP TLS for password-reset mail (B4-T)", () => {
     expect(await transportOptions()).toMatchObject({ secure: true, requireTLS: false });
   });
 });
+
+// nodemailer 10 types accepted/rejected as optional. A result without them is an unknown outcome: it must be reported
+// as a failed send (as nodemailer 8's .map on undefined was), never as delivered.
+describe("SMTP send result without recipient lists (nodemailer 10)", () => {
+  it("reports a failed send, not a success", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SMTP_PORT", "587");
+    createTransport.mockImplementationOnce(() => ({ sendMail: vi.fn(async () => ({ messageId: "m2" })) }) as never);
+    const { sendPasswordResetEmail } = await import("./passwordResetEmail");
+    const result = await sendPasswordResetEmail("to@example.com", "https://app.example/reset?t=fixture");
+    expect(result.ok).toBe(false);
+    expect(result).toMatchObject({ provider: "smtp", failureReason: "request_failed", accepted: [] });
+  });
+
+  it("still reports delivery when both lists are present", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("SMTP_PORT", "587");
+    const { sendPasswordResetEmail } = await import("./passwordResetEmail");
+    const result = await sendPasswordResetEmail("to@example.com", "https://app.example/reset?t=fixture");
+    expect(result).toMatchObject({ ok: true, provider: "smtp", accepted: ["to@example.com"], rejected: [] });
+  });
+});
