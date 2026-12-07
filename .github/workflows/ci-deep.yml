@@ -194,6 +194,19 @@ jobs:
           cache: npm
       - name: Install dependencies
         run: npm ci
+      # The runner's own pg_dump is newer than the postgres service, and its dumps carry settings an older server
+      # rejects ("SET transaction_timeout"). Install the client tools of the service's major version, read from the
+      # running server so a service image bump needs no edit here (the drill checks the same thing).
+      - name: Install PostgreSQL client tools matching the service
+        run: |
+          set -euo pipefail
+          major="$(psql "$ADMIN_DATABASE_URL" -X -Atc "SELECT current_setting('server_version_num')::int / 10000")"
+          sudo apt-get update -qq
+          if ! sudo apt-get install -y -qq "postgresql-client-$major"; then
+            sudo /usr/share/postgresql-common/pgdg/apt.postgresql.org.sh -y
+            sudo apt-get install -y -qq "postgresql-client-$major"
+          fi
+          "/usr/lib/postgresql/$major/bin/pg_dump" --version
       - name: Drill (good restore passes) + self-test (corrupted restore fails)
         run: bash scripts/drill-backup-restore.test.sh
 
