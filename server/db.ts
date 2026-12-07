@@ -1,4 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres";
+import { installQueryErrorPrivacy } from "./storage/db/queryErrorPrivacy";
 import pg from "pg";
 import { sql } from "drizzle-orm";
 import * as schema from "@shared/schema";
@@ -16,6 +17,8 @@ export const pool = isDatabaseConfigured
     })
   : null;
 
+// Query parameters never leave the database layer in an error message (SEC-07; drizzle 0.44+ includes them).
+installQueryErrorPrivacy();
 export const db = pool ? drizzle(pool, { schema }) : null;
 
 /** Run once at startup to verify the database is reachable. */
