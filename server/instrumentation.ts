@@ -19,7 +19,7 @@ import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
 import { BatchLogRecordProcessor } from "@opentelemetry/sdk-logs";
-import { PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
+import { AggregationType, PeriodicExportingMetricReader } from "@opentelemetry/sdk-metrics";
 import { BatchSpanProcessor } from "@opentelemetry/sdk-trace-node";
 import { ParentBasedSampler, TraceIdRatioBasedSampler } from "@opentelemetry/sdk-trace-base";
 import { resourceFromAttributes } from "@opentelemetry/resources";
@@ -31,6 +31,14 @@ import {
 } from "@opentelemetry/semantic-conventions";
 import { randomUUID } from "node:crypto";
 import { releaseId } from "./release";
+
+/**
+ * The behavior alert budget is 2.5 seconds. Explicit edges around that budget keep p95 useful;
+ * otherwise a coarse default bucket can only say that latency was somewhere between 2.5s and 5s.
+ */
+export const BEHAVIOR_PIPELINE_DURATION_BUCKETS_MS = [
+  5, 10, 25, 50, 100, 250, 500, 750, 1_000, 1_500, 2_000, 2_500, 3_000, 4_000, 5_000, 10_000,
+];
 
 function isOtelEnabled(): boolean {
   if (process.env.OTEL_SDK_DISABLED === "true" || process.env.OTEL_SDK_DISABLED === "1") {
@@ -131,6 +139,16 @@ export function startOpenTelemetry(): void {
       exportTimeoutMillis: exporterTimeoutMillis,
     }),
 
+    views: [
+      {
+        instrumentName: "behavior.pipeline.duration_ms",
+        aggregation: {
+          type: AggregationType.EXPLICIT_BUCKET_HISTOGRAM,
+          options: { boundaries: BEHAVIOR_PIPELINE_DURATION_BUCKETS_MS, recordMinMax: true },
+        },
+      },
+    ],
+
     logRecordProcessors: [
       new BatchLogRecordProcessor({
         exporter: logExporter,
@@ -159,14 +177,10 @@ export function startOpenTelemetry(): void {
           enabled: true,
         },
 
-        // Pino → OTEL bridge (matches the logger we finalized)
+        // server/log.ts forwards Pino's redacted JSON itself. The package hook does not observe ESM
+        // imports under tsx, and enabling both paths in production would duplicate every record.
         "@opentelemetry/instrumentation-pino": {
-          enabled: true,
-          logKeys: {
-            traceId: "trace_id",
-            spanId: "span_id",
-            traceFlags: "trace_flags",
-          },
+          enabled: false,
         },
 
         // Optional: disable HTTP body capture if the instrumentation ever adds it

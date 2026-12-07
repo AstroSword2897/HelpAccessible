@@ -31,7 +31,7 @@ Without `OTEL_EXPORTER_OTLP_ENDPOINT`, the SDK does not start. **JSON logs still
 **Log shipping path (when OTEL is on):**
 
 ```text
-Pino → @opentelemetry/instrumentation-pino → OTLP logs → Collector → Loki
+Pino redaction/serialization → application OTEL tee → OTLP logs → Collector → Loki
 ```
 
 **Not used:** Promtail, `LOG_FILE`, or dual-write to a rotated file. One export path into Loki.
@@ -158,10 +158,9 @@ exporter's default `metric_expiration`, observed in the repro). Prometheus keeps
 for a few hours. A deployment that sets a stable `OTEL_SERVICE_INSTANCE_ID` (for example the pod name)
 avoids the per-restart growth.
 
-**Detected resource attributes.** The SDK's default detectors (env, process, host) also put `host.name`,
-`host.id`, `process.pid` and `process.command.args` on `auxel_target_info`. In production the command
-line is `node --import ./dist/instrumentation.cjs dist/index.cjs`. Configuration comes from the
-environment, not arguments.
+**Detected resource attributes.** The SDK's default detectors also report process and host metadata.
+The collector removes `host.id`, `host.name`, `process.command_args`, and `process.owner` from logs,
+metrics, and traces. `service.instance.id` remains the supported way to distinguish app processes.
 
 ## Grafana dashboards (provisioned)
 
@@ -173,10 +172,12 @@ Under **AuXel** folder:
 - **AuXel Crisis** — evaluations / fired / suppressed / outcomes by trigger
 - **AuXel Runtime** — V8 heap / event loop (from runtime instrumentation when present)
 - **AuXel Synthetics** — Playwright catalog pass rate, duration, failures by workflow
-- **AuXel Behavior Pipeline** — cache, duration, ABC/apply, truncation
+- **AuXel Behavior Pipeline** — outcomes, cache, duration, validation/evidence gaps, recommendation conversion, and current versus historical care-plan activity
 - **AuXel Voice Service** — worker health, model/inference statistics, streaming latency, cache effectiveness, throughput, and resource use
 
-Local login: `admin` / `admin` — **dev only**.
+The generated [panel-to-metric audit](observability/PANEL_METRIC_AUDIT.md) inventories every panel and query, exact query reuse, provisioned data sources, and registered metrics that have no dashboard consumer. Regenerate it with `node scripts/generate-observability-audit.mjs`.
+
+Local login: `${GRAFANA_ADMIN_USER:-admin}` / the required `GRAFANA_ADMIN_PASSWORD` value. The password is applied when the Grafana volume is created; changing the environment variable later does not reset an existing volume.
 
 ## Alerts
 
@@ -265,13 +266,9 @@ Notes:
 ## Privacy & SQL scrubbing
 
 - `pg` auto-instrumentation: `enhancedDatabaseReporting: false` — no SQL binds.
-- Do not log PII (emails, OTP, speak text) into attributes or log bodies.
-  - **Known gap (2026-10-15):** every `/api` request log carries a `response_preview` of the JSON body
-    (`server/index.ts`). It is filtered by a 14-key denylist (`SENSITIVE_LOG_KEYS`: passwords, tokens,
-    OTP, cookies, ABC fields, `notes`), so other fields such as names, emails and Talk text can still be
-    logged. The planned fix is an allowlist of logged fields plus pino `redact`, with tests that push
-    synthetic names and AAC text through and fail if any appears (`docs/observability/metric-registry.md`,
-    telemetry policy).
+- Do not log PII (emails, OTP, Talk text) into attributes or log bodies. API response previews use an
+  allowlist implemented in `server/http/responseLogPreview.ts`; tests verify that names, emails, Talk
+  text, care-plan contents, tokens, and nested personal data do not reach the request log.
 - Metric labels never carry user, caregiver, therapist, child, session or request ids, free-form route
   parameters, commit hashes or error messages (`docs/observability/metric-registry.md`).
 - Crisis `crisis.evaluate*` spans set `"child.id_hash"` only (never raw `"child.id"`). Hash secret: `TELEMETRY_HASH_SECRET` or fallback `SESSION_SECRET`.
@@ -281,7 +278,7 @@ Notes:
 
 | Environment | Expectation |
 |-------------|-------------|
-| **Local Compose** | Default `admin` / `admin` — never expose publicly |
+| **Local Compose** | User `${GRAFANA_ADMIN_USER:-admin}` and required `GRAFANA_ADMIN_PASSWORD`; never expose publicly |
 | **Production** | SSO/VPN, least privilege; no anonymous admin |
 
 ## Deferred (not omitted)

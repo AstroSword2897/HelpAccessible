@@ -9,6 +9,19 @@ receivers:
 processors:
   batch:
     timeout: 5s
+  # The Node SDK's default detectors add local machine and command-line identity. Those values are not
+  # needed because service.instance.id already identifies a process, and command arguments can contain
+  # local paths or operator-supplied values. Remove them from logs, metrics and traces at the collector.
+  resource/drop-local-identity:
+    attributes:
+      - key: host.id
+        action: delete
+      - key: host.name
+        action: delete
+      - key: process.command_args
+        action: delete
+      - key: process.owner
+        action: delete
   # 3.7: drops forbidden label keys from every metric before export. Generated from
   # docs/observability/metric-registry.json (forbiddenLabelKeys, forbiddenLabelPatterns); the test
   # deploy/observability/tests/collector-scrub.test.ts checks they match and runs the collector on them.
@@ -64,13 +77,13 @@ service:
   pipelines:
     traces:
       receivers: [otlp]
-      processors: [batch]
+      processors: [resource/drop-local-identity, batch]
       exporters: [otlp/tempo, debug]
     metrics:
       receivers: [otlp]
-      processors: [attributes/drop-forbidden-labels, batch]
+      processors: [resource/drop-local-identity, attributes/drop-forbidden-labels, batch]
       exporters: [prometheus, debug]
     logs:
       receivers: [otlp]
-      processors: [batch]
+      processors: [resource/drop-local-identity, batch]
       exporters: [otlphttp/loki, debug]

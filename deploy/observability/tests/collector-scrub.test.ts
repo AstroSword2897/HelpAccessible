@@ -21,11 +21,12 @@ const ROOT = path.resolve(__dirname, "../../..");
 const CONFIG = path.join(ROOT, "deploy/observability/otel-collector.yaml");
 const REGISTRY = path.join(ROOT, "docs/observability/metric-registry.json");
 const PROCESSOR = "attributes/drop-forbidden-labels";
+const RESOURCE_PROCESSOR = "resource/drop-local-identity";
 const BINARY = process.env.OTELCOL_CONTRIB ?? "";
 
 type Action = { key?: string; pattern?: string; action: string };
 type CollectorConfig = {
-  processors: Record<string, { actions?: Action[] }>;
+  processors: Record<string, { actions?: Action[]; attributes?: Action[] }>;
   service: { pipelines: Record<string, { processors: string[] }> };
 };
 type Registry = { forbiddenLabelKeys: string[]; forbiddenLabelPatterns: { pattern: string; ignoreCase: boolean }[] };
@@ -35,7 +36,17 @@ const registry = JSON.parse(readFileSync(REGISTRY, "utf8")) as Registry;
 
 describe("collector label scrubber: configuration (3.7)", () => {
   it("runs on the metrics pipeline before batching", () => {
-    expect(config.service.pipelines.metrics.processors).toEqual([PROCESSOR, "batch"]);
+    expect(config.service.pipelines.metrics.processors).toEqual([RESOURCE_PROCESSOR, PROCESSOR, "batch"]);
+  });
+
+  it("removes local machine and command identity from every telemetry pipeline", () => {
+    const expected = ["host.id", "host.name", "process.command_args", "process.owner"];
+    expect(config.processors[RESOURCE_PROCESSOR].attributes).toEqual(
+      expected.map((key) => ({ key, action: "delete" })),
+    );
+    for (const pipeline of ["logs", "metrics", "traces"]) {
+      expect(config.service.pipelines[pipeline].processors[0]).toBe(RESOURCE_PROCESSOR);
+    }
   });
 
   it("deletes exactly the registry's forbidden keys and patterns", () => {
@@ -99,14 +110,18 @@ describe.skipIf(!HAVE_BINARY)("collector label scrubber: the real collector (3.7
   it("exports data points with every forbidden key removed and every allowed key kept", async () => {
     dir = mkdtempSync(path.join(tmpdir(), "collector-scrub-"));
     const httpPort = await freePort();
+    const prometheusPort = await freePort();
     const out = path.join(dir, "out.json");
     const testConfig = {
       receivers: { otlp: { protocols: { http: { endpoint: `127.0.0.1:${httpPort}` } } } },
       processors: { [PROCESSOR]: config.processors[PROCESSOR] },
-      exporters: { file: { path: out } },
+      exporters: {
+        file: { path: out },
+        prometheus: { endpoint: `127.0.0.1:${prometheusPort}`, namespace: "auxel" },
+      },
       service: {
         telemetry: { metrics: { level: "none" }, logs: { level: "warn" } },
-        pipelines: { metrics: { receivers: ["otlp"], processors: [PROCESSOR], exporters: ["file"] } },
+        pipelines: { metrics: { receivers: ["otlp"], processors: [PROCESSOR], exporters: ["file", "prometheus"] } },
       },
     };
     writeFileSync(path.join(dir, "config.yaml"), stringify(testConfig));
@@ -148,5 +163,18 @@ describe.skipIf(!HAVE_BINARY)("collector label scrubber: the real collector (3.7
     };
     const keys = line.resourceMetrics[0].scopeMetrics[0].metrics[0].sum.dataPoints[0].attributes.map((a) => a.key).sort();
     expect(keys).toEqual([...ALLOWED].sort());
+
+    const scrape = await until(async () => {
+      try {
+        const res = await fetch(`http://127.0.0.1:${prometheusPort}/metrics`);
+        const text = await res.text();
+        return res.ok && text.includes("auxel_talk_operations_total") ? text : undefined;
+      } catch {
+        return undefined;
+      }
+    }, 15_000);
+    expect(scrape, "Prometheus can scrape the collector exporter and see the test metric").toContain(
+      "auxel_talk_operations_total",
+    );
   }, 40_000);
 });

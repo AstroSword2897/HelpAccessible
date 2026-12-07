@@ -5,7 +5,7 @@
  *
  * Pino
  *   ↓ stdout
- * @opentelemetry/instrumentation-pino
+ * Redacted JSON tee
  *   ↓
  * OpenTelemetry Collector
  *   ↓
@@ -21,10 +21,37 @@
 
 import pino from "pino";
 import { context, trace } from "@opentelemetry/api";
+import { logs, SeverityNumber, type LogAttributes } from "@opentelemetry/api-logs";
+import { Writable } from "node:stream";
 import { getRequestLogContext } from "./requestContext";
 import { shouldIncludeSessionCorrelationInLogs } from "./security/transportPolicy";
 
 const serviceName = process.env.OTEL_SERVICE_NAME?.trim() || "auxel";
+
+type SerializedLogRecord = Record<string, unknown> & {
+  level?: string;
+  msg?: string;
+};
+
+const severityNumbers: Record<string, SeverityNumber> = {
+  trace: SeverityNumber.TRACE,
+  debug: SeverityNumber.DEBUG,
+  info: SeverityNumber.INFO,
+  warn: SeverityNumber.WARN,
+  error: SeverityNumber.ERROR,
+  fatal: SeverityNumber.FATAL,
+};
+
+const otelAttributeKeys = [
+  "service",
+  "event_type",
+  "request_id",
+  "correlation_id",
+  "synthetic_run_id",
+  "trace_id",
+  "span_id",
+  "component",
+] as const;
 
 type LogContext = {
   request_id?: string;
@@ -70,7 +97,76 @@ export function serializeLogError(value: unknown): { type?: string; message: str
 
 /** The app logger's options on a given destination (stdout by default); tests pass a capturing stream. */
 export function createLogger(destination?: pino.DestinationStream): pino.Logger {
-  return destination ? pino(loggerOptions(), destination) : pino(loggerOptions());
+  if (destination) return pino(loggerOptions(), destination);
+  return otelLogsEnabled() ? pino(loggerOptions(), createOtelLogDestination(process.stdout)) : pino(loggerOptions());
+}
+
+function otelLogsEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.OTEL_SDK_DISABLED === "true" || env.OTEL_SDK_DISABLED === "1") return false;
+  return Boolean(env.OTEL_EXPORTER_OTLP_ENDPOINT?.trim());
+}
+
+/**
+ * Pino's OpenTelemetry instrumentation does not see ESM imports under the tsx development runtime.
+ * This destination receives Pino's already-redacted JSON, keeps stdout unchanged, and forwards the
+ * same safe line through the OpenTelemetry Logs API. Parsing before redaction would bypass the logger's
+ * privacy rules, so the bridge deliberately lives after Pino serialization.
+ */
+export function createOtelLogDestination(
+  stdout: NodeJS.WritableStream,
+  emitLine: (line: string) => void = emitOtelLogLine,
+): Writable {
+  let pending = "";
+
+  const forwardCompleteLines = (text: string): void => {
+    pending += text;
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines) {
+      if (line) emitLine(line);
+    }
+  };
+
+  return new Writable({
+    write(chunk, _encoding, done) {
+      const text = Buffer.isBuffer(chunk) ? chunk.toString() : String(chunk);
+      forwardCompleteLines(text);
+
+      if (stdout.write(text)) done();
+      else stdout.once("drain", done);
+    },
+    final(done) {
+      if (pending) emitLine(pending);
+      pending = "";
+      done();
+    },
+  });
+}
+
+function emitOtelLogLine(line: string): void {
+  let record: SerializedLogRecord;
+  try {
+    record = JSON.parse(line) as SerializedLogRecord;
+  } catch {
+    record = {};
+  }
+
+  const severityText = typeof record.level === "string" ? record.level : "info";
+  const attributes: LogAttributes = { "log.source": "pino" };
+  for (const key of otelAttributeKeys) {
+    const value = record[key];
+    if (typeof value === "string" || typeof value === "number" || typeof value === "boolean") {
+      attributes[key] = value;
+    }
+  }
+
+  logs.getLogger("auxel.pino").emit({
+    body: line,
+    severityNumber: severityNumbers[severityText] ?? SeverityNumber.INFO,
+    severityText,
+    attributes,
+    context: context.active(),
+  });
 }
 
 function loggerOptions(): pino.LoggerOptions {
@@ -99,12 +195,7 @@ function loggerOptions(): pino.LoggerOptions {
       const includeSession = shouldIncludeSessionCorrelationInLogs();
 
       /**
-       * Normally injected automatically by:
-       *
-       * @opentelemetry/instrumentation-pino
-       *
-       * This fallback protects against deployments where
-       * instrumentation is unavailable or misconfigured.
+       * The explicit trace fields keep stdout and Loki searchable with the same identifiers.
        */
       const activeSpan = trace.getSpan(context.active());
       const spanContext = activeSpan?.spanContext();

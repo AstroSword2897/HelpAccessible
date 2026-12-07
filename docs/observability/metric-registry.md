@@ -59,12 +59,14 @@ Everything in plan section 6A.4 beyond these eight waits until there is evidence
 care-plan contents, ABC narratives or request bodies. Child ids appear only as the HMAC hash on spans
 (`server/observability/telemetryIds.ts`), never in labels or log bodies.
 
-**Logs.** The `response_preview` on request logs is filtered by a denylist today, so unlisted fields can
-leak (`docs/OBSERVABILITY.md`, Privacy). Required change: log an allowlist of fields per route group, add
-pino `redact` for known secret paths, and test both with synthetic names and AAC text.
+**Logs.** Request logs use an allowlisted `response_preview`, and Pino redacts known secret paths before
+the same serialized JSON is written to stdout or OpenTelemetry. Tests cover synthetic names, email,
+Talk text, care-plan content, tokens, and nested personal data.
 
-**Collector.** The `attributes/drop-forbidden-labels` processor drops forbidden keys from every metric before export
-(3.7); `deploy/observability/tests/collector-scrub.test.ts` runs the real collector on it.
+**Collector.** The `attributes/drop-forbidden-labels` processor drops forbidden keys from every metric before export.
+The collector also removes local host identity, the process owner, and command arguments from every telemetry
+pipeline. `deploy/observability/tests/collector-scrub.test.ts` checks both policies and runs the real collector on
+the metric-label scrubber.
 
 **Hash key.** Production startup fails if `TELEMETRY_HASH_SECRET` is absent, instead of falling back.
 
