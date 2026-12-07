@@ -29,7 +29,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 BASE="${ADMIN_DATABASE_URL%/*}"
 SRC="auxel_drill_src_$$"
 RST="auxel_drill_restore_$$"
-WORK="$(mktemp -d "${TMPDIR:-/tmp}/auxel-drill.XXXXXX")"
+WORK="" # created after the trap below, so an early exit leaves no temp directory
 APP_PID=""
 APP_PORT="${DRILL_APP_PORT:-5099}"
 
@@ -41,6 +41,20 @@ SYNTH_PIN="$(( (RANDOM % 9000) + 1000 ))"
 log() { echo "drill: $*"; }
 die() { echo "drill: FAIL $*" >&2; exit 1; }
 admin() { psql "$ADMIN_DATABASE_URL" -X -q -v ON_ERROR_STOP=1 "$@"; }
+
+# Dump and restore with the client tools of the server's major version. A newer pg_dump writes settings an older
+# server rejects (pg_dump 17 emits "SET transaction_timeout = 0;", which PostgreSQL 15 refuses), so a mismatch would
+# fail the restore for a reason that has nothing to do with the backup. PG_BINDIR overrides the search.
+SERVER_MAJOR="$(psql "$ADMIN_DATABASE_URL" -X -Atc "SELECT current_setting('server_version_num')::int / 10000")"
+for dir in "${PG_BINDIR:-}" "/usr/lib/postgresql/$SERVER_MAJOR/bin" "/Applications/Postgres.app/Contents/Versions/$SERVER_MAJOR/bin" \
+  "/opt/homebrew/opt/postgresql@$SERVER_MAJOR/bin" "/usr/local/opt/postgresql@$SERVER_MAJOR/bin"; do
+  if [[ -n "$dir" && -x "$dir/pg_dump" && -x "$dir/pg_restore" ]]; then PATH="$dir:$PATH"; break; fi
+done
+pg_major() { "$1" --version | sed -E 's/^[^0-9]*([0-9]+).*/\1/'; }
+for tool in pg_dump pg_restore; do
+  [[ "$(pg_major "$tool")" == "$SERVER_MAJOR" ]] ||
+    die "$tool $(pg_major "$tool") does not match the server's major version $SERVER_MAJOR: install postgresql-client-$SERVER_MAJOR or set PG_BINDIR"
+done
 stop_app() {
   [[ -n "$APP_PID" ]] || return 0
   kill "$APP_PID" 2>/dev/null || true
@@ -55,6 +69,7 @@ cleanup() {
   rm -rf -- "$WORK"
 }
 trap cleanup EXIT
+WORK="$(mktemp -d "${TMPDIR:-/tmp}/auxel-drill.XXXXXX")"
 
 start_app() { # start_app <database-url> <log-file>
   if curl -s -o /dev/null "http://127.0.0.1:$APP_PORT/health"; then die "port $APP_PORT already in use (set DRILL_APP_PORT)"; fi
