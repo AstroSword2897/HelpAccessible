@@ -68,8 +68,9 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
     await insertRows("users", backup.users);
     await insertRows("child_profiles", backup.children);
     await insertRows("session_logs", backup.logs);
-    await pool!.query("SELECT setval('users_id_seq', $1)", [user.id - 1]);
-    await pool!.query("SELECT setval('child_profiles_id_seq', $1)", [child.id - 1]);
+    // Next id = the deleted one (is_called false). setval(seq, id - 1) fails on a fresh database, where id - 1 is 0.
+    await pool!.query("SELECT setval('users_id_seq', $1, false)", [user.id]);
+    await pool!.query("SELECT setval('child_profiles_id_seq', $1, false)", [child.id]);
     expect(await storage.getUserById(user.id)).toBeDefined();
 
     const result = await reapplyAccountDeletions(pool!, storage, exported, deps);
@@ -84,6 +85,59 @@ describeSystem("a restore does not resurrect a deleted account (S3-4)", () => {
 
     const next = await storage.createUser({ email: `after-${randomUUID()}@example.com`, passwordHash: "h", name: "N", role: "caregiver" });
     expect(next.id).toBeGreaterThan(user.id);
+  });
+
+  it("re-deletes an account created just before its deletion even when the app's time zone is west of the database's", async () => {
+    // users.created_at has no time zone. node-postgres reads such a value as the app's local time, so with the
+    // app at UTC-12 and the database session at UTC (CI) or Pacific (a laptop), the account looked hours newer
+    // than its own deletion and the restore skipped it: the deleted account came back.
+    const storage = new DatabaseStorage();
+    const restored = await storage.createUser({ email: `tz-${randomUUID()}@example.com`, passwordHash: "h", name: "Restored", role: "caregiver" });
+    const tombstone = { accountId: restored.id, childIds: [], deletedAt: new Date(Date.now() + 60_000), reason: "user_request" as const };
+    const savedTz = process.env.TZ;
+    process.env.TZ = "Etc/GMT+12";
+    try {
+      const result = await reapplyAccountDeletions(pool!, storage, [tombstone], deps);
+      expect(result.skippedNewer).not.toContain(restored.id);
+      expect(result.redeleted).toContain(restored.id);
+    } finally {
+      if (savedTz === undefined) delete process.env.TZ;
+      else process.env.TZ = savedTz;
+    }
+    expect(await storage.getUserById(restored.id)).toBeUndefined();
+  });
+
+  it("never deletes an account created after its tombstone even when the app's time zone is east of the database's", async () => {
+    // The old JavaScript comparison read created_at as app-local time: at UTC+12 an account looked 12 hours older
+    // than it is, so a tombstone written shortly before the account's creation deleted the newer, innocent account.
+    const storage = new DatabaseStorage();
+    const innocent = await storage.createUser({ email: `tz-east-${randomUUID()}@example.com`, passwordHash: "h", name: "New", role: "caregiver" });
+    const stale = { accountId: innocent.id, childIds: [], deletedAt: new Date(Date.now() - 60_000), reason: "user_request" as const };
+    const savedTz = process.env.TZ;
+    process.env.TZ = "Etc/GMT-12";
+    try {
+      const result = await reapplyAccountDeletions(pool!, storage, [stale], deps);
+      expect(result.skippedNewer).toContain(innocent.id);
+      expect(result.redeleted).not.toContain(innocent.id);
+    } finally {
+      if (savedTz === undefined) delete process.env.TZ;
+      else process.env.TZ = savedTz;
+    }
+    expect(await storage.getUserById(innocent.id)).toBeDefined();
+  });
+
+  it("never deletes an account whose created_at is empty: it is reported for review instead", async () => {
+    const storage = new DatabaseStorage();
+    const unknown = await storage.createUser({ email: `null-${randomUUID()}@example.com`, passwordHash: "h", name: "Unknown", role: "caregiver" });
+    await pool!.query("UPDATE users SET created_at = NULL WHERE id = $1", [unknown.id]);
+    const tombstone = { accountId: unknown.id, childIds: [], deletedAt: new Date(), reason: "user_request" as const };
+
+    const result = await reapplyAccountDeletions(pool!, storage, [tombstone], deps);
+
+    expect(result.skippedUnknownAge).toContain(unknown.id);
+    expect(result.redeleted).not.toContain(unknown.id);
+    expect(result.skippedNewer).not.toContain(unknown.id);
+    expect(await storage.getUserById(unknown.id)).toBeDefined();
   });
 
   it("never deletes an account created after the tombstone's deletion time", async () => {

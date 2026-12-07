@@ -244,6 +244,10 @@ export async function sendMailgunMessage(args: {
     body.append("text", args.text);
     body.append("html", args.html);
     for (const tag of args.tags ?? []) body.append("o:tag", tag);
+    // docs/MAIL_DELIVERABILITY.md: every message is transactional; no rewritten links, no tracking pixel.
+    body.append("o:tracking", "no");
+    body.append("o:tracking-clicks", "no");
+    body.append("o:tracking-opens", "no");
     for (const [key, value] of Object.entries(args.variables ?? {})) {
       body.append(`v:${key}`, value);
     }
