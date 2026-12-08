@@ -26,7 +26,7 @@ export function registerChildModeRoutes(app: Express): void {
     }
     const parsed = api.childMode.enter.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     }
     // childModeGate already blocks this route entirely once a lock is active (it is
     // deliberately not on the allowlist), so an already-active session never reaches here.
@@ -77,7 +77,7 @@ export function registerChildModeRoutes(app: Express): void {
       res.json({ active: false, childId: null });
     } catch (error) {
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: error.errors[0]?.message ?? "Invalid PIN" });
+        return res.status(400).json({ message: error.issues[0]?.message ?? "Invalid PIN" });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }

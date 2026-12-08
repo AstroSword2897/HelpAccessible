@@ -129,7 +129,7 @@ export default function ForgotPassword() {
       const recaptchaToken = await getRecaptchaToken("forgot_password");
       const parsed = authApi.forgotPassword.input.safeParse({ email: em, recaptchaToken });
       if (!parsed.success) {
-        setError(parsed.error.errors[0]?.message ?? "Invalid email");
+        setError(parsed.error.issues[0]?.message ?? "Invalid email");
         return;
       }
       const res = await fetch(authApi.forgotPassword.path, {
@@ -194,7 +194,7 @@ export default function ForgotPassword() {
       }
       const parsed = authApi.verifyResetOtp.input.safeParse({ email: em, otp: digits });
       if (!parsed.success) {
-        setError(parsed.error.errors[0]?.message ?? "Invalid code");
+        setError(parsed.error.issues[0]?.message ?? "Invalid code");
         return;
       }
       const res = await fetch(authApi.verifyResetOtp.path, {
@@ -274,7 +274,7 @@ export default function ForgotPassword() {
         newPassword: password,
       });
       if (!parsed.success) {
-        setError(parsed.error.errors[0]?.message ?? "Invalid request");
+        setError(parsed.error.issues[0]?.message ?? "Invalid request");
         return;
       }
       const res = await fetch(authApi.resetPassword.path, {

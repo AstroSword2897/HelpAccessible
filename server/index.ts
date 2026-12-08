@@ -18,6 +18,7 @@ import { assertSyntheticsPolicy } from "./synthetics/config";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { installZod3Messages } from "@shared/zodMessages";
 import { clientErrorMessage } from "./security/clientErrorMessage";
 import { markDraining, readinessHandler } from "./readiness";
 import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
@@ -51,6 +52,9 @@ declare global {
   // eslint-disable-next-line no-var
   var __auxelShutdownHandlersRegistered: boolean | undefined;
 }
+
+// Validation messages keep their zod 3 wording (shared/zodMessages.ts).
+installZod3Messages();
 
 const app = express();
 const httpServer = createServer(app);

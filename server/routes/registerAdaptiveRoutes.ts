@@ -28,7 +28,7 @@ export function registerAdaptiveRoutes(app: Express): void {
     try {
       const parsed = api.adaptive.getState.query.safeParse(req.query);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, Number(parsed.data.childId));
       const childProfile = await storage.getChildProfile(childId);
@@ -54,7 +54,7 @@ export function registerAdaptiveRoutes(app: Express): void {
     try {
       const parsed = api.adaptive.listHistory.query.safeParse(req.query);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, Number(parsed.data.childId));
       const childProfile = await storage.getChildProfile(childId);
@@ -90,22 +90,22 @@ export function registerAdaptiveRoutes(app: Express): void {
       });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        const field = err.errors[0]?.path.join(".") ?? "";
+        const field = err.issues[0]?.path.join(".") ?? "";
         const body = req.body as { schemaVersion?: unknown } | undefined;
         logger.warn(
           {
             event_type: "adaptive_event_validation_failed",
             field,
-            message: err.errors[0]?.message,
-            received: err.errors[0]?.path?.length
-              ? (err.errors[0] as { received?: unknown }).received
+            message: err.issues[0]?.message,
+            received: err.issues[0]?.path?.length
+              ? (err.issues[0] as { received?: unknown }).received
               : undefined,
             requestSchemaVersion: body?.schemaVersion ?? null,
-            issues: err.errors.slice(0, 3),
+            issues: err.issues.slice(0, 3),
           },
           "adaptive applyEvent validation failed",
         );
-        return res.status(400).json({ message: err.errors[0].message, field });
+        return res.status(400).json({ message: err.issues[0].message, field });
       }
       logger.error(
         { err: err instanceof Error ? err.message : String(err), path: api.adaptive.applyEvent.path },
@@ -148,7 +148,7 @@ export function registerAdaptiveRoutes(app: Express): void {
       res.json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input" });
+        return res.status(400).json({ message: err.issues[0]?.message ?? "Invalid input" });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -159,7 +159,7 @@ export function registerAdaptiveRoutes(app: Express): void {
     try {
       const parsed = api.pronunciationOverrides.list.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const existing = await storage.getChildProfile(childId);
@@ -191,7 +191,7 @@ export function registerAdaptiveRoutes(app: Express): void {
       res.json(row);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input" });
+        return res.status(400).json({ message: err.issues[0]?.message ?? "Invalid input" });
       }
       const status = err && typeof err === "object" && "status" in err ? Number((err as { status: number }).status) : 500;
       res.status(status >= 400 && status < 600 ? status : 500).json({
@@ -209,7 +209,7 @@ export function registerAdaptiveRoutes(app: Express): void {
       }
       const parsed = api.pronunciationOverrides.remove.query.safeParse(req.query);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed.data.childId);
       const existing = await storage.getChildProfile(childId);
@@ -255,7 +255,7 @@ export function registerAdaptiveRoutes(app: Express): void {
       res.send(result.buffer);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -303,7 +303,7 @@ export function registerAdaptiveRoutes(app: Express): void {
       }
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }

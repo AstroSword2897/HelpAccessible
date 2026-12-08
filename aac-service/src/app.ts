@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { installZod3Messages } from "@shared/zodMessages";
 import { requestIdMiddleware } from "./http";
 import { boardsHandler } from "./routes/boards";
 import { ingestHandler, listHandler } from "./routes/tabletEvents";
@@ -6,6 +7,7 @@ import { createMemoryStore, type TabletEventStore } from "./store";
 import { requireServiceToken, serviceTokenFromEnv } from "./serviceAuth";
 
 export function createApp(overrides?: { store?: TabletEventStore; serviceToken?: string }): Express {
+  installZod3Messages();
   const app = express();
   const store = overrides?.store ?? createMemoryStore();
   app.use(requestIdMiddleware);
