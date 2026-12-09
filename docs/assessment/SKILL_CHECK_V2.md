@@ -67,18 +67,22 @@ response only) and the shadow scorers are unchanged. "Not sure" is never sent to
    out from the child profile's `dateOfBirth`. If there's no date of birth, every question is asked. An answer the
    client sends for a skipped item still counts, and that item then counts as asked.
 2. **An area is scored** only when its scored answers (1–3) number at least `max(3, ceil(asked / 2))`. With 12
-   asked, that's 6. Otherwise the area is **not scored** and is saved as `0` for the four required keys, or left out
-   for `physical` and `advanced`.
+   asked, that's 6. Otherwise the area is **not scored** and is saved as `null`, never as a number. (`0` would
+   be read as "lowest" by the tablet prompt order, the play galaxy, the Visit Packet's "most support-needed areas", the
+   ObservedPart summary and the adaptive baseline schema, which accepts only 1–3 and would throw.)
 3. **Area score** is the mean of its scored answers, rounded and kept within 1–3. This is unchanged from v1.
-4. **Support level** is computed from scored areas only. Values outside 1–3 are ignored, so `0` means not scored. The
+4. **Support level** is computed from scored areas only. `null` and values outside 1–3 are ignored. The
    cut points are unchanged: mean ≤ 1.5 gives 3, ≤ 2.5 gives 2, otherwise 1. Complexity is still `4 − support`.
 5. If a submission includes item answers but **no area can be scored**, the server refuses it with 400. It doesn't
    save a made-up support level. The client says so first ("Not sure" answers aren't counted) and keeps the answers.
 6. If a submission includes item answers, the server **scores from those answers only** and ignores the client's
    `domainScores`. A submission without item answers (the Configuration page's manual form) keeps today's behaviour:
    the scores are taken as given and the support level is recomputed.
-7. **Adaptive model:** `normalizeDomainScore` treats values outside 1–3 as unknown (2, neutral), not as "most
-   support".
+7. **Consumers:** the adaptive baseline gets only scored areas (1–3), and a missing area is neutral (2), not "most
+   support". The play galaxy falls back to the profile complexity for an unscored area. `AssessmentDomainScores`
+   allows `null` per area, so TypeScript flags any consumer that assumes a number. The `assessment.completed.v1`
+   event schema (`shared/events/schemas.ts`, `contracts/events/auxelEvent.schema.json`) allows `null` per area. Its
+   only consumer is the in-process acknowledgement stub.
 
 ### Data saved
 
