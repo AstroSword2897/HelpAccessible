@@ -134,3 +134,4 @@ describe("rate limits: the secret lifts them only for a synthetic account", { ti
     });
   });
 });
+// Task (PR #306): B-5 rate-limit tests no longer time out under the full suite.
