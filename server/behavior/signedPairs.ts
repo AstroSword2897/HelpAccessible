@@ -117,3 +117,4 @@ export function withSignoff(
   }
   return decision.eligible ? { ...decision, reason: "unsigned_rule" } : decision;
 }
+// Task (PR #312): BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 lets production show unsigned suggestions, labelled.
