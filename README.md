@@ -91,7 +91,6 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 | **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
 | **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. Includes **My World** (collections, caregiver-allowed decorations, caregiver-only world reset). **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`; **off in V1** (see below) |
 | **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child summary |
-| **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
 
 ### V1 release scope
 

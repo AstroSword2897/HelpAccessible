@@ -120,7 +120,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Caregiver Dashboard
 
 #### Component: Dashboard Shell
-- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link). The menu shows "Progress" (`/dashboard/progress`), not "Adaptive Engine". Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
+- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA). The menu shows "Progress" (`/dashboard/progress`), not "Adaptive Engine". Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
 - **Inputs:** `children` prop (page body); auth/DEV flags for conditional nav; Learn & Play UI flag.
 - **Outputs:** Navigation chrome wrapping every `/dashboard/*` page.
 - **Owns:** Nav link set, sidebar/mobile menu behavior, Learn & Play link gating.
@@ -220,15 +220,6 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Auth session logic; invite token hashing; link enforcement on therapist routes (server).
 - **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist invite endpoints.
 - **Files:** `client/src/pages/dashboard/Account.tsx`
-
-#### Component: Test Inbox Page (dev-only)
-- **Purpose:** DEV viewer for Mailgun-stored test emails (body, metadata, raw MIME).
-- **Inputs:** Message list (limit 25), selected message id.
-- **Outputs:** Two-pane message viewer.
-- **Owns:** Selection state, body/raw derivations.
-- **Does not own:** Mail sync, provider integration.
-- **Dependencies:** `use-email-inbox`.
-- **Files:** `client/src/pages/dashboard/TestInbox.tsx`
 
 #### Component: Therapist Dashboard Page
 - **Purpose:** Read-only therapist view — adherence %, active patterns, care plan for a linked child; JSON clinical-packet export.
@@ -364,7 +355,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Query keys, cache invalidation, optimistic updates (profile), 60s crisis polling, 2s tablet-event flush queue, active-child localStorage tracking, instructional decision/review-queue queries.
 - **Does not own:** Server business logic, API contract definitions.
 - **Dependencies:** `@shared/routes`, `apiFetch`/`queryClient`, `localStorage`.
-- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-email-inbox.ts`, `use-instructional-safety.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
+- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-instructional-safety.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
 
 ---
 
@@ -962,7 +953,7 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** API errors toast; speak still proceeds even if Fix is skipped.
 
 #### Caregiver Dashboard Pages — `client/src/pages/dashboard/*`
-1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview incl. instructional review queue, ABC Log, Configuration incl. instructional-support + pace/choices disclosure, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist). Learn & Play dashboard pages are production-hidden unless the UI flag is on.
+1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview incl. instructional review queue, ABC Log, Configuration incl. instructional-support + pace/choices disclosure, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Therapist). Learn & Play dashboard pages are production-hidden unless the UI flag is on.
 2. **Called by:** Router under `/dashboard/*` (behind `ProtectedRoute` + `DashboardLayout`).
 3. **Calls:** Their respective data hooks (`use-behavior-*`, `use-session-logs`, `use-child-profile`, `use-crisis-events`, `use-voice-analytics`, `use-learner-journey`, `use-adaptive-state`, `use-instructional-safety`) and `CrisisBanner`.
 4. **Owns:** Presentation + local form/UI state only (no business rules; `commit` stays on the server).
