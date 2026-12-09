@@ -21,3 +21,4 @@ export function createApp(overrides?: { store?: TabletEventStore; serviceToken?:
   app.get("/v1/tablet-events", listHandler(store));
   return app;
 }
+// Task (PR #308): zod 4 across the app and services, keeping zod 3 error messages.
