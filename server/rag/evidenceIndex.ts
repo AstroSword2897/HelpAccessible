@@ -265,3 +265,4 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
 export function defaultEvidenceIndex(): EvidenceIndex {
   return isDatabaseConfigured ? new PostgresEvidenceIndex() : new MemoryEvidenceIndex([], []);
 }
+// Task (PR #310): a RAG claim is withdrawn when its passage's intervention tag is rejected.
