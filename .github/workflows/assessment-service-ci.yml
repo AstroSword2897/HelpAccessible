@@ -26,3 +26,4 @@ jobs:
     with:
       working-directory: assessment-service
       node-version: "22"
+# Task (PR #309): Node 22 for all CI jobs and the service images.
