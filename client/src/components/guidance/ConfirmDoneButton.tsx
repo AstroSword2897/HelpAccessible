@@ -67,3 +67,4 @@ export function ConfirmDoneButton({ itemName, onConfirm, pending, className }: C
     </>
   );
 }
+// Task (PR #313): Done asks "Are you sure?" with a check-mark Yes and an X No before marking an item done.
