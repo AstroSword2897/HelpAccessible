@@ -31,3 +31,4 @@ export async function checkDatabase(): Promise<boolean> {
     return false;
   }
 }
+// Task (PR #307): drizzle-orm 0.45.4 with error-code and query-parameter safety.
