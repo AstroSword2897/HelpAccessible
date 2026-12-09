@@ -233,3 +233,4 @@ function App() {
 }
 
 export default App;
+// Task (PR #314): Test Inbox tab, page and client hook removed; the server endpoint stays.
