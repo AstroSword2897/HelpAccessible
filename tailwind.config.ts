@@ -124,3 +124,4 @@ export default {
   },
   plugins: [require("tailwindcss-animate"), require("@tailwindcss/typography")],
 } satisfies Config;
+// Task (PR #315): easier-to-read text: theme contrast at least 4.6:1, larger small sizes, no faded text.
