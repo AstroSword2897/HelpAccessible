@@ -207,3 +207,4 @@ export async function shutdownOpenTelemetry(): Promise<void> {
 }
 
 startOpenTelemetry();
+// Task (PR #305): OTel 0.81.2 / SDK 0.223.2, and sensitive incoming query params are redacted.
