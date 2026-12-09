@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Cross-platform bootstrap for the local Qwen voice worker."""
+"""Cross-platform bootstrap for the local Qwen voice worker.
+
+`--prepare` (npm run voice:install): create the environment, install it, download the pretrained model, and exit.
+"""
 
 from __future__ import annotations
 
@@ -28,9 +31,9 @@ def _stop_active_process(_signal_number: int, _frame: object) -> None:
     raise SystemExit(0)
 
 
-def _run_checked(command: list[str]) -> None:
+def _run_checked(command: list[str], env: dict[str, str] | None = None) -> None:
     global _active_process
-    _active_process = subprocess.Popen(command)
+    _active_process = subprocess.Popen(command, env=env)
     return_code = _active_process.wait()
     _active_process = None
     if return_code:
@@ -68,7 +71,9 @@ def venv_python(directory: Path) -> Path:
     return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
+    """Start the worker; with --prepare, set up its environment and download the pretrained model, then exit."""
+    prepare_only = "--prepare" in (sys.argv[1:] if argv is None else argv)
     signal.signal(signal.SIGTERM, _stop_active_process)
     signal.signal(signal.SIGINT, _stop_active_process)
     if os.environ.get("VOICE_PARENT_PID", "").strip():
@@ -89,6 +94,10 @@ def main() -> None:
     env["QWEN_TTS_BACKEND"] = backend
     env.setdefault("LISTEN_HOST", env.get("VOICE_BIND_HOST", "127.0.0.1"))
     env.setdefault("VOICE_EMBED_CACHE_DIR", str(ROOT / "voice-service" / "cache" / "embeddings"))
+    if prepare_only:
+        # Owner request 2026-12-08: the install downloads the model the worker will load; nothing is trained.
+        _run_checked([str(python), str(ROOT / "voice-service" / "prefetch_model.py")], env=env)
+        return
     port = env.get("VOICE_PORT", "8080")
     os.chdir(ROOT / "voice-service")
     os.execve(
