@@ -109,3 +109,4 @@ def main(argv: list[str] | None = None) -> None:
 
 if __name__ == "__main__":
     main()
+# Task (PR #316): npm run voice:install downloads the pretrained voice model at install; nothing is trained.
