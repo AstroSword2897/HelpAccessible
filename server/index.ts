@@ -400,3 +400,4 @@ app.get("/ready", readinessHandler);
     process.exit(1);
   });
 })();
+// Task (PR #304): B-8: the session is resolved before the large voice bodies are read.
