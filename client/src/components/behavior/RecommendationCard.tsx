@@ -17,6 +17,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "wouter";
+import { ConfirmDoneButton } from "@/components/guidance/ConfirmDoneButton";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import { INTERVENTION_CATALOG } from "@shared/behavior/interventionCatalog";
 import { currentGoalText } from "@shared/behavior/carePlanPatch";
@@ -109,6 +110,7 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
         {!onHold ? (
           <CardActions
             href={INTERVENTION_CATALOG[rec.interventionId]?.offline ? null : rec.href}
+            title={rec.title}
             onDone={onDone}
             doneDisabled={doneDisabled}
           />
@@ -188,7 +190,17 @@ export function BarriersPrompt() {
 }
 
 /** `href` null: the step is done with the child, away from the app, so there is nowhere to send the parent. */
-function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDone: () => void; doneDisabled: boolean }) {
+function CardActions({
+  title,
+  href,
+  onDone,
+  doneDisabled,
+}: {
+  title: string;
+  href: string | null;
+  onDone: () => void;
+  doneDisabled: boolean;
+}) {
   return (
     <div className="flex shrink-0 flex-row gap-2 sm:flex-col">
       {href ? (
@@ -201,15 +213,7 @@ function CardActions({ href, onDone, doneDisabled }: { href: string | null; onDo
       ) : (
         <p className="max-w-[10rem] text-xs text-muted-foreground">Do this with your child, away from the app.</p>
       )}
-      <button
-        type="button"
-        disabled={doneDisabled}
-        onClick={onDone}
-        className="inline-flex items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground disabled:opacity-50"
-      >
-        <CheckCircle2 className="h-4 w-4" aria-hidden />
-        Done
-      </button>
+      <ConfirmDoneButton itemName={title} pending={doneDisabled} onConfirm={onDone} />
     </div>
   );
 }
