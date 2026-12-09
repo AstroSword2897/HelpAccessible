@@ -29,7 +29,7 @@ staging does.
 - The care plan records which rule it came from.
 
 **What stays the same:**
-- Only the exact value `1` turns it on. Unset, empty, `true`, `yes` or anything else leaves the gate enforcing, so a
+- Only the value `1` turns it on (surrounding spaces are ignored). Unset, empty, `true`, `yes` or anything else leaves the gate enforcing, so a
   typo fails closed.
 - Signed pairs and `release/blm-signoffs.json` are unchanged. The switch signs nothing, and
   `npm run check:blm-evidence` still reports every unsigned pair.
