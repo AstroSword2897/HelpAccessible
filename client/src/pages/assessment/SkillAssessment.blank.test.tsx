@@ -57,7 +57,7 @@ describe("SkillAssessment blank after Next domain", () => {
     render(<SkillAssessment />, { wrapper: createWrapper() });
 
     await screen.findByRole("heading", { name: /Skill assessment/i });
-    fireEvent.click(screen.getByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start questionnaire/i }));
 
     await screen.findByText(/Domain 1 of/i);
     await answerAllVisibleScaleQuestions();
@@ -96,7 +96,7 @@ describe("SkillAssessment blank after Next domain", () => {
   // Walks all six domains through the UI; under full-suite load it needs more than the 5 s default.
   it("survives free response + Next domain + Continue across all domains to results", { timeout: 20_000 }, async () => {
     render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start questionnaire/i }));
 
     // 6 domains: for each, answer, free-response, next; continue through gateways.
     for (let d = 0; d < 6; d++) {
@@ -136,7 +136,7 @@ describe("SkillAssessment blank after Next domain", () => {
       http.post("/api/skill-assessment", () => HttpResponse.json({ message: "Database unavailable" }, { status: 500 })),
     );
     render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start questionnaire/i }));
     for (let d = 0; d < 6; d++) {
       await screen.findByText(new RegExp(`Domain ${d + 1} of`, "i"));
       await answerAllVisibleScaleQuestions();

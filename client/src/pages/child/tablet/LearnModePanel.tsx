@@ -143,7 +143,7 @@ export function LearnModePanel({
           <Star className="w-20 h-20 text-accent mx-auto mb-6" />
           <h2 className="text-4xl font-display font-bold text-foreground mb-4">Learning Time!</h2>
           <p className="text-sm text-muted-foreground mb-4">
-            Based on the skill assessment: complexity and domain focus from the spectrum.
+            Based on the caregiver setup questionnaire: interface complexity and the selected learning focus.
           </p>
 
           {!lessonActive || !activePrompt ? (

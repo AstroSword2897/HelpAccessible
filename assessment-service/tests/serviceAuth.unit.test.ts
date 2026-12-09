@@ -5,16 +5,30 @@ import request from "supertest";
 import { createApp } from "../src/app";
 import { DEFAULT_PORT } from "../src/config";
 import { assertServiceTokenPolicy } from "../src/serviceAuth";
+import { FIXED_FORM_ITEMS } from "@shared/assessment/fixedForm";
 
 const TOKEN = "assessment-test-token-0123";
 const H = "X-Auxel-Service-Token";
+
+const validSubmission = {
+  childId: 5,
+  domainScores: {
+    communication: 2,
+    social: 2,
+    adaptive: 2,
+    play: 2,
+    physical: 2,
+    advanced: 2,
+  },
+  itemResponses: FIXED_FORM_ITEMS.map((item) => ({ itemCode: item.itemCode, response: 2 })),
+};
 
 describe("assessment-service token (AUD-11)", () => {
   it("rejects every /v1 route without the token, with a wrong token, and with an empty token", async () => {
     const app = createApp({ serviceToken: TOKEN });
     const calls = [
       () => request(app).get("/v1/skill-assessments/latest?childId=5"),
-      () => request(app).post("/v1/skill-assessments").send({ childId: 5, domainScores: { communication: 0.4 } }),
+      () => request(app).post("/v1/skill-assessments").send(validSubmission),
       () => request(app).post("/v1/assessment/analyze").send({}),
       () => request(app).get("/v1/assessment/item-bank"),
     ];
@@ -27,7 +41,7 @@ describe("assessment-service token (AUD-11)", () => {
 
   it("serves /v1 with the right token and keeps /health and /ready open", async () => {
     const app = createApp({ serviceToken: TOKEN });
-    const created = await request(app).post("/v1/skill-assessments").set(H, TOKEN).send({ childId: 5, domainScores: { communication: 0.4 } });
+    const created = await request(app).post("/v1/skill-assessments").set(H, TOKEN).send(validSubmission);
     expect(created.status).toBe(201);
     expect((await request(app).get("/v1/skill-assessments/latest?childId=5").set(H, TOKEN)).status).toBe(200);
     expect((await request(app).get("/health")).status).toBe(200);
