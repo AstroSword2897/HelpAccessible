@@ -668,3 +668,4 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   ...V1_ACTIONS,
   ...FEEDBACK_ACTIONS,
 };
+// Task (PR #311): synthetics block caregiver journeys while nothing is signed and use the engine's warning codes.
