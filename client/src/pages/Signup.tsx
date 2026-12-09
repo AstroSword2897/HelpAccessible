@@ -72,7 +72,7 @@ export default function Signup() {
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
               placeholder="e.g. Alex or Parent"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -87,7 +87,7 @@ export default function Signup() {
               required
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -104,7 +104,7 @@ export default function Signup() {
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
               placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
             <p className="mt-2 text-xs leading-5 text-muted-foreground">
               {PASSWORD_POLICY_HINT} Recovery codes expire quickly and we rate-limit reset attempts.

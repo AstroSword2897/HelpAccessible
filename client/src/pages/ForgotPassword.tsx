@@ -373,7 +373,7 @@ export default function ForgotPassword() {
                 required
                 autoComplete="email"
                 placeholder="you@example.com"
-                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
             </div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
@@ -482,7 +482,7 @@ export default function ForgotPassword() {
                 maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
-                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
               <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
             </div>
@@ -499,7 +499,7 @@ export default function ForgotPassword() {
                 minLength={PASSWORD_MIN_LENGTH}
                 maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
-                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+                className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
             </div>
             <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">

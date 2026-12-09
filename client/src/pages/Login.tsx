@@ -89,7 +89,7 @@ export default function Login() {
               required
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -109,7 +109,7 @@ export default function Login() {
               required
               autoComplete="current-password"
               placeholder="Enter your password"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
 

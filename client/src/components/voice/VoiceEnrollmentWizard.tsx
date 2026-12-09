@@ -437,7 +437,7 @@ export function VoiceEnrollmentWizard({
                   : "Pick a default speaking tone"}
               </p>
               {step === "phrases" ? (
-                <p className="text-[11px] text-muted-foreground mt-0.5">
+                <p className="text-xs text-muted-foreground mt-0.5">
                   Tip: use headphones and a quiet room so speakers don’t echo into the mic.
                 </p>
               ) : null}
@@ -514,7 +514,7 @@ export function VoiceEnrollmentWizard({
                               className={`w-5 h-5 rounded-full border-2 flex items-center justify-center text-xs font-bold ${
                                 isActive
                                   ? "border-primary text-primary"
-                                  : "border-muted-foreground/40 text-muted-foreground/40"
+                                  : "border-muted-foreground/40 text-muted-foreground"
                               }`}
                             >
                               {i + 1}
@@ -538,7 +538,7 @@ export function VoiceEnrollmentWizard({
                           >
                             <Play className="w-3 h-3" /> Play back
                           </button>
-                          <span className="text-muted-foreground/40">·</span>
+                          <span className="text-muted-foreground">·</span>
                           <button
                             type="button"
                             onClick={() => reRecord(i)}

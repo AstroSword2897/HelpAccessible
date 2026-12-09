@@ -96,6 +96,11 @@ export default {
           offline: "rgb(156 163 175)",
         },
       },
+      // docs/design/READABLE_TEXT.md: the two small sizes are a step larger, with comfortable line spacing.
+      fontSize: {
+        xs: ["0.8125rem", { lineHeight: "1.25rem" }],
+        sm: ["0.9375rem", { lineHeight: "1.375rem" }],
+      },
       fontFamily: {
         sans: ["var(--font-sans)"],
         serif: ["var(--font-serif)"],

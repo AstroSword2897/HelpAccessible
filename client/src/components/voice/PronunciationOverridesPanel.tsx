@@ -137,7 +137,7 @@ export function PronunciationOverridesPanel({ childId }: PronunciationOverridesP
             >
               <span className="font-medium">{r.term}</span>
               <span className="text-muted-foreground flex-1 truncate">→ {r.spoken}</span>
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{r.category}</span>
+              <span className="text-xs uppercase tracking-wide text-muted-foreground">{r.category}</span>
               {r.id != null ? (
                 <button
                   type="button"

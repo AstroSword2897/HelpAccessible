@@ -161,7 +161,7 @@ export default function Account() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Parent or your first name"
-                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
                 />
               </div>
               <button
@@ -206,7 +206,7 @@ export default function Account() {
                 required
                 autoComplete="current-password"
                 placeholder="Enter current password"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
             </div>
             <div>
@@ -223,7 +223,7 @@ export default function Account() {
                 maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 placeholder={PASSWORD_POLICY_HINT}
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
               <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
             </div>
@@ -282,7 +282,7 @@ export default function Account() {
                 value={newChildName}
                 onChange={(e) => setNewChildName(e.target.value)}
                 placeholder="Child’s name"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
             </div>
             <button

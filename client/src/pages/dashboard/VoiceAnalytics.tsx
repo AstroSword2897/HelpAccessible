@@ -270,7 +270,7 @@ export default function VoiceAnalytics() {
                 <p className="text-sm text-muted-foreground">
                   {activeChild ? `${activeChild.name}: ` : ""}
                   {rangeLabel}
-                  <span className="text-muted-foreground/80">
+                  <span className="text-muted-foreground">
                     {" "}
                     · duration is time-to-first-audio (not full phrase length)
                   </span>

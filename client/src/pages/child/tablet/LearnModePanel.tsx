@@ -319,7 +319,7 @@ export function LearnModePanel({
                   <div className="flex items-center gap-3 mb-3">
                     <CheckCircle2
                       className={`h-6 w-6 ${
-                        lessonFeedback.isCorrect ? "text-accent" : "text-destructive"
+                        lessonFeedback.isCorrect ? "text-emerald-700" : "text-destructive"
                       }`}
                     />
                     <p className="text-xl font-display font-bold">

@@ -29,7 +29,7 @@ export function BoardPicker({ enabledBoardIds, activeBoardId, onChange }: BoardP
         if (boards.length === 0) return null;
         return (
           <div key={tier} className="space-y-2">
-            <p className="px-0.5 text-[11px] font-semibold uppercase tracking-[0.14em] text-slate-500">
+            <p className="px-0.5 text-xs font-semibold uppercase tracking-[0.14em] text-slate-500">
               {FREQUENCY_TIER_LABELS[tier]}
             </p>
             <div className="flex flex-wrap gap-2">
