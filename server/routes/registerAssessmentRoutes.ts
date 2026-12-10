@@ -45,16 +45,27 @@ export function registerAssessmentRoutes(app: Express): void {
       if (!childProfile) return res.status(404).json({ message: "Profile not found" });
       if (!assertOwnsChild(req.sessionUser.id, childProfile.userId, res)) return;
       const { itemResponses, domainScores: clientDomainScores, ...rest } = input;
-      const { authoritativeScoresFromSubmit } = await import(
+      const { authoritativeScoresFromSubmit, NotEnoughAnswersError } = await import(
         "@shared/assessment/deterministicScoring"
       );
-      const authoritative = authoritativeScoresFromSubmit({
-        domainScores: clientDomainScores as import("@shared/schema").AssessmentDomainScores,
-        itemResponses,
-      });
+      const { ageInMonths } = await import("@shared/assessment/age");
+      // Skill check v2: the age is worked out here from the profile, never taken from the client.
+      const ageMonths = ageInMonths(childProfile.dateOfBirth, new Date());
+      let authoritative;
+      try {
+        authoritative = authoritativeScoresFromSubmit({
+          domainScores: clientDomainScores as import("@shared/schema").AssessmentDomainScores,
+          itemResponses,
+          ageMonths,
+        });
+      } catch (e) {
+        if (e instanceof NotEnoughAnswersError) return res.status(400).json({ message: e.message });
+        throw e;
+      }
       const assessment = await storage.createSkillAssessment({
         ...rest,
         childId,
+        ageMonths,
         domainScores: authoritative.domainScores,
         supportLevel: authoritative.supportLevel,
         recommendedComplexity: authoritative.recommendedComplexity,
@@ -70,14 +81,7 @@ export function registerAssessmentRoutes(app: Express): void {
           id: assessment.id,
           childId: assessment.childId,
           supportLevel: assessment.supportLevel as 1 | 2 | 3,
-          domainScores: assessment.domainScores as {
-            communication: number;
-            social: number;
-            adaptive: number;
-            play: number;
-            physical?: number;
-            advanced?: number;
-          },
+          domainScores: assessment.domainScores as import("@shared/schema").AssessmentDomainScores,
           completedAt: assessment.completedAt ?? new Date(),
         });
         await storage.insertOutboxEvent(insert);

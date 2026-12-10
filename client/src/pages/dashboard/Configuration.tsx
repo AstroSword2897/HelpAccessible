@@ -1173,18 +1173,20 @@ export default function Configuration() {
                         <div key={key} className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3">
                           <span className="text-sm font-medium">{DOMAIN_LABELS[key]}</span>
                           <select
-                            value={assessmentForm.domainScores[key]}
+                            value={assessmentForm.domainScores[key] ?? ""}
                             onChange={(e) =>
                               setAssessmentForm((prev) => ({
                                 ...prev,
                                 domainScores: {
                                   ...prev.domainScores,
-                                  [key]: Number(e.target.value) as 1 | 2 | 3,
+                                  // "" = not scored (skill check v2 saves too-few-answer areas as null).
+                                  [key]: e.target.value === "" ? null : (Number(e.target.value) as 1 | 2 | 3),
                                 },
                               }))
                             }
                             className="rounded-lg border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20"
                           >
+                            <option value="">Not scored</option>
                             <option value={1}>1</option>
                             <option value={2}>2</option>
                             <option value={3}>3</option>

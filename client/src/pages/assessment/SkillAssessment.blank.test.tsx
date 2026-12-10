@@ -1,14 +1,17 @@
 /**
- * Regression: Skill Assessment must show gateway (not blank) after free-response + Next domain.
+ * Skill check v2 flow (docs/assessment/SKILL_CHECK_V2.md "Flow"): one question per screen, Back keeps the answer,
+ * "Not sure" is never sent, questions above the child's age are skipped, notes are bounded, results show what the
+ * server saved, and a refused save never says "complete" (2026-10-27 regression) and never leaves a blank page.
  */
 import React from "react";
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, waitFor, fireEvent, within } from "@testing-library/react";
+import { render, screen, waitFor, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import SkillAssessment from "./SkillAssessment";
 import { server } from "../../../../test/setup";
+import { FIXED_FORM_ITEMS } from "@shared/assessment/fixedForm";
 
 function createWrapper() {
   const qc = new QueryClient({
@@ -23,132 +26,164 @@ function createWrapper() {
   };
 }
 
-async function answerAllVisibleScaleQuestions() {
-  // Each question has 3 radios; pick the first option ("Limited / rarely") for every group.
-  const radios = screen.getAllByRole("radio", { name: /Limited \/ rarely/i });
-  for (const radio of radios) {
-    fireEvent.click(radio);
-  }
+type Posted = { itemResponses?: Array<{ itemCode: string; response: number }>; freeResponseData?: Record<string, string> } & Record<string, unknown>;
+
+let posted: Posted[] = [];
+
+function savedRow(domainScores: Record<string, number | null>, supportLevel = 2) {
+  return {
+    id: 1,
+    childId: 1,
+    domainScores,
+    supportLevel,
+    recommendedComplexity: 4 - supportLevel,
+    freeResponseData: null,
+    ageMonths: null,
+    aiSummary: null,
+    completedAt: new Date().toISOString(),
+  };
 }
 
-describe("SkillAssessment blank after Next domain", () => {
-  beforeEach(() => {
-    localStorage.setItem("auxel_onboarding_complete_v1", "1");
-    localStorage.setItem("auxel_active_child_id", "1");
+beforeEach(() => {
+  posted = [];
+  localStorage.setItem("auxel_onboarding_complete_v1", "1");
+  localStorage.setItem("auxel_active_child_id", "1");
+  server.use(
+    http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
+    http.post("/api/skill-assessment", async ({ request }) => {
+      posted.push((await request.json()) as Posted);
+      return HttpResponse.json(
+        savedRow({ communication: 2, social: 2, adaptive: 2, play: 2, physical: 2, advanced: 2 }),
+        { status: 201 },
+      );
+    }),
+  );
+});
+
+async function start() {
+  render(<SkillAssessment />, { wrapper: createWrapper() });
+  await screen.findByRole("heading", { name: /Skill assessment/i });
+  // Wait for the profile so the age-based question list is known before starting.
+  await waitFor(() => expect(screen.getByRole("button", { name: /Start assessment/i })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: /Start assessment/i }));
+}
+
+/** Walk every screen: start each area, answer each question with `answer`, add a note, continue. */
+async function walkAll(answer: RegExp, opts: { note?: string } = {}) {
+  for (let guard = 0; guard < 200; guard++) {
+    if (screen.queryByRole("heading", { name: /Assessment complete/i })) return;
+    const startArea = screen.queryByRole("button", { name: /^Start this area/ });
+    if (startArea) {
+      fireEvent.click(startArea);
+      continue;
+    }
+    const option = screen.queryByRole("button", { name: answer });
+    if (option) {
+      fireEvent.click(option);
+      continue;
+    }
+    const notes = screen.queryByRole("textbox", { name: /Notes/i });
+    if (notes) {
+      if (opts.note) fireEvent.change(notes, { target: { value: opts.note } });
+      const finish = screen.queryByRole("button", { name: /^See results/ });
+      if (finish) {
+        fireEvent.click(finish);
+        return;
+      }
+      fireEvent.click(screen.getByRole("button", { name: /^Continue/ }));
+      continue;
+    }
+    throw new Error(`blank or unknown screen: ${document.body.textContent?.slice(0, 200)}`);
+  }
+  throw new Error("did not finish within 200 screens");
+}
+
+describe("skill check v2 flow", () => {
+  it("shows one question at a time with progress, and Back keeps the earlier answer", async () => {
+    await start();
+    fireEvent.click(await screen.findByRole("button", { name: /^Start this area/ }));
+
+    const first = FIXED_FORM_ITEMS[0]!;
+    expect(screen.getByRole("heading", { name: new RegExp(first.text.replace(/[?]/g, "\\?")) })).toBeInTheDocument();
+    expect(screen.getByText(/Question 1 of 72/)).toBeInTheDocument();
+    expect(screen.getByText(/Area 1 of 6/)).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: /^(Not yet|With help|On their own|Not sure)/ })).toHaveLength(4);
+
+    fireEvent.click(screen.getByRole("button", { name: /^On their own/ }));
+    expect(await screen.findByText(/Question 2 of 72/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: /^Back/ }));
+    expect(await screen.findByText(/Question 1 of 72/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^On their own/ })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByRole("button", { name: /^With help/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("sends every answer as an item response with notes, no age, and shows what the server saved", { timeout: 30_000 }, async () => {
+    await start();
+    await walkAll(/^With help/, { note: "Loves trains." });
+
+    await screen.findByRole("heading", { name: /Assessment complete/i });
+    expect(posted).toHaveLength(1);
+    const body = posted[0]!;
+    expect(body.itemResponses).toHaveLength(72);
+    expect(body.itemResponses!.every((r) => r.response === 2)).toBe(true);
+    expect(body).not.toHaveProperty("ageMonths");
+    expect(body.freeResponseData?.["communication-performance"]).toBe("Loves trains.");
+    // Results come from the server's saved row: every area 2 → "Often with help".
+    expect(screen.getAllByText(/Often with help/)).toHaveLength(6);
+    expect(screen.getByText(/Skills .* is building with help/)).toBeInTheDocument();
+  });
+
+  it("never sends \"Not sure\", and refuses to save when no area has enough answers", { timeout: 30_000 }, async () => {
+    await start();
+    await walkAll(/^Not sure/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/Not enough answers to score any area/);
+    expect(posted).toHaveLength(0);
+    expect(screen.queryByRole("heading", { name: /Assessment complete/i })).toBeNull();
+  });
+
+  it("skips questions above the child's age", async () => {
+    const twoYearsAgo = new Date();
+    twoYearsAgo.setUTCFullYear(twoYearsAgo.getUTCFullYear() - 2);
+    twoYearsAgo.setUTCDate(1);
     server.use(
-      http.get("/api/skill-assessment", () => HttpResponse.json(null, { status: 200 })),
-      http.post("/api/skill-assessment", () =>
-        HttpResponse.json(
-          {
-            id: 1,
-            childId: 1,
-            domainScores: {},
-            supportLevel: 2,
-            recommendedComplexity: 2,
-            completedAt: new Date().toISOString(),
-          },
-          { status: 201 },
-        ),
+      http.get("/api/child-profile", () =>
+        HttpResponse.json({
+          id: 1, userId: 1, name: "My child", avatar: "a.png", theme: "playful", complexityLevel: 1,
+          interfaceType: "hybrid", sensoryPreferences: { sound: true, vibration: true, visualFeedback: true },
+          communicationBoard: { icons: {} }, playtimeEnabled: true, dateOfBirth: twoYearsAgo.toISOString().slice(0, 10),
+          behaviorDataRevision: 0, setupAcknowledgedAt: "2026-01-01T00:00:00.000Z",
+        }),
       ),
     );
+    await start();
+    fireEvent.click(await screen.findByRole("button", { name: /^Start this area/ }));
+    const total = Number(/Question 1 of (\d+)/.exec(document.body.textContent ?? "")?.[1]);
+    const expected = FIXED_FORM_ITEMS.filter((i) => i.minAgeMonths <= 24).length;
+    expect(total).toBe(expected);
+    expect(total).toBeLessThan(72);
   });
 
-  it("shows gateway (not blank) after free response + Next domain", async () => {
-    render(<SkillAssessment />, { wrapper: createWrapper() });
-
-    await screen.findByRole("heading", { name: /Skill assessment/i });
-    fireEvent.click(screen.getByRole("button", { name: /Start assessment/i }));
-
-    await screen.findByText(/Domain 1 of/i);
-    await answerAllVisibleScaleQuestions();
-
-    const notes = screen.getByPlaceholderText(/strengths in X/i);
-    fireEvent.change(notes, {
-      target: { value: "Optional free response about communication performance." },
-    });
-
-    const next = screen.getByRole("button", { name: /Next domain/i });
-    expect(next).not.toBeDisabled();
-    fireEvent.click(next);
-
-    // Bug: blank page — neither gateway nor domain content appears.
-    await waitFor(() => {
-      const gateway = screen.queryByText(/Section complete/i);
-      const stillDomain = screen.queryByText(/Domain 1 of/i);
-      const blank =
-        gateway == null &&
-        stillDomain == null &&
-        screen.queryByRole("heading", { name: /Skill assessment/i }) == null &&
-        screen.queryByText(/Assessment complete/i) == null;
-      // Prefer asserting gateway appears (healthy). If blank, fail with clear message.
-      expect(
-        gateway,
-        blank
-          ? "BLANK: no gateway/domain/results content after Next domain"
-          : "expected Section complete gateway after Next domain",
-      ).toBeTruthy();
-    });
-
-    expect(screen.getByText(/Next:/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Continue to/i })).toBeInTheDocument();
+  it("bounds notes to 500 characters and asks for no identifying details", async () => {
+    await start();
+    fireEvent.click(await screen.findByRole("button", { name: /^Start this area/ }));
+    for (let i = 0; i < 12; i++) fireEvent.click(await screen.findByRole("button", { name: /^With help/ }));
+    const notes = await screen.findByRole("textbox", { name: /Notes/i });
+    expect(notes).toHaveAttribute("maxLength", "500");
+    expect(screen.getByText(/don't include names, addresses, or medical record numbers/i)).toBeInTheDocument();
   });
 
-  // Walks all six domains through the UI; under full-suite load it needs more than the 5 s default.
-  it("survives free response + Next domain + Continue across all domains to results", { timeout: 20_000 }, async () => {
-    render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
-
-    // 6 domains: for each, answer, free-response, next; continue through gateways.
-    for (let d = 0; d < 6; d++) {
-      await screen.findByText(new RegExp(`Domain ${d + 1} of`, "i"));
-      await answerAllVisibleScaleQuestions();
-      fireEvent.change(screen.getByPlaceholderText(/strengths in X/i), {
-        target: { value: `Notes for domain ${d + 1}` },
-      });
-
-      const nextLabel = d === 5 ? /See results/i : /Next domain/i;
-      fireEvent.click(screen.getByRole("button", { name: nextLabel }));
-
-      if (d < 5) {
-        await waitFor(() => {
-          expect(
-            screen.queryByText(/Section complete/i),
-            `blank after Next domain at domain ${d + 1}`,
-          ).toBeTruthy();
-        });
-        fireEvent.click(screen.getByRole("button", { name: /Continue to/i }));
-      }
-    }
-
-    await waitFor(() => {
-      expect(
-        screen.queryByText(/Assessment complete/i),
-        "blank or missing results after final domain",
-      ).toBeTruthy();
-    });
-    expect(screen.getByText(/Domain scores/i)).toBeInTheDocument();
-  });
-
-  // 2026-10-27 (found by the repeated synthetic runs): the results said "Assessment complete" before the server had
-  // saved anything. A caregiver must never be told it is complete when the save failed.
-  it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 20_000 }, async () => {
+  it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 30_000 }, async () => {
     server.use(
       http.post("/api/skill-assessment", () => HttpResponse.json({ message: "Database unavailable" }, { status: 500 })),
     );
-    render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
-    for (let d = 0; d < 6; d++) {
-      await screen.findByText(new RegExp(`Domain ${d + 1} of`, "i"));
-      await answerAllVisibleScaleQuestions();
-      fireEvent.click(screen.getByRole("button", { name: d === 5 ? /See results/i : /Next domain/i }));
-      if (d < 5) fireEvent.click(await screen.findByRole("button", { name: /Continue to/i }));
-    }
+    await start();
+    await walkAll(/^On their own/);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Assessment not saved. Your answers are still here. Try again in a moment.",
     );
-    expect(screen.queryByText(/Assessment complete/i)).toBeNull();
-    expect(screen.getByText(/Domain 6 of/i)).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /See results/i })).not.toBeDisabled();
+    expect(screen.queryByRole("heading", { name: /Assessment complete/i })).toBeNull();
+    expect(screen.getByRole("button", { name: /^See results/ })).not.toBeDisabled();
     expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);
   });
 });

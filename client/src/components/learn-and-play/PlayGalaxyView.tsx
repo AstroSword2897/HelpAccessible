@@ -29,6 +29,8 @@ const ASSESSMENT_KEY_BY_DOMAIN: Partial<
 };
 
 function clampComplexity(n: number | undefined | null, fallback: ComplexityLevel): ComplexityLevel {
+  // null = area not scored (skill check v2): use the fallback, never Number(null) → 0 → level 1.
+  if (n == null) return fallback;
   const v = Math.round(Number(n));
   if (!Number.isFinite(v)) return fallback;
   return Math.min(5, Math.max(1, v)) as ComplexityLevel;
