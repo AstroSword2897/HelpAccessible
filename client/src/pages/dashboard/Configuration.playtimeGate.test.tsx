@@ -4,7 +4,7 @@
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { Router } from "wouter";
 
 const isLearnAndPlayUiEnabled = vi.hoisted(() => vi.fn(() => false));
@@ -107,7 +107,11 @@ describe("Configuration offers Playtime settings only when Learn & Play is on (3
   it("shows the caregiver questionnaire as a correctable summary, not spectrum placement", async () => {
     renderPage();
     expect(await screen.findByText("Setup questionnaire summary")).toBeInTheDocument();
-    expect(screen.getByText(/Suggested app assistance setting:/)).toHaveTextContent("Level 2");
+    const tabletComplexity = screen.getByRole("group", { name: /Tablet complexity/i });
+    expect(within(tabletComplexity).getByText("Assessment recommends")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Level 2")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Tablet uses")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Level 1")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Correct or retake answers/i })).toBeInTheDocument();
     expect(screen.queryByText(/spectrum placement/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Support level/i)).not.toBeInTheDocument();

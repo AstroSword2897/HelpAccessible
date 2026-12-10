@@ -122,15 +122,17 @@ describe("SkillAssessment blank after Next domain", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByText(/Assessment complete/i),
+        screen.queryByText(/Setup questionnaire saved/i),
         "blank or missing results after final domain",
       ).toBeTruthy();
     });
-    expect(screen.getByText(/Domain scores/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /Caregiver-reported responses/i }),
+    ).toBeInTheDocument();
   });
 
-  // 2026-10-27 (found by the repeated synthetic runs): the results said "Assessment complete" before the server had
-  // saved anything. A caregiver must never be told it is complete when the save failed.
+  // 2026-10-27 (found by the repeated synthetic runs): the results claimed the questionnaire was saved before the
+  // server had persisted anything. A caregiver must never be shown the saved state when the request failed.
   it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 20_000 }, async () => {
     server.use(
       http.post("/api/skill-assessment", () => HttpResponse.json({ message: "Database unavailable" }, { status: 500 })),
@@ -146,7 +148,7 @@ describe("SkillAssessment blank after Next domain", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Assessment not saved. Your answers are still here. Try again in a moment.",
     );
-    expect(screen.queryByText(/Assessment complete/i)).toBeNull();
+    expect(screen.queryByText(/Setup questionnaire saved/i)).toBeNull();
     expect(screen.getByText(/Domain 6 of/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /See results/i })).not.toBeDisabled();
     expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);
