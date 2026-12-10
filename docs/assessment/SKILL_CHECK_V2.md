@@ -145,7 +145,7 @@ anchor in months: below it, the question is skipped.
 | communication.07 | ask for help when they are stuck? | handing you a jar, saying or signing "help" | 15 | CDC 15 mo |
 | communication.08 | tell you how they feel or that something hurts? | "hurt", "tired", a feelings picture | 36 | team |
 | communication.09 | comment on things without being asked? | "big truck!", or showing you a picture of a plane they saw | 24 | team |
-| communication.10 | point to or name a picture when you ask "Where's the…?" | "Where's the dog?" while reading a book | 24 | CDC 24 mo |
+| communication.10 | point to a picture you name in a book? | "Where's the dog?" | 24 | CDC 24 mo |
 | communication.11 | ask who, what, where, or why questions? | "What's that?", "Where's Daddy?" | 36 | CDC 36 mo |
 | communication.12 | tell you about something that happened during their day? | in words, signs, pictures, or on a device | 48 | CDC 48 mo |
 
@@ -237,6 +237,9 @@ anchor in months: below it, the question is skipped.
 Checks enforced by tests: 72 items (6 × 12), unique codes and texts, no " and/or ", no item text containing "eye
 contact", "appropriately" or "meltdown", every item has an example field (empty allowed) and an anchor age
 0–72, and the 089 seed matches this catalog exactly.
+
+This closes **DR-20** (docs/backlog/AUX-128.md): the two v1 items that said "without prolonged meltdown" are gone,
+and their exceptions are removed from `scripts/ci-banned-copy.mjs`.
 
 ## Review before production
 
