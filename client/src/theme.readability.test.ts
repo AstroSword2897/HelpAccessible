@@ -129,3 +129,83 @@ describe("no faded or tiny text in client/src", () => {
     expect(hits).toEqual([]);
   });
 });
+
+/* ---------- docs/design/READABLE_TEXT.md §5: room to breathe (owner request 2026-12-10) ---------- */
+
+function styleRule(name: string): Record<string, string> {
+  const match = CSS.match(new RegExp(`\\.${name}\\s*\\{([^}]*)\\}`));
+  if (!match) throw new Error(`text style .${name} not found in index.css`);
+  return Object.fromEntries([...match[1].matchAll(/([a-z-]+):\s*([^;]+);/g)].map((m) => [m[1], m[2].trim()]));
+}
+
+const rem = (value: string) => parseFloat(value) * (value.endsWith("rem") ? 16 : 1);
+
+describe("text styles", () => {
+  const EXPECTED: Record<string, { px: number; minLeading: number }> = {
+    "type-page-title": { px: 24, minLeading: 1.25 },
+    "type-section-title": { px: 18, minLeading: 1.4 },
+    "type-body": { px: 16, minLeading: 1.6 },
+    "type-support": { px: 15, minLeading: 1.5 },
+    "type-detail": { px: 13, minLeading: 1.5 },
+    "type-label": { px: 15, minLeading: 1.4 },
+  };
+
+  it.each(Object.entries(EXPECTED))("%s has its size and line height", (name, { px, minLeading }) => {
+    const rule = styleRule(name);
+    expect(rem(rule["font-size"])).toBe(px);
+    expect(parseFloat(rule["line-height"])).toBeGreaterThanOrEqual(minLeading);
+  });
+
+  it("body text is at least 16 px with line height of at least 1.5", () => {
+    const body = styleRule("type-body");
+    expect(rem(body["font-size"])).toBeGreaterThanOrEqual(16);
+    expect(parseFloat(body["line-height"])).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("support and detail text use the muted colour, which the contrast tests cover", () => {
+    expect(styleRule("type-support").color).toBe("hsl(var(--muted-foreground))");
+    expect(styleRule("type-detail").color).toBe("hsl(var(--muted-foreground))");
+  });
+
+  it("card titles have room between lines and normal letter spacing", () => {
+    const card = readFileSync(path.join(HERE, "components/ui/card.tsx"), "utf8");
+    const title = card.slice(card.indexOf("const CardTitle"), card.indexOf('CardTitle.displayName'));
+    expect(title).not.toMatch(/leading-none|tracking-tight/);
+    expect(title).toMatch(/leading-snug/);
+  });
+});
+
+/** Opening <p> tags whose classes set small text (text-xs or text-sm). */
+export function smallTextParagraphs(source: string): string[] {
+  return [...source.matchAll(/<p(?=[\s>])[^>]*>/g)].map((m) => m[0]).filter((tag) => /\btext-(?:xs|sm)\b/.test(tag));
+}
+
+/**
+ * Ratchet: the number of paragraphs in small text may only go down. Lower it in the same commit that moves
+ * paragraphs to type-body / type-support; never raise it.
+ */
+const SMALL_TEXT_PARAGRAPH_LIMIT = 243; // baseline 2026-12-10, counted by smallTextParagraphs()
+
+/** Pages finished in a batch: no paragraph in small text at all. */
+const FINISHED_FILES: readonly string[] = [];
+
+describe("small-text paragraphs (ratchet)", () => {
+  const files = sourceFiles(HERE).map((file) => ({ file: path.relative(HERE, file), text: readFileSync(file, "utf8") }));
+
+  it("finds small-text paragraphs and ignores other tags", () => {
+    const sample = `<p className="text-sm">a</p><path className="text-sm" /><pre className="text-xs" /><p className="type-body">b</p>`;
+    expect(smallTextParagraphs(sample)).toEqual(['<p className="text-sm">']);
+  });
+
+  it(`stays at or under ${SMALL_TEXT_PARAGRAPH_LIMIT}`, () => {
+    const total = files.reduce((sum, { text }) => sum + smallTextParagraphs(text).length, 0);
+    expect(total).toBeLessThanOrEqual(SMALL_TEXT_PARAGRAPH_LIMIT);
+  });
+
+  it.each(FINISHED_FILES.length ? FINISHED_FILES : ["(none yet)"])("%s has no small-text paragraphs", (file) => {
+    if (file === "(none yet)") return;
+    const entry = files.find((f) => f.file === file);
+    expect(entry, file).toBeDefined();
+    expect(smallTextParagraphs(entry!.text)).toEqual([]);
+  });
+});

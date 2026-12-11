@@ -163,6 +163,17 @@
   }
 }
 
+/* docs/design/READABLE_TEXT.md §5: pick a text role, not a size. Plain CSS so the guard test can read the numbers.
+   The type- prefix keeps tailwind-merge from treating these as text colours. */
+@layer components {
+  .type-page-title { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.25; font-weight: 600; }
+  .type-section-title { font-family: var(--font-display); font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
+  .type-body { font-size: 1rem; line-height: 1.6; }
+  .type-support { font-size: 0.9375rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+  .type-detail { font-size: 0.8125rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+  .type-label { font-size: 0.9375rem; line-height: 1.4; font-weight: 500; }
+}
+
 /* Custom Utilities for Tablet UI */
 @layer utilities {
   .glass-card {
