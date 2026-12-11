@@ -17,9 +17,9 @@ function humanizeFailureCode(code: string): string {
   const map: Record<string, string> = {
     browser_tts_failed: "Browser speech failed",
     server_tts_failed: "Server voice failed",
-    stream_decode_failed: "Stream audio decode failed",
+    stream_decode_failed: "Streamed audio couldn't play",
     voice_service_not_configured: "Voice service not configured",
-    enroll_fetch_failed: "Enrollment upstream failed",
+    enroll_fetch_failed: "Couldn't reach the voice service to record",
   };
   return map[code] ?? code.replaceAll("_", " ");
 }
@@ -117,7 +117,7 @@ export function collapseVoiceEvents(events: VoiceUsageEvent[]): DisplayRow[] {
         rowFromEvent(ev, {
           label: "Fallback",
           status: "info",
-          detail: ev.failureCode ? humanizeFailureCode(ev.failureCode) : "Used fallback path",
+          detail: ev.failureCode ? humanizeFailureCode(ev.failureCode) : "Played in one piece instead",
         }),
       );
       continue;
@@ -195,11 +195,11 @@ export default function VoiceAnalytics() {
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div className="flex flex-col gap-2">
             <h1 className="text-3xl font-display font-bold text-foreground">Voice Analytics</h1>
-            <p className="text-muted-foreground max-w-3xl">
-              Privacy-safe telemetry for voice enrollment and TTS reliability. No raw text, phrase content, or voice audio is shown here.
+            <p className="type-body max-w-prose text-muted-foreground">
+              How well the Speak button&apos;s voice is working. This page never shows what was said or any recordings.
             </p>
           </div>
-          <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+          <label className="flex flex-col gap-2 type-label text-muted-foreground min-w-56">
             <span>Child context</span>
             <select
               value={activeChildId ?? ""}
@@ -223,41 +223,41 @@ export default function VoiceAnalytics() {
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           {[
             {
-              title: "Sample status",
+              title: "Voice sample",
               value: childVoiceSummary?.sampleEnrolled ? "Enrolled" : "Not enrolled",
-              description: activeChild ? `${activeChild.name}'s current voice sample state` : "Current child voice sample state",
+              description: activeChild ? `Whether a voice is recorded for ${activeChild.name}` : "Whether a voice is recorded for this child",
               icon: AudioLines,
             },
             {
-              title: "TTS requests",
+              title: "Times Speak was used",
               value: String(childVoiceSummary?.requestCount ?? 0),
-              description: `Success rate ${pct(childVoiceSummary?.successCount ?? 0, childVoiceSummary?.requestCount ?? 0)}`,
+              description: `Worked ${pct(childVoiceSummary?.successCount ?? 0, childVoiceSummary?.requestCount ?? 0)} of the time`,
               icon: Activity,
             },
             {
-              title: "Fallbacks",
+              title: "Backup playback",
               value: String(childVoiceSummary?.fallbackCount ?? 0),
-              description: "Buffered fallback after stream issues",
+              description: "Played in one piece after streaming stalled",
               icon: Waves,
             },
             {
-              title: "Server latency",
+              title: "Time to first sound",
               value: childVoiceSummary?.serverLatencyP50Ms != null ? `${childVoiceSummary.serverLatencyP50Ms} ms` : "n/a",
-              description: childVoiceSummary?.serverLatencyP95Ms != null ? `p95 ${childVoiceSummary.serverLatencyP95Ms} ms` : "No server samples yet",
+              description: childVoiceSummary?.serverLatencyP95Ms != null ? `95% within ${childVoiceSummary.serverLatencyP95Ms} ms` : "No timings yet",
               icon: Clock3,
             },
           ].map((card) => (
             <div key={card.title} className="rounded-2xl border bg-card p-5 shadow-sm ring-1 ring-border/50">
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <div className="text-sm text-muted-foreground">{card.title}</div>
+                  <div className="type-label text-muted-foreground">{card.title}</div>
                   <div className="mt-2 text-2xl font-semibold text-foreground">{summaryLoading ? "…" : card.value}</div>
                 </div>
                 <div className="rounded-lg bg-primary/10 p-2">
                   <card.icon className="h-5 w-5 text-primary" />
                 </div>
               </div>
-              <div className="mt-3 text-sm text-muted-foreground">{card.description}</div>
+              <div className="mt-3 type-support">{card.description}</div>
             </div>
           ))}
         </div>
@@ -266,13 +266,13 @@ export default function VoiceAnalytics() {
           <div className="rounded-2xl border bg-card shadow-sm ring-1 ring-border/50 overflow-hidden">
             <div className="border-b bg-muted/30 px-6 py-4 flex items-center justify-between gap-4">
               <div>
-                <h2 className="font-semibold text-lg">Speak activity</h2>
-                <p className="text-sm text-muted-foreground">
+                <h2 className="type-section-title">Speak activity</h2>
+                <p className="type-support mt-1">
                   {activeChild ? `${activeChild.name}: ` : ""}
                   {rangeLabel}
                   <span className="text-muted-foreground">
                     {" "}
-                    · duration is time-to-first-audio (not full phrase length)
+                    · time shown is until the first sound, not the whole phrase
                   </span>
                 </p>
               </div>
@@ -299,10 +299,10 @@ export default function VoiceAnalytics() {
               <div className="p-8 flex justify-center"><div className="animate-spin w-8 h-8 border-2 border-primary rounded-full"></div></div>
             ) : !events || events.length === 0 ? (
               <div className="p-8 text-center text-muted-foreground">
-                <p className="text-base font-medium text-foreground">No voice telemetry events yet.</p>
-                <p className="mt-2 text-sm">
-                  Enable voice features in Configuration, confirm caregiver consent, and use the Speak action on the child tablet to
-                  generate privacy-safe telemetry here.
+                <p className="type-body font-medium text-foreground">No Speak activity yet.</p>
+                <p className="mt-2 type-support mx-auto max-w-prose">
+                  Turn on the voice in Configuration and give consent. Then tap Speak on the child tablet, and the activity will
+                  show up here.
                 </p>
                 <div className="mt-6 flex flex-wrap justify-center gap-3">
                   <Link href="/dashboard/config" className="rounded-2xl bg-primary px-4 py-2 font-medium text-primary-foreground hover:bg-primary/90">
@@ -360,33 +360,33 @@ export default function VoiceAnalytics() {
           <div className="rounded-2xl border bg-card p-6 shadow-sm ring-1 ring-border/50 space-y-4">
             <div className="flex items-center gap-2">
               <ShieldAlert className="h-5 w-5 text-primary" />
-              <h2 className="font-semibold text-lg">System health</h2>
+              <h2 className="type-section-title">System health</h2>
             </div>
-            <div className="space-y-3 text-sm">
+            <div className="space-y-3 type-support">
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Completed proxy requests</span>
-                <span className="font-medium">{systemHealthSummary?.requestCompletedCount ?? 0}</span>
+                <span>Finished requests</span>
+                <span className="font-medium text-foreground">{systemHealthSummary?.requestCompletedCount ?? 0}</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Provider unavailable</span>
-                <span className="font-medium">{systemHealthSummary?.providerUnavailableCount ?? 0}</span>
+                <span>Voice service unavailable</span>
+                <span className="font-medium text-foreground">{systemHealthSummary?.providerUnavailableCount ?? 0}</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Upstream failures</span>
-                <span className="font-medium">{systemHealthSummary?.upstreamFailureCount ?? 0}</span>
+                <span>Voice service errors</span>
+                <span className="font-medium text-foreground">{systemHealthSummary?.upstreamFailureCount ?? 0}</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Consent-blocked attempts</span>
-                <span className="font-medium">{systemHealthSummary?.consentBlockedCount ?? 0}</span>
+                <span>Blocked until consent is given</span>
+                <span className="font-medium text-foreground">{systemHealthSummary?.consentBlockedCount ?? 0}</span>
               </div>
               <div className="flex items-center justify-between gap-4">
-                <span className="text-muted-foreground">Stream failures</span>
-                <span className="font-medium">{systemHealthSummary?.streamFailedCount ?? 0}</span>
+                <span>Streaming stopped early</span>
+                <span className="font-medium text-foreground">{systemHealthSummary?.streamFailedCount ?? 0}</span>
               </div>
             </div>
-            <div className="rounded-xl border bg-muted/20 p-4 text-sm text-muted-foreground">
+            <div className="rounded-xl border bg-muted/20 p-4 type-support space-y-1">
               <div className="font-medium text-foreground flex items-center gap-2 mb-2">
-                <TrendingUp className="h-4 w-4 text-primary" /> Provider split
+                <TrendingUp className="h-4 w-4 text-primary" /> Which voice was used
               </div>
               <div>Browser: {childVoiceSummary?.providerCounts.browser ?? 0}</div>
               <div>Server: {childVoiceSummary?.providerCounts.server ?? 0}</div>
@@ -395,8 +395,8 @@ export default function VoiceAnalytics() {
                 Last child event: {childVoiceSummary?.lastEventAt ? format(new Date(childVoiceSummary.lastEventAt), "MMM d, h:mm a") : "n/a"}
               </div>
             </div>
-            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-              This dashboard shows privacy-safe operational telemetry only. It does not surface raw spoken phrases or stored audio.
+            <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 type-support text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+              This page only shows how the voice is working. It never shows spoken phrases or stored audio.
             </div>
           </div>
         </div>
