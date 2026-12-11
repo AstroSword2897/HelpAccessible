@@ -309,28 +309,28 @@ export default function ForgotPassword() {
     <AuthShell
       eyebrow="Password recovery"
       title="Recover your caregiver account"
-      description="The reset flow stays inside a short, guided sequence: request a code, verify it, then choose a new password."
+      description="Three quick steps: get a code by email, enter it, then choose a new password."
       highlights={[
         {
-          title: "Short-lived verification",
-          description: `Codes expire after ${PASSWORD_RESET_OTP_MINUTES} minutes so recovery links and email access stay time-bounded.`,
+          title: "Codes expire quickly",
+          description: `Each code works for ${PASSWORD_RESET_OTP_MINUTES} minutes, so an old email can’t be used to get in.`,
           icon: <Clock3 className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
-          title: "Mailbox guidance",
-          description: "If you do not see the email right away, check spam, promotions, and any security filtering before retrying.",
+          title: "Can’t find the email?",
+          description: "Check spam and promotions before asking for another code.",
           icon: <MailCheck className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
-          title: "Enumeration-safe messaging",
-          description: "AuXel does not confirm whether an account exists for a given email address during recovery.",
+          title: "We keep accounts private",
+          description: "We never say whether an email address has an account, so no one can find out who uses AuXel.",
           icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
         },
       ]}
     >
       <div className="mx-auto w-full max-w-md">
         <h2 className="text-2xl font-display font-bold text-foreground">Forgot password</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
+        <p className="mt-2 type-support">
           {step === "email" && "Enter your caregiver email and we’ll send a 6-digit verification code."}
           {step === "otp" && `Enter the code sent to ${email || "your email"} to continue.`}
           {step === "reset" && "Choose a new password for your caregiver account."}
@@ -362,7 +362,7 @@ export default function ForgotPassword() {
         {step === "email" && (
           <form onSubmit={submitEmail} className="mt-6 space-y-5">
             <div>
-              <label htmlFor="email" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="email" className="mb-2 block type-label text-foreground">
                 Email address
               </label>
               <input
@@ -376,17 +376,17 @@ export default function ForgotPassword() {
                 className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-              A verification code will only be sent if this email belongs to an existing caregiver account. If you
-              don’t see the email, check spam or promotions before requesting another code.
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 type-support text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+              We’ll only send a code if this email has a caregiver account. Not there? Check spam or promotions before
+              asking for another.
             </div>
             {mailTransportDebugEnabled && deliveryDebugMessage && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 type-support text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
                 Delivery diagnostics: {deliveryDebugMessage}
               </div>
             )}
             {error && (
-              <p className="text-sm font-medium text-destructive" role="alert">
+              <p className="type-support font-medium text-destructive" role="alert">
                 {error}
               </p>
             )}
@@ -403,7 +403,7 @@ export default function ForgotPassword() {
         {step === "otp" && (
           <form onSubmit={submitOtp} className="mt-6 space-y-5">
             <div className="flex flex-col items-center gap-3 rounded-2xl border border-border bg-muted/20 px-4 py-5">
-              <label className="text-sm font-medium text-foreground">6-digit code</label>
+              <label className="type-label text-foreground">6-digit code</label>
               <InputOTP
                 maxLength={6}
                 value={otp}
@@ -421,17 +421,17 @@ export default function ForgotPassword() {
                   <InputOTPSlot index={5} />
                 </InputOTPGroup>
               </InputOTP>
-              <p className="text-center text-xs leading-5 text-muted-foreground">
-                The code stays valid for {PASSWORD_RESET_OTP_MINUTES} minutes. If it expires, request a fresh one below.
+              <p className="text-center type-support">
+                The code works for {PASSWORD_RESET_OTP_MINUTES} minutes. If it runs out, ask for a new one below.
               </p>
             </div>
             {error && (
-              <p className="text-center text-sm font-medium text-destructive" role="alert">
+              <p className="text-center type-support font-medium text-destructive" role="alert">
                 {error}
               </p>
             )}
             {mailTransportDebugEnabled && deliveryDebugMessage && (
-              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
+              <div className="rounded-2xl border border-amber-200 bg-amber-50/80 px-4 py-3 type-support text-amber-950 dark:border-amber-900/60 dark:bg-amber-950/30 dark:text-amber-100">
                 Delivery diagnostics: {deliveryDebugMessage}
               </div>
             )}
@@ -469,7 +469,7 @@ export default function ForgotPassword() {
         {step === "reset" && (
           <form onSubmit={submitNewPassword} className="mt-6 space-y-5" id="reset-password-form">
             <div>
-              <label htmlFor="new-password-field" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="new-password-field" className="mb-2 block type-label text-foreground">
                 New password
               </label>
               <input
@@ -484,10 +484,10 @@ export default function ForgotPassword() {
                 placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
                 className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
-              <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+              <p className="mt-2 type-support">{PASSWORD_POLICY_HINT}</p>
             </div>
             <div>
-              <label htmlFor="confirm" className="mb-1 block text-sm font-medium text-foreground">
+              <label htmlFor="confirm" className="mb-2 block type-label text-foreground">
                 Confirm password
               </label>
               <input
@@ -502,12 +502,12 @@ export default function ForgotPassword() {
                 className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
               />
             </div>
-            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-              Choose a password unique to this caregiver account. If verification expires before you save, start again from the
-              email step.
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 type-support text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+              Use a password you don’t use anywhere else. If the code runs out before you save, start again with your
+              email.
             </div>
             {error && (
-              <p className="text-sm font-medium text-destructive" role="alert">
+              <p className="type-support font-medium text-destructive" role="alert">
                 {error}
               </p>
             )}
@@ -522,13 +522,13 @@ export default function ForgotPassword() {
         )}
       </div>
       <div className="space-y-2 text-center">
-        <p className="text-sm text-muted-foreground">
+        <p className="type-support">
           <Link href="/login" className="font-medium text-primary hover:underline">
             Back to sign in
           </Link>
         </p>
         {mailTransportDebugEnabled && (
-          <p className="mx-auto max-w-sm text-xs text-muted-foreground">
+          <p className="mx-auto max-w-sm type-support">
             Mail transport diagnostics are enabled for this page. Remove `debugMail=1` or clear
             `auxel.debugMailTransport` to hide provider details again.
           </p>

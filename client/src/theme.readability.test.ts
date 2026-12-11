@@ -184,7 +184,7 @@ export function smallTextParagraphs(source: string): string[] {
  * Ratchet: the number of paragraphs in small text may only go down. Lower it in the same commit that moves
  * paragraphs to type-body / type-support; never raise it.
  */
-const SMALL_TEXT_PARAGRAPH_LIMIT = 198; // 243 at baseline 2026-12-10; lowered per batch
+const SMALL_TEXT_PARAGRAPH_LIMIT = 182; // 243 at baseline 2026-12-10; lowered per batch
 
 /** Pages finished in a batch: no paragraph in small text at all. */
 const FINISHED_FILES: readonly string[] = [
@@ -193,6 +193,9 @@ const FINISHED_FILES: readonly string[] = [
   "pages/dashboard/AbcLog.tsx",
   "pages/dashboard/VoiceAnalytics.tsx",
   "components/dashboard/PlaytimeSettingsCard.tsx",
+  "pages/ForgotPassword.tsx",
+  // Spacing and size only: crisis wording never changes for style (docs/CAREGIVER_WORDING.md §5).
+  "components/CrisisBanner.tsx",
 ];
 
 describe("small-text paragraphs (ratchet)", () => {
@@ -237,6 +240,9 @@ const JARGON = [
   "upstream",
   "proxy requests",
   "time-to-first-audio",
+  "enumeration",
+  "time-bounded",
+  "verification expires",
   "utilize",
   "functionality",
 ];
