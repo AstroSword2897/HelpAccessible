@@ -431,13 +431,13 @@ export function VoiceEnrollmentWizard({
               <h2 id="voice-enroll-title" className="font-semibold text-lg">
                 Voice Enrollment
               </h2>
-              <p className="text-xs text-muted-foreground">
+              <p className="type-support">
                 {step === "phrases"
-                  ? `Record ${PHRASES.length} phrases to build your voice model`
+                  ? `Record ${PHRASES.length} short phrases to set up your voice`
                   : "Pick a default speaking tone"}
               </p>
               {step === "phrases" ? (
-                <p className="text-xs text-muted-foreground mt-0.5">
+                <p className="mt-0.5 type-support">
                   Tip: use headphones and a quiet room so speakers don’t echo into the mic.
                 </p>
               ) : null}
@@ -454,7 +454,7 @@ export function VoiceEnrollmentWizard({
         </div>
 
         <div className="p-6 space-y-6">
-          <p className="text-xs text-muted-foreground rounded-xl border border-border bg-muted/20 px-3 py-2">
+          <p className="max-w-prose rounded-xl border border-border bg-muted/20 px-3 py-2 type-support">
             Recordings are sent over HTTPS. You can delete this enrollment anytime in Configuration.
             Raw clips are used to build a voice model; only caregivers with access to this child can enroll.
           </p>
@@ -522,7 +522,7 @@ export function VoiceEnrollmentWizard({
                           )}
                         </div>
                         <p
-                          className={`text-sm flex-1 min-w-0 ${
+                          className={`type-body flex-1 min-w-0 ${
                             isActive ? "text-foreground font-medium" : "text-muted-foreground"
                           }`}
                         >
@@ -618,8 +618,8 @@ export function VoiceEnrollmentWizard({
 
           {step === "tone" && (
             <>
-              <p className="text-sm text-muted-foreground">
-                Your voice is enrolled. Pick a default tone — you can change this any time in Configuration.
+              <p className="max-w-prose type-support">
+                Your voice is set up. Pick a default tone. You can change it any time in Configuration.
               </p>
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">

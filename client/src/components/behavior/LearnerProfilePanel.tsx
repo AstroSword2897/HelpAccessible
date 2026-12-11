@@ -38,7 +38,7 @@ function TagListEditor(props: {
   return (
     <div>
       <label className="block text-sm font-medium mb-2">{props.label}</label>
-      {props.hint ? <p className="text-xs text-muted-foreground mb-2">{props.hint}</p> : null}
+      {props.hint ? <p className="mb-2 max-w-prose type-support">{props.hint}</p> : null}
       <div className="flex flex-wrap gap-2 mb-2">
         {props.values.map((v) => (
           <span
@@ -140,12 +140,12 @@ export function LearnerProfilePanel({ childId }: { childId: number }) {
 
   return (
     <div className="space-y-5">
-      <p className="text-sm text-muted-foreground">
-        Reinforcers, regulation strategies, and triggers personalize the learner journey and behavior
-        inference engine. Saving also refreshes the adaptive tablet contract from your configuration.
+      <p className="max-w-prose type-support">
+        What motivates your child, what calms them and what sets them off help AuXel suggest activities and notice
+        patterns. Saving also updates how the tablet adapts.
       </p>
       {!complete ? (
-        <p className="rounded-xl border border-amber-200/80 bg-amber-50/50 px-4 py-3 text-sm text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-100">
+        <p className="max-w-prose rounded-xl border border-amber-200/80 bg-amber-50/50 px-4 py-3 type-body text-amber-950 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-100">
           Add at least <strong>two reinforcer categories</strong> to clear the “Complete the learner
           profile” message on Overview.
         </p>
@@ -153,8 +153,8 @@ export function LearnerProfilePanel({ childId }: { childId: number }) {
 
       <div>
         <label className="block text-sm font-medium mb-2">Reinforcer categories</label>
-        <p className="text-xs text-muted-foreground mb-2">
-          Pick what motivates your child — used for function hypotheses and next-step suggestions.
+        <p className="mb-2 max-w-prose type-support">
+          Pick what motivates your child. AuXel uses this to make sense of hard moments and suggest next steps.
         </p>
         <div className="flex flex-wrap gap-2 mb-3">
           {REINFORCER_PRESETS.map((preset) => {

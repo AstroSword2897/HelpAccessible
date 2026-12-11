@@ -184,7 +184,7 @@ export function smallTextParagraphs(source: string): string[] {
  * Ratchet: the number of paragraphs in small text may only go down. Lower it in the same commit that moves
  * paragraphs to type-body / type-support; never raise it.
  */
-const SMALL_TEXT_PARAGRAPH_LIMIT = 93; // 243 at baseline 2026-12-10; lowered per batch
+const SMALL_TEXT_PARAGRAPH_LIMIT = 57; // 243 at baseline 2026-12-10; lowered per batch
 
 /** Pages finished in a batch: no paragraph in small text at all. */
 const FINISHED_FILES: readonly string[] = [
@@ -224,6 +224,21 @@ const FINISHED_FILES: readonly string[] = [
   "pages/dashboard/Progress.tsx",
   "pages/dashboard/RoutineEditorPage.tsx",
   "components/metrics/MetricSource.tsx",
+  // Batch 9: settings panels and caregiver Learn & Play. Voice privacy note, MedicalNotice, PreValidationDisclaimer: class only.
+  "components/voice/VoiceEnrollmentWizard.tsx",
+  "components/voice/PronunciationOverridesPanel.tsx",
+  "components/behavior/LearnerProfilePanel.tsx",
+  "pages/dashboard/CaregiverLearnPlay.tsx",
+  "pages/dashboard/LearnPlayTherapistPanel.tsx",
+  "components/learn-and-play/WhyThisDrawer.tsx",
+  "components/learn-and-play/MissionCard.tsx",
+  "components/learn-and-play/ThemePreferenceToggle.tsx",
+  "components/learn-and-play/play-comm/SaidWhatTheyMeantPanel.tsx",
+  "components/learn-and-play/play-comm/PartnerMirror.tsx",
+  "components/learn-and-play/ClinicalTelemetryPanel.tsx",
+  "components/learn-and-play/PreValidationDisclaimer.tsx",
+  "components/legal/MedicalNotice.tsx",
+  "components/ui/form.tsx",
 ];
 
 describe("small-text paragraphs (ratchet)", () => {
@@ -290,11 +305,20 @@ const JARGON = [
   "caregiver-visible",
   "comfort-zone",
   "prep packet",
+  "g2p",
+  "tts gets wrong",
+  "function hypotheses",
+  "inference engine",
+  "tablet contract",
+  "mdc-sized",
+  "exceeded mdc",
+  "seed exceptions",
 ];
 
 describe("plain words on finished pages", () => {
   it.each(FINISHED_FILES)("%s uses none of the old system words", (file) => {
-    const text = readFileSync(path.join(HERE, file), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    // Comments and import lines are not read by anyone (a file path such as ClinicalTelemetryPanel is not copy).
+    const text = readFileSync(path.join(HERE, file), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$|^import .*$|\bfrom\s+"[^"]*"/gm, "");
     const strings = [...text.matchAll(/>([^<>{}]+)</g), ...text.matchAll(/"([^"\n]{12,})"/g)].map((m) => m[1].toLowerCase());
     const hits = JARGON.filter((phrase) => strings.some((s) => s.includes(phrase)));
     expect(hits).toEqual([]);
