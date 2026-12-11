@@ -118,16 +118,17 @@ writing rules (`docs/CAREGIVER_WORDING.md` §5) apply. Four more batches, each i
 | Batch | Pages | Small-text paragraphs |
 |---|---|---|
 | 6. Overview | `PlanParts`, `ObservedPart`, `NextPart`, `RecommendationCard`, `ReviewCard`, `ReviewQueueCard`, `Overview` | 30 |
-| 7. Account and sign-in | `Account`, `DeleteAccountSection`, `Signup`, `Login`, `ResetPassword`, `AuthShell`, `Onboarding`, `Home`, `not-found`, `ErrorBoundary` | 34 |
+| 7. Account and sign-in | `Account`, `DeleteAccountSection`, `Signup`, `Login`, `ResetPassword`, `AuthShell`, `Onboarding`, `Home`, `not-found` | 33 |
 | 8. Therapist and reports | `TherapistAccept`, `TherapistDashboard`, `TherapistReviewPanel`, `Logs`, `Diagnose`, `AdaptiveExplainability`, `Progress`, `RoutineEditorPage`, `MetricSource` | 26 |
 | 9. Settings panels and caregiver Learn & Play | `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `LearnerProfilePanel`, `CaregiverLearnPlay`, `LearnPlayTherapistPanel`, `WhyThisDrawer`, `MissionCard`, `ThemePreferenceToggle`, `SaidWhatTheyMeantPanel`, `PartnerMirror`, `ClinicalTelemetryPanel`, `PreValidationDisclaimer`, `MedicalNotice`, `ui/form` | 36 |
 
-Each finished page joins the "no small-text paragraphs" list and the ratchet drops by the batch's count (182 → 56).
+Each finished page joins the "no small-text paragraphs" list and the ratchet drops by the batch's count (182 → 57).
 
 **Left out, and why:**
 
-- **Child-facing screens** (46 paragraphs): `pages/child/tablet/*`, `components/child/*`, the `/play` pages and the
-  quest, map, collection and level-up pieces they use, and `ChildModeLockedScreen`. The child tablet stays unchanged
+- **Child-facing screens** (47 paragraphs): `pages/child/tablet/*`, `components/child/*`, the `/play` pages and the
+  quest, map, collection and level-up pieces they use, `ChildModeLockedScreen`, and `ErrorBoundary` (used only on the
+  child tablet; its fallback speaks to the child). The child tablet stays unchanged
   (Governance above).
 - **`TestInbox`** (6): PR #314 removes the page.
 - **`SkillAssessment`** (4): PRs #318 and #317 rewrite it; it follows once they merge.

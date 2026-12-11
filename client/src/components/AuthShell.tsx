@@ -29,18 +29,18 @@ export function AuthShell({
 }) {
   const fallbackHighlights: Highlight[] = [
     {
-      title: "Caregiver-guided setup",
-      description: "Onboarding leads you from account setup to tablet, assessment, and dashboard without guesswork.",
+      title: "Step-by-step setup",
+      description: "We walk you through your account, the tablet, the skill check and the dashboard.",
       icon: <HeartHandshake className="h-5 w-5 text-primary" aria-hidden />,
     },
     {
       title: "Security by default",
-      description: "Recovery codes expire quickly, requests are rate-limited, and sensitive features stay consent-gated.",
+      description: "Reset codes expire quickly, repeated guesses are blocked, and voice features need your consent.",
       icon: <LockKeyhole className="h-5 w-5 text-primary" aria-hidden />,
     },
     {
-      title: "Child-scoped data",
-      description: "Profiles, activity, and voice-related features stay attached to the intended child context.",
+      title: "Each child’s own space",
+      description: "Profiles, activity and voice settings stay with the right child.",
       icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
     },
   ];
@@ -53,7 +53,7 @@ export function AuthShell({
         <section className="rounded-3xl border border-white/60 bg-white/75 p-8 shadow-xl shadow-sky-100/60 backdrop-blur dark:border-white/10 dark:bg-slate-900/70 dark:shadow-sky-950/30">
           <AppLogoLockup subtitle="Caregiver-guided communication support" />
           {eyebrow ? (
-            <p className="mt-8 text-xs font-semibold uppercase tracking-[0.22em] text-primary">{eyebrow}</p>
+            <p className="mt-8 type-detail font-semibold uppercase tracking-[0.22em] text-primary">{eyebrow}</p>
           ) : null}
           <h1 className="mt-3 text-3xl font-display font-bold text-slate-900 dark:text-slate-50 md:text-4xl">{title}</h1>
           <p className="mt-4 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-300">{description}</p>
