@@ -109,3 +109,29 @@ shorter and friendlier (see `docs/CAREGIVER_WORDING.md` §5).
 | `client/src/components/ui/show-more.tsx` | Folding a long explanation behind a button |
 | `client/src/components/ui/card.tsx` | Card title line height |
 | `client/src/theme.readability.test.ts` | Style sizes and line heights, the paragraph ratchet, finished pages |
+
+### Remaining pages (owner request, 2026-12-10, second pass)
+
+"Do the remaining pages in batches on the same PR." The same six styles, three spacing steps, `ShowMore` and
+writing rules (`docs/CAREGIVER_WORDING.md` §5) apply. Four more batches, each its own commit:
+
+| Batch | Pages | Small-text paragraphs |
+|---|---|---|
+| 6. Overview | `PlanParts`, `ObservedPart`, `NextPart`, `RecommendationCard`, `ReviewCard`, `ReviewQueueCard`, `Overview` | 30 |
+| 7. Account and sign-in | `Account`, `DeleteAccountSection`, `Signup`, `Login`, `ResetPassword`, `AuthShell`, `Onboarding`, `Home`, `not-found`, `ErrorBoundary` | 34 |
+| 8. Therapist and reports | `TherapistAccept`, `TherapistDashboard`, `TherapistReviewPanel`, `Logs`, `Diagnose`, `AdaptiveExplainability`, `Progress`, `RoutineEditorPage`, `MetricSource` | 26 |
+| 9. Settings panels and caregiver Learn & Play | `VoiceEnrollmentWizard`, `PronunciationOverridesPanel`, `LearnerProfilePanel`, `CaregiverLearnPlay`, `LearnPlayTherapistPanel`, `WhyThisDrawer`, `MissionCard`, `ThemePreferenceToggle`, `SaidWhatTheyMeantPanel`, `PartnerMirror`, `ClinicalTelemetryPanel`, `PreValidationDisclaimer`, `MedicalNotice`, `ui/form` | 36 |
+
+Each finished page joins the "no small-text paragraphs" list and the ratchet drops by the batch's count (182 → 56).
+
+**Left out, and why:**
+
+- **Child-facing screens** (46 paragraphs): `pages/child/tablet/*`, `components/child/*`, the `/play` pages and the
+  quest, map, collection and level-up pieces they use, and `ChildModeLockedScreen`. The child tablet stays unchanged
+  (Governance above).
+- **`TestInbox`** (6): PR #314 removes the page.
+- **`SkillAssessment`** (4): PRs #318 and #317 rewrite it; it follows once they merge.
+
+**Wording kept exactly:** `MedicalNotice` and `PreValidationDisclaimer` get class changes only. Hunks that PR #313
+(Done confirm) and PR #308 (Zod 4) change in `RecommendationCard`, `PlanParts` and `ResetPassword` are left alone so
+those PRs merge cleanly.
