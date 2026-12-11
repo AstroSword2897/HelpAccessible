@@ -184,10 +184,10 @@ export function smallTextParagraphs(source: string): string[] {
  * Ratchet: the number of paragraphs in small text may only go down. Lower it in the same commit that moves
  * paragraphs to type-body / type-support; never raise it.
  */
-const SMALL_TEXT_PARAGRAPH_LIMIT = 243; // baseline 2026-12-10, counted by smallTextParagraphs()
+const SMALL_TEXT_PARAGRAPH_LIMIT = 224; // 243 at baseline 2026-12-10; lowered per batch
 
 /** Pages finished in a batch: no paragraph in small text at all. */
-const FINISHED_FILES: readonly string[] = [];
+const FINISHED_FILES: readonly string[] = ["pages/dashboard/Configuration.tsx"];
 
 describe("small-text paragraphs (ratchet)", () => {
   const files = sourceFiles(HERE).map((file) => ({ file: path.relative(HERE, file), text: readFileSync(file, "utf8") }));
@@ -207,5 +207,31 @@ describe("small-text paragraphs (ratchet)", () => {
     const entry = files.find((f) => f.file === file);
     expect(entry, file).toBeDefined();
     expect(smallTextParagraphs(entry!.text)).toEqual([]);
+  });
+});
+
+/**
+ * docs/CAREGIVER_WORDING.md §5: finished pages talk to a parent, not to the system. Each phrase here was on a finished
+ * page before its batch and must not come back.
+ */
+const JARGON = [
+  "spectrum placement",
+  "adaptive contract",
+  "baseline inputs",
+  "reconciles the live",
+  "calibration phrases",
+  "explainability",
+  "behavior inference",
+  "comma-separated",
+  "utilize",
+  "functionality",
+];
+
+describe("plain words on finished pages", () => {
+  it.each(FINISHED_FILES)("%s uses none of the old system words", (file) => {
+    const text = readFileSync(path.join(HERE, file), "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "");
+    const strings = [...text.matchAll(/>([^<>{}]+)</g), ...text.matchAll(/"([^"\n]{12,})"/g)].map((m) => m[1].toLowerCase());
+    const hits = JARGON.filter((phrase) => strings.some((s) => s.includes(phrase)));
+    expect(hits).toEqual([]);
   });
 });
