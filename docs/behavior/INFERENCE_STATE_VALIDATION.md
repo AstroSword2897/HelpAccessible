@@ -145,6 +145,11 @@ result per generated inference, in generation order:
 The human summary states when an urgent line rests on qualified evidence and how many inferences were withheld, by
 reason. `caregiverJourneyView` strips `inferenceValidation` with the inference list.
 
+**Not in the HTTP recommendations response.** `/api/behavior/recommendations?trace=1` returns `engineTrace` to any
+reader of the child, caregivers included. Inferences never reach caregivers (P0-7, ADR-019), so
+`pipelineResultToRecommendations` drops `engineTrace.inferenceValidation`, and the response schema omits it. The HTTP
+contract is unchanged. The full results stay in the pipeline result for internal audit.
+
 **Unchanged:** B6 selection and order (`blm-ruleset-10`), contraindications, cooldowns, pattern blocks, the safety
 gate, `requiresHumanReview: true` and `applied: false` on recommendations, and the crisis path's no-abstention rule.
 API fields are only added, never removed or renamed. The pipeline cache schema version is bumped, so cached results
@@ -186,6 +191,7 @@ without the new field are not served.
 | `shared/behavior/inferenceEngine.ts` | `skillTargetId` on R6/R7 inferences; exporting the rule lookup | Validation |
 | `shared/behavior/analytics/types.ts` | `skillTargetId` on the inference schema; `inferenceValidation` on `AnalysisResult` | — |
 | `shared/behavior/journey/caregiverView.ts` | Stripping `inferenceValidation` for caregivers | — |
+| `server/behaviorPipelineCache.ts`, `shared/behavior/recommendations.ts` | Leaving `inferenceValidation` out of the recommendations response and its schema | — |
 
 ## 11. How we'll know it works
 - Unit tests for each rule and status, covering the 14 required scenarios (task §8). They include a high-severity
