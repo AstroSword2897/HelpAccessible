@@ -25,5 +25,6 @@ Master audit OPS-03 (2026-11). Two numbers are used twice and 013 is missing fro
 | 017 | (free) | Proposed in the production-readiness plan for "reviewed support knowledge" | — |
 | 018 | (proposed) | Knowledge graph: [../architecture/KNOWLEDGE_GRAPH_FRAMEWORK.md](../architecture/KNOWLEDGE_GRAPH_FRAMEWORK.md) | Proposed |
 | 019 | [019-feedback-contract-and-ownership.md](019-feedback-contract-and-ownership.md) | Feedback contract and ownership (caregiver feedback consolidation) | Proposed |
+| 020 | [020-inference-state-validation.md](020-inference-state-validation.md) | Inference state validation (B5) before inferences are used | Proposed |
 
 `scripts/ci-privilege-guard.sh` keys on full file names, so the duplicate numbers don't affect it.
