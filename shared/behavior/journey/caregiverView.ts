@@ -11,7 +11,8 @@ export function caregiverJourneyView(journey: LearnerJourneyResult): LearnerJour
   const analysis = journey.analysis as LearnerJourneyResult["analysis"] & { inferences?: unknown[] };
   return {
     ...journey,
-    analysis: { ...analysis, inferences: [] } as LearnerJourneyResult["analysis"],
+    // B5 results (inferenceValidation) describe the inferences, so they stay behind the same boundary.
+    analysis: { ...analysis, inferences: [], inferenceValidation: [] } as LearnerJourneyResult["analysis"],
     feedback: {
       ...journey.feedback,
       skillFeedback: journey.feedback.skillFeedback.map((item) => ({ ...item, nextStep: null })),
