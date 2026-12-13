@@ -87,6 +87,10 @@ export function orderingSection(table: ToolkitTable = TOOLKIT_PRIORITY): string 
       ? "Every intervention's toolkit priority has been approved by the named person."
       : `${unconfirmed} of ${Object.keys(table).length} toolkit priorities are unconfirmed. The ordering is a ${PROVISIONAL_LABEL}; it was seeded from the legacy rule priorities as a controlled migration (docs/behavior/TOOLKIT_PRIORITY.md). Signing a pair below does not approve its priority.`,
     "",
+    "These values are in use now. Approving a priority records clinical endorsement; it does not switch the value on or change the order.",
+    "",
+    "Measured changes from blm-ruleset-9: docs/behavior/TOOLKIT_PRIORITY.md §7. The one change in what is selected: HIGH_PROMPT_DEPENDENCY without SEVERITY_RISING now selects REDUCE_TABLET_COMPLEXITY and suppresses START_SHORT_LEARN_LESSON (the contraindication itself is unchanged).",
+    "",
     "| Intervention | Toolkit priority | Status |",
     "|---|---|---|",
     ...rows,

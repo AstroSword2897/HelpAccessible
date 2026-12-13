@@ -12,6 +12,10 @@ behaviour's cause.
 
 10 of 10 toolkit priorities are unconfirmed. The ordering is a PROVISIONAL implementation default, not clinically validated and not clinician-endorsed; it was seeded from the legacy rule priorities as a controlled migration (docs/behavior/TOOLKIT_PRIORITY.md). Signing a pair below does not approve its priority.
 
+These values are in use now. Approving a priority records clinical endorsement; it does not switch the value on or change the order.
+
+Measured changes from blm-ruleset-9: docs/behavior/TOOLKIT_PRIORITY.md §7. The one change in what is selected: HIGH_PROMPT_DEPENDENCY without SEVERITY_RISING now selects REDUCE_TABLET_COMPLEXITY and suppresses START_SHORT_LEARN_LESSON (the contraindication itself is unchanged).
+
 | Intervention | Toolkit priority | Status |
 |---|---|---|
 | REDUCE_TABLET_COMPLEXITY | 40 | Unconfirmed |

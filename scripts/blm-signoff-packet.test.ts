@@ -44,6 +44,10 @@ describe("BLM sign-off packet (plan 2.1a)", () => {
     expect(packet).toContain("## Ordering status: PROVISIONAL");
     expect(packet).toContain("10 of 10 toolkit priorities are unconfirmed");
     expect(packet).toContain("Signing a pair below does not approve its priority.");
+    // Unconfirmed is a governance status, not an execution switch: the packet must not imply the ordering waits for approval.
+    expect(packet).toContain("These values are in use now. Approving a priority records clinical endorsement; it does not switch the value on or change the order.");
+    expect(packet).toContain("Measured changes from blm-ruleset-9: docs/behavior/TOOLKIT_PRIORITY.md §7");
+    expect(packet).toContain("HIGH_PROMPT_DEPENDENCY without SEVERITY_RISING now selects REDUCE_TABLET_COMPLEXITY and suppresses START_SHORT_LEARN_LESSON");
     // Every pair section carries the provisional label; none calls the ordering approved or validated.
     expect(packet.match(/Priority status: PROVISIONAL implementation default, not clinically validated and not clinician-endorsed/g)?.length).toBe(liveCount);
     expect(packet).not.toMatch(/Ordering status: APPROVED/);
