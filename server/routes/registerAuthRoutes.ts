@@ -25,7 +25,7 @@ import { getRuntimeSessionStore } from "../sessionStore";
 import {
   requireAuth,
   setSessionCookie,
-  parseCookie,
+  readCookie,
   serializePasswordResetMailResult,
   requestWantsMailDebug,
 } from "./httpContext";
@@ -119,8 +119,7 @@ export function registerAuthRoutes(app: Express): void {
   });
 
   app.post(authApi.logout.path, async (req, res) => {
-    const cookies = parseCookie(req.headers.cookie);
-    const token = cookies[sessionStore.cookieName];
+    const token = readCookie(req.headers.cookie, sessionStore.cookieName);
     if (token) await sessionStore.deleteSession(token);
     res.clearCookie(sessionStore.cookieName, { path: "/" });
     res.json({ ok: true });
@@ -157,7 +156,7 @@ export function registerAuthRoutes(app: Express): void {
       const input = authApi.updateProfile.input.parse(req.body);
       const updated = await storage.updateUser(req.sessionUser.id, input);
       if (!updated) return res.status(404).json({ message: "User not found" });
-      const token = parseCookie(req.headers.cookie)[sessionStore.cookieName];
+      const token = readCookie(req.headers.cookie, sessionStore.cookieName);
       if (token) {
         await sessionStore.updateSessionUser(token, {
           id: updated.id,

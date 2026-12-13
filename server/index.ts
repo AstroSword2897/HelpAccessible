@@ -18,7 +18,7 @@ import { assertSyntheticsPolicy } from "./synthetics/config";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
 import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
-import { clientErrorMessage } from "./security/clientErrorMessage";
+import { createApiErrorHandler } from "./http/apiErrorHandler";
 import { markDraining, readinessHandler } from "./readiness";
 import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 import { pool } from "./db";
@@ -158,18 +158,7 @@ app.get("/ready", readinessHandler);
 
   await registerRoutes(httpServer, app);
 
-  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = clientErrorMessage(status, err);
-
-    console.error("Internal Server Error:", err);
-
-    if (res.headersSent) {
-      return next(err);
-    }
-
-    return res.status(status).json({ message });
-  });
+  app.use(createApiErrorHandler(logger));
 
   // Last-resort guard before SPA static/vite: API paths must never return HTML.
   app.use((req, res, next) => {
