@@ -140,3 +140,39 @@ The code records these legacy values as each entry's seed provenance.
   - adding severity or confidence back into the sort key must fail the new tests;
   - so must letting a rule-level priority override the table;
   - so must dropping a tie-break step.
+
+## 7. Before/after comparison (measured 2026-12-12)
+Every single pattern and every two-pattern combination of the 9 patterns that map to interventions. Each was run
+at every urgency mix and at confidence 0.5 and 0.9, with no feedback and no cooldowns. That is 1,350 cases, run on
+`blm-ruleset-9` and then on `blm-ruleset-10`.
+
+| Result | Cases |
+|---|---|
+| Same interventions, same order | 518 |
+| Same interventions, different order | 574 |
+| Different interventions selected | 258 |
+| Only the suppressed list changed | 0 |
+
+**Selection changes.** All 258 are the `HIGH_PROMPT_DEPENDENCY` contraindication described in section 3, in every
+combination where `HIGH_PROMPT_DEPENDENCY` is present without `SEVERITY_RISING`. `REDUCE_TABLET_COMPLEXITY` is now
+selected and `START_SHORT_LEARN_LESSON` is suppressed. With `SEVERITY_RISING` present, `REDUCE_TABLET_COMPLEXITY`
+was already selected, so nothing changes there.
+
+**Order changes on a single pattern.** Three of the nine single patterns change order:
+
+| Pattern | blm-ruleset-9 | blm-ruleset-10 |
+|---|---|---|
+| `HIGH_CONTEXT_TAG_LOAD` | REVIEW_SENSORY_ENVIRONMENT > LOG_ABC_WITH_CONTEXT_TAGS | LOG_ABC_WITH_CONTEXT_TAGS (80) > REVIEW_SENSORY_ENVIRONMENT (90) |
+| `LOW_RECOVERY_RATE` | PREPARE_QUIET_SPACE > ENABLE_REGULATION_MODE > PRACTICE_COMMUNICATION_PHRASES | ENABLE_REGULATION_MODE (50) > PREPARE_QUIET_SPACE (55) > PRACTICE_COMMUNICATION_PHRASES (110) |
+| `HIGH_PROMPT_DEPENDENCY` | START_SHORT_LEARN_LESSON | REDUCE_TABLET_COMPLEXITY (40) |
+
+**Order changes in combinations.** The order now follows the table, whatever the urgency:
+- `REDUCE_TABLET_COMPLEXITY` (40) is always first when it is eligible. Before, `SEVERITY_RISING` at `info` could
+  place it fourth.
+- `ENABLE_REGULATION_MODE` and `PRE_TRANSITION_VISUAL_SCHEDULE` (both 50) come before `PREPARE_QUIET_SPACE` (55).
+  Between the two of them, urgency decides first, then confidence, then the ID.
+- `LOG_ABC_WITH_CONTEXT_TAGS` (80) comes before `REVIEW_SENSORY_ENVIRONMENT` (90).
+- `PAIR_ESCAPE_LOOP_WITH_REQUESTING` (70) comes before `LOG_ABC_WITH_CONTEXT_TAGS` and `REVIEW_SENSORY_ENVIRONMENT`.
+
+Every change above follows from the provisional values. If a clinician changes a value, the order changes with it.
+Each value stays unconfirmed until approved.
