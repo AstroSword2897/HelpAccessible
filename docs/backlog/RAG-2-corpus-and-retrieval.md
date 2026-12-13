@@ -10,7 +10,8 @@
 - **There is nothing to retrieve.** The corpus is empty: `rag_sources` and `rag_chunks` have 0 rows in the local
   database.
 - **There is no Autism Speaks content.** The written permission is not recorded (board row `P5.permission`), so
-  nothing may be ingested. No ingest command is wired into `package.json` yet.
+  nothing may be ingested. No ingest command is wired into `package.json` yet. (Update 2026-12-12: permission was
+  granted on 2026-10-19 and is recorded in `docs/rag/permissions/autism-speaks.md`; no article is registered yet.)
 - **The flag is off.** `ragEvidence` is off in V1.0 (`release/v1.0.features.json`).
 
 The owner decided on 2026-10-23 to wait: wiring and the card display (P5.6, P5.8) start when permission or the first

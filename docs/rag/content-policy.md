@@ -7,8 +7,8 @@ permission is recorded.
 - **Permission:** a source enters only with written permission, or a licence that permits AuXel's use, recorded in
   `rag_sources.permission_ref` with `permission_status = granted`. Everything else stays `pending` or `refused`,
   and the registry refuses to ingest or show it (`server/rag/sources.ts`).
-  - Autism Speaks: written permission is required (D6; its terms forbid commercial reuse and derivative works
-    without it).
+  - Autism Speaks: written permission granted 2026-10-19, on condition of proper citation (D6; record:
+    [permissions/autism-speaks.md](permissions/autism-speaks.md)). Each article is still registered individually.
   - U.S. federal public-domain material (for example CDC and NIH) may be used with attribution, once the owner
     has checked and recorded each item's status.
 - **Perspective:** every source records its perspective (organizational, professional, or autistic-led). The

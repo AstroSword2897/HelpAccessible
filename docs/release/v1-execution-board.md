@@ -34,7 +34,7 @@ Estimates are engineering days: optimistic / likely / pessimistic. Schedule agai
 | 2.4 | Recommendation labelling, empty states, clinical-claims copy check | T2 | unassigned | — | 1/2/3 | — | L2 | yes | in_progress |
 | 2.5 | Crisis banner spec and state machine | T2 | unassigned | — | 2/3/5 | — | L3 | yes | in_progress |
 | 2.2 | Rule-effectiveness report (formulas, flags, immutability) | T2 | unassigned | 0.0 | 5/8/12 | — | L2 | no | in_progress |
-| P5.permission | Autism Speaks written permission | T2 | unassigned | — | — | Unknown; deadline RC − 12 weeks | L4 | yes | not_started |
+| P5.permission | Autism Speaks written permission | T2 | unassigned | — | — | Unknown; deadline RC − 12 weeks | L4 | yes | in_progress |
 | P5.clinician | Clinician for tags, eval spec and scenarios | T2 | unassigned | — | — | Weeks; scenarios signed RC − 8 weeks | L4 | yes | not_started |
 | P5.1 | RAG contract, flag, schema (migration + down; feedback on the deletion list) | T2 | unassigned | — | 2/3/5 | — | L2 | yes | in_progress |
 | P5.3 | Source registry and ingestion CLI; content policy | T2 | unassigned | P5.1 | 3/5/8 | — | L2 | yes | in_progress |

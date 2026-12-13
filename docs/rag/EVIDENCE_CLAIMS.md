@@ -36,7 +36,7 @@ A claim **explains** the evidence around a recommendation. It is never an input 
   - Positive Partnerships, visual supports;
   - Behavioral Sciences (MDPI) 2025, a functional communication training (FCT) meta-analysis.
 - **Their claims stay `proposed`** until a qualified reviewer approves them.
-- **Autism Speaks material isn't in the corpus.** Its terms forbid use in a searchable database without written permission. The owner reports that permission was granted. Once the permission record is filed (REMAINING_WORK_TABLE T-1), it can be ingested like any other source.
+- **Autism Speaks material isn't in the corpus.** Its terms forbid use in a searchable database without written permission. Written permission was granted on 2026-10-19 (record: `docs/rag/permissions/autism-speaks.md`). Each article can now be registered and ingested like any other source, once the owner picks it.
 
 ## Governance
 - **No BLM-walled file changes, so no rule-set bump.**
