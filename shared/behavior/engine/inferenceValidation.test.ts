@@ -298,6 +298,15 @@ describe("B5 inference state validation", () => {
     expect(result.reasonCodes).toContain("MEASUREMENT_ABSTAINED");
   });
 
+  it("7c. patterns emptied by abstention are not a contradiction: the result is uncertain, nothing conflicts", () => {
+    const inference = build("R1", r1Context());
+    const abstaining = r1Context({ insights: [], measurementQuality: quality({ status: "abstained", abstentionReasons: ["EVENTS_TRUNCATED"] }), measurementAbstained: true });
+    const result = validateInferenceAgainstState({ inference, index: 0, context: abstaining });
+    expect(result.status).toBe("uncertain");
+    expect(result.reasonCodes).toEqual(["MEASUREMENT_ABSTAINED"]);
+    expect(result.conflictingEvidence).toEqual([]);
+  });
+
   it("8. a cut-off tablet history is not read as absent Talk: R1 becomes a qualified safety hold", () => {
     const ctx = r1Context({ loadMeta: { eventsTruncated: true, abcEventsTruncated: false } });
     const result = validateInferenceAgainstState({ inference: build("R1", ctx), index: 0, context: ctx });
