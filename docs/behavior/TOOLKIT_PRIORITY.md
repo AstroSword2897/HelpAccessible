@@ -5,6 +5,10 @@
 rules. They are **not** clinically validated and **not** clinician-endorsed. Nothing may describe them as either
 until each entry is approved.
 
+**Operational status:** **active.** The ten values decide the order now. "Unconfirmed" is a governance status, not
+an execution switch: no code reads it to disable, block or change the ordering. Approval records a clinician's
+endorsement of a value. It does not switch the value on, and approving one changes no behaviour.
+
 ## 1. The problem
 B6 (`evaluateInterventionRecommendations`, `shared/behavior/interventionRules.ts`) ranked interventions by one
 number:
@@ -26,7 +30,7 @@ effectivePriority = basePriority + severityBoost + round((1 - confidence) × 10)
 1. **Source of toolkit priority:** a repo-owned table, one entry per intervention id. It is seeded from each
    intervention's lowest (most important) legacy `basePriority`.
    - Every entry starts **unconfirmed**, with `approvedBy` and `approvedOn` empty, until the owner or a clinician
-     approves it.
+     approves it. Unconfirmed entries are used exactly as written; approval is not a precondition for running them.
    - This is a controlled migration, not a claim that the legacy minimums are the clinically correct ranking.
    - No source evidence (Autism Speaks or any RAG source) sets or informs these numbers (ADR-015, D6).
 2. **Ordering:** toolkit priority first. Urgency, then confidence, then outcome feedback, then intervention id only
@@ -106,6 +110,21 @@ The code records these legacy values as each entry's seed provenance.
     approved).
   - Each unconfirmed entry is labelled "provisional implementation default, not clinically validated".
   - No script fills `approvedBy`.
+- **Three separate permissions.** They are recorded in different places, and none stands in for another:
+  | Permission | Where it is recorded | Who records it | What it allows |
+  |---|---|---|---|
+  | Change the protected BLM files for this rule set | `approvedBy` on the `blm-ruleset-10` entry in `release/blm-wall-exceptions.json` | the owner (CODEOWNERS) | the wall guard lets the four listed files differ from `main` |
+  | Show a pattern→intervention pair to families in production | `release/blm-signoffs.json`, per pair and per version (A-12) | the owner, after a BCBA signs | production stops refusing that pair |
+  | Endorse a toolkit priority value clinically | `status`, `approvedBy`, `approvedOn` in `toolkitPriority.ts` | the owner or a clinician | nothing at runtime; the packet's ordering status reads APPROVED once all ten are approved |
+  - The wall guard reads only the first. It never reads a priority's status, so an unconfirmed priority cannot block
+    integration and a filled wall entry does not claim clinical approval.
+- **Not in the strategy registry.** `shared/instructional-safety/strategyRegistry.ts` is keyed by strategy, and two
+  strategies each cover interventions with different priorities (`break_offer`: ENABLE_REGULATION_MODE 50 and
+  PREPARE_QUIET_SPACE 55; `sensory_reduction`: REDUCE_TABLET_COMPLEXITY 40 and REVIEW_SENSORY_ENVIRONMENT 90). The
+  registry is also the instructional-safety gate's review record (ADR-004 instructional safety), outside the BLM
+  wall and outside the rule-set fingerprint. The priority therefore stays per intervention in `toolkitPriority.ts`.
+  A test checks that the catalog, the toolkit table, the strategy map and the registry's `sourceIds` cover the same
+  ten interventions.
 - **Wording:** no product or packet text may call these priorities clinically validated or clinician-endorsed
   while any entry is unconfirmed.
 - **ADR-015, ADR-016, A-10:** unchanged. RAG evidence is still not an input to selection.
@@ -120,6 +139,8 @@ The code records these legacy values as each entry's seed provenance.
 | `test/conformance/rulesetVersion.test.ts` | The fingerprint now includes the toolkit priority numbers | — |
 | `scripts/blm-signoff-packet.ts` | Showing toolkit priority and its status; the provisional/approved header | Writing sign-offs or approvals |
 | `contracts/http/behaviorRecommendations.schema.json` | Regenerated for the new optional fields | — |
+| `shared/behavior/interventionCatalog.ts` | Comment only: points each intervention to its toolkit priority and strategy | Importance |
+| `shared/behavior/interventionToolkit.test.ts` (new) | Catalog, toolkit table, strategy map and registry `sourceIds` cover the same interventions; the registry carries no priority | — |
 
 ## 6. How we'll know it works
 - **New tests:**
@@ -132,6 +153,8 @@ The code records these legacy values as each entry's seed provenance.
     fields, and each seed equals the minimum of its recorded legacy values;
   - the schema refuses `approved` without `approvedBy`/`approvedOn`, and `unconfirmed` with them;
   - the packet says "provisional" and "not clinically validated" while any entry is unconfirmed.
+  - the packet says the values are in use now and that approval does not switch them on;
+  - the catalog, toolkit table, strategy map and registry agree on the ten interventions.
 - **Existing tests:** those that pinned the old arithmetic are updated to the decided behaviour. Each update is
   listed in the PR with its reason: stalled +25, and the contraindication winner under HIGH_PROMPT_DEPENDENCY.
 - **Before/after comparison:** every single pattern and every two-pattern combination, listing each order or
