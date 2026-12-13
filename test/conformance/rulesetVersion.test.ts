@@ -3,21 +3,28 @@
  * C-2 F6: every recommendation can be traced to the rule set that produced it.
  *
  * The fingerprint covers everything that decides a recommendation: the pattern → intervention rules
- * (priorities, cooldowns, contraindications, guards), the outcome-feedback constants and the pattern
- * thresholds. Changing any of them without a new RULESET_VERSION (and its fingerprint) fails here.
+ * (cooldowns, contraindications, guards), the per-intervention toolkit priorities, the outcome-feedback constants
+ * and the pattern thresholds. Changing any of them without a new RULESET_VERSION (and its fingerprint) fails here.
  */
 import { describe, expect, it } from "vitest";
 import { stableHash } from "@shared/behavior/engine/pipelineCacheIdentity";
 import { OutcomeCalibration } from "@shared/behavior/engine/outcomeCalibration";
 import { DEFAULT_ANALYTICS_CONFIG } from "@shared/behavior/analytics/config";
 import { PATTERN_INTERVENTION_MAP } from "@shared/behavior/interventionRules";
+import { toolkitPriorityFingerprintInput } from "@shared/behavior/engine/toolkitPriority";
 import { RULESET_FINGERPRINTS, RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import { runBehaviorPipeline } from "@shared/behavior/engine/pipeline";
 import { GOLDEN_MASTER_FIXTURES, FIXED_NOW } from "@shared/behavior/engine/fixtures/goldenMaster";
 import { pipelineCacheKeyForInput, pipelineResultToRecommendations } from "../../server/behaviorPipelineCache";
 
 const currentFingerprint = () =>
-  stableHash({ rules: PATTERN_INTERVENTION_MAP, feedback: OutcomeCalibration, thresholds: DEFAULT_ANALYTICS_CONFIG });
+  stableHash({
+    rules: PATTERN_INTERVENTION_MAP,
+    feedback: OutcomeCalibration,
+    thresholds: DEFAULT_ANALYTICS_CONFIG,
+    // blm-ruleset-10: the canonical importance per intervention (numbers only; approval metadata is not behaviour).
+    toolkitPriority: toolkitPriorityFingerprintInput(),
+  });
 
 describe("rule-set version (C-2 F6)", () => {
   it("names the current rule configuration: change a rule, bump the version and record its fingerprint", () => {
