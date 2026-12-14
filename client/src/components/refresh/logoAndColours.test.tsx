@@ -49,12 +49,22 @@ describe("original colour scheme", () => {
     expect(calmBlock).not.toMatch(/--mascot-/);
   });
 
-  it("Home's hero uses the original page tint, not a new band colour", () => {
+  it("Home paints no background of its own, so the polka dot artwork shows through (owner decision)", () => {
     const { container } = render(
       <HomeRefresh user={null} isLoading={false} childCount={0} canOpenDashboard={false} onOpenDashboard={vi.fn()} onSignOut={vi.fn()} />,
     );
-    const hero = container.querySelector("section");
-    expect(hero?.className).not.toMatch(/area-care/);
-    expect(hero?.className).toMatch(/rgba\(14,165,233,0\.10\)/);
+    const root = container.firstElementChild as HTMLElement;
+    for (const el of [root, ...root.querySelectorAll("section")]) {
+      expect(el.className).not.toMatch(/(^|\s)(dark:)?bg-/);
+    }
+  });
+
+  it("Home's area cards use the original card-polka style", () => {
+    const { container } = render(
+      <HomeRefresh user={null} isLoading={false} childCount={0} canOpenDashboard={false} onOpenDashboard={vi.fn()} onSignOut={vi.fn()} />,
+    );
+    const cards = container.querySelectorAll("[data-area-card]");
+    expect(cards).toHaveLength(3);
+    cards.forEach((card) => expect(card).toHaveClass("card-polka"));
   });
 });
