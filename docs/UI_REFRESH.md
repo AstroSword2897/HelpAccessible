@@ -199,9 +199,25 @@ off, sizes and layouts are as before.
 - **Talk, landscape (at least 1024px wide):** two columns. The instruction, the six support words, the board chooser
   and the page tabs sit in a left column that scrolls on its own; the tiles and the message bar fill the right
   column. Each word keeps its place within a given screen (guardrail 2); the layout changes only with the window shape.
-- **Talk, portrait and phones:** the existing single column, with the message bar fixed to the bottom of the screen
-  so Speak is always reachable.
+- **Talk, portrait and phones:** the existing single column. The message bar sticks to the bottom of the board and
+  wraps: on a phone the message gets its own full-width row above Clear and Speak. On a phone Speak is below the
+  first screen; scrolling down to the keys brings it into view, and it stays with them.
 - **Tablet header on narrow screens:** it wraps onto a second row instead of pushing buttons off screen.
+- **The tablet page stays put.** The polka layers reached about 150px below the window, so the page could slide up
+  under a drag, a wheel or a `scrollIntoView` and hide the tablet header. While the child tablet is open the polka
+  root is clipped vertically (`overflow-y: clip`, which makes no scroll container). The board still scrolls inside
+  `<main>`. Every other page keeps the polka exactly as before.
+- **Results after the change** (flag on, measured in the running app):
+
+  | Window | Base size | Talk layout | Tiles visible | Speak on screen | Other |
+  |---|---|---|---|---|---|
+  | Phone 390×844 | 16px | one column | — | after scrolling to the keys | Header wraps to 153px; all 6 header buttons on screen; no sideways overflow |
+  | Tablet landscape 1180×820 | 16px | two columns | 15 of 36 (was 3) | Yes (was no) | All 6 support words visible |
+  | Tablet portrait 820×1180 | 16px | one column | 12 of 36 | Yes | All 26 letter keys on screen |
+  | Desktop 1920×1080 | 17.3px | two columns | 21 of 36 (was 9) | Yes | Page is exactly the window height; header stays at the top |
+
+  Home, `/welcome` and the dashboard have no sideways overflow at 390 or 1920. At 1920 their base size is 17.3px, so
+  their text and widths grow with it.
 
 ## Owner decisions (2026-12-14)
 | Decision | Outcome |
