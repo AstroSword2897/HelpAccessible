@@ -3,6 +3,8 @@ import { Link } from "wouter";
 import { AppLogoLockup } from "@/components/AppLogo";
 import { ShieldCheck, HeartHandshake, LockKeyhole } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { Mascot } from "@/components/refresh/Mascot";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
 
 type Highlight = {
   title: string;
@@ -46,16 +48,24 @@ export function AuthShell({
   ];
 
   const items = highlights.length ? highlights : fallbackHighlights;
+  // UI refresh (docs/UI_REFRESH.md, Phase 2): the caregiver area band and the mascot; forms unchanged.
+  const refresh = isUiRefreshEnabled();
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 py-8 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+    <div
+      data-area={refresh ? "care" : undefined}
+      className={refresh ? "min-h-screen bg-[hsl(var(--area-care)/0.22)] px-4 py-8" : "min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 py-8 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]"}
+    >
       <div className="mx-auto flex max-w-6xl flex-col gap-8 lg:grid lg:grid-cols-[1fr_1.05fr] lg:items-center">
         <section className="rounded-3xl border border-white/60 bg-white/75 p-8 shadow-xl shadow-sky-100/60 backdrop-blur dark:border-white/10 dark:bg-slate-900/70 dark:shadow-sky-950/30">
           <AppLogoLockup subtitle="Caregiver-guided communication support" />
           {eyebrow ? (
             <p className="mt-8 text-xs font-semibold uppercase tracking-[0.22em] text-primary">{eyebrow}</p>
           ) : null}
-          <h1 className="mt-3 text-3xl font-display font-bold text-slate-900 dark:text-slate-50 md:text-4xl">{title}</h1>
+          <div className="mt-3 flex items-center gap-4">
+            {refresh ? <Mascot pose="idle" size={64} className="shrink-0" /> : null}
+            <h1 className="text-3xl font-display font-bold text-slate-900 dark:text-slate-50 md:text-4xl">{title}</h1>
+          </div>
           <p className="mt-4 max-w-xl text-base leading-7 text-slate-600 dark:text-slate-300">{description}</p>
 
           <div className="mt-8 grid gap-4">

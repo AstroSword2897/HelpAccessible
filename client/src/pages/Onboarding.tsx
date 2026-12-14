@@ -9,9 +9,17 @@ import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profil
 import { useToast } from "@/hooks/use-toast";
 import { authApi } from "@shared/routes";
 import { ChevronDown, Loader2, TabletSmartphone } from "lucide-react";
+import { ProgressSteps } from "@/components/refresh/ProgressSteps";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
 
 
 type NextAction = "/child" | "/assessment" | "/dashboard/config" | "/dashboard";
+type Look = "calm" | "standard";
+
+const LOOKS: Array<{ value: Look; title: string; description: string }> = [
+  { value: "calm", title: "Calm", description: "Still screens. A press changes colour only." },
+  { value: "standard", title: "Standard", description: "Gentle movement when a button is pressed." },
+];
 
 const NEXT_OPTIONS: Array<{ value: NextAction; title: string }> = [
   { value: "/child", title: "Open child tablet" },
@@ -33,6 +41,9 @@ export default function Onboarding() {
   const [nextAction, setNextAction] = useState<NextAction>("/child");
   const [showMoreDestinations, setShowMoreDestinations] = useState(false);
   const [saving, setSaving] = useState(false);
+  // UI refresh (docs/UI_REFRESH.md, Phase 2): the caregiver chooses the look; saved as the profile theme.
+  const refresh = isUiRefreshEnabled();
+  const [look, setLook] = useState<Look | null>(null);
   const caregiverNameSeeded = useRef(false);
   const childNameSeeded = useRef(false);
 
@@ -103,12 +114,14 @@ export default function Onboarding() {
       }
 
       const childId = await ensureChildProfile();
+      const themeChange = refresh && look !== null && look !== currentLook ? { theme: look === "calm" ? "calm" : "playful" } : {};
       const desiredChildName = childName.trim();
       const currentChildName = profile?.name ?? activeChild?.name ?? "";
       // D-1: the server records setup (named + responsibility confirmed); nothing is decided in the browser.
       await updateChildProfile.mutateAsync({
         childId,
         ...(desiredChildName && desiredChildName !== currentChildName ? { name: desiredChildName } : {}),
+        ...themeChange,
         acknowledgeSetup: true,
       });
       await refetch();
@@ -123,6 +136,10 @@ export default function Onboarding() {
       setSaving(false);
     }
   }
+
+  const currentLook: Look = profile?.theme === "calm" ? "calm" : "standard";
+  const selectedLook = look ?? currentLook;
+  const setupStep = !childName.trim() ? 1 : responsibilityChecked ? 3 : 2;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -146,6 +163,8 @@ export default function Onboarding() {
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-6">
+            {refresh ? <ProgressSteps current={setupStep} total={3} label="Setup progress" /> : null}
+            {refresh ? <h2 className="text-lg font-bold text-foreground">1. Names</h2> : null}
             <div className="grid gap-4 sm:grid-cols-2">
               <div>
                 <label htmlFor="caregiver-name" className="block text-sm font-medium text-foreground">
@@ -176,6 +195,38 @@ export default function Onboarding() {
               </div>
             </div>
 
+            {refresh ? (
+              <fieldset className="space-y-2">
+                <legend className="text-lg font-bold text-foreground">
+                  <h2>2. Choose a look</h2>
+                </legend>
+                <p className="text-sm text-muted-foreground">You can change this later in Configuration.</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {LOOKS.map((option) => (
+                    <label
+                      key={option.value}
+                      className={`flex cursor-pointer items-start gap-3 rounded-2xl border-2 px-4 py-3 ${
+                        selectedLook === option.value ? "border-primary bg-primary/5" : "border-border"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="look"
+                        value={option.value}
+                        checked={selectedLook === option.value}
+                        onChange={() => setLook(option.value)}
+                        className="mt-1 h-5 w-5 accent-primary"
+                      />
+                      <span>
+                        <span className="block font-semibold text-foreground">{option.title}</span>
+                        <span className="block text-sm text-muted-foreground">{option.description}</span>
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
+            {refresh ? <h2 className="text-lg font-bold text-foreground">3. Confirm and open</h2> : null}
             <label className="flex items-start gap-3 rounded-2xl border border-border/70 bg-muted/30 px-4 py-3">
               <input
                 type="checkbox"

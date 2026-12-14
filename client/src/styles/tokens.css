@@ -33,7 +33,8 @@
   box-shadow: 0 var(--press-depth) 0 0 hsl(var(--press-edge) / 0.55);
   transition: transform 120ms ease-out, box-shadow 120ms ease-out, background-color 120ms ease-out;
 }
-.ui-pressable:active {
+.ui-pressable:active,
+.ui-pressable.is-pressed {
   transform: translateY(calc(var(--press-depth) - 1px));
   box-shadow: 0 1px 0 0 hsl(var(--press-edge) / 0.55);
   transition-duration: 80ms;
@@ -41,7 +42,8 @@
 
 /* Calm: no movement; the press shows as a thicker border and a deeper fill, instantly. */
 .tier-calm .ui-pressable,
-.tier-calm .ui-pressable:active {
+.tier-calm .ui-pressable:active,
+.tier-calm .ui-pressable.is-pressed {
   transform: none;
   transition: none;
 }
@@ -52,7 +54,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .ui-pressable,
-  .ui-pressable:active {
+  .ui-pressable:active,
+  .ui-pressable.is-pressed {
     transform: none;
     transition: none;
   }

@@ -142,7 +142,8 @@ name, so tests and synthetics are unaffected.
   - "Choose a look" is a caregiver choice between **Calm** (still; presses change colour only) and **Standard**
     (gentle press movement). It saves the existing profile `theme` (`calm` or `playful`) through the same setup save.
     There's no API change, and nothing is asked of the child (guardrail 9).
-  - Lively appears only when Playtime is on, since it's Playtime's `sensoryIntensity`.
+  - Lively isn't offered here. It is Playtime's `sensoryIntensity` and is chosen in Playtime settings, so onboarding
+    needs no Playtime API.
 
 ## Owner decisions (2026-12-14)
 | Decision | Outcome |

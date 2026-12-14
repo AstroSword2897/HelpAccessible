@@ -18,6 +18,8 @@ import { isSetupComplete, useAuth } from "@/hooks/use-auth";
 import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useChildModeStatus, useExitChildMode } from "@/hooks/use-child-mode";
 import { PinExitModal } from "@/pages/child/tablet/PinExitModal";
+import { HomeRefresh } from "@/pages/home/HomeRefresh";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
 
 
 export default function Home() {
@@ -58,18 +60,43 @@ export default function Home() {
     void goToDashboard(undefined);
   }
 
+  const pinModal = (
+    <PinExitModal
+      open={showDashboardPin}
+      title="Caregiver PIN required"
+      description="Enter the PIN to open the dashboard."
+      onClose={() => setShowDashboardPin(false)}
+      onVerified={(pin) => {
+        setShowDashboardPin(false);
+        void goToDashboard(pin);
+      }}
+    />
+  );
+
+  function signOut() {
+    logout.mutate(undefined, { onSuccess: () => { window.location.href = "/"; } });
+  }
+
+  // UI refresh (docs/UI_REFRESH.md, Phase 2): same logic and PIN gate, new presentation.
+  if (isUiRefreshEnabled()) {
+    return (
+      <>
+        {pinModal}
+        <HomeRefresh
+          user={user ?? null}
+          isLoading={isLoading}
+          childCount={children.length}
+          canOpenDashboard={canOpenDashboard}
+          onOpenDashboard={onOpenDashboardClick}
+          onSignOut={signOut}
+        />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen px-4 py-8 md:py-12">
-      <PinExitModal
-        open={showDashboardPin}
-        title="Caregiver PIN required"
-        description="Enter the PIN to open the dashboard."
-        onClose={() => setShowDashboardPin(false)}
-        onVerified={(pin) => {
-          setShowDashboardPin(false);
-          void goToDashboard(pin);
-        }}
-      />
+      {pinModal}
       <div className="absolute right-4 top-4 flex items-center gap-3 z-10">
         {!isLoading && (
           user ? (
@@ -77,7 +104,7 @@ export default function Home() {
               <span className="text-muted-foreground text-sm font-medium hidden sm:inline">{user.name}</span>
               <button
                 type="button"
-                onClick={() => logout.mutate(undefined, { onSuccess: () => { window.location.href = "/"; } })}
+                onClick={signOut}
                 className="flex items-center gap-2 px-4 py-2 rounded-2xl border border-border bg-white/90 text-foreground hover:bg-white font-medium text-sm shadow-[var(--shadow-premium)]"
               >
                 <LogOut className="w-4 h-4" /> Sign out

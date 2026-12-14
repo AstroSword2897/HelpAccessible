@@ -21,6 +21,7 @@ vi.mock("@/pages/child/tablet/PinExitModal", () => ({
   PinExitModal: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Caregiver PIN required" /> : null),
 }));
 
+import { MEDICAL_NOTICE_SHORT } from "@shared/legal/medicalNotice";
 import Home from "./Home";
 
 beforeEach(() => {
@@ -38,7 +39,7 @@ describe("Home with uiRefresh on", () => {
     }
     expect(screen.getByText(/Coming later/)).toBeInTheDocument();
     expect(screen.getByText("Consent first")).toBeInTheDocument();
-    expect(screen.getByText(/does not replace/i)).toBeInTheDocument();
+    expect(screen.getByText(MEDICAL_NOTICE_SHORT)).toBeInTheDocument();
   });
 
   it("says nothing is coming later when Playtime is on", () => {
