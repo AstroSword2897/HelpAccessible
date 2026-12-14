@@ -112,11 +112,37 @@ Confirmed as accurate:
 |---|---|---|
 | 0 | This doc and the `uiRefresh` flag | This branch |
 | 1 | Tokens, tier classes, `useMotionTier`, motion limits, primitives and tier-matrix tests | This branch |
-| 2 | Front door: Home hero, AuthShell, 3-step `/welcome` with a caregiver look picker | Later |
+| 2 | Front door: Home hero, AuthShell, 3-section `/welcome` with a caregiver look picker | `feat/ui-refresh-front-door` |
 | 3 | Talk tactility: `TalkTile` on boards, message-bar chip, category colours, haptics. Latency baseline first. | Later |
 | 4 | Assessment cards; dashboard checklist, labels and empty states | Later |
 | 5 | Device QA, VoiceOver, household beta, final mascot art, flag on | Later |
 | 6 | Playtime worlds (after V1) | Separate track |
+
+## Phase 2: front door (Home, AuthShell, `/welcome`)
+Everything here renders only with `uiRefresh` on. With it off, each page renders exactly as before. The existing
+logic is reused unchanged (auth, the dashboard PIN gate, setup saving), and every link, button and field keeps its
+name, so tests and synthetics are unaffected.
+
+- **Home:**
+  - a full-width hero in the caregiver colour, with the headline "Every child has something to say", the existing
+    description, a pressable "Get started" (or "Continue setup" when signed in) and the mascot greeting;
+  - a framed tablet showing a Talk board, with a **one-pass** 3-tap demo in Standard and Lively, and still in Calm.
+    It plays once rather than looping, because the mascot's breathing is the only allowed loop;
+  - three `SectionHeader` areas: Talk, Playtime (marked "Coming later" while Playtime is off) and Care guidance;
+  - the trust strip;
+  - the short medical notice (`MEDICAL_NOTICE_SHORT`), **kept visible**. The plan suggested moving it into a FAQ
+    accordion; hiding a safety notice behind a click weakens it, so it stays on the page.
+- **AuthShell:** the same caregiver area band and the mascot beside the title. The forms and the medical notice are
+  unchanged.
+- **`/welcome`:**
+  - one page in three numbered sections: 1. Names, 2. Choose a look, 3. Confirm and open. A `ProgressSteps` bar
+    follows the progress.
+  - It stays one page, not a wizard, so every field remains visible and the synthetic onboarding journey still
+    works.
+  - "Choose a look" is a caregiver choice between **Calm** (still; presses change colour only) and **Standard**
+    (gentle press movement). It saves the existing profile `theme` (`calm` or `playful`) through the same setup save.
+    There's no API change, and nothing is asked of the child (guardrail 9).
+  - Lively appears only when Playtime is on, since it's Playtime's `sensoryIntensity`.
 
 ## Owner decisions (2026-12-14)
 | Decision | Outcome |
