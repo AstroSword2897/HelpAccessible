@@ -13,22 +13,23 @@ const shell = () =>
     </AuthShell>,
   );
 
+// Owner decision 2026-12-14: the sign-in pages keep the existing logo and the original colours, so uiRefresh
+// changes nothing here.
 describe("AuthShell", () => {
-  it("with uiRefresh on: caregiver band and mascot, same form, notice and Home link", () => {
+  it("with uiRefresh on: the existing logo and original page, no mascot and no new band", () => {
     state.uiRefresh = true;
-    const { container } = shell();
-    expect(container.querySelector("[data-area='care']")).not.toBeNull();
-    expect(container.querySelector("svg[data-pose]")).not.toBeNull();
+    const on = shell();
+    const onClass = (on.container.firstElementChild as HTMLElement).className;
+    expect(on.container.querySelector("img[src='/auxel-logo.png']")).not.toBeNull();
+    expect(on.container.querySelector("svg[data-pose]")).toBeNull();
+    expect(on.container.querySelector("[data-area]")).toBeNull();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
     expect(screen.getByText(/does not replace licensed medical or crisis care/)).toBeInTheDocument();
     expect(screen.getByRole("link", { name: /Home/ })).toHaveAttribute("href", "/");
-  });
+    on.unmount();
 
-  it("with uiRefresh off: no band and no mascot", () => {
     state.uiRefresh = false;
-    const { container } = shell();
-    expect(container.querySelector("[data-area='care']")).toBeNull();
-    expect(container.querySelector("svg[data-pose]")).toBeNull();
-    expect(screen.getByRole("button", { name: "Sign in" })).toBeInTheDocument();
+    const off = shell();
+    expect((off.container.firstElementChild as HTMLElement).className).toBe(onClass);
   });
 });
