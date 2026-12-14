@@ -60,7 +60,8 @@ A single app-wide intensity field would be cleaner, but needs a migration and an
 ## Motion limits (`client/src/lib/motion/`)
 - **Never blocks input or speech.** Handlers run synchronously on activation, and animation is cosmetic.
 - **Interruptible.** A new press replaces the running animation; nothing queues.
-- **No overshoot.** Springs are critically damped (stiffness 420, damping at least 34) and entries ease out. The
+- **No overshoot.** Springs are critically damped (stiffness 420 needs damping of at least 41 at mass 1; the
+  plan's 34 would still overshoot slightly) and entries ease out. The
   existing Playtime `gameFeelTransition` (damping 28) is left unchanged this round.
 - **Short.** Feedback is 80–250 ms and rewards at most 700 ms. The mascot's breathing is the only loop.
 - **Small.** At most 8px of travel for feedback and 12px for content entering. Nothing rotates, zooms or flashes.
@@ -72,8 +73,8 @@ A single app-wide intensity field would be cleaner, but needs a migration and an
 - **Press depth:** `--press-depth` is 4px in Standard and Lively, and 0 in Calm.
 - **Radii:** `--radius-card` (1.5rem), `--radius-hero` (2.5rem).
 - **Type scale:** display 56/40/28, body 18/16.
-- **Tier classes:** `tier-calm`, `tier-standard` and `tier-lively` go on `<html>`. `ThemeSync` sets them **only
-  when `uiRefresh` is on**, so rendering with the flag off is unchanged.
+- **Tier classes:** `tier-calm`, `tier-standard` and `tier-lively` go on `<html>`. `MotionTierRoot` (beside `ThemeSync` in
+  `App.tsx`) sets them **only when `uiRefresh` is on**, so rendering with the flag off is unchanged.
 
 ## Primitives (Phase 1)
 None of these is used by a page yet; Phases 2–4 adopt them.
@@ -129,6 +130,6 @@ Confirmed as accurate:
 |---|---|
 | `resolveMotionTier` | A pure rule: inputs to a tier, where the most restrictive signal wins |
 | `useMotionTier` | Reads the inputs (reduced motion, profile theme, Playtime settings if Playtime is on), and never throws |
-| `ThemeSync` | Applies the tier class to `<html>` when `uiRefresh` is on |
+| `MotionTierRoot` | Applies the tier class to `<html>` and provides the tier when `uiRefresh` is on; otherwise no class, and Standard |
 | `motion/` | The only place the timing and travel limits live |
 | Primitives | Render per tier. They never delay handlers, and never read behavior data. |
