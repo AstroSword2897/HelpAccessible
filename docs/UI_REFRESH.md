@@ -177,6 +177,32 @@ components render exactly as before.
     no step between the tap and the existing handler, and records a browser measurement of tap to speech call, flag
     off against flag on, in the PR.
 
+## Scaling to the window size (owner request 2026-12-14)
+Every screen scales with the size of the window it opens in. All of this applies only with `uiRefresh` on; with it
+off, sizes and layouts are as before.
+
+- **What the audit found** (before this change, child Talk board, flag on):
+
+  | Window | Talk tiles visible without scrolling | Speak button on screen | Other |
+  |---|---|---|---|
+  | Phone 390×844 | 0 of 36 | No | Tablet header pushes the avatar button off screen |
+  | Tablet landscape 1180×820 | 3 of 36 | No | |
+  | Tablet portrait 820×1180 | 12 of 36 | Yes | |
+  | Desktop 1920×1080 | 9 of 36 | Yes | 16px text and fixed widths leave wide empty margins |
+
+  The board chooser sits above the tiles at every size and takes about 580px.
+- **Fluid base size.** The root font size grows with the window from 16px up to 20px, using whichever of width and
+  height is more limiting: `clamp(1rem, min(0.75rem + 0.3125vw, 0.583rem + 0.741vh), 1.25rem)`. That is 16px up to
+  1280×900, about 17px at 1920×1080 and 20px at 2560×1440. The app sizes almost everything in rem, so text, spacing,
+  tiles and page widths scale together. It never goes below 16px, so touch targets never shrink below 64px
+  (guardrail 7).
+- **Talk, landscape (at least 1024px wide):** two columns. The instruction, the six support words, the board chooser
+  and the page tabs sit in a left column that scrolls on its own; the tiles and the message bar fill the right
+  column. Each word keeps its place within a given screen (guardrail 2); the layout changes only with the window shape.
+- **Talk, portrait and phones:** the existing single column, with the message bar fixed to the bottom of the screen
+  so Speak is always reachable.
+- **Tablet header on narrow screens:** it wraps onto a second row instead of pushing buttons off screen.
+
 ## Owner decisions (2026-12-14)
 | Decision | Outcome |
 |---|---|
