@@ -133,8 +133,8 @@ name, so tests and synthetics are unaffected.
   - the trust strip;
   - the short medical notice (`MEDICAL_NOTICE_SHORT`), **kept visible**. The plan suggested moving it into a FAQ
     accordion; hiding a safety notice behind a click weakens it, so it stays on the page.
-- **Background:** with the flag on, pages sit on a flat background (`AppBackground`) and draw their own original
-  tint. The blurred polka layers are not rendered. With the flag off, they are unchanged.
+- **Background:** the polka dot artwork stays (owner decision 2026-12-14). Pages sit on `PolkaBackground` exactly
+  as before; the refreshed Home has no background of its own, and its area cards use the original `card-polka` style.
 - **AuthShell:** unchanged by the flag. It already shows the existing logo and the original colours.
 - **`/welcome`:**
   - one page in three numbered sections: 1. Names, 2. Choose a look, 3. Confirm and open. A `ProgressSteps` bar
