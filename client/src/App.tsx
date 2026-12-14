@@ -28,7 +28,6 @@ import Onboarding from "./pages/Onboarding";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { VoiceTelemetryOwnerSync } from "@/hooks/use-voice-telemetry-owner";
 import { useChildProfile } from "@/hooks/use-child-profile";
-import { PolkaBackground } from "@/components/PolkaBackground";
 import { ProtectedRoute } from "@/components/ProtectedRoute";
 import VisitPacket from "./pages/dashboard/VisitPacket";
 import TherapistDashboard from "./pages/dashboard/TherapistDashboard";
@@ -44,6 +43,7 @@ import { LearnAndPlayUnavailable } from "./pages/learn-and-play/LearnAndPlayUnav
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { LearnAndPlayOutboxReplay } from "@/lib/learn-and-play/useTrialOutboxReplay";
 import { MotionTierRoot } from "@/lib/motion/MotionTierRoot";
+import { AppBackground } from "@/components/refresh/AppBackground";
 
 function LearnAndPlayGate({
   children,
@@ -232,9 +232,9 @@ function App() {
           <VoiceTelemetryOwnerSync />
           <LearnAndPlayOutboxReplay />
           <Toaster />
-          <PolkaBackground scrollEffect variant="dots">
+          <AppBackground>
             <Router />
-          </PolkaBackground>
+          </AppBackground>
         </MotionTierRoot>
       </TooltipProvider>
     </QueryClientProvider>

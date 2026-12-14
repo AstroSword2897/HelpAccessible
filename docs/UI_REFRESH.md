@@ -132,6 +132,8 @@ name, so tests and synthetics are unaffected.
   - the trust strip;
   - the short medical notice (`MEDICAL_NOTICE_SHORT`), **kept visible**. The plan suggested moving it into a FAQ
     accordion; hiding a safety notice behind a click weakens it, so it stays on the page.
+- **Background:** with the flag on, pages sit on a flat background (`AppBackground`) and draw their own area band.
+  The blurred polka layers are not rendered. With the flag off, they are unchanged.
 - **AuthShell:** the same caregiver area band and the mascot beside the title. The forms and the medical notice are
   unchanged.
 - **`/welcome`:**
