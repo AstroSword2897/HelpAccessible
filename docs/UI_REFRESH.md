@@ -85,7 +85,7 @@ None of these is used by a page yet; Phases 2–4 adopt them.
 - **`SectionHeader`:** icon, title and one line.
 - **`EmptyState`:** mascot, one sentence and one action.
 - **`ProgressSteps`:** step n of m, announced to screen readers.
-- **`Mascot`:** an original placeholder SVG with poses idle, look, point, success and rest. It is still in Calm,
+- **`Mascot`:** an original speech-bubble character (placeholder art) with poses idle, look, point, success and rest. It is still in Calm,
   and breathes slowly in Standard and Lively. It is never used on Talk. Final art comes from the commissioned
   illustrator (Phase 5).
 
@@ -118,12 +118,25 @@ Confirmed as accurate:
 | 5 | Device QA, VoiceOver, household beta, final mascot art, flag on | Later |
 | 6 | Playtime worlds (after V1) | Separate track |
 
-## Owner decisions still open
-1. Replace the jigsaw-piece logo (recommended alongside the mascot).
-2. Default tier for new families: Standard (current default) or Calm.
-3. Illustrator budget for the mascot.
-4. Whether Phase 2 (the front door) may ship before the V1 release.
-5. The weekly recap card's wording and whether it is allowed (see Corrections).
+## Owner decisions (2026-12-14)
+| Decision | Outcome |
+|---|---|
+| Logo | **Keep the current logo.** |
+| Mascot ("the symbol") | The first placeholder was rejected. Replaced with an original speech-bubble character: a soft bubble with a small tail, simple eyes, light cheeks and no teeth, in its own tokens (`--mascot-body`, `--mascot-ink`, `--mascot-cheek`) and lighter rather than muddy in Calm. Final illustrated art is still Phase 5. |
+| Phase 2 before V1 | **Allowed.** The front door touches no child data. It ships behind `uiRefresh`. |
+| Weekly recap card | **Allowed, with modified wording.** It states logged facts about what the caregiver and child did, never a score, rank, streak or comparison, and never a judgement of the child. See "Recap wording". |
+| Default tier for new families | Still open; Standard (the current default) until decided. |
+| Illustrator budget | Still open. |
+
+### Recap wording
+- **Form:** "This week: Talk was opened on 4 days. 3 moments logged."
+- **Facts only:** counts of things that happened, and only from data AuXel already stores.
+- **Never:**
+  - words that praise or judge the child ("great job", "doing better", "improved");
+  - comparisons with other weeks or other children;
+  - goals or streaks;
+  - any banned copy.
+- **No new tracking:** the card reads existing records and adds no new measurement of the child (review-rules hard rule 5).
 
 ## Responsibilities
 | Unit | Responsibility |
