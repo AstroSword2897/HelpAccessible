@@ -54,7 +54,7 @@ describe("Talk layout with uiRefresh on", () => {
     const { container } = renderTalk();
     const panel = container.querySelector("[data-talk-layout='responsive']") as HTMLElement;
     expect(panel).not.toBeNull();
-    expect(panel.className).toContain(`${LANDSCAPE}:grid`);
+    expect(panel.className.split(/\s+/)).toContain(`${LANDSCAPE}:grid`);
     expect(panel.className).toContain(`${LANDSCAPE}:grid-cols-`);
 
     const controls = panel.querySelector("[data-talk-controls]") as HTMLElement;
@@ -69,7 +69,9 @@ describe("Talk layout with uiRefresh on", () => {
   it("keeps the message bar on screen: it sticks to the bottom", () => {
     const { container } = renderTalk();
     const bar = container.querySelector("[data-message-chip]")!.parentElement!;
-    expect(bar).toHaveClass("sticky", "bottom-0");
+    expect(bar).toHaveClass("sticky", "bottom-0", "flex-wrap");
+    // On phones the message takes a full row above Clear and Speak instead of being squeezed.
+    expect(container.querySelector("[data-message-chip]")).toHaveClass("basis-full", "sm:basis-0");
   });
 
   it("every control keeps its name and fires on the same click", () => {
@@ -104,6 +106,8 @@ describe("tablet header", () => {
     const cls = tabletHeaderClassName(true).split(/\s+/);
     expect(cls).toContain("flex-wrap");
     expect(cls).toContain("min-h-20");
+    // Without shrink-0 the wrapped header is squeezed back to 80px and its second row covers the page.
+    expect(cls).toContain("shrink-0");
     expect(cls).not.toContain("h-20");
   });
 });

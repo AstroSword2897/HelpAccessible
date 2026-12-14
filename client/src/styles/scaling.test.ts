@@ -65,3 +65,9 @@ describe("fluid root size (uiRefresh only)", () => {
     }
   });
 });
+
+describe("child tablet stays put (uiRefresh only)", () => {
+  it("clips the polka layers while the tablet is open, so the page is no taller than the window", () => {
+    expect(css).toMatch(/html\[class\*="tier-"\] \.polka-root:has\(\.child-tablet-surface\)\s*\{[^}]*overflow-y:\s*clip/);
+  });
+});

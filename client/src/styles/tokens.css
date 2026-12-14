@@ -70,3 +70,18 @@
 .tier-calm .aac-letter-key:active {
   transform: none;
 }
+
+/* Scaling to the window size (docs/UI_REFRESH.md). Only with uiRefresh on: the tier class exists only then. The
+   app sizes in rem, so text, spacing, tiles and page widths grow together. 16px up to 1280x900, 20px by 2560x1440,
+   limited by whichever side is smaller; never below 16px, so touch targets stay at least 64px. */
+html[class*="tier-"] {
+  font-size: clamp(1rem, min(0.75rem + 0.3125vw, 0.583rem + 0.741vh), 1.25rem);
+}
+
+/* The child tablet fills the window and scrolls inside <main>. The polka layers reach below the window and made the
+   page about 150px taller, so a drag, a wheel or a scrollIntoView could slide the tablet up and hide its header.
+   Clip them on Y too while the tablet is open (clip makes no scroll container, so nothing can trap focus scrolling).
+   Only with uiRefresh on. */
+html[class*="tier-"] .polka-root:has(.child-tablet-surface) {
+  overflow-y: clip;
+}
