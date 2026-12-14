@@ -86,8 +86,8 @@ None of these is used by a page yet; Phases 2–4 adopt them.
 - **`SectionHeader`:** icon, title and one line.
 - **`EmptyState`:** the existing logo, one sentence and one action.
 - **`ProgressSteps`:** step n of m, announced to screen readers.
-- **`Mascot`:** not shown anywhere. The owner chose the existing logo in its place (2026-12-14). The component file
-  remains until the owner decides whether to delete it.
+- **`Mascot`:** kept in the repo with its tests (owner decision 2026-12-14), but not shown on any page; the existing
+  logo is used in its place.
 
 ## Corrections to the redesign plan (checked against `main` at `8a379adf`)
 | Plan says | Code says | Effect |
