@@ -57,12 +57,12 @@
   }
 }
 
-/* Phase 3, Talk: the press edge colour per tile. Positions never change; only the face sinks. */
+/* Phase 3, Talk: the press edge colour per tile, from the original theme. Positions never change; only the face sinks. */
 .talk-press-edge {
-  --press-edge: 215 20% 65%;
+  --press-edge: var(--muted-foreground);
 }
 .talk-press-edge-safety {
-  --press-edge: 0 84% 60%;
+  --press-edge: var(--destructive);
 }
 
 /* Calm: the icon orb and letter keys keep still on press (their own :active nudges live in index.css). */
