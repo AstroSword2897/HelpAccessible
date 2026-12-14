@@ -38,7 +38,7 @@ export function HomeRefresh({ user, isLoading, childCount, canOpenDashboard, onO
 
   return (
     <div className="min-h-screen">
-      <section className="bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 pb-14 pt-6 md:pb-20 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+      <section className="px-4 pb-14 pt-6 md:pb-20">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <AppLogoLockup size="md" />
           {!isLoading && (
@@ -111,7 +111,8 @@ export function HomeRefresh({ user, isLoading, childCount, canOpenDashboard, onO
         {areas.map((a) => (
           <div
             key={a.title}
-            className="rounded-[var(--radius-card)] border border-border bg-card p-6"
+            data-area-card
+            className="card-polka rounded-[var(--radius-card)] p-6"
             style={{ borderTop: `6px solid hsl(var(${a.area}))` }}
           >
             <SectionHeader title={a.title} description={a.description} icon={<a.icon className="h-6 w-6" style={{ color: `hsl(var(${a.area}))` }} />} />

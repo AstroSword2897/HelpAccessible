@@ -124,7 +124,7 @@ logic is reused unchanged (auth, the dashboard PIN gate, setup saving), and ever
 name, so tests and synthetics are unaffected.
 
 - **Home:**
-  - a full-width hero on the original page tint (the same as the sign-in pages), with the headline "Every child has
+  - a full-width hero over the polka dot artwork, with the headline "Every child has
     something to say", the existing description, a pressable "Get started" (or "Continue setup" when signed in) and
     the existing logo beside the Talk demo;
   - a framed tablet showing a Talk board, with a **one-pass** 3-tap demo in Standard and Lively, and still in Calm.
@@ -152,7 +152,8 @@ name, so tests and synthetics are unaffected.
 |---|---|
 | Logo | **Keep the current logo.** |
 | Mascot ("the symbol") | **Use the existing logo in its place.** Two mascot drafts were rejected. The logo now appears where the mascot was (Home, beside the Talk demo; `EmptyState`). |
-| Colour scheme | **Keep the original colour scheme.** The refresh uses the theme's own colours (`--primary`, `--secondary`, `--accent`) and the original page tint; no new hues. |
+| Colour scheme | **Keep the original colour scheme.** The refresh uses the theme's own colours (`--primary`, `--secondary`, `--accent`); no new hues. |
+| Polka dot artwork | **Keep it.** The flat background was reverted; every page sits on `PolkaBackground` as on main, and Home's area cards use `card-polka`. |
 | Phase 2 before V1 | **Allowed.** The front door touches no child data. It ships behind `uiRefresh`. |
 | Weekly recap card | **Allowed, with modified wording.** It states logged facts about what the caregiver and child did, never a score, rank, streak or comparison, and never a judgement of the child. See "Recap wording". |
 | Default tier for new families | Still open; Standard (the current default) until decided. |
