@@ -1,0 +1,54 @@
+/* UI refresh tokens (docs/UI_REFRESH.md). Additive: nothing here changes an existing class. */
+:root {
+  --area-talk: 211 80% 52%;
+  --area-play: 142 52% 40%;
+  --area-care: 42 92% 56%;
+  --area-guidance: 174 60% 36%;
+  --press-depth: 4px;
+  --press-edge: var(--primary);
+  --radius-card: 1.5rem;
+  --radius-hero: 2.5rem;
+  --type-display-1: 3.5rem;
+  --type-display-2: 2.5rem;
+  --type-display-3: 1.75rem;
+  --type-body-lg: 1.125rem;
+  --type-body: 1rem;
+}
+
+.tier-calm {
+  --press-depth: 0px;
+  --area-talk: 211 30% 52%;
+  --area-play: 142 22% 42%;
+  --area-care: 42 40% 58%;
+  --area-guidance: 174 24% 40%;
+}
+
+/* A solid bottom edge that the face sinks into on press: 80 ms down, 120 ms back. */
+.ui-pressable {
+  box-shadow: 0 var(--press-depth) 0 0 hsl(var(--press-edge) / 0.55);
+  transition: transform 120ms ease-out, box-shadow 120ms ease-out, background-color 120ms ease-out;
+}
+.ui-pressable:active {
+  transform: translateY(calc(var(--press-depth) - 1px));
+  box-shadow: 0 1px 0 0 hsl(var(--press-edge) / 0.55);
+  transition-duration: 80ms;
+}
+
+/* Calm: no movement; the press shows as a thicker border and a deeper fill, instantly. */
+.tier-calm .ui-pressable,
+.tier-calm .ui-pressable:active {
+  transform: none;
+  transition: none;
+}
+.tier-calm .ui-pressable:active {
+  box-shadow: inset 0 0 0 2px hsl(var(--press-edge));
+  filter: brightness(0.92);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-pressable,
+  .ui-pressable:active {
+    transform: none;
+    transition: none;
+  }
+}
