@@ -6,6 +6,9 @@
   --area-guidance: 174 60% 36%;
   --press-depth: 4px;
   --press-edge: var(--primary);
+  --mascot-body: 199 82% 60%;
+  --mascot-ink: 222 40% 18%;
+  --mascot-cheek: 350 90% 76%;
   --radius-card: 1.5rem;
   --radius-hero: 2.5rem;
   --type-display-1: 3.5rem;
@@ -21,6 +24,8 @@
   --area-play: 142 22% 42%;
   --area-care: 42 40% 58%;
   --area-guidance: 174 24% 40%;
+  --mascot-body: 199 38% 70%;
+  --mascot-cheek: 350 40% 80%;
 }
 
 /* A solid bottom edge that the face sinks into on press: 80 ms down, 120 ms back. */

@@ -46,37 +46,53 @@ export function Mascot({ pose, size = 96, className }: MascotProps) {
 }
 
 function MascotShape({ pose }: { pose: MascotPose }) {
+  const ink = "hsl(var(--mascot-ink))";
+  const body = "hsl(var(--mascot-body))";
   const eyeShift = pose === "look" ? 3 : 0;
+  const happy = pose === "success";
+  const resting = pose === "rest";
   return (
     <g>
-      <path d="M50 12c22 0 36 18 36 42 0 22-16 34-36 34S14 76 14 54c0-24 14-42 36-42z" fill="hsl(var(--area-care))" />
-      {pose === "rest" ? (
-        <g stroke="hsl(var(--foreground))" strokeWidth="3" strokeLinecap="round" fill="none">
-          <path d="M34 50q5 4 10 0" />
-          <path d="M56 50q5 4 10 0" />
+      {pose === "point" ? <path d="M82 50l12-9" stroke={body} strokeWidth="8" strokeLinecap="round" /> : null}
+      {happy ? (
+        <g stroke={body} strokeWidth="8" strokeLinecap="round">
+          <path d="M18 44l-9-12" />
+          <path d="M82 44l9-12" />
+        </g>
+      ) : null}
+      {/* A soft speech bubble: AuXel is about being heard. */}
+      <path
+        d="M40 14h20c14.4 0 26 11.6 26 26v8c0 14.4-11.6 26-26 26H45l-17 13 4-15.5C21 72 14 61 14 48v-8c0-14.4 11.6-26 26-26z"
+        fill={body}
+      />
+      <ellipse cx="34" cy="20" rx="9" ry="3.5" fill="white" opacity="0.35" />
+      <g fill="hsl(var(--mascot-cheek))" opacity="0.55">
+        <circle cx="30" cy="52" r="5" />
+        <circle cx="70" cy="52" r="5" />
+      </g>
+      {happy ? (
+        <g stroke={ink} strokeWidth="3.5" strokeLinecap="round" fill="none">
+          <path d="M35 44q5-6 10 0" />
+          <path d="M55 44q5-6 10 0" />
+        </g>
+      ) : resting ? (
+        <g stroke={ink} strokeWidth="3.5" strokeLinecap="round" fill="none">
+          <path d="M35 43q5 4 10 0" />
+          <path d="M55 43q5 4 10 0" />
         </g>
       ) : (
-        <g fill="hsl(var(--foreground))">
-          <circle cx={39 + eyeShift} cy="49" r="4" />
-          <circle cx={61 + eyeShift} cy="49" r="4" />
+        <g>
+          <ellipse cx={40 + eyeShift} cy="42" rx="4.5" ry="5.5" fill={ink} />
+          <ellipse cx={60 + eyeShift} cy="42" rx="4.5" ry="5.5" fill={ink} />
+          <circle cx={41.5 + eyeShift} cy="40" r="1.6" fill="white" />
+          <circle cx={61.5 + eyeShift} cy="40" r="1.6" fill="white" />
         </g>
       )}
-      <path
-        d={pose === "success" ? "M38 62q12 10 24 0" : "M41 63q9 6 18 0"}
-        stroke="hsl(var(--foreground))"
-        strokeWidth="3"
-        strokeLinecap="round"
-        fill="none"
-      />
-      {pose === "point" ? (
-        <path d="M84 56l10-8" stroke="hsl(var(--area-care))" strokeWidth="7" strokeLinecap="round" />
-      ) : null}
-      {pose === "success" ? (
-        <g stroke="hsl(var(--area-care))" strokeWidth="7" strokeLinecap="round">
-          <path d="M16 46l-8-10" />
-          <path d="M84 46l8-10" />
-        </g>
-      ) : null}
+      {happy ? (
+        <path d="M42 53q8 9 16 0z" fill={ink} />
+      ) : (
+        <path d={resting ? "M46 55q4 2 8 0" : "M43 54q7 6 14 0"} stroke={ink} strokeWidth="3.5" strokeLinecap="round" fill="none" />
+      )}
     </g>
   );
 }
