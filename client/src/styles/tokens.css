@@ -1,9 +1,11 @@
 /* UI refresh tokens (docs/UI_REFRESH.md). Additive: nothing here changes an existing class. */
 :root {
-  --area-talk: 211 80% 52%;
-  --area-play: 142 52% 40%;
-  --area-care: 42 92% 56%;
-  --area-guidance: 174 60% 36%;
+  /* Owner decision 2026-12-14: the original colour scheme. Areas are the theme's own colours, so the calm
+     theme (.theme-calm on <html>) recolours them with no refresh-specific overrides. */
+  --area-talk: var(--primary);
+  --area-play: var(--secondary);
+  --area-care: var(--accent);
+  --area-guidance: var(--accent);
   --press-depth: 4px;
   --press-edge: var(--primary);
   --mascot-body: 199 82% 60%;
@@ -20,12 +22,6 @@
 
 .tier-calm {
   --press-depth: 0px;
-  --area-talk: 211 30% 52%;
-  --area-play: 142 22% 42%;
-  --area-care: 42 40% 58%;
-  --area-guidance: 174 24% 40%;
-  --mascot-body: 199 38% 70%;
-  --mascot-cheek: 350 40% 80%;
 }
 
 /* A solid bottom edge that the face sinks into on press: 80 ms down, 120 ms back. */

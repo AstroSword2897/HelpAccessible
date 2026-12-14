@@ -9,16 +9,16 @@
 ## Goal
 AuXel should feel warm and tactile without adding surprise. For autistic children, the same thing happening the
 same way every time is part of what makes an app feel fun. That fun comes from predictability, touch and a
-friendly character, not from noise, speed or streaks.
+familiar look, not from noise, speed or streaks.
 
-One intensity tier decides how lively a screen is. Colour, motion, sound and the mascot all read from it.
+One intensity tier decides how lively a screen is. Motion and sound read from it; colour comes from the app's original theme (calm or standard).
 
 ## Tiers
-| Tier | When | Motion | Sound | Mascot |
-|---|---|---|---|---|
-| Calm | Any of the four signals in "Mapping" below | None; state changes are instant colour swaps | Off | Still image |
-| Standard (default) | Otherwise | Press compresses (80 ms down, 120 ms up); feedback 80–250 ms | Off by default | Idle; slow breathing |
-| Lively | Playtime `sensoryIntensity` is `high` and nothing forces Calm | Standard plus a success reveal and particles (at most 24, burst only) | Caregiver may turn on chimes (later phase) | Success pose in Playtime only |
+| Tier | When | Motion | Sound |
+|---|---|---|---|
+| Calm | Any of the four signals in "Mapping" below | None; state changes are instant colour swaps | Off |
+| Standard (default) | Otherwise | Press compresses (80 ms down, 120 ms up); feedback 80–250 ms | Off by default |
+| Lively | Playtime `sensoryIntensity` is `high` and nothing forces Calm | Standard plus a success reveal and particles (at most 24, burst only) | Caregiver may turn on chimes (later phase) |
 
 ### Mapping
 The tier comes from settings that already exist, and **the most restrictive signal wins**
@@ -63,13 +63,14 @@ A single app-wide intensity field would be cleaner, but needs a migration and an
 - **No overshoot.** Springs are critically damped (stiffness 420 needs damping of at least 41 at mass 1; the
   plan's 34 would still overshoot slightly) and entries ease out. The
   existing Playtime `gameFeelTransition` (damping 28) is left unchanged this round.
-- **Short.** Feedback is 80–250 ms and rewards at most 700 ms. The mascot's breathing is the only loop.
+- **Short.** Feedback is 80–250 ms and rewards at most 700 ms. Nothing loops.
 - **Small.** At most 8px of travel for feedback and 12px for content entering. Nothing rotates, zooms or flashes.
 - **At most two things move at once on a screen.**
 
 ## Tokens (`client/src/styles/tokens.css`)
-- **Area colours:** `--area-talk` (blue), `--area-play` (green), `--area-care` (warm yellow), `--area-guidance`
-  (teal). Calm lowers their saturation.
+- **Area colours:** the app's original theme colours, not new hues: `--area-talk` is `--primary` (blue),
+  `--area-play` is `--secondary` (green), and `--area-care` and `--area-guidance` are `--accent` (yellow). The calm
+  theme recolours them through its own palette; the refresh adds no colour overrides.
 - **Press depth:** `--press-depth` is 4px in Standard and Lively, and 0 in Calm.
 - **Radii:** `--radius-card` (1.5rem), `--radius-hero` (2.5rem).
 - **Type scale:** display 56/40/28, body 18/16.
@@ -83,11 +84,10 @@ None of these is used by a page yet; Phases 2–4 adopt them.
 - **`TalkTile`:** press state only. It calls its handler on activation with no added delay, and has no layout
   motion.
 - **`SectionHeader`:** icon, title and one line.
-- **`EmptyState`:** mascot, one sentence and one action.
+- **`EmptyState`:** the existing logo, one sentence and one action.
 - **`ProgressSteps`:** step n of m, announced to screen readers.
-- **`Mascot`:** an original speech-bubble character (placeholder art) with poses idle, look, point, success and rest. It is still in Calm,
-  and breathes slowly in Standard and Lively. It is never used on Talk. Final art comes from the commissioned
-  illustrator (Phase 5).
+- **`Mascot`:** not shown anywhere. The owner chose the existing logo in its place (2026-12-14). The component file
+  remains until the owner decides whether to delete it.
 
 ## Corrections to the redesign plan (checked against `main` at `8a379adf`)
 | Plan says | Code says | Effect |
@@ -115,7 +115,7 @@ Confirmed as accurate:
 | 2 | Front door: Home hero, AuthShell, 3-section `/welcome` with a caregiver look picker | `feat/ui-refresh-front-door` |
 | 3 | Talk tactility: `TalkTile` on boards, message-bar chip, category colours, haptics. Latency baseline first. | Later |
 | 4 | Assessment cards; dashboard checklist, labels and empty states | Later |
-| 5 | Device QA, VoiceOver, household beta, final mascot art, flag on | Later |
+| 5 | Device QA, VoiceOver, household beta, flag on | Later |
 | 6 | Playtime worlds (after V1) | Separate track |
 
 ## Phase 2: front door (Home, AuthShell, `/welcome`)
@@ -124,18 +124,18 @@ logic is reused unchanged (auth, the dashboard PIN gate, setup saving), and ever
 name, so tests and synthetics are unaffected.
 
 - **Home:**
-  - a full-width hero in the caregiver colour, with the headline "Every child has something to say", the existing
-    description, a pressable "Get started" (or "Continue setup" when signed in) and the mascot greeting;
+  - a full-width hero on the original page tint (the same as the sign-in pages), with the headline "Every child has
+    something to say", the existing description, a pressable "Get started" (or "Continue setup" when signed in) and
+    the existing logo beside the Talk demo;
   - a framed tablet showing a Talk board, with a **one-pass** 3-tap demo in Standard and Lively, and still in Calm.
-    It plays once rather than looping, because the mascot's breathing is the only allowed loop;
+    It plays once rather than looping, so nothing on the page loops;
   - three `SectionHeader` areas: Talk, Playtime (marked "Coming later" while Playtime is off) and Care guidance;
   - the trust strip;
   - the short medical notice (`MEDICAL_NOTICE_SHORT`), **kept visible**. The plan suggested moving it into a FAQ
     accordion; hiding a safety notice behind a click weakens it, so it stays on the page.
-- **Background:** with the flag on, pages sit on a flat background (`AppBackground`) and draw their own area band.
-  The blurred polka layers are not rendered. With the flag off, they are unchanged.
-- **AuthShell:** the same caregiver area band and the mascot beside the title. The forms and the medical notice are
-  unchanged.
+- **Background:** with the flag on, pages sit on a flat background (`AppBackground`) and draw their own original
+  tint. The blurred polka layers are not rendered. With the flag off, they are unchanged.
+- **AuthShell:** unchanged by the flag. It already shows the existing logo and the original colours.
 - **`/welcome`:**
   - one page in three numbered sections: 1. Names, 2. Choose a look, 3. Confirm and open. A `ProgressSteps` bar
     follows the progress.
@@ -151,7 +151,8 @@ name, so tests and synthetics are unaffected.
 | Decision | Outcome |
 |---|---|
 | Logo | **Keep the current logo.** |
-| Mascot ("the symbol") | The first placeholder was rejected. Replaced with an original speech-bubble character: a soft bubble with a small tail, simple eyes, light cheeks and no teeth, in its own tokens (`--mascot-body`, `--mascot-ink`, `--mascot-cheek`) and lighter rather than muddy in Calm. Final illustrated art is still Phase 5. |
+| Mascot ("the symbol") | **Use the existing logo in its place.** Two mascot drafts were rejected. The logo now appears where the mascot was (Home, beside the Talk demo; `EmptyState`). |
+| Colour scheme | **Keep the original colour scheme.** The refresh uses the theme's own colours (`--primary`, `--secondary`, `--accent`) and the original page tint; no new hues. |
 | Phase 2 before V1 | **Allowed.** The front door touches no child data. It ships behind `uiRefresh`. |
 | Weekly recap card | **Allowed, with modified wording.** It states logged facts about what the caregiver and child did, never a score, rank, streak or comparison, and never a judgement of the child. See "Recap wording". |
 | Default tier for new families | Still open; Standard (the current default) until decided. |

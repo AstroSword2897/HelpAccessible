@@ -1,9 +1,8 @@
 import { Link } from "wouter";
 import { ArrowRight, HeartHandshake, LockKeyhole, LogIn, LogOut, MessageCircle, ShieldCheck, Sparkles, UserPlus } from "lucide-react";
 import { MEDICAL_NOTICE_SHORT } from "@shared/legal/medicalNotice";
-import { AppLogoLockup } from "@/components/AppLogo";
+import { AppLogoLockup, AppLogoMark } from "@/components/AppLogo";
 import { Button } from "@/components/ui/button";
-import { Mascot } from "@/components/refresh/Mascot";
 import { SectionHeader } from "@/components/refresh/SectionHeader";
 import { TalkDemo } from "@/components/refresh/TalkDemo";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
@@ -39,7 +38,7 @@ export function HomeRefresh({ user, isLoading, childCount, canOpenDashboard, onO
 
   return (
     <div className="min-h-screen">
-      <section data-area="care" className="bg-[hsl(var(--area-care)/0.22)] px-4 pb-14 pt-6 md:pb-20">
+      <section className="bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 pb-14 pt-6 md:pb-20 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
         <div className="mx-auto flex max-w-6xl items-center justify-between gap-3">
           <AppLogoLockup size="md" />
           {!isLoading && (
@@ -101,8 +100,8 @@ export function HomeRefresh({ user, isLoading, childCount, canOpenDashboard, onO
               </p>
             ) : null}
           </div>
-          <div className="relative">
-            <Mascot pose="idle" size={112} className="absolute -left-6 -top-14 z-10 hidden md:block" />
+          <div className="relative" data-hero-art>
+            <AppLogoMark size="lg" title="" className="absolute -left-6 -top-14 z-10 hidden drop-shadow-md md:block" />
             <TalkDemo className="mx-auto max-w-sm" />
           </div>
         </div>
