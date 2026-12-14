@@ -113,7 +113,7 @@ Confirmed as accurate:
 | 0 | This doc and the `uiRefresh` flag | This branch |
 | 1 | Tokens, tier classes, `useMotionTier`, motion limits, primitives and tier-matrix tests | This branch |
 | 2 | Front door: Home hero, AuthShell, 3-section `/welcome` with a caregiver look picker | `feat/ui-refresh-front-door` |
-| 3 | Talk tactility: `TalkTile` on boards, message-bar chip, category colours, haptics. Latency baseline first. | Later |
+| 3 | Talk tactility: tier-aware press on board tiles and letter keys, message-bar chip. Category colours and haptics deferred (see Phase 3). | `feat/ui-refresh-talk` |
 | 4 | Assessment cards; dashboard checklist, labels and empty states | Later |
 | 5 | Device QA, VoiceOver, household beta, flag on | Later |
 | 6 | Playtime worlds (after V1) | Separate track |
@@ -147,6 +147,36 @@ name, so tests and synthetics are unaffected.
   - Lively isn't offered here. It is Playtime's `sensoryIntensity` and is chosen in Playtime settings, so onboarding
     needs no Playtime API.
 
+## Phase 3: Talk tactility (`BoardTileGrid`, `MessageBar`)
+Talk is the child's voice, so this phase changes **how a press looks and nothing else**. With `uiRefresh` off, both
+components render exactly as before.
+
+- **Symbol tiles:**
+  - With the flag on, the tile press uses `.ui-pressable` instead of today's `tablet-button-press` scale (0.97).
+  - In Standard and Lively, the face sinks into a solid bottom edge (80 ms down, 120 ms back). In Calm and under
+    reduced motion nothing moves; the press shows as a border and a darker fill.
+  - Safety tiles keep their red border and get a red press edge.
+  - The icon orb's 1px press nudge is also switched off in Calm.
+- **Letter keys:** keep their key look. With the flag on they drop the scale class, and in Calm their press nudge is
+  switched off.
+- **Message bar:** the message sits in a chip in the Talk colour, and Clear and Speak become tablet-size (at least
+  64px). The live region, its text and the button names are unchanged.
+- **Must not change** (each has a test):
+  - **Tap timing.** `onTileTap` runs on the same click, in every tier, with nothing awaited before it. Speech and
+    crisis routing stay in `ChildTablet.handleBoardHotspot`, which this phase does not touch.
+  - **Positions.** Tile order, tile count and grid columns are identical with the flag on and off, and after a tap.
+    There is no layout animation, no inline transform and no framer-motion in the grid (guardrail 2).
+  - **Names.** Every tile keeps its accessible name, so the existing Talk tests and synthetics are unaffected.
+- **Not built in this phase:**
+  - **Category colours.** Tiles carry only `kind` (phrase, letter, scale-point, safety), not a word category, and
+    today's orb colour comes from the tile's column. Colouring by category needs a category on every tile, which is
+    a content decision (for example a Fitzgerald-style key). It is listed as an owner decision.
+  - **Haptics.** There's no native haptics plugin, iOS web views ignore `navigator.vibrate`, and vibration is a
+    sensory input that would need its own caregiver setting. Deferred to Phase 5 device QA.
+  - **A device tap-to-audio latency number.** That needs real hardware (Phase 5). This phase proves the refresh adds
+    no step between the tap and the existing handler, and records a browser measurement of tap to speech call, flag
+    off against flag on, in the PR.
+
 ## Owner decisions (2026-12-14)
 | Decision | Outcome |
 |---|---|
@@ -158,6 +188,7 @@ name, so tests and synthetics are unaffected.
 | Weekly recap card | **Allowed, with modified wording.** It states logged facts about what the caregiver and child did, never a score, rank, streak or comparison, and never a judgement of the child. See "Recap wording". |
 | Default tier for new families | Still open; Standard (the current default) until decided. |
 | Illustrator budget | Still open. |
+| Talk category colours | Still open. Needs a word category on each tile; see Phase 3. |
 
 ### Recap wording
 - **Form:** "This week: Talk was opened on 4 days. 3 moments logged."
