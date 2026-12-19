@@ -1,77 +1,58 @@
+// V1-REQ-1 (A-19, owner decision 2026-12-19): the Test Inbox is removed. A Mailgun webhook is recorded as a
+// delivery event and nothing else: no mailbox, connection or message is created, and the inbox readers are gone.
+// docs/backlog/V1-REQ-1-ai-analysis-rag-mail-required.md §4
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { rmSync } from "fs";
-import { join } from "path";
 
-const OBJECT_STORE_ROOT = join(process.cwd(), "uploads", "object-store");
+const storedEvent = {
+  kind: "delivery_event" as const,
+  event: {
+    provider: "mailgun" as const,
+    providerEventId: "evt-stored-1",
+    providerMessageId: "<provider-stored-1>",
+    eventType: "stored",
+    recipient: "test-inbox@mg.example.com",
+    severity: null,
+    payload: { event: "stored" },
+    occurredAt: new Date("2026-05-26T20:30:00.000Z"),
+    detail: null,
+  },
+};
 
 vi.mock("./providers/mailgunAdapter", () => ({
   createMailgunReceivingAdapter: () => ({
     provider: "mailgun",
-    getConnectionStatus: () => ({
-      provider: "mailgun",
-      providerConfigured: true,
-      mailboxAddress: "test-inbox@mg.example.com",
-      syncStatus: "ready",
-      syncMessage: null,
-    }),
     verifyWebhookSignature: () => true,
-    normalizeWebhook: async () => null,
-    listStoredMessages: async () => [
-      {
-        provider: "mailgun",
-        providerEventId: "evt-sync-1",
-        providerMessageId: "<provider-sync-1>",
-        recipient: "test-inbox@mg.example.com",
-        sender: "sender@example.com",
-        fromHeader: "Sender <sender@example.com>",
-        subject: "Synced subject",
-        sourceMessageUrl: "https://storage.example/messages/sync-1",
-        headers: { subject: "Synced subject" },
-        receivedAt: new Date("2026-05-26T20:30:00.000Z"),
-      },
-    ],
-    fetchStoredMessage: async (reference: { sourceMessageUrl: string }) => ({
-      reference: {
-        provider: "mailgun",
-        providerEventId: "evt-sync-1",
-        providerMessageId: "<provider-sync-1>",
-        recipient: "test-inbox@mg.example.com",
-        sender: "sender@example.com",
-        fromHeader: "Sender <sender@example.com>",
-        subject: "Synced subject",
-        sourceMessageUrl: reference.sourceMessageUrl,
-        headers: { subject: "Synced subject" },
-        receivedAt: new Date("2026-05-26T20:30:00.000Z"),
-      },
-      parsedContent: { "body-plain": "Stored plain body", attachments: [] },
-      rawMime: "RAW MIME BODY",
-      bodyPlain: "Stored plain body",
-      bodyHtml: null,
-      strippedText: null,
-      attachments: [],
-      metadata: { source: "test" },
-    }),
+    normalizeWebhook: async () => storedEvent,
   }),
 }));
 
 afterEach(() => {
-  rmSync(OBJECT_STORE_ROOT, { recursive: true, force: true });
   vi.resetModules();
 });
 
-describe("mail service", () => {
-  it("syncs provider messages into app-owned records and blob storage", async () => {
-    const { syncThirdPartyTestInbox, getThirdPartyMessageDetail } = await import("./service");
+describe("mail service after the Test Inbox removal (A-19)", () => {
+  it("records a stored event as a delivery event and keeps no mail", async () => {
+    const { storage, resetStorageForTests } = await import("../storage");
+    resetStorageForTests();
+    const mem = storage as unknown as {
+      emailDeliveryEvents: Array<{ providerEventId: string; eventType: string }>;
+      mailProviderConnections: Map<number, unknown>;
+      mailboxes: Map<number, unknown>;
+      mailMessages: Map<number, unknown>;
+    };
+    const { ingestThirdPartyWebhook } = await import("./service");
 
-    const inbox = await syncThirdPartyTestInbox(10);
-    expect(inbox.messages).toHaveLength(1);
-    expect(inbox.mailbox?.address).toBe("test-inbox@mg.example.com");
+    const result = await ingestThirdPartyWebhook({ "event-data": {} });
 
-    const detail = await getThirdPartyMessageDetail(inbox.messages[0]!.id);
-    expect(detail.rawMime).toBe("RAW MIME BODY");
-    expect(detail.parsedContent).toEqual({ "body-plain": "Stored plain body", attachments: [] });
-    expect(detail.message.rawBlobKey).toBeTruthy();
-    expect(detail.message.normalizedBlobKey).toBeTruthy();
+    expect(result).toEqual({ eventType: "stored" });
+    expect(mem.emailDeliveryEvents.map((e) => [e.providerEventId, e.eventType])).toEqual([["evt-stored-1", "stored"]]);
+    expect(mem.mailProviderConnections.size).toBe(0);
+    expect(mem.mailboxes.size).toBe(0);
+    expect(mem.mailMessages.size).toBe(0);
+  });
+
+  it("no longer exports the inbox readers", async () => {
+    const service = await import("./service");
+    expect(Object.keys(service).sort()).toEqual(["ingestThirdPartyWebhook"]);
   });
 });
-

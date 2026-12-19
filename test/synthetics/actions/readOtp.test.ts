@@ -58,12 +58,12 @@ describe("verification-code reader (1.3b)", () => {
 
   it("reports BLOCKED (UNTESTABLE) with no source configured", async () => {
     await expect(readOtp({ to: "a@b.test", since: new Date(), timeoutMs: 100, source: { kind: "none" } })).rejects.toThrow(/^UNTESTABLE: no verification-code source/);
-    await expect(readOtp({ to: "a@b.test", since: new Date(), timeoutMs: 100, source: { kind: "test-inbox" } })).rejects.toThrow(/^UNTESTABLE: the test inbox needs/);
   });
 
   it("parses the source setting and the code out of quoted-printable text", () => {
     expect(otpSourceFromEnv(undefined)).toEqual({ kind: "none" });
-    expect(otpSourceFromEnv("test-inbox")).toEqual({ kind: "test-inbox" });
+    // V1-REQ-1 (A-19): the Test Inbox is removed, so it is no longer a code source.
+    expect(() => otpSourceFromEnv("test-inbox")).toThrow('SYNTHETICS_OTP_SOURCE must be "smtp-sink:<dir>", got "test-inbox"');
     expect(otpSourceFromEnv("smtp-sink:/tmp/x")).toEqual({ kind: "smtp-sink", dir: "/tmp/x" });
     expect(() => otpSourceFromEnv("smtp-sink:")).toThrow();
     expect(extractOtp("Your code is 12=\r\n3456 today")).toBe("123456");
