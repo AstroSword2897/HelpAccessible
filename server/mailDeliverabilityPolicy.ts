@@ -1,6 +1,7 @@
 /**
  * docs/MAIL_DELIVERABILITY.md §2: production must not send mail from a Mailgun sandbox domain or with links to a
  * local host. Development and test are unchanged. Messages name the setting, never its value.
+ * V1-REQ-1 (A-18): a deployed production server also needs mail at all; see mailRequiredProblem.
  */
 import { isIP } from "node:net";
 import { isProductionEnv } from "@shared/service-auth/policy";
@@ -55,9 +56,36 @@ function mailTransportConfigured(env: NodeJS.ProcessEnv): boolean {
   return (set("MAILGUN_API_KEY") && set("MAILGUN_DOMAIN")) || set("SMTP_URL") || set("SMTP_HOST") || set("RESEND_API_KEY");
 }
 
+/** The same rule the sending code uses (getPasswordResetMailServiceStatus): a sender plus a transport. */
+function mailSendingConfigured(env: NodeJS.ProcessEnv): boolean {
+  return Boolean(env.EMAIL_FROM?.trim()) && mailTransportConfigured(env);
+}
+
+/**
+ * A production-mode run on this machine (the deploy drill, the Test Inbox probe): its public address is
+ * explicitly set to a local host, so it cannot send working links to anyone. An unset address does not count.
+ */
+function explicitlyLocalRun(env: NodeJS.ProcessEnv): boolean {
+  const explicit = env.PUBLIC_APP_URL?.trim() || env.APP_URL?.trim();
+  if (!explicit) return false;
+  const host = publicHost(explicit);
+  return host !== null && isLocalHost(host);
+}
+
+const MAIL_REQUIRED =
+  "Mail is required in production: password recovery, SOS alert emails and therapist invitations are sent by email. " +
+  "Set EMAIL_FROM and one transport (MAILGUN_API_KEY with MAILGUN_DOMAIN, SMTP_URL or SMTP_HOST, or RESEND_API_KEY).";
+
+/** A-18. */
+function mailRequiredProblem(env: NodeJS.ProcessEnv): string | null {
+  return mailSendingConfigured(env) || explicitlyLocalRun(env) ? null : MAIL_REQUIRED;
+}
+
 export function mailDeliverabilityProblems(env: NodeJS.ProcessEnv): string[] {
-  if (!isProductionEnv(env) || !mailTransportConfigured(env)) return [];
-  const problems: string[] = [];
+  if (!isProductionEnv(env)) return [];
+  const required = mailRequiredProblem(env);
+  const problems: string[] = required ? [required] : [];
+  if (!mailTransportConfigured(env)) return problems;
   if (MAILGUN_SANDBOX.test(env.MAILGUN_DOMAIN?.trim() ?? "")) {
     problems.push("MAILGUN_DOMAIN is a Mailgun sandbox domain; production needs a verified sending domain.");
   }
