@@ -87,3 +87,58 @@ describe("mailDeliverabilityProblems", () => {
     expect(mailDeliverabilityProblems({ NODE_ENV: "development", PUBLIC_APP_URL: "https://localhost", EMAIL_FROM: `a@${SANDBOX}`, MAILGUN_DOMAIN: SANDBOX })).toEqual([]);
   });
 });
+
+// V1-REQ-1 (A-18): password recovery, SOS alert emails and therapist invitations need mail, so a deployed
+// production server refuses to start without it. docs/backlog/V1-REQ-1-ai-analysis-rag-mail-required.md
+describe("production needs mail (A-18)", () => {
+  const deployed = { NODE_ENV: "production", PUBLIC_APP_URL: "https://app.example.com" };
+  const needsMail = /mail.*required in production/i;
+
+  it("refuses a deployed production server with no mail settings", () => {
+    const problems = mailDeliverabilityProblems(deployed);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toMatch(needsMail);
+    expect(problems[0]).toMatch(/password recovery/i);
+    expect(problems[0]).toMatch(/SOS/);
+  });
+
+  it("refuses AUXEL_ENV=production the same way", () => {
+    expect(mailDeliverabilityProblems({ AUXEL_ENV: "production", PUBLIC_APP_URL: "https://app.example.com" })[0]).toMatch(needsMail);
+  });
+
+  it("refuses a transport without a sender (EMAIL_FROM), as the sending code would", () => {
+    const { EMAIL_FROM: _omit, ...noSender } = good;
+    expect(mailDeliverabilityProblems(noSender)[0]).toMatch(/EMAIL_FROM/);
+  });
+
+  it("refuses a sender without a transport", () => {
+    expect(mailDeliverabilityProblems({ ...deployed, EMAIL_FROM: "noreply@mg.example.com" })[0]).toMatch(needsMail);
+  });
+
+  it.each([
+    ["Mailgun", { MAILGUN_API_KEY: "k", MAILGUN_DOMAIN: "mg.example.com" }],
+    ["SMTP_URL", { SMTP_URL: "smtps://mail.example.com" }],
+    ["SMTP_HOST", { SMTP_HOST: "mail.example.com" }],
+    ["Resend", { RESEND_API_KEY: "r" }],
+  ])("accepts a sender with %s", (_label, transport) => {
+    expect(mailDeliverabilityProblems({ ...deployed, EMAIL_FROM: "noreply@mg.example.com", ...transport })).toEqual([]);
+  });
+
+  it("does not exempt a server whose public address is unset (it could be a deployment that forgot it)", () => {
+    expect(mailDeliverabilityProblems({ NODE_ENV: "production" })[0]).toMatch(needsMail);
+  });
+
+  it("exempts a production-mode run on this machine (PUBLIC_APP_URL or APP_URL explicitly local), as the drill and probe run", () => {
+    expect(mailDeliverabilityProblems({ NODE_ENV: "production", PUBLIC_APP_URL: "https://localhost" })).toEqual([]);
+    expect(mailDeliverabilityProblems({ NODE_ENV: "production", APP_URL: "http://127.0.0.1:5000" })).toEqual([]);
+  });
+
+  it("names the settings, never their values", () => {
+    const secretish = { ...deployed, MAILGUN_API_KEY: "key-SECRET-VALUE" };
+    expect(mailDeliverabilityProblems(secretish).join(" ")).not.toContain("SECRET-VALUE");
+  });
+
+  it("development with no mail is unchanged", () => {
+    expect(mailDeliverabilityProblems({ NODE_ENV: "development", PUBLIC_APP_URL: "https://app.example.com" })).toEqual([]);
+  });
+});
