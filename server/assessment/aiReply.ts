@@ -1,5 +1,5 @@
 /**
- * V1-REQ-1 (A-16): the external model's reply is checked before anyone sees it. Pure: raw text in, the checked
+ * V1-REQ-1 (A-17): the external model's reply is checked before anyone sees it. Pure: raw text in, the checked
  * analysis or null out. Unknown fields are dropped; anything out of range refuses the whole reply.
  */
 

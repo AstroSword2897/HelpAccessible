@@ -130,7 +130,7 @@ describe("assessment analyze: external AI only when explicitly enabled (VERIFY-4
   });
 });
 
-describe("assessment analyze: the outbound flow is protected (V1-REQ-1, A-16)", () => {
+describe("assessment analyze: the outbound flow is protected (V1-REQ-1, A-17)", () => {
   beforeAll(() => mswServer.close());
   afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
   beforeEach(() => {

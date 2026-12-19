@@ -5,7 +5,7 @@
 - RAG source evidence is required for the V1 release;
 - the mail system and inboxes are the bare minimum.
 
-Recorded in `docs/v1_intel` §18 as A-16, A-17 and A-18.
+Recorded in `docs/v1_intel` §18 as A-17, A-18 and A-19. A-16 is left for the pending first-then card decision (board D-16).
 
 ## What was true before
 | Item | Before | Where |
@@ -16,7 +16,7 @@ Recorded in `docs/v1_intel` §18 as A-16, A-17 and A-18.
 | Test Inbox | Development only (`NODE_ENV=development`). It reads a shared mailbox that receives password-reset mail | `server/routes/registerMailRoutes.ts` |
 
 ## Intended behaviour
-### 1. Assessment AI analysis is on in V1 (A-16, supersedes A-8)
+### 1. Assessment AI analysis is on in V1 (A-17, supersedes A-8)
 - **V1.0 manifest:** `assessmentAiAnalysis: true`.
 - **"A missing value never turns a feature on" still holds.** The V1.0 deployment sets
   `ASSESSMENT_AI_ANALYSIS=1` and `OPENAI_API_KEY`. The CI manifest check runs with the V1.0 release flags,
@@ -37,7 +37,7 @@ Recorded in `docs/v1_intel` §18 as A-16, A-17 and A-18.
   cannot reliably remove other people's names, a school's name or a surname typed differently. The caregiver
   disclosure and the OpenAI data-processing terms are therefore owner items; see "Still to do".
 
-### 2. RAG evidence is on in V1 (A-17, applies A-15)
+### 2. RAG evidence is on in V1 (A-18, applies A-15)
 - **V1.0 manifest:** `ragEvidence: true`. The deployment sets `RAG_EVIDENCE=1` on the server and
   `VITE_RAG_EVIDENCE=1` in the client build.
 - **Nothing about what RAG may do changes:**
@@ -48,7 +48,7 @@ Recorded in `docs/v1_intel` §18 as A-16, A-17 and A-18.
   `docs/rag/eval/EVAL_SPEC.md`, on real, permitted sources. A-15's "ships on once…" becomes "V1.0 waits
   for…"; it no longer means "ships off".
 
-### 3. Mail is required in production (A-18)
+### 3. Mail is required in production (A-19)
 - **A production server refuses to start without mail.** "Production" means `NODE_ENV` or `AUXEL_ENV` is
   `production`. "Mail" means a sender (`EMAIL_FROM`) plus one transport:
   - Mailgun (`MAILGUN_API_KEY` and `MAILGUN_DOMAIN`);
@@ -68,7 +68,7 @@ Recorded in `docs/v1_intel` §18 as A-16, A-17 and A-18.
   - Caregivers' real inboxes are reached through the transport above.
 
 ## Governance
-- **Owner decisions:** A-16, A-17 and A-18 are the owner's decisions of 2026-12-19. No approver is recorded
+- **Owner decisions:** A-17, A-18 and A-19 are the owner's decisions of 2026-12-19. No approver is recorded
   beyond that.
 - **Still the owner's to give:** OpenAI data-processing terms, the clinician signature on EVAL_SPEC, and D6
   permission.

@@ -62,7 +62,7 @@ describe("resolveFeature (S3-1)", () => {
     });
   });
 
-  it("every feature names its env var and a V1.0 decision; only the two required features are on for V1.0 (A-16, A-17)", () => {
+  it("every feature names its env var and a V1.0 decision; only the two required features are on for V1.0 (A-17, A-18)", () => {
     for (const f of RELEASE_FEATURES) {
       expect(f.serverEnv).toMatch(/^[A-Z][A-Z0-9_]+$/);
       expect(typeof f.v1_0).toBe("boolean");

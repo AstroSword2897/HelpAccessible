@@ -230,7 +230,7 @@ export function registerAssessmentRoutes(app: Express): void {
       let suggestedSupportLevel: number | undefined;
 
       if (apiKey) {
-        // A-16 (v1_intel §7.6): only the scale answers and pseudonymised free text leave the server; no ids.
+        // A-17 (v1_intel §7.6): only the scale answers and pseudonymised free text leave the server; no ids.
         const known: KnownNames = { child: childProfile.name, caregiver: req.sessionUser.name ?? "" };
         const outboundScale = pseudonymiseKeys(scaleAnswers, known);
         const outboundFree = Object.fromEntries(
@@ -259,7 +259,7 @@ export function registerAssessmentRoutes(app: Express): void {
           return res.status(502).json({ message: "AI analysis is unavailable right now." });
         }
         const data = (await openaiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        // A-16: the reply is checked before anyone sees it; anything unexpected gets the fixed message.
+        // A-17: the reply is checked before anyone sees it; anything unexpected gets the fixed message.
         const checked = parseAiReply(data.choices?.[0]?.message?.content ?? "");
         if (!checked) {
           logger.warn({ event_type: "assessment_llm_reply_refused" }, "[assessment/analyze] model reply failed its checks");
@@ -319,7 +319,7 @@ export function registerAssessmentRoutes(app: Express): void {
   });
 }
 
-/** A-16: question keys come from the client, so they are pseudonymised like the answers. */
+/** A-17: question keys come from the client, so they are pseudonymised like the answers. */
 function pseudonymiseKeys(answers: Record<string, number>, known: KnownNames): Record<string, number> {
   return Object.fromEntries(Object.entries(answers).map(([k, v]) => [pseudonymise(k, known), v]));
 }

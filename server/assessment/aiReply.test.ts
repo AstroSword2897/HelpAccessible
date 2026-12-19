@@ -1,12 +1,12 @@
 /**
- * V1-REQ-1 (A-16): the model's reply is checked before anyone sees it; anything unexpected is refused (null).
+ * V1-REQ-1 (A-17): the model's reply is checked before anyone sees it; anything unexpected is refused (null).
  */
 import { describe, expect, it } from "vitest";
 import { parseAiReply } from "./aiReply";
 
 const good = { summary: "Needs support with requests.", suggestedDomainScores: { communication: 2, social: 1 }, suggestedSupportLevel: 2 };
 
-describe("parseAiReply (A-16)", () => {
+describe("parseAiReply (A-17)", () => {
   it("accepts a well-formed reply, with or without a ```json fence", () => {
     expect(parseAiReply(JSON.stringify(good))).toEqual(good);
     expect(parseAiReply("```json\n" + JSON.stringify(good) + "\n```")).toEqual(good);

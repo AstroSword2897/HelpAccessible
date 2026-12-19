@@ -1,5 +1,5 @@
 /**
- * V1-REQ-1 (A-16, v1_intel §7.6): caregiver free text is pseudonymised before it can leave the server.
+ * V1-REQ-1 (A-17, v1_intel §7.6): caregiver free text is pseudonymised before it can leave the server.
  * Pure: no I/O. It removes the names AuXel knows (the child's profile name and the caregiver's account name),
  * plus email addresses, phone numbers and dates. It cannot find other people's names or a school's name;
  * docs/backlog/V1-REQ-1-ai-analysis-rag-mail-required.md says so plainly.

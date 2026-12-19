@@ -88,9 +88,9 @@ describe("mailDeliverabilityProblems", () => {
   });
 });
 
-// V1-REQ-1 (A-18): password recovery, SOS alert emails and therapist invitations need mail, so a deployed
+// V1-REQ-1 (A-19): password recovery, SOS alert emails and therapist invitations need mail, so a deployed
 // production server refuses to start without it. docs/backlog/V1-REQ-1-ai-analysis-rag-mail-required.md
-describe("production needs mail (A-18)", () => {
+describe("production needs mail (A-19)", () => {
   const deployed = { NODE_ENV: "production", PUBLIC_APP_URL: "https://app.example.com" };
   const needsMail = /mail.*required in production/i;
 

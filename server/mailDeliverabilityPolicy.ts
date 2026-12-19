@@ -1,7 +1,7 @@
 /**
  * docs/MAIL_DELIVERABILITY.md §2: production must not send mail from a Mailgun sandbox domain or with links to a
  * local host. Development and test are unchanged. Messages name the setting, never its value.
- * V1-REQ-1 (A-18): a deployed production server also needs mail at all; see mailRequiredProblem.
+ * V1-REQ-1 (A-19): a deployed production server also needs mail at all; see mailRequiredProblem.
  */
 import { isIP } from "node:net";
 import { isProductionEnv } from "@shared/service-auth/policy";
@@ -76,7 +76,7 @@ const MAIL_REQUIRED =
   "Mail is required in production: password recovery, SOS alert emails and therapist invitations are sent by email. " +
   "Set EMAIL_FROM and one transport (MAILGUN_API_KEY with MAILGUN_DOMAIN, SMTP_URL or SMTP_HOST, or RESEND_API_KEY).";
 
-/** A-18. */
+/** A-19. */
 function mailRequiredProblem(env: NodeJS.ProcessEnv): string | null {
   return mailSendingConfigured(env) || explicitlyLocalRun(env) ? null : MAIL_REQUIRED;
 }

@@ -9,7 +9,7 @@ const V1_SERVER_ENV = { NODE_ENV: "production", ASSESSMENT_AI_ANALYSIS: "1", RAG
 const V1_CLIENT_ENV = { PROD: true, VITE_RAG_EVIDENCE: "1" };
 
 describe("release manifest (S3-1)", () => {
-  it("the V1.0 release configuration (A-16, A-17 flags set) matches V1.0", () => {
+  it("the V1.0 release configuration (A-17, A-18 flags set) matches V1.0", () => {
     const manifest = buildReleaseManifest({ ...base, serverEnv: V1_SERVER_ENV, clientEnv: V1_CLIENT_ENV });
 
     expect(compareWithExpected(manifest, v1Expected)).toEqual([]);

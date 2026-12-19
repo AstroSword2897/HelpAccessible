@@ -1,5 +1,5 @@
 /**
- * V1-REQ-1 (A-16, v1_intel §7.6): caregiver free text is pseudonymised before it can leave the server.
+ * V1-REQ-1 (A-17, v1_intel §7.6): caregiver free text is pseudonymised before it can leave the server.
  * docs/backlog/V1-REQ-1-ai-analysis-rag-mail-required.md
  */
 import { describe, expect, it } from "vitest";
@@ -7,7 +7,7 @@ import { pseudonymise } from "./pseudonymise";
 
 const names = { child: "Ada Lovelace", caregiver: "Grace Hopper" };
 
-describe("pseudonymise (A-16)", () => {
+describe("pseudonymise (A-17)", () => {
   it("replaces each word of the child's and caregiver's names, in any case", () => {
     const out = pseudonymise("ADA loves trains. lovelace family. Grace says Hopper helps.", names);
     expect(out).toBe("[child] loves trains. [child] family. [caregiver] says [caregiver] helps.");
