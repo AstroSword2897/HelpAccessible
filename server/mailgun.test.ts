@@ -4,6 +4,7 @@ import {
   extractMailgunEventData,
   resetMailgunWebhookTokensForTests,
   extractMailgunProviderMessageId,
+  listMailgunStoredMessages,
   sendMailgunMessage,
   verifyMailgunWebhookSignature,
 } from "./mailgun";
@@ -20,6 +21,7 @@ describe("mailgun integration helpers", () => {
     process.env.MAILGUN_API_KEY = "key-test";
     process.env.MAILGUN_DOMAIN = "mg.example.com";
     process.env.MAILGUN_WEBHOOK_SIGNING_KEY = "signing-key";
+    process.env.MAILGUN_TEST_INBOX_RECIPIENT = "test-inbox@mg.example.com";
   });
 
   afterEach(() => {
@@ -47,12 +49,55 @@ describe("mailgun integration helpers", () => {
     ).toBe(false);
   });
 
-  // V1-REQ-1 (A-19): the Test Inbox is removed, so nothing here can list or read received mail any more.
-  it("no longer offers any way to read received mail", async () => {
-    const mailgun = await import("./mailgun");
-    for (const removed of ["getMailgunTestInboxRecipient", "listMailgunStoredMessages", "retrieveMailgunStoredMessage", "retrieveMailgunStoredAsset"]) {
-      expect(mailgun, removed).not.toHaveProperty(removed);
-    }
+  it("maps stored events and filters them to the configured test inbox recipient", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({
+          items: [
+            {
+              "event-data": {
+                id: "evt-test-1",
+                event: "stored",
+                recipient: "test-inbox@mg.example.com",
+                sender: "sender@example.com",
+                timestamp: 1770146798,
+                storage: {
+                  url: "https://storage-us-east4.api.mailgun.net/v3/domains/mg.example.com/messages/abc",
+                },
+                message: {
+                  headers: {
+                    "message-id": "<mailgun-message-id-1>",
+                    from: "Sender <sender@example.com>",
+                    subject: "Stored test message",
+                  },
+                },
+              },
+            },
+            {
+              "event-data": {
+                id: "evt-test-2",
+                event: "stored",
+                recipient: "other@mg.example.com",
+                storage: {
+                  url: "https://storage-us-east4.api.mailgun.net/v3/domains/mg.example.com/messages/ignored",
+                },
+                message: { headers: {} },
+              },
+            },
+          ],
+        }),
+      }),
+    );
+
+    const messages = await listMailgunStoredMessages(10);
+
+    expect(messages).toHaveLength(1);
+    expect(messages[0]?.recipient).toBe("test-inbox@mg.example.com");
+    expect(messages[0]?.providerEventId).toBe("evt-test-1");
+    expect(messages[0]?.providerMessageId).toBe("<mailgun-message-id-1>");
+    expect(messages[0]?.subject).toBe("Stored test message");
   });
 
   it("extracts event data and provider message id from webhook payloads", () => {

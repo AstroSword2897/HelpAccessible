@@ -53,14 +53,6 @@ describe("DashboardLayout Learn & Play nav", () => {
     isLearnAndPlayUiEnabled.mockReset();
   });
 
-  // V1-REQ-1 (A-19, owner decision 2026-12-19): the Test Inbox is removed; vitest runs as a development build.
-  it("has no Test Inbox link, even in a development build", () => {
-    expect(import.meta.env.DEV).toBe(true);
-    renderLayout();
-    expect(screen.queryByRole("link", { name: /Test Inbox/i, ...hidden })).not.toBeInTheDocument();
-    expect(document.querySelector('a[href="/dashboard/test-inbox"]')).toBeNull();
-  });
-
   it("names the care section 'Care guidance', never 'Diagnose', and keeps its URL (docs/CAREGIVER_WORDING.md)", () => {
     renderLayout();
     expect(screen.getByRole("link", { name: /^Care guidance$/, ...hidden })).toHaveAttribute("href", "/dashboard/diagnose");

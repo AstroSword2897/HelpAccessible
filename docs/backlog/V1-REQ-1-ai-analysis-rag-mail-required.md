@@ -13,7 +13,7 @@ Recorded in `docs/v1_intel` §18 as A-17, A-18 and A-19. A-16 is left for the pe
 | Assessment AI analysis | Off in the V1.0 manifest. A-8: off in production until data governance approves a protected flow (§7.6). When on, the caregiver's free text went to OpenAI word for word, including the child's name (VERIFY-4) | `server/routes/registerAssessmentRoutes.ts`, `release/v1.0.features.json` |
 | RAG evidence | Off in the V1.0 manifest. A-15: ships on once the §7.7 criteria pass on real, permitted sources | `shared/featureRegistry.ts`, `docs/rag/eval/EVAL_SPEC.md` |
 | Mail | A production server with no mail settings started anyway. Password recovery, SOS alert emails and therapist invitations were then unavailable, with nothing at startup to say so | `server/mailDeliverabilityPolicy.ts`, `server/passwordResetEmail.ts` |
-| Test Inbox | Development only (`NODE_ENV=development`). It reads a shared mailbox that receives password-reset mail. Removed by this change | `server/routes/registerMailRoutes.ts` |
+| Test Inbox | Development only (`NODE_ENV=development`). It reads a shared mailbox that receives password-reset mail | `server/routes/registerMailRoutes.ts` |
 
 ## Intended behaviour
 ### 1. Assessment AI analysis is on in V1 (A-17, supersedes A-8)
@@ -59,36 +59,13 @@ Recorded in `docs/v1_intel` §18 as A-17, A-18 and A-19. A-16 is left for the pe
 - **The error says why it matters:** password recovery, SOS alert emails and therapist invitations are sent by
   email. It names the settings, never their values.
 - **One exception: a production-mode run on this machine.** `PUBLIC_APP_URL` (or `APP_URL`) is explicitly set to
-  a local host, as the deploy drill does. Such a server cannot send working links to
+  a local host, as the deploy drill and the Test Inbox probe do. Such a server cannot send working links to
   anyone. An unset address does not count, so a deployment cannot skip the rule by leaving it out.
 - **The existing deliverability rules are unchanged:** no sandbox sender, and no local links in mail.
-- **Inboxes:** caregivers' real inboxes are reached through the transport above. The Test Inbox is removed;
-  see section 4.
-
-### 4. The Test Inbox is removed (owner decision 2026-12-19, A-19)
-AuXel is a cloud system for real users. A page that reads a shared mailbox of password-reset mail has no place
-in it, in any environment.
-- **Removed from the app:**
-  - the page (`/dashboard/test-inbox`), its sidebar link and its hook;
-  - the API (`/api/email/test-inbox`, `/api/email/test-inbox/:id`) and its contracts in `shared/routes.ts`;
-  - the setting `MAILGUN_TEST_INBOX_RECIPIENT`.
-- **Removed from the server's mail code:** the code that reads mail AuXel receives:
-  - syncing Mailgun's stored messages;
-  - fetching their content and attachments;
-  - the "Mailgun test inbox" mailbox records.
-- **The Mailgun webhook stays.** It still:
-  - checks the signature, freshness and replay;
-  - records delivery events, which is how a failed email records the provider's reason (MAIL-1).
-
-  A "stored" event is recorded as a delivery event, and the message itself is never fetched or kept.
-- **Removed from the tooling:**
-  - the Test Inbox boundary probe (`scripts/probe-test-inbox-boundary.sh`) and its CI job: there is no boundary
-    left to probe;
-  - the synthetics' `test-inbox` code source. Synthetics read one-time codes from an SMTP sink. On a cloud
-    staging environment they need another source; see "Still to do".
-- **Kept for now:** the mail tables (`migrations/009`) and their storage methods. Nothing writes to them after
-  this change. Dropping them is a migration with its own down step and an account-deletion review, so it is a
-  separate change.
+- **Inboxes:**
+  - The Test Inbox stays a development tool. In production it would let any signed-in account read other
+    people's password-reset mail (AUDIT-2 AUX-AUD-02), so it is not turned on there.
+  - Caregivers' real inboxes are reached through the transport above.
 
 ## Governance
 - **Owner decisions:** A-17, A-18 and A-19 are the owner's decisions of 2026-12-19. No approver is recorded
@@ -142,15 +119,7 @@ in it, in any environment.
   - production with the release flags matches the file;
   - production with nothing set does not, and names both features.
 
-- **Test Inbox removed:**
-  - `/api/email/test-inbox` and `/api/email/test-inbox/:id` give 404 in development and production, signed in
-    or not;
-  - the webhook still answers, and still refuses a bad signature;
-  - a stored event for any recipient is recorded as a delivery event, with no fetch of the message;
-  - the sidebar has no Test Inbox link, even in a development build;
-  - the synthetics refuse `SYNTHETICS_OTP_SOURCE=test-inbox`.
-
-## Still to do for these items (owner or later work)
+## Still to do for these three (owner or later work)
 - **OpenAI terms (owner):** confirm OpenAI data-processing terms and zero data retention for the API key used.
 - **Caregiver disclosure:** the assessment page shows, before sending, that notes go to OpenAI with names removed,
   and offers a way not to send. The wording needs owner approval.
@@ -161,7 +130,3 @@ in it, in any environment.
   - build the evaluation runner and pass a run.
 - **Deployment settings:** the V1.0 deployment sets the flags above, the OpenAI key, and mail settings with a
   verified sending domain.
-- **Synthetics on cloud staging:** they need a way to read one-time codes that is not a shared inbox in the app.
-  Options: a Mailgun inbound route to a sink the synthetics alone can read, or a staging-only synthetic sign-in.
-  This is an owner decision.
-- **Mail tables:** drop them (`migrations/009`) and their storage methods in a separate migration change.
