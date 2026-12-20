@@ -304,7 +304,12 @@ describeSystem("account deletion is all or nothing (S3-3)", () => {
     await pool!.query(`CREATE TRIGGER ${fn} BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
     const key = `atomic-${randomUUID()}`;
     try {
-      await expect(storage.deleteAccountData(user.id, [key])).rejects.toThrow(/blocked for test/);
+      const failure = await storage.deleteAccountData(user.id, [key]).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      // drizzle 0.44+ wraps the driver error: the trigger's message is on the cause, not the wrapper.
+      expect((failure as { cause?: { message?: string } } | null)?.cause?.message).toMatch(/blocked for test/);
     } finally {
       await pool!.query(`DROP TRIGGER ${fn} ON users`);
       await pool!.query(`DROP FUNCTION ${fn}()`);
