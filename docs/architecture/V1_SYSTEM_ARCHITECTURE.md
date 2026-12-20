@@ -20,7 +20,7 @@ services sit beside it:
 
 Data stores:
 - **PostgreSQL** holds everything durable: 77 Drizzle tables in `shared/` and 88 SQL migrations.
-- **Redis** is optional. It holds the session store, the behaviour pipeline cache and the outbox relay's event stream (`server/events/outboxRelay.ts`, `server/behaviorPipelineCache.ts`), and readiness checks it (`server/readiness.ts`).
+- **Redis** holds the session store, the behaviour pipeline cache and the outbox relay's event stream (`server/events/outboxRelay.ts`, `server/behaviorPipelineCache.ts`), and readiness checks it (`server/readiness.ts`). Most features run without it, but the sign-in, reset and PIN rate limits require it outside tests and answer 503 when it is down (`server/security/rateLimit.ts:76`, `135-196`). So in production, Redis is required for signing in.
 
 ## 2. The child's tablet (Talk first)
 
