@@ -386,13 +386,17 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
           echo "Re-applying 035 a second time"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
-      - name: Assessment 064 up → down → up
+      # Rollbacks run newest first: 089 (skill check v2) builds on 064's item versioning, so it is rolled back
+      # before 064 and re-applied after. Rolling back 064 under 089 removes the v2 items and fails storage parity.
+      - name: Assessment 064 up → down → up (089 rolled back first, re-applied after)
         run: |
           set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/089_skill_check_v2_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/089_skill_check_v2.sql
       - name: Assessment parity script
         run: npx tsx scripts/check-assessment-parity.ts
       - name: Auth dual-write grant smoke
