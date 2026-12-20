@@ -62,3 +62,20 @@ The code adds two avoidable signals, fixed here:
 - Production with `PUBLIC_APP_URL` of `https://localhost`, `https://127.0.0.1`, `https://app.local` is refused;
   a real https host is accepted.
 - Development with the same values is accepted.
+
+## 6. Mail library: nodemailer 10 (2026-12-06)
+
+The SMTP transport (`server/passwordResetEmail.ts`) is moving from nodemailer 8.0.3 to 10.6.4. 8.0.3 has SMTP
+command and header injection, address-parser recipient injection and DoS advisories, fixed in 10.x. This was sweep
+finding R-1, part 2.
+
+- **Intended behaviour: unchanged.** The same `createTransport` call (a URL, or host, port and user/pass), the same
+  `requireTLS` rule in production, the same messages.
+- **Breaking changes checked:**
+  - **v9:** TLS certificates are now validated when nodemailer fetches remote content (attachment URLs, OAuth2,
+    proxies). The app does none of these.
+  - **v10:** requires Node 20 or newer. CI uses 20 and the Docker images use 22.
+- **Tests:**
+  - the SMTP TLS tests (`server/passwordResetEmail.smtpTls.test.ts`);
+  - a real SMTP exchange into the local catcher (`test/synthetics/actions/readOtp.test.ts`);
+  - the full suite and the production build.

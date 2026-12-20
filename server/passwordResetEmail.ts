@@ -7,7 +7,7 @@
  *
  * HTML is wrapped as UTF-8 documents for reliable rendering in mail clients.
  */
-import nodemailer from "nodemailer";
+import nodemailer, { type Transporter } from "nodemailer";
 import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
 import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
 import { isProductionEnv } from "@shared/service-auth/policy";
@@ -216,7 +216,7 @@ async function sendViaSmtp(
   text: string,
 ): Promise<PasswordResetMailResult> {
   const smtpUrl = process.env.SMTP_URL?.trim();
-  let transporter: nodemailer.Transporter;
+  let transporter: Transporter;
 
   if (smtpUrl) {
     transporter = nodemailer.createTransport(smtpUrl);
@@ -259,6 +259,9 @@ async function sendViaSmtp(
       text,
       encoding: "utf-8",
     });
+    // nodemailer 10 types these as optional (one result type for every transport). SMTP always sets both; without
+    // them the outcome is unknown, so it is reported as a failed send (the catch below), never as delivered.
+    if (!info.accepted || !info.rejected) throw new Error("SMTP send returned no recipient result");
     const accepted = info.accepted.map(String);
     const rejected = info.rejected.map(String);
     if (rejected.length > 0) {
