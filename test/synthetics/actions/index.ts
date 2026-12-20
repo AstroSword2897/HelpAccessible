@@ -368,7 +368,7 @@ export async function open_playtime_tab(ctx: ActionContext): Promise<void> {
 export async function open_assessment(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/assessment");
   await expect(ctx.page.getByRole("heading", { name: "Skill assessment" })).toBeVisible({ timeout: 20_000 });
-  await expect(ctx.page.getByRole("button", { name: /Start assessment/i })).toBeVisible();
+  await expect(ctx.page.getByRole("button", { name: /Start questionnaire/i })).toBeVisible();
 }
 
 export async function submit_abc_entry(ctx: ActionContext): Promise<void> {

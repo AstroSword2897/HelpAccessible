@@ -242,10 +242,10 @@ export async function voice_enrollment(ctx: ActionContext): Promise<void> {
 
 // ── assessment (assessment_submit.yaml) ─────────────────────────────────────────────────────────
 
-/** Six domains, every question answered "Sometimes / emerging", then See results. */
+/** Six domains, every question answered "Sometimes / emerging", then See results; ends on the saved-questionnaire screen. */
 export async function submit_assessment(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/assessment");
-  await ctx.page.getByRole("button", { name: /Start assessment/i }).click();
+  await ctx.page.getByRole("button", { name: /Start questionnaire/i }).click();
   for (let domain = 0; domain < 6; domain++) {
     const next = ctx.page.getByRole("button", { name: /^(Next domain|See results)$/ });
     await expect(next).toBeVisible({ timeout: UI_MS });
@@ -258,7 +258,7 @@ export async function submit_assessment(ctx: ActionContext): Promise<void> {
     if (label === "See results") break;
     await ctx.page.getByRole("button", { name: /^Continue to / }).click();
   }
-  await expect(ctx.page.getByRole("heading", { name: "Assessment complete" })).toBeVisible({ timeout: UI_MS });
+  await expect(ctx.page.getByRole("heading", { name: "Setup questionnaire saved" })).toBeVisible({ timeout: UI_MS });
 }
 
 // ── the vertical slice (vertical_slice.yaml) ───────────────────────────────────────────────────
