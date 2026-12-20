@@ -1,4 +1,5 @@
 import { and, eq, inArray, isNull, like, sql } from "drizzle-orm";
+import { PG_UNIQUE_VIOLATION, pgErrorCode } from "./pgErrors";
 import { z } from "zod";
 import { db } from "../../db";
 import { DISPOSABLE_PUBLIC_ID_MAX, DISPOSABLE_PUBLIC_ID_MIN, SYNTHETIC_POOL, disposablePublicId } from "@shared/synthetics/pool";
@@ -180,14 +181,13 @@ export async function provisionDisposableSyntheticAccount(password: string): Pro
       return await createDisposable(publicId, email, passwordHash, pinHash, environment);
     } catch (err) {
       // Another runner took this id between the check and the insert: try the next one.
-      if ((err as { code?: string }).code === UNIQUE_VIOLATION) continue;
+      if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) continue; // drizzle 0.44+: the code is on err.cause
       throw err;
     }
   }
   throw new Error("no free disposable synthetic id (SU-900 to SU-999): run the sweep");
 }
 
-const UNIQUE_VIOLATION = "23505";
 
 async function createDisposable(
   publicId: string,

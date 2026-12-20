@@ -2,6 +2,8 @@
  * Manual meters/spans for domain instrumentation.
  * Safe when OTEL is off: API no-ops without an SDK registered.
  */
+import { DrizzleQueryError } from "drizzle-orm";
+import { PG_UNIQUE_VIOLATION, pgErrorCode } from "../storage/db/pgErrors";
 import {
   metrics,
   trace,
@@ -819,11 +821,17 @@ export async function withSpan<T>(
   });
 }
 
-/** Postgres unique_violation / memory duplicate messages. */
+/**
+ * Postgres unique_violation, or the memory store's duplicate messages. A database error is decided by its code only:
+ * drizzle 0.44+ puts the SQL in the message, so words like "conflict" (ON CONFLICT) must not turn another failure
+ * into a harmless duplicate.
+ */
 export function isAdaptiveSnapshotConflictError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
-  const e = err as { code?: string; message?: string; cause?: unknown };
-  if (e.code === "23505") return true;
+  const code = pgErrorCode(err);
+  if (code !== undefined) return code === PG_UNIQUE_VIOLATION;
+  if (err instanceof DrizzleQueryError) return false;
+  const e = err as { message?: string; cause?: unknown };
   const msg = (e.message ?? String(err)).toLowerCase();
   if (
     msg.includes("unique") ||
