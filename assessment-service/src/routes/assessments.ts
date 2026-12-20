@@ -5,7 +5,7 @@ import {
   computeSupportLevelFromScaleAnswers,
 } from "@shared/assessment/deterministicScoring";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
-import { completeAssessmentItemResponsesSchema } from "@shared/assessmentSchema";
+import { completeAssessmentItemResponsesSchema } from "@shared/assessment/itemResponses";
 import type { AssessmentStore } from "../store";
 
 const submitBodySchema = z.object({
