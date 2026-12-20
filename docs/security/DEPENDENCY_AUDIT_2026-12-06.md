@@ -41,3 +41,32 @@ Still open:
 - `package-lock.json`: the only file this change touches, apart from this doc.
 - CI (`check-and-test`, the drills): proves nothing else changed.
 - The owner schedules the major upgrades above.
+
+## drizzle-orm 0.39.3 to 0.45.4 (R-1, part 3)
+
+GHSA-gpj5-g38j-94v9: identifiers were not escaped, so request input passed to `sql.identifier()` or `.as()` could
+inject SQL. **This was not reachable here.** The only `sql.identifier()` (account deletion) takes names from a fixed
+table list, and no `.as()` takes request input. The upgrade clears the advisory and keeps us current. Not 1.0, which
+is in beta.
+
+**Behaviour changes that matter here (from the release notes, checked in the 0.45.4 source):**
+
+- **0.44 wraps every database error** in `DrizzleQueryError`, and the driver's error moves to `.cause`.
+  - Code that read `err.code` (Postgres `23505`, unique violation) gets `undefined`.
+  - **Rule:** read a Postgres error code only through `pgErrorCode(err)` (`server/storage/db/pgErrors.ts`). It looks
+    at the error and its `cause` chain.
+  - **Affected:** the synthetics provisioning retry and the adaptive-snapshot conflict check.
+- **The wrapper's message is `Failed query: <sql>\nparams: <values>`.** The values are emails, password hashes and
+  child notes, and about 100 places log `err.message` or the error itself. That would break "no email addresses in
+  production logs" (SEC-07).
+  - **Rule:** the parameters never leave the database layer. `server/storage/db/queryErrorPrivacy.ts` replaces each
+    `DrizzleQueryError` with the same class, keeping the SQL text (which has placeholders, not values) and the
+    `cause`, with the parameters shown as `[N redacted]`.
+  - It is installed once, where the database is created (`server/db.ts`).
+  - A test runs a failing query through a real drizzle instance, so a future version that changes the hook point
+    fails the test instead of leaking.
+- **Not affected:**
+  - 0.41 removed a driver mapping for `timestamp[]`, `date[]` and `numeric[]` columns. We have none.
+  - 0.42 and 0.43 only removed duplicate exports and changed things for other databases.
+
+**Unchanged:** drizzle-kit 0.31 and drizzle-zod 0.7 both accept 0.45, so this doesn't depend on the zod upgrade.
