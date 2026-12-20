@@ -15,8 +15,13 @@ export function voiceJsonBodyLimit(): string {
   );
 }
 
+/** The paths allowed a body above the default limit; their session is checked before the body is read (bodyParsers.ts). */
+export function isLargeJsonBodyPath(path: string): boolean {
+  return VOICE_JSON_PATHS.has(path);
+}
+
 export function jsonBodyLimitForPath(path: string): string {
-  if (VOICE_JSON_PATHS.has(path)) return voiceJsonBodyLimit();
+  if (isLargeJsonBodyPath(path)) return voiceJsonBodyLimit();
   return process.env.JSON_BODY_LIMIT ?? DEFAULT_JSON_BODY_LIMIT;
 }
 
