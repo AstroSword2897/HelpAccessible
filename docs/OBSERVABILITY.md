@@ -97,6 +97,31 @@ Spans: `outbox.relay.tick`; `crisis.evaluate` + stages `load` / `pattern_thresho
 
 Prometheus scrape namespace prefix from the collector exporter is typically `auxel_` (e.g. `auxel_outbox_queue_depth`).
 
+## Trace privacy: query strings on incoming requests
+
+Some links put sensitive values in the URL. The server receives them when the page loads:
+
+| Parameter | Where it comes from |
+|---|---|
+| `token` | Therapist invite link (`/dashboard/therapist/accept?token=…`) |
+| `email` | Password-reset email link (`/forgot-password?email=…`) |
+| `returnTo` | After sign-in redirect; can carry the invite link and its token |
+| `data` | `/play/routine?data=…`: a child's routine payload, on reload |
+
+The HTTP instrumentation writes every incoming request's query string into the server span's `url.query`. Up to
+`@opentelemetry/instrumentation-http` 0.221 it did so unredacted (GHSA-3v2p-hm54-8qcq). From 0.222,
+`redactedQueryParamsServer` replaces each listed parameter's value with `REDACTED`.
+
+- **Configuration:** `server/observability/httpTracePrivacy.ts` lists the parameters above plus the library's own
+  defaults (cloud signature parameters). The option **replaces** the defaults, so they are repeated. Matching is by
+  exact, case-sensitive name.
+- **Rule:** a new link that puts a token, an email, a child's data or any credential in a query string must add its
+  parameter here in the same change. Prefer not to put such values in URLs at all.
+- **Test:** `server/observability/httpTracePrivacy.test.ts` runs the real instrumentation against a local server and
+  checks the exported span.
+- **Version line:** auto-instrumentations 0.81 with SDK 0.223 and core 2.12, which works on Node 20. The 0.84 / 0.302
+  line needs Node 22.15 or newer, which CI must adopt first.
+
 ## Instance identity and query rules
 
 Every app process describes itself with these resource attributes (`otelResourceAttributes` in
