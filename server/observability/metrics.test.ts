@@ -1,3 +1,4 @@
+import { DrizzleQueryError } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import { MemoryStorage } from "../storage";
 import { startOutboxRelay } from "../events/outboxRelay";
@@ -57,6 +58,21 @@ describe("observability metrics helpers", () => {
 
   it("detects duplicate messages", () => {
     expect(isAdaptiveSnapshotConflictError(new Error("duplicate sequence for child"))).toBe(true);
+  });
+
+  // drizzle 0.44+ wraps driver errors and puts the SQL in the message: decide by the Postgres code, never by words in
+  // the SQL (an insert with ON CONFLICT that fails for another reason is not a conflict).
+  it("detects a unique violation wrapped by drizzle", () => {
+    const wrapped = new DrizzleQueryError("insert into adaptive_snapshots ...", [], Object.assign(new Error("dup"), { code: "23505" }));
+    expect(isAdaptiveSnapshotConflictError(wrapped)).toBe(true);
+  });
+
+  it("does not call another database failure a conflict because its SQL says ON CONFLICT", () => {
+    const sqlText = "insert into adaptive_snapshots (...) values ($1) on conflict do nothing";
+    const lostConnection = new DrizzleQueryError(sqlText, [], Object.assign(new Error("connection terminated"), { code: "08006" }));
+    const outOfRange = new DrizzleQueryError(sqlText, [], Object.assign(new Error("integer out of range"), { code: "22003" }));
+    expect(isAdaptiveSnapshotConflictError(lostConnection)).toBe(false);
+    expect(isAdaptiveSnapshotConflictError(outOfRange)).toBe(false);
   });
 
   it("no-ops when recording without SDK", () => {

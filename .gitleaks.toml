@@ -28,3 +28,8 @@ regexes = ['''const SECRET = "fixture-route-secret-123";''']
 description = "Fake synthetics-secret fixture in server/routes/registerAuthRoutes.syntheticBypass.test.ts (never a real key)"
 regexTarget = "line"
 regexes = ['''const SECRET = "synthetic-secret-for-tests-0001";''']
+
+[[allowlists]]
+description = "Fake invite-token fixture in an earlier commit of server/observability/httpTracePrivacy.test.ts (never a real token)"
+regexTarget = "line"
+regexes = ['''token=inv-secret-123''']
