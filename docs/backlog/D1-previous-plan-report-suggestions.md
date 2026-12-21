@@ -1,6 +1,6 @@
 # D1: a report from a previous plan is held as a suggestion
 
-Status: proposed. Owner decision D1 from F-24 (`docs/backlog/F-24-restore-migration-constraints.md` on PR #333),
+Status: implemented (L1), awaiting review. Owner decision D1 from F-24 (`docs/backlog/F-24-restore-migration-constraints.md` on PR #333),
 2026-12-21.
 
 ## 1. The question and the decision
@@ -134,3 +134,13 @@ the new item for the same idea?
   carry-over action can be added if wanted.
 - **`deleteBehaviorDataForChild`** (BLM golden-path verification only) deletes items without a replace record.
   Unchanged.
+
+## 8. Results (L1, 2026-12-21)
+
+| Check | Result |
+|---|---|
+| New tests before the code | 11 failing (rules, components, route on memory storage) |
+| After | All pass. Unit suite: 485 files passed, 4 skipped (6,235 tests passed). System suite on push + migrations: 23 files passed, 1 skipped (98 tests passed, 7 skipped) |
+| Migration 091 (`~/HelpAccessible-local-ci/f24/check091.sh`) | 7 of 7: push and the upgrade of a database built from `main` give the same key and columns; re-run, down and re-apply leave the schema exact |
+| Mutations | 10 of 10 killed, each by its own assertion (Postgres stamping after the delete, latest grouping, child filter; the memory equivalents; the client rule, suggestion, plan line and idea card) |
+| tsc, ESLint (changed files), `check:banned-copy`, migration-number gate | Pass |
