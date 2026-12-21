@@ -135,12 +135,12 @@ export default function Logs() {
 
       <div className="mb-6 bg-card border rounded-2xl shadow-sm p-6">
         <h2 className="text-lg font-semibold mb-1">Recent tablet activity</h2>
-        <p className="text-sm text-muted-foreground mb-4">
-          Latest taps, mode changes, Learn, and Play events from the child tablet.
+        <p className="mb-4 max-w-prose type-support">
+          The latest taps and activity from your child&apos;s tablet.
         </p>
         {!tabletEvents || tabletEvents.length === 0 ? (
-          <p className="text-sm text-muted-foreground">
-            No tablet activity yet. Open the child tablet and use Talk, Learn, or Play to see events here.
+          <p className="max-w-prose type-support">
+            Nothing yet. Once your child uses Talk, Learn or Play on the tablet, it shows up here.
           </p>
         ) : (
           <ul className="space-y-3 text-sm">
@@ -168,8 +168,8 @@ export default function Logs() {
       <div className="bg-card border rounded-2xl shadow-sm overflow-hidden">
         <div className="px-6 py-4 border-b bg-muted/30">
           <h2 className="text-lg font-semibold">Activity history</h2>
-          <p className="text-sm text-muted-foreground">
-            Caregiver-visible session history for Talk, Learn, and Play.
+          <p className="max-w-prose type-support">
+            Past sessions in Talk, Learn and Play.
           </p>
         </div>
         {isLoading ? (
@@ -181,8 +181,8 @@ export default function Logs() {
             <p className="text-base font-medium text-foreground">
               No activity logs yet for {activeChild?.name ?? "this child"}.
             </p>
-            <p className="mt-2 text-sm">
-              Open the child tablet and use Talk, Learn, or Play — or run a skill assessment — to build a history here.
+            <p className="mx-auto mt-2 max-w-prose type-body">
+              Sessions show up here after your child uses Talk, Learn or Play, or after a skill check.
             </p>
             <div className="mt-6 flex flex-wrap justify-center gap-3">
               <Link
@@ -227,7 +227,7 @@ export default function Logs() {
                       <p className="font-medium text-foreground">{title}</p>
                       {/* Keep machine id available for tests/a11y but not as the primary title */}
                       <span className="sr-only">event type {log.eventType}</span>
-                      {subtitle ? <p className="text-sm text-muted-foreground">{subtitle}</p> : null}
+                      {subtitle ? <p className="type-support">{subtitle}</p> : null}
                       <div className="flex flex-wrap items-center gap-2 pt-1">
                         {showOutcomeBadge ? (
                           <span

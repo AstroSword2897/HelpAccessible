@@ -141,8 +141,8 @@ export default function Onboarding() {
           <h1 className="text-center text-2xl font-display font-bold text-foreground">
             Name your child, then open the tablet
           </h1>
-          <p className="mt-2 text-center text-sm text-muted-foreground">
-            Talk works right away. Assessment unlocks lessons later.
+          <p className="mt-2 text-center type-support">
+            You can use Talk right away. Lessons open after the skill check.
           </p>
 
           <form onSubmit={handleSubmit} className="mt-8 space-y-6">

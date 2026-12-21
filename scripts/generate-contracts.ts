@@ -8,8 +8,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { ZodTypeAny } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
+import { z, type ZodType } from "zod";
 import { AUXEL_EVENT_TYPES, auxelEventSchema } from "../shared/events/schemas";
 import { behaviorRecommendationsSchema } from "../shared/behavior/recommendations";
 import { outcomeResponseSchema } from "../shared/behavior/phase3Schemas";
@@ -49,16 +48,30 @@ export type ContractArtifact = {
   contents: unknown;
 };
 
-/** $refStrategy "none" inlines nested shapes at every use site — do not switch to "root". */
-function httpSchema(relPath: string, name: string, schema: ZodTypeAny): ContractArtifact {
+const JSON_SCHEMA_DRAFT_07 = "http://json-schema.org/draft-07/schema#";
+
+/**
+ * Requests and queries are what a client may send, so a field with a .default() is optional there ("input").
+ * Responses and events are what the producer emits after parsing, where that field is always present ("output").
+ */
+export function contractDirection(name: string): "input" | "output" {
+  return /(?:Input|Query|Request)$/.test(name) ? "input" : "output";
+}
+
+/**
+ * zod 4's built-in converter (zod-to-json-schema does not read zod 4 schemas). Nested shapes are inlined at
+ * every use site (reused: "inline"); the envelope keeps the zod-to-json-schema layout ($ref into definitions)
+ * so the snapshots only change where the schema itself differs.
+ */
+function httpSchema(relPath: string, name: string, schema: ZodType): ContractArtifact {
+  const io = contractDirection(name);
+  const { $schema: _ignored, ...body } = z.toJSONSchema(schema, { target: "draft-07", reused: "inline", io });
   return {
     relPath,
     contents: {
-      $schema: "http://json-schema.org/draft-07/schema#",
-      ...zodToJsonSchema(schema, {
-        name,
-        $refStrategy: "none",
-      }),
+      $schema: JSON_SCHEMA_DRAFT_07,
+      $ref: `#/definitions/${name}`,
+      definitions: { [name]: body },
     },
   };
 }

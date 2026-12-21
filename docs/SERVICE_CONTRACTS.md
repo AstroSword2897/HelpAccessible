@@ -23,9 +23,14 @@ npm run contracts:check      # drift test (Vitest) â€” fails if committed JSON â
 
 Do not hand-edit generated JSON. Change Zod, regenerate, commit both.
 
+Request and query contracts (names ending `Input`, `Query` or `Request`) use zod's input view: a field with a
+`.default()` is optional, and a plain (stripping) object does not claim to reject unknown keys. Response and event
+contracts use the output view, where defaulted fields are always present.
+
 ## Zod refine / superRefine caveat
 
-`zod-to-json-schema` **drops** arbitrary predicates. Known refine-bearing schemas in this repo include:
+zod 4's `z.toJSONSchema` (used by `scripts/generate-contracts.ts`) **drops** arbitrary predicates. Known
+refine-bearing schemas in this repo include:
 
 | Module | Note |
 |--------|------|

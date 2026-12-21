@@ -72,11 +72,11 @@ export function DeleteAccountSection({ onDeleted = signOutAfterDeletion, role = 
       <h2 id="delete-account-heading" className="text-lg font-semibold flex items-center gap-2 mb-2">
         <Trash2 className="w-5 h-5 text-destructive" aria-hidden /> Delete account
       </h2>
-      <p className="text-sm text-muted-foreground mb-2">
+      <p className="mb-2 max-w-prose type-support">
         This deletes your account, every child profile on it, and everything recorded for them: Talk history,
         activity logs, behaviour notes, care plans, voice samples and settings. It can&apos;t be undone.
       </p>
-      <p className="text-sm text-muted-foreground mb-4">
+      <p className="mb-4 max-w-prose type-support">
         If you&apos;re a therapist, your account and your access are removed; families keep their children&apos;s
         records, but the reviews you wrote for them are deleted too. Copies in our backups are removed as those backups
         expire. You&apos;ll be asked to confirm before anything is deleted.
@@ -103,7 +103,7 @@ export function DeleteAccountSection({ onDeleted = signOutAfterDeletion, role = 
           />
         </label>
         {error && (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="type-support text-destructive">
             {error}
           </p>
         )}
@@ -131,8 +131,8 @@ export function DeleteAccountSection({ onDeleted = signOutAfterDeletion, role = 
             <AlertTriangle className="h-5 w-5 text-destructive" aria-hidden />
             Are you sure?
           </h3>
-          <p className="mt-1 text-sm text-foreground">If you delete your account, this is what happens:</p>
-          <ul id="delete-confirm-list" className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-foreground">
+          <p className="mt-1 type-body">If you delete your account, this is what happens:</p>
+          <ul id="delete-confirm-list" className="mt-2 list-disc space-y-2 pl-5 type-body">
             {DELETION_CONSEQUENCES[role].map((line) => (
               <li key={line}>{line}</li>
             ))}

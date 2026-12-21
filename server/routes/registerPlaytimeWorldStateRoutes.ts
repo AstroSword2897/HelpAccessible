@@ -124,7 +124,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.get.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     }
     let childId: number;
     try {
@@ -147,7 +147,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.visit.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     if (!assertChildModeChild(req, res, parsed.data.childId)) return;
     const childProfile = await storage.getChildProfile(parsed.data.childId);
@@ -183,7 +183,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.progress.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     const { childId, itemId } = parsed.data;
 
@@ -217,7 +217,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.learnAndPlayWorldState.customization.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     const { childId, optionId, valueId } = parsed.data;
 
@@ -258,7 +258,7 @@ export function registerPlaytimeWorldStateRoutes(app: Express): void {
     if (!assertNotChildMode(req, res)) return;
     const parsed = api.learnAndPlayWorldState.reset.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     const { childId } = parsed.data;
 

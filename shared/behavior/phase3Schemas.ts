@@ -90,6 +90,7 @@ export const outcomeResponseSchema = z.object({
     recommendedCount: z.number().int().nonnegative(),
     rate: z.number().min(0).max(1),
     byIntervention: z.record(
+      z.string(),
       z.object({
         interventionTitle: z.string(),
         recommended: z.number().int().nonnegative(),

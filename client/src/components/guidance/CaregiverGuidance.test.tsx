@@ -80,6 +80,9 @@ describe("PlanPart", () => {
     fireEvent.click(within(group).getByRole("button", { name: "Helped" }));
     expect(onReport).toHaveBeenCalledWith(expect.objectContaining({ id: 11 }), "helped");
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    // Owner request 2026-12-08: Done asks first; only Yes records.
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.click(within(screen.getByRole("alertdialog", { name: "Are you sure?" })).getByRole("button", { name: "Yes" }));
     expect(onDone).toHaveBeenCalledWith(expect.objectContaining({ id: 11 }));
   });
 

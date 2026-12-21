@@ -7,7 +7,8 @@
       "properties": {
         "childId": {
           "type": "integer",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         },
         "boardId": {
           "type": "string",
@@ -20,13 +21,13 @@
           "maxLength": 80
         },
         "candidateTileIds": {
+          "minItems": 1,
           "type": "array",
           "items": {
             "type": "string",
             "minLength": 1,
             "maxLength": 80
-          },
-          "minItems": 1
+          }
         },
         "modelVersion": {
           "type": "string",

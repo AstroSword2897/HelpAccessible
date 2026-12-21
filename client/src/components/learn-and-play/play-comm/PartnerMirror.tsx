@@ -32,8 +32,8 @@ export function PartnerMirror({
   return (
     <section className="rounded border p-4" data-testid="partner-mirror">
       <h2 className="text-lg font-medium">Partner Mirror</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        Follow the wording the team already approved. Do not add extra demands.
+      <p className="mt-1 max-w-prose type-support">
+        Use the words your team already agreed on. Don’t add extra demands.
       </p>
       {copy.kind === "plan" ? (
         <div className="mt-3 space-y-3">

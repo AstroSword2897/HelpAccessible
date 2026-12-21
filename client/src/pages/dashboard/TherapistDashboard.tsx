@@ -82,7 +82,7 @@ export default function TherapistDashboard() {
               <div className="space-y-6">
                 <div className="rounded-2xl border border-border bg-card p-6">
                   <h2 className="text-lg font-semibold">{summary.childProfile.displayName}</h2>
-                  <p className="text-sm text-muted-foreground mt-1">
+                  <p className="mt-1 type-support">
                     Ideas marked done: {summary.adherence28d.completedCount} of {summary.adherence28d.recommendedCount} suggested (
                     {Math.round(summary.adherence28d.rate * 100)}%)
                   </p>

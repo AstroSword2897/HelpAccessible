@@ -42,7 +42,7 @@ export const crisisFiredV1PayloadSchema = z.object({
   crisisEventId: z.number().int().positive(),
   triggerType: crisisTriggerTypeSchema,
   severity: crisisSeveritySchema,
-  triggerPayload: z.record(z.unknown()),
+  triggerPayload: z.record(z.string(), z.unknown()),
 });
 
 /** Domain scores on assessment.completed.v1 — no free-text / psychometrics. */

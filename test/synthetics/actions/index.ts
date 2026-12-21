@@ -4,6 +4,7 @@ import type { Lease } from "../runner/lease";
 import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { assertV1Backend, V1_ACTIONS, V1_BACKEND_CHECKS, type V1BackendCheck } from "./v1Journeys";
 import { assertFeedbackBackend, FEEDBACK_ACTIONS, FEEDBACK_BACKEND_CHECKS, type FeedbackBackendCheck } from "./feedbackJourneys";
+import { unexpectedWarningCodes } from "./recommendationChecks";
 
 /** The PIN the server provisions synthetic accounts with (SYNTHETICS_CAREGIVER_PIN); never hard-coded. */
 export const SYNTHETIC_PIN = loadSyntheticsRunnerEnv().caregiverPin;
@@ -577,10 +578,8 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
     expect(body.engineTrace?.clinicianReviewRequired).toBe(body.clinicianReviewRequired);
     expect(typeof body.engineTrace?.stageDurationsMs?.b1_metrics).toBe("number");
     expect(typeof body.engineTrace?.stageDurationsMs?.b1_windowing).toBe("number");
-    const allowed = new Set(["PROFILE_INCOMPLETE", "EVENTS_SKIPPED", "EVENTS_TRUNCATED"]);
-    for (const code of body.engineTrace?.warnings ?? []) {
-      expect(allowed.has(code), `unexpected warning code: ${code}`).toBeTruthy();
-    }
+    // The engine's own list (shared/behavior/engine/warningCodes.ts): a copy here went stale on 2026-11-16.
+    expect(unexpectedWarningCodes(body.engineTrace?.warnings ?? []), "unexpected warning codes").toEqual([]);
     if (body.metricsDigest?.severityCounts) {
       expect(body.metricsDigest.severityCounts).toMatchObject({
         low: expect.any(Number),
@@ -669,3 +668,4 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   ...V1_ACTIONS,
   ...FEEDBACK_ACTIONS,
 };
+// Task (PR #311): synthetics block caregiver journeys while nothing is signed and use the engine's warning codes.

@@ -32,7 +32,7 @@ export function registerChildProfileRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.childProfile.get.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const profile = await storage.getChildProfile(childId);
@@ -79,7 +79,7 @@ export function registerChildProfileRoutes(app: Express): void {
       res.json(profile);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }

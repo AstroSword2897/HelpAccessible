@@ -17,7 +17,6 @@ import AdaptiveExplainability from "./pages/dashboard/AdaptiveExplainability";
 import Progress from "./pages/dashboard/Progress";
 import Account from "./pages/dashboard/Account";
 import Diagnose from "./pages/dashboard/Diagnose";
-import TestInbox from "./pages/dashboard/TestInbox";
 import AbcLog from "./pages/dashboard/AbcLog";
 import SkillAssessment from "./pages/assessment/SkillAssessment";
 import Login from "./pages/Login";
@@ -146,11 +145,6 @@ function Router() {
           <Diagnose />
         </ProtectedRoute>
       </Route>
-      <Route path="/dashboard/test-inbox">
-        <ProtectedRoute>
-          <TestInbox />
-        </ProtectedRoute>
-      </Route>
       <Route path="/dashboard/account">
         <ProtectedRoute>
           <Account />
@@ -239,3 +233,4 @@ function App() {
 }
 
 export default App;
+// Task (PR #314): Test Inbox tab, page and client hook removed; the server endpoint stays.
