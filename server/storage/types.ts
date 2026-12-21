@@ -510,6 +510,8 @@ export interface IStorage {
   listCaregiverOutcomeReports(childId: number, since: Date): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
   /** The newest report for each (idea, plan item) pair, at any age: what the plan shows, so a review report never quietly expires. */
   listLatestCaregiverOutcomeReports(childId: number): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** D1: the plan replace records with these ids, for this child only. */
+  listCarePlanReplaceAudits(childId: number, ids: readonly number[]): Promise<import("@shared/schema").CarePlanReplaceAuditRow[]>;
   /** Package 5: the therapist review channel (never read by the BLM, crisis or rule monitoring). */
   insertTherapistReview(row: import("@shared/schema").InsertTherapistReview): Promise<import("@shared/schema").TherapistReviewRow>;
   getTherapistReview(id: number): Promise<import("@shared/schema").TherapistReviewRow | undefined>;

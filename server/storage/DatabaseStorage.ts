@@ -164,6 +164,7 @@ export class DatabaseStorage implements IStorage {
   recordCaregiverOutcomeReport = outcomeReportsDb.recordCaregiverOutcomeReport;
   listCaregiverOutcomeReports = outcomeReportsDb.listCaregiverOutcomeReports;
   listLatestCaregiverOutcomeReports = outcomeReportsDb.listLatestCaregiverOutcomeReports;
+  listCarePlanReplaceAudits = outcomeReportsDb.listCarePlanReplaceAudits;
   insertTherapistReview = therapistReviewsDb.insertTherapistReview;
   getTherapistReview = therapistReviewsDb.getTherapistReview;
   updateTherapistReviewIf = therapistReviewsDb.updateTherapistReviewIf;
