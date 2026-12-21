@@ -674,7 +674,18 @@ export async function insertCrisisSignalSnapshot(store: MemoryStorage, snapshot:
   return row;
 }
 
+/** Mirrors idx_ce_one_open_per_trigger (migrations/018): one open or acknowledged event per child and trigger. */
+const CRISIS_UNIQUE_OPEN_STATUSES = new Set(["open", "acknowledged"]);
+
 export async function insertCrisisEvent(store: MemoryStorage, event: InsertCrisisEvent): Promise<CrisisEvent> {
+  const clash = store.crisisEventsList.some(
+    (e) => e.childId === event.childId && e.triggerType === event.triggerType && CRISIS_UNIQUE_OPEN_STATUSES.has(e.status),
+  );
+  if (clash) {
+    throw Object.assign(new Error('duplicate key value violates unique constraint "idx_ce_one_open_per_trigger"'), {
+      code: "23505",
+    });
+  }
   const snapshot = {
     crisis: [...store.crisisEventsList],
     outbox: [...store.outboxEventsList],

@@ -102,6 +102,14 @@
       "paths": [
         "shared/behavior/engine/types.ts"
       ]
+    },
+    {
+      "ticket": "F-7: a duplicate crisis insert (unique_violation) is skipped so the child's other triggers are still recorded (docs/backlog/F-7-crisis-trigger-race.md)",
+      "rulesetVersion": "blm-ruleset-9",
+      "approvedBy": "",
+      "paths": [
+        "server/crisisEngine.ts"
+      ]
     }
   ]
 }
