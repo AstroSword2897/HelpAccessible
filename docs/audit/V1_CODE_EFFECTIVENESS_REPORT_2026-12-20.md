@@ -58,7 +58,7 @@ The same run showed why tests miss races like this. The memory storage that most
 | AI analysis | Built, off | Governed by A-8 on main; A-17 is pending on an unpushed branch |
 | Playtime and Learn | Built, off | 75 client files. Learn is inside Playtime; separating it (A-20) is engineering work in SP-14c |
 | Skill baseline | Effective, gaps | Works in-process and through the service. #317 fixed the service image importing the database schema at runtime; #318 needs an owner wall decision |
-| Plans and feedback | Effective, gaps | Care plan items can't be edited or removed (F-14) |
+| Plans and feedback | Effective, gaps | Items can be edited or removed only through a whole-list replace API that no screen calls, with no version check (F-14, corrected) |
 | Mail | Effective, gaps | Mailgun only on main. "Required in production" (A-19) is unpushed |
 | Observability | Built, not deployed | Dashboards and rules are validated in CI. `console.*` bypasses log redaction in 71 places (F-5) |
 | Accessibility | Gaps | Hand-written checks only, with no automated scan (F-15) |
@@ -79,7 +79,7 @@ The same run showed why tests miss races like this. The memory storage that most
 | F-7 | A lost crisis-insert race throws and skips the child's other triggers for one sweep | Low | Catch the unique violation for that trigger, then continue | Crisis subplan |
 | F-8 | The crisis sweep runs per child, sequentially, in every web process | Medium | One sweep holder (an advisory lock, as rule effectiveness does) and batched reads; measure against the SP-15 budget first | SP-15a |
 | F-13 | The RAG query can't use its full-text or tag indexes | Medium | Filter tags in `WHERE`/`EXISTS` and match text with `@@`; check with `EXPLAIN` on a seeded corpus | SP-9b |
-| F-14 | Care plan items can't be edited or removed | Medium | Edit and remove routes, with authorization and history | SP-19d |
+| F-14 | Care plan items are edited only via a whole-list replace that no screen calls, with no version check (corrected) | Medium | An edit screen and a version check on replace | SP-19d |
 | F-5 | 71 `console.*` calls bypass the pino redaction | Medium | Move them to the logger; a lint rule blocks new ones | SP-22c |
 | F-10 | Sessions are looked up before the rate limit runs | Low | Rate-limit first, or accept it and record why | SP-5 |
 | F-22 | A reset token is read, used, then deleted | Low | Delete with `RETURNING` as the claim | SP-5 |
