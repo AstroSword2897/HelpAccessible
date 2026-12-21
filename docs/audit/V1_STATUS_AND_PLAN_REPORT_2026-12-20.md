@@ -69,17 +69,19 @@ Scale: **Production-grade** = built, tested at the right level, no open defect t
 
 | Id | Issue | Status |
 |---|---|---|
-| F-4 | Malformed cookie → 500 | Fixed locally (B-1), not pushed |
-| F-21 | Reset-code attempt race | Fixed locally, verified on Postgres, not pushed |
-| F-22 | Reset token used twice | Fixed locally, verified on Postgres, not pushed |
+| F-4 | Malformed cookie → 500 | Fixed, PR #325 (open) |
+| F-21 | Reset-code attempt race | Fixed, verified on Postgres, PR #324 (open) |
+| F-22 | Reset token used twice | Fixed, verified on Postgres, PR #324 (open) |
 | F-23 | Memory storage hides races | Partly: new tests use snapshot reads; route defaults unchanged |
-| F-7 | Crisis insert race skips other triggers | Open. Fix: catch the unique violation per trigger |
+| F-7 | Crisis insert race skips other triggers | Fixed, verified on Postgres, PR #327 (open); needs owner `approvedBy` (walled file) |
 | F-8 | Crisis sweep per child, every process | Open. Needs measurement first (SP-15a) |
 | F-13 | RAG query can't use indexes | Open (SP-9b) |
 | F-14 | Edit and delete exist only as a whole-list replace API with no version check; no screen uses it (finding corrected) | Open (SP-19d) |
-| F-5 | 71 `console.*` bypass redaction | Open (SP-22c) |
+| F-5 | 71 `console.*` bypass redaction | Fixed, PR #328 (open): logger everywhere but an allow-list, no email in logs, guard test |
 | F-10 | Session lookup before rate limit | Open, low; decide in SP-5 |
-| F-1, F-2 | Missing down migrations; duplicate 069 | Open (SP-11a) |
+| F-1 | Missing down migrations | Fixed for new migrations, PR #329 (open); 075–088 downs round-trip on Postgres |
+| F-2 | Duplicate 069 | Closed: already guarded by `check:migration-numbers` (audit corrected) |
+| F-24 | Drizzle schema lacks constraints that migrations define | New, open (SP-11c). Needs a migration on existing databases |
 | F-3, F-17 | Offline cold start; no native project | Open. Decision SP-12a |
 | F-11 | Registry "approved" with no evidence | Owner decision |
 | F-12 | Branch protection unavailable | **Changed.** The repo is public now, and `GET branches/main/protection` returns 404 "Branch not protected". Protection is available but not set. Enabling it is the owner's decision |

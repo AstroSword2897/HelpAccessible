@@ -1790,7 +1790,8 @@ State of `main` on 2026-12-20, from the SP-4a audit ([`docs/architecture/V1_PREL
 | F-13 | The RAG query ranks with `tsv` but filters tags in `HAVING` (`server/rag/evidenceIndex.ts:171-222`) | The GIN and tag indexes can't narrow the search; cost grows with the corpus | SP-9b: filter in `WHERE`/`EXISTS`, then check with `EXPLAIN` |
 | F-14 | Care plan items are edited only by a whole-list replace (`POST /api/care-plan/items`), no screen calls it, and the replace has no version check | Caregivers can only add items from recommendations; two devices editing at once would overwrite each other | SP-19d: edit screen and a version check |
 | F-5 | 71 `console.*` calls in server code | They bypass pino redaction | SP-22c: route them through the logger; lint against new ones |
-| F-1, F-2 | 69 of 88 migrations have no down migration; two use number `069` | Rollback relies on backups; ordering relies on file names | A down migration for every new migration; a uniqueness check |
+| F-1 | 69 of 88 migrations have no down migration | Rollback relies on backups | `check:migration-numbers` requires a down for every migration from 075 on (PR #329) |
+| F-24 | Drizzle schema lacks the foreign keys and CHECKs that migrations 085, 087 and 088 define | A `db:push` then `db:migrate` database doesn't enforce them | A migration that adds them where absent, and a schema-parity check |
 | F-15 | No automated accessibility scan | WCAG regressions are caught only by hand-written checks | SP-13a |
 | F-19 | `ChildTablet.tsx` is 1,316 lines and hosts Talk with Learn, Play and My World | Talk's isolation (A-23, A-24) holds by discipline and tests, not by module boundary | SP-18a |
 | F-20 | `server/crisisRoutes.test.ts` fails intermittently under load | Red runs that don't mean a defect | Find the socket hang-up |
