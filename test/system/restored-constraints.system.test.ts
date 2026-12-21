@@ -89,6 +89,14 @@ describeSystem("F-24: constraints the migrations define are on the database", ()
       ).toBe("crisis_events_child_id_fkey");
     });
 
+    it("a second link for the same therapist and child is refused by therapist_child_links_therapist_id_child_id_key", async () => {
+      expect(
+        await refusedBy(`
+          INSERT INTO therapist_child_links (therapist_id, child_id, caregiver_id, invite_id, status)
+          VALUES (2147483000, ${ANY_CHILD}, 1, 1, 'revoked'), (2147483000, ${ANY_CHILD}, 1, 2, 'active')`),
+      ).toBe("therapist_child_links_therapist_id_child_id_key");
+    });
+
     it("a tablet event for a child that does not exist is refused by tablet_events_child_id_fkey", async () => {
       expect(
         await refusedBy(

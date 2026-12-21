@@ -3,7 +3,8 @@
 --
 -- Push creates these tables from shared/schema.ts first, so the migrations' CREATE TABLE IF NOT EXISTS did nothing
 -- and their constraints never existed. This restores 55 of them (24 CHECKs as written, 2 CHECKs widened to the values
--- the app writes today, 29 foreign keys). Held for owner decisions: the three care_plan_item_id keys and two UNIQUEs.
+-- the app writes today, 29 foreign keys), plus UNIQUE (therapist_id, child_id) on public.therapist_child_links (owner
+-- decision D2: a re-invite re-activates the one link). Held: the three care_plan_item_id keys (D1) and one UNIQUE (D3).
 --
 -- Safe on existing data:
 --   * a constraint whose definition is already on the table is skipped, whatever its name;
@@ -105,3 +106,24 @@ BEGIN
   END LOOP;
 END
 $f24$;
+
+-- D2: one link per therapist and child. A UNIQUE cannot be NOT VALID, so where duplicate pairs already exist it is
+-- skipped with a NOTICE (scripts/f24-preflight.sql counts them) and no row is changed.
+DO $f24d2$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_constraint c
+    WHERE c.conrelid = 'public.therapist_child_links'::regclass AND c.contype = 'u'
+      AND pg_get_constraintdef(c.oid) = 'UNIQUE (therapist_id, child_id)'
+  ) THEN
+    RETURN;
+  END IF;
+  IF EXISTS (SELECT 1 FROM public.therapist_child_links GROUP BY therapist_id, child_id HAVING count(*) > 1) THEN
+    RAISE NOTICE 'F-24 090: public.therapist_child_links UNIQUE (therapist_id, child_id) skipped: duplicate pairs exist (scripts/f24-preflight.sql)';
+    RETURN;
+  END IF;
+  ALTER TABLE public.therapist_child_links
+    ADD CONSTRAINT therapist_child_links_therapist_id_child_id_key UNIQUE (therapist_id, child_id);
+  COMMENT ON CONSTRAINT therapist_child_links_therapist_id_child_id_key ON public.therapist_child_links IS 'F-24 090: added';
+END
+$f24d2$;

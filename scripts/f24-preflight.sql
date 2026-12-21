@@ -62,7 +62,7 @@ SELECT * FROM (
   UNION ALL SELECT 'caregiver_outcome_reports', 'D1 care_plan_item_id (held)', count(*) FROM public.caregiver_outcome_reports x WHERE x.care_plan_item_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.care_plan_items p WHERE p.id = x.care_plan_item_id)
   UNION ALL SELECT 'intervention_completions', 'D1 care_plan_item_id (held)', count(*) FROM public.intervention_completions x WHERE x.care_plan_item_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.care_plan_items p WHERE p.id = x.care_plan_item_id)
   UNION ALL SELECT 'therapist_reviews', 'D1 care_plan_item_id (held)', count(*) FROM public.therapist_reviews x WHERE x.care_plan_item_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM public.care_plan_items p WHERE p.id = x.care_plan_item_id)
-  UNION ALL SELECT 'therapist_child_links', 'D2 duplicate (therapist_id, child_id) (held)', count(*) FROM (SELECT 1 FROM public.therapist_child_links GROUP BY therapist_id, child_id HAVING count(*) > 1) g
+  UNION ALL SELECT 'therapist_child_links', 'therapist_child_links_therapist_id_child_id_key (D2: skipped while duplicates exist)', count(*) FROM (SELECT 1 FROM public.therapist_child_links GROUP BY therapist_id, child_id HAVING count(*) > 1) g
   UNION ALL SELECT 'crisis_suppression_rules', 'D3 duplicate (child_id, trigger_type) (held)', count(*) FROM (SELECT 1 FROM public.crisis_suppression_rules GROUP BY child_id, trigger_type HAVING count(*) > 1) g
 ) v(tbl, constraint_name, violating_rows) ORDER BY violating_rows DESC, tbl, constraint_name;
 ROLLBACK;
