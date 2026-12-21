@@ -73,7 +73,7 @@ export const blmVerificationCheckSchema = z.object({
   status: blmVerificationStatusSchema,
   durationMs: z.number().nonnegative(),
   summary: z.string(),
-  evidence: z.record(z.unknown()),
+  evidence: z.record(z.string(), z.unknown()),
   error: z
     .object({
       code: z.string().optional(),

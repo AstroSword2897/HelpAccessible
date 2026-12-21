@@ -167,7 +167,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body, res, "play-comm draft")) return;
     const parsed = api.playComm.draft.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid draft" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid draft" });
     }
     try {
       if (!(await assertPlayCommChildAccess(req, res, parsed.data.childId, "compose"))) return;
@@ -197,7 +197,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body ?? {}, res, "play-comm send")) return;
     const parsed = api.playComm.send.input.safeParse(req.body ?? {});
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid send" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid send" });
     }
     const id = String(req.params.id ?? "");
     if (!id) return res.status(400).json({ message: "Invalid message id" });
@@ -248,7 +248,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.playComm.aacShadow.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     try {
       if (!(await assertPlayCommChildAccess(req, res, parsed.data.childId, "read"))) return;
@@ -269,7 +269,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.playComm.aacExpansions.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     try {
       if (!(await assertPlayCommChildAccess(req, res, parsed.data.childId, "read"))) return;
@@ -300,7 +300,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body, res, "repair_events")) return;
     const parsed = api.playComm.repairEvent.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid event" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid event" });
     }
     const childId = Number(parsed.data.childId);
     if (!Number.isInteger(childId) || childId <= 0) {
@@ -340,7 +340,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body, res, "functional_support_events")) return;
     const parsed = api.playComm.functionalSupportEvent.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid event" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid event" });
     }
     const childId = Number(parsed.data.childId);
     if (!Number.isInteger(childId) || childId <= 0) {
@@ -377,7 +377,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.playComm.listFunctionalSupportEvents.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     try {
       if (!(await assertPlayCommChildAccess(req, res, parsed.data.childId, "read"))) return;
@@ -406,7 +406,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body, res, "partner_response_events")) return;
     const parsed = api.playComm.partnerResponseEvent.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid event" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid event" });
     }
     const supportEventId = Number(parsed.data.functionalSupportEventId);
     if (!Number.isInteger(supportEventId) || supportEventId <= 0) {
@@ -453,7 +453,7 @@ export function registerPlayCommRoutes(app: Express): void {
     if (rejectBanned(req.body, res, "functional_support_plans")) return;
     const parsed = api.playComm.writeSupportPlan.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid plan" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid plan" });
     }
     try {
       selectFunctionalSupportContext(parsed.data.selection);

@@ -31,7 +31,7 @@ export default function ResetPassword() {
     try {
       const parsed = authApi.resetPassword.input.safeParse({ token, newPassword: password });
       if (!parsed.success) {
-        setError(parsed.error.errors[0]?.message ?? "Invalid request");
+        setError(parsed.error.issues[0]?.message ?? "Invalid request");
         setPending(false);
         return;
       }

@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { installZod3Messages } from "@shared/zodMessages";
 import { requestIdMiddleware } from "./http";
 import { boardsHandler } from "./routes/boards";
 import { ingestHandler, listHandler } from "./routes/tabletEvents";
@@ -6,6 +7,7 @@ import { createMemoryStore, type TabletEventStore } from "./store";
 import { requireServiceToken, serviceTokenFromEnv } from "./serviceAuth";
 
 export function createApp(overrides?: { store?: TabletEventStore; serviceToken?: string }): Express {
+  installZod3Messages();
   const app = express();
   const store = overrides?.store ?? createMemoryStore();
   app.use(requestIdMiddleware);
@@ -19,3 +21,4 @@ export function createApp(overrides?: { store?: TabletEventStore; serviceToken?:
   app.get("/v1/tablet-events", listHandler(store));
   return app;
 }
+// Task (PR #308): zod 4 across the app and services, keeping zod 3 error messages.

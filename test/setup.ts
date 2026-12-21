@@ -5,6 +5,10 @@ import { http, HttpResponse } from "msw";
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
 import { computeAdaptiveMetrics, type AdaptiveStateVector } from "@shared/adaptive/model";
+import { installZod3Messages } from "@shared/zodMessages";
+
+// Same zod messages as the server and client entry points.
+installZod3Messages();
 
 // Default MSW handlers for common authenticated flows.
 // Individual tests can override by calling server.use(...)

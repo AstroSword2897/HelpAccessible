@@ -32,7 +32,7 @@ export function registerSyntheticRoutes(app: Express): void {
     if (!isSyntheticsEnabled()) return res.status(404).json({ message: "Not found" });
     if (!requireSyntheticsSecret(req)) return res.status(401).json({ message: "Unauthorized" });
     const parsed = provisionBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     if (!passwordMeetsPolicy(parsed.data.password)) {
       return res.status(400).json({ message: "Password does not meet policy" });
     }
@@ -49,7 +49,7 @@ export function registerSyntheticRoutes(app: Express): void {
     if (!isSyntheticsEnabled()) return res.status(404).json({ message: "Not found" });
     if (!requireSyntheticsSecret(req)) return res.status(401).json({ message: "Unauthorized" });
     const parsed = leaseBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     const row = await storage.leaseSyntheticAccount(parsed.data.persona);
     if (!row) return res.status(409).json({ message: "No idle synthetic account for persona" });
     const user = await storage.getUserById(row.userId);
@@ -61,7 +61,7 @@ export function registerSyntheticRoutes(app: Express): void {
     if (!isSyntheticsEnabled()) return res.status(404).json({ message: "Not found" });
     if (!requireSyntheticsSecret(req)) return res.status(401).json({ message: "Unauthorized" });
     const parsed = releaseBody.safeParse(req.body);
-    if (!parsed.success) return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+    if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     await storage.releaseSyntheticAccount(parsed.data.publicId);
     res.json({ ok: true });
   });

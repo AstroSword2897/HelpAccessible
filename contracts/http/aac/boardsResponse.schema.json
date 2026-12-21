@@ -52,6 +52,7 @@
                 ]
               },
               "pages": {
+                "minItems": 1,
                 "type": "array",
                 "items": {
                   "type": "object",
@@ -67,8 +68,7 @@
                     }
                   },
                   "additionalProperties": false
-                },
-                "minItems": 1
+                }
               },
               "hotspots": {
                 "type": "array",
