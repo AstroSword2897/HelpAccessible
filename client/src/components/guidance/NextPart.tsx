@@ -32,19 +32,19 @@ export function NextPart(props: NextPartProps) {
   const resting = restingNote(props.suppressedCount);
   if (props.ideas.length === 0) {
     return (
-      <div className="space-y-2 text-sm text-muted-foreground" role="status">
-        <p>{props.emptyMessage}</p>
-        {resting ? <p className="text-xs">{resting}</p> : null}
+      <div className="space-y-2" role="status">
+        <p className="type-support max-w-prose">{props.emptyMessage}</p>
+        {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
       </div>
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div>
-          <p className="text-sm text-muted-foreground">{RECOMMENDATION_DISCLOSURE}</p>
+          <p className="type-support max-w-prose">{RECOMMENDATION_DISCLOSURE}</p>
           {/* Owner decision 2026-10-27: a sentence about the ideas shown, not "7-day adherence: N%". */}
-          {props.ideasDone ? <p className="mt-2 text-sm text-foreground">{props.ideasDone}</p> : null}
+          {props.ideasDone ? <p className="mt-2 type-body">{props.ideasDone}</p> : null}
         </div>
         <button
           type="button"
@@ -66,7 +66,7 @@ export function NextPart(props: NextPartProps) {
           />
         ))}
       </ul>
-      {resting ? <p className="text-xs text-muted-foreground">{resting}</p> : null}
+      {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
     </div>
   );
 }

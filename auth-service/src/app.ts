@@ -1,4 +1,5 @@
 import express, { type Express, type NextFunction, type Request, type Response } from "express";
+import { installZod3Messages } from "@shared/zodMessages";
 import { authError } from "./errors";
 import { requestIdMiddleware, requestIdOf } from "./http";
 import { healthHandler, readyHandler } from "./routes/health";
@@ -20,6 +21,7 @@ export function jsonErrorHandler(_err: unknown, req: Request, res: Response, nex
 }
 
 export function createApp(overrides?: { lookup?: SessionLookup; serviceToken?: string }): Express {
+  installZod3Messages();
   const app = express();
   const lookup = overrides?.lookup ?? createSessionLookup();
   const serviceToken = overrides && "serviceToken" in overrides ? overrides.serviceToken : serviceTokenFromEnv();

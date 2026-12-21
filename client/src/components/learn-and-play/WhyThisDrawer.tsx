@@ -37,17 +37,17 @@ export function WhyThisDrawer({
           ×
         </button>
       </div>
-      <p className="mt-3 text-sm text-muted-foreground">{RECOMMENDATION_DISCLOSURE}</p>
+      <p className="mt-3 max-w-prose type-support">{RECOMMENDATION_DISCLOSURE}</p>
       {aiText ? (
-        <p className="mt-3 rounded bg-slate-50 p-2 text-sm text-slate-700">
+        <p className="mt-3 max-w-prose rounded bg-slate-50 p-2 type-body text-slate-700">
           <span className="block font-medium mb-1">{AI_RESTATEMENT_PREFIX}</span>
           {sanitizeAiText(aiText)}
         </p>
       ) : null}
-      <p className="mt-3 text-sm">
+      <p className="mt-3 type-body">
         Suggestion type: <strong>{pattern}</strong>
       </p>
-      <p className="mt-1 text-sm text-slate-600">
+      <p className="mt-1 type-support">
         How sure we are: {(confidence * 100).toFixed(0)}%
       </p>
       <h3 className="mt-3 text-sm font-medium">What we looked at</h3>

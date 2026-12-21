@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
+import { Stack } from "@/components/ui/stack";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useBehaviorEvents, useCreateBehaviorEvent } from "@/hooks/use-behavior-events";
 import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
@@ -42,20 +43,20 @@ export default function AbcLog() {
   const recent = useMemo(() => (events ?? []).slice(0, 12), [events]);
   return (
     <DashboardLayout>
-      <div className="max-w-4xl mx-auto space-y-6">
+      <Stack space="section" className="max-w-4xl mx-auto">
         <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
           <div>
             <h1 className="text-2xl font-display font-bold text-foreground flex items-center gap-2">
               <ClipboardPlus className="w-7 h-7 text-primary" aria-hidden />
               ABC quick log
             </h1>
-            <p className="text-muted-foreground mt-1">
+            <p className="type-body mt-2 max-w-prose text-muted-foreground">
               Write down a hard moment in about a minute: what happened before, what your child did, and what happened after
               (A, B and C). It helps you and your child&apos;s BCBA see what keeps happening. It is not a diagnosis.
             </p>
           </div>
 
-          <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+          <label className="flex flex-col gap-2 type-label text-muted-foreground min-w-56">
             <span>Child context</span>
             <select
               value={activeChildId ?? ""}
@@ -78,18 +79,18 @@ export default function AbcLog() {
 
         <div className="rounded-2xl border border-amber-200/80 bg-amber-50/80 p-4 flex gap-3" role="status">
           <AlertCircle className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" aria-hidden />
-          <p className="text-sm text-amber-900">
+          <p className="type-support text-amber-900 max-w-prose">
             <strong>Safety note:</strong> Keep entries factual and minimal. Avoid sensitive medical detail. If you’re concerned about
             safety or crisis risk, use your local emergency resources.
           </p>
         </div>
 
         <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="font-display font-semibold text-lg mb-4">New ABC entry</h2>
+          <h2 className="type-section-title mb-4">New ABC entry</h2>
 
           <div className="grid gap-4 md:grid-cols-3">
             <div>
-              <label className="text-sm font-medium text-foreground">Before</label>
+              <label className="type-label text-foreground">Before</label>
               <textarea
                 value={antecedent}
                 onChange={(e) => setAntecedent(e.target.value)}
@@ -98,7 +99,7 @@ export default function AbcLog() {
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground">What your child did</label>
+              <label className="type-label text-foreground">What your child did</label>
               <textarea
                 value={behavior}
                 onChange={(e) => setBehavior(e.target.value)}
@@ -107,7 +108,7 @@ export default function AbcLog() {
               />
             </div>
             <div>
-              <label className="text-sm font-medium text-foreground">After</label>
+              <label className="type-label text-foreground">After</label>
               <textarea
                 value={consequence}
                 onChange={(e) => setConsequence(e.target.value)}
@@ -119,7 +120,7 @@ export default function AbcLog() {
 
           <div className="mt-4 grid gap-4 md:grid-cols-3">
             <div>
-              <label className="text-sm font-medium text-foreground">Severity</label>
+              <label className="type-label text-foreground">Severity</label>
               <select
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as any)}
@@ -131,7 +132,7 @@ export default function AbcLog() {
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="text-sm font-medium text-foreground">Context tags (optional)</label>
+              <label className="type-label text-foreground">Context tags (optional)</label>
               <div className="mt-2 flex flex-wrap gap-2">
                 {QUICK_TAGS.map((t) => {
                   const on = tags.includes(t);
@@ -153,7 +154,7 @@ export default function AbcLog() {
           </div>
 
           <div className="mt-4">
-            <label htmlFor="abc-when" className="text-sm font-medium text-foreground">When did it happen?</label>
+            <label htmlFor="abc-when" className="type-label text-foreground">When did it happen?</label>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <input
                 id="abc-when"
@@ -190,11 +191,11 @@ export default function AbcLog() {
                 1 hour ago
               </button>
             </div>
-            <p className="mt-1 text-xs text-muted-foreground">Leave empty if it just happened.</p>
+            <p className="mt-2 type-support">Leave empty if it just happened.</p>
           </div>
 
           <div className="mt-4">
-            <label className="text-sm font-medium text-foreground">Notes (optional)</label>
+            <label className="type-label text-foreground">Notes (optional)</label>
             <textarea
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
@@ -263,7 +264,7 @@ export default function AbcLog() {
             </button>
           </div>
           {saveProblem && (
-            <p role="alert" className="mt-3 text-sm text-destructive">
+            <p role="alert" className="mt-3 type-support text-destructive">
               {saveProblem}
             </p>
           )}
@@ -274,12 +275,12 @@ export default function AbcLog() {
             className="rounded-2xl border border-amber-300/60 bg-amber-50/60 p-6 shadow-sm dark:bg-amber-950/20"
             role="status"
           >
-            <h2 className="font-display font-semibold text-lg mb-2">
+            <h2 className="type-section-title mb-2">
               More observations are needed
             </h2>
-            <p className="text-sm text-muted-foreground">
+            <p className="type-support max-w-prose">
               {/* Only a cut-off ABC history abstains (owner review of #278); no ABC entries is a warning, not this. */}
-              The available history was incomplete, so AuXel withheld a recommendation instead of analyzing a partial
+              Some of the history was incomplete, so AuXel held back a suggestion rather than guess from part of the
               record.
             </p>
           </section>
@@ -288,16 +289,16 @@ export default function AbcLog() {
         {/* SIGN-2: only suggestions a parent may see (A-12, A-13); the reason in plain words, never pattern ids. */}
         {shownRecommendations.length > 0 && (
           <section className="rounded-2xl border border-primary/30 bg-card p-6 shadow-sm">
-            <h2 className="font-display font-semibold text-lg mb-2">Recommended next steps</h2>
-            <p className="text-sm text-muted-foreground mb-4">{RECOMMENDATION_DISCLOSURE}</p>
+            <h2 className="type-section-title mb-2">Recommended next steps</h2>
+            <p className="type-support mb-4 max-w-prose">{RECOMMENDATION_DISCLOSURE}</p>
             <ul className="space-y-3">
               {shownRecommendations.slice(0, 3).map((rec) => {
                 const why = [...new Set(rec.triggeredByPatterns.map(patternPlainName))];
                 return (
                   <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                    <div className="font-semibold text-sm">{rec.title}</div>
-                    <p className="text-sm text-muted-foreground mt-1">{rec.caregiverAction}</p>
-                    {why.length > 0 && <p className="text-sm text-foreground mt-2">Why we suggest this: {why.join("; ")}</p>}
+                    <div className="type-body font-semibold">{rec.title}</div>
+                    <p className="type-body mt-1 max-w-prose">{rec.caregiverAction}</p>
+                    {why.length > 0 && <p className="type-support mt-2 max-w-prose">Why we suggest this: {why.join("; ")}</p>}
                     <div className="mt-2">
                       <RecommendationSources evidence={recommendations?.evidence?.byIntervention[rec.interventionId]} />
                     </div>
@@ -310,19 +311,19 @@ export default function AbcLog() {
 
         {patterns && patterns.detectedPatterns.length > 0 && (
           <section className="rounded-2xl border bg-card p-6 shadow-sm">
-            <h2 className="font-display font-semibold text-lg mb-2 flex items-center gap-2">
+            <h2 className="type-section-title mb-2 flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-primary" aria-hidden />
               Detected patterns
             </h2>
-            <p className="text-sm text-muted-foreground mb-4">
+            <p className="type-support mb-4">
               Found in {patterns.abcEventCount} ABC entries from the last {patterns.windowDays} days.
             </p>
             <ul className="space-y-3">
               {patterns.detectedPatterns.map((p) => (
                 <li key={`${p.patternId}-${p.evidence.instanceKey ?? ""}`} className="rounded-xl border border-border/60 bg-muted/20 p-4">
                   {/* SIGN-2: plain words only; the pattern id is internal and never shown. */}
-                  <div className="font-semibold text-sm">{capitalize(patternPlainName(p.patternId))}</div>
-                  <p className="text-sm text-muted-foreground mt-1">{p.summary}</p>
+                  <div className="type-body font-semibold">{capitalize(patternPlainName(p.patternId))}</div>
+                  <p className="type-body mt-1 max-w-prose">{p.summary}</p>
                 </li>
               ))}
             </ul>
@@ -330,7 +331,7 @@ export default function AbcLog() {
         )}
 
         <section className="rounded-2xl border bg-card p-6 shadow-sm">
-          <h2 className="font-display font-semibold text-lg mb-4 flex items-center gap-2">
+          <h2 className="type-section-title mb-4 flex items-center gap-2">
             <History className="w-5 h-5 text-primary" aria-hidden />
             Recent ABC entries
           </h2>
@@ -340,34 +341,34 @@ export default function AbcLog() {
             <div className="space-y-3">
               {recent.map((e) => (
                 <div key={e.id} className="rounded-xl border border-border/60 bg-muted/20 p-4">
-                  <div className="text-xs text-muted-foreground">
+                  <div className="type-detail">
                     {format(new Date(e.occurredAt ?? e.createdAt ?? Date.now()), "MMM d, h:mm a")} •{" "}
                     <span className="font-semibold text-foreground">{String(e.severity)}</span>
                   </div>
-                  <div className="mt-2 grid gap-2 md:grid-cols-3 text-sm">
+                  <div className="mt-3 grid gap-4 md:grid-cols-3 type-body">
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Before</div>
+                      <div className="type-detail font-semibold uppercase tracking-wide">Before</div>
                       <div className="text-foreground">{e.antecedent}</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Your child</div>
+                      <div className="type-detail font-semibold uppercase tracking-wide">Your child</div>
                       <div className="text-foreground">{e.behavior}</div>
                     </div>
                     <div>
-                      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">After</div>
+                      <div className="type-detail font-semibold uppercase tracking-wide">After</div>
                       <div className="text-foreground">{e.consequence}</div>
                     </div>
                   </div>
                   {Array.isArray(e.contextTags) && e.contextTags.length ? (
                     <div className="mt-3 flex flex-wrap gap-2">
                       {e.contextTags.map((t: any) => (
-                        <span key={String(t)} className="rounded-full bg-background border px-2.5 py-1 text-xs text-muted-foreground">
+                        <span key={String(t)} className="rounded-full bg-background border px-2.5 py-1 type-detail">
                           {String(t)}
                         </span>
                       ))}
                     </div>
                   ) : null}
-                  {e.notes ? <div className="mt-3 text-sm text-muted-foreground">{e.notes}</div> : null}
+                  {e.notes ? <div className="mt-3 type-support max-w-prose">{e.notes}</div> : null}
                 </div>
               ))}
             </div>
@@ -375,7 +376,7 @@ export default function AbcLog() {
             <div className="text-muted-foreground">No ABC entries yet.</div>
           )}
         </section>
-      </div>
+      </Stack>
     </DashboardLayout>
   );
 }

@@ -93,7 +93,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     if (!requireAuth(req, res)) return;
     const parsed = api.behaviorEvents.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
@@ -165,7 +165,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       res.status(201).json(row);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       console.error("[behavior-events]", err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -177,7 +177,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     try {
       const parsed = api.behaviorEvents.patterns.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -207,7 +207,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     try {
       const parsed = api.behaviorEvents.export.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -244,7 +244,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     try {
       const parsed = api.behaviorRecommendations.get.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -276,7 +276,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       const parsed = api.behaviorJourney.get.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
         return res.status(400).json({
-          message: parsed.error.errors[0]?.message ?? "Invalid query",
+          message: parsed.error.issues[0]?.message ?? "Invalid query",
         });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
@@ -303,7 +303,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
     try {
       const parsed = api.learnerProfile.get.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -342,7 +342,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       res.json(row);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       console.error("[behavior/learner-profile]", err);
       res.status(500).json({ message: "Internal Server Error" });
@@ -356,7 +356,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!requireCaregiver(req, res)) return;
       const parsed = applyRecommendationsBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
       }
 
       const childId = await resolveRequestedChildId(req, parsed.data.childId);
@@ -503,7 +503,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!requireCaregiver(req, res)) return;
       const parsed = interventionCompleteBodySchema.safeParse(req.body);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
       }
 
       const childId = await resolveRequestedChildId(req, parsed.data.childId);
@@ -592,7 +592,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (!requireAuth(req, res)) return;
       const parsed = outcomesQuerySchema.safeParse(req.query);
       if (!parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
 
       const childId = await resolveRequestedChildId(req, parsed.data.childId);
@@ -695,7 +695,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
 
     const parsed = api.carePlanItems.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
 
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
@@ -725,7 +725,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       res.status(201).json(saved);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       console.error("[care-plan-items]", err);
       // SEC-09: never return internal error text on a 5xx.

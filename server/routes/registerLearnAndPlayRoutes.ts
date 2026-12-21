@@ -187,7 +187,7 @@ async function resolveOwnedChildId(
 ): Promise<number | null> {
   const parsed = childIdQuerySchema.safeParse(rawQuery);
   if (!parsed.success) {
-    res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+    res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     return null;
   }
   try {
@@ -309,7 +309,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = trialSchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid trial" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid trial" });
     }
     const trial = parsed.data as TrialResult;
     try {
@@ -394,7 +394,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     }
     const parsed = childIdQuerySchema.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     }
     let childId: number;
     try {
@@ -428,7 +428,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = mismatchOverrideBodySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     try {
       const childProfile = await storage.getChildProfile(parsed.data.childId);
@@ -508,7 +508,7 @@ export function registerLearnAndPlayRoutes(app: Express): void {
     });
     const parsed = bodySchema.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     try {
       const childProfile = await storage.getChildProfile(parsed.data.childId);

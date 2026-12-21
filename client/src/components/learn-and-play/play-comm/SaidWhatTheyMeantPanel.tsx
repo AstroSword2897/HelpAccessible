@@ -34,8 +34,8 @@ export function SaidWhatTheyMeantPanel({ childId }: SaidWhatTheyMeantPanelProps)
       data-isolated="true"
     >
       <h2 className="text-lg font-medium">Said What They Meant</h2>
-      <p className="mt-1 text-sm text-slate-600">
-        A local note for this child only. It is not mixed into growth or independence scores.
+      <p className="mt-1 max-w-prose type-support">
+        A note for this child only. It isn’t counted in growth or independence scores.
       </p>
       <div className="mt-3 flex flex-wrap gap-2">
         {SAID_WHAT_THEY_MEANT_VALUES.map((value) => (
@@ -53,7 +53,7 @@ export function SaidWhatTheyMeantPanel({ childId }: SaidWhatTheyMeantPanelProps)
         ))}
       </div>
       {ratings[0] ? (
-        <p className="mt-2 text-sm text-slate-700" data-testid="said-what-they-meant-latest">
+        <p className="mt-2 type-body" data-testid="said-what-they-meant-latest">
           Latest: {LABELS[ratings[0].value]}
         </p>
       ) : null}

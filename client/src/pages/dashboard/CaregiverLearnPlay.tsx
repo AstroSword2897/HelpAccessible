@@ -95,7 +95,7 @@ export default function CaregiverLearnPlay() {
       <DashboardLayout>
         <div className="mx-auto max-w-4xl space-y-4 p-4">
           <h1 className="text-2xl font-semibold">Learn &amp; Play</h1>
-          <p className="rounded border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950">
+          <p className="rounded border border-amber-200 bg-amber-50 p-4 type-body text-amber-950">
             Select an active child to view Learn &amp; Play missions and recommendations.
           </p>
         </div>
@@ -153,17 +153,17 @@ export default function CaregiverLearnPlay() {
           </div>
         </section>
         {showBiggestWin ? (
-          <p className="rounded bg-emerald-50 p-3 text-sm text-emerald-900">
-            Biggest win this period: growth exceeded MDC (Δ={gr.value}).
+          <p className="max-w-prose rounded bg-emerald-50 p-3 type-body text-emerald-900">
+            Biggest win this period: real growth, bigger than everyday ups and downs (change: {gr.value}).
           </p>
         ) : (
-          <p className="text-sm text-slate-500">No MDC-sized growth callout this period.</p>
+          <p className="type-support">No change big enough to call out this period.</p>
         )}
         <section className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-lg font-medium">Missions</h2>
             <Link href="/dashboard/learn-and-play/therapist" className="text-sm text-sky-700 underline">
-              Therapist telemetry
+              Therapist view
             </Link>
           </div>
           {missions.map((m) => (

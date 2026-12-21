@@ -17,7 +17,8 @@ import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnosti
 import { assertSyntheticsPolicy } from "./synthetics/config";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
-import { jsonBodyLimitForPath, urlencodedBodyLimit } from "./security/jsonBodyLimit";
+import { installZod3Messages } from "@shared/zodMessages";
+import { installBodyParsers } from "./security/bodyParsers";
 import { createApiErrorHandler } from "./http/apiErrorHandler";
 import { markDraining, readinessHandler } from "./readiness";
 import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
@@ -51,6 +52,9 @@ declare global {
   // eslint-disable-next-line no-var
   var __auxelShutdownHandlersRegistered: boolean | undefined;
 }
+
+// Validation messages keep their zod 3 wording (shared/zodMessages.ts).
+installZod3Messages();
 
 const app = express();
 const httpServer = createServer(app);
@@ -93,16 +97,8 @@ declare module "http" {
 
 app.use(requestContextMiddleware);
 
-app.use((req, res, next) => {
-  express.json({
-    limit: jsonBodyLimitForPath(req.path),
-    verify: (reqInner, _res, buf) => {
-      reqInner.rawBody = buf;
-    },
-  })(req, res, next);
-});
-
-app.use(express.urlencoded({ extended: false, limit: urlencodedBodyLimit() }));
+// JSON (path-aware limit; the large voice bodies only after a valid session, B-8) and urlencoded forms.
+installBodyParsers(app);
 
 app.use((req, res, next) => {
   const start = Date.now();
@@ -397,3 +393,4 @@ app.get("/ready", readinessHandler);
     process.exit(1);
   });
 })();
+// Task (PR #304): B-8: the session is resolved before the large voice bodies are read.

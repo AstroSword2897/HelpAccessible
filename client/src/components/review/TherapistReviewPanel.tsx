@@ -94,7 +94,7 @@ export function TherapistReviewForm({
         />
       </label>
       {error ? (
-        <p role="alert" className="text-sm text-destructive">
+        <p role="alert" className="type-support text-destructive">
           {error}
         </p>
       ) : null}
@@ -131,7 +131,7 @@ export function TherapistReviewPanel({ childId, planItems }: { childId: number; 
       <h3 id="reviews-heading" className="font-semibold">
         Reviews for the caregiver
       </h3>
-      <p className="mt-1 text-sm text-muted-foreground">The caregiver decides; a review never changes their plan.</p>
+      <p className="mt-1 max-w-prose type-support">The caregiver decides. A review never changes their plan.</p>
       {requests.length > 0 ? (
         <div className="mt-4">
           <h4 className="text-sm font-medium">Asked by the caregiver</h4>

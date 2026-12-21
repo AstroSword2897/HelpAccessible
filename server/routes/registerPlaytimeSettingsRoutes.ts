@@ -48,7 +48,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.playtimeSettings.childView.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     }
     let childId: number;
     if (req.childMode?.active) {
@@ -85,7 +85,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.playtimeSettings.get.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid childId" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid childId" });
     }
     let childId: number;
     try {
@@ -109,7 +109,7 @@ export function registerPlaytimeSettingsRoutes(app: Express): void {
       parsed = api.playtimeSettings.update.input.parse(req.body);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid settings" });
+        return res.status(400).json({ message: err.issues[0]?.message ?? "Invalid settings" });
       }
       return res.status(500).json({ message: "Internal Server Error" });
     }

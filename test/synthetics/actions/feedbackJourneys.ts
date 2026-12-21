@@ -6,7 +6,7 @@
  */
 import { expect } from "@playwright/test";
 import type { ActionContext } from "./index";
-import { getJson, ownChildId, recommendations } from "./v1Journeys";
+import { confirmDone, getJson, ownChildId, recommendations } from "./v1Journeys";
 
 const UI_MS = 20_000;
 const LINKED_CHILD = "Child SU-002";
@@ -66,6 +66,7 @@ export async function mark_reviewed_item_done(ctx: ActionContext): Promise<void>
   await expect(item).toBeVisible({ timeout: UI_MS });
   ctx.scratch.reviewedItemTitle = await item.getAttribute("aria-label");
   await item.getByRole("button", { name: "Done", exact: true }).click();
+  await confirmDone(ctx);
   await expect(ctx.page.getByText(/^(Marked done|Already marked done)$/).first()).toBeVisible({ timeout: UI_MS });
 }
 

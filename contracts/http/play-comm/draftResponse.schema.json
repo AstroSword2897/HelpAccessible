@@ -26,6 +26,7 @@
           "maxLength": 128
         },
         "segments": {
+          "maxItems": 50,
           "type": "array",
           "items": {
             "type": "object",
@@ -54,13 +55,13 @@
                 "maxLength": 2000
               },
               "symbolIds": {
+                "maxItems": 40,
                 "type": "array",
                 "items": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64
-                },
-                "maxItems": 40
+                }
               },
               "mediaId": {
                 "type": "string",
@@ -90,13 +91,13 @@
                 "maximum": 1
               },
               "contextTagIds": {
+                "maxItems": 32,
                 "type": "array",
                 "items": {
                   "type": "string",
                   "minLength": 1,
                   "maxLength": 64
-                },
-                "maxItems": 32
+                }
               },
               "capturedAt": {
                 "type": "string",
@@ -111,8 +112,7 @@
               "capturedAt"
             ],
             "additionalProperties": false
-          },
-          "maxItems": 50
+          }
         },
         "childConfirmed": {
           "type": "boolean"
