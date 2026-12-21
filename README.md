@@ -176,7 +176,9 @@ Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and
 
 ## Prerequisites
 
-- **Node.js** 20+ (`.nvmrc` pins 20; the Docker image builds on 22)
+- **Node.js** 22 (`.nvmrc` pins 22). The app image (`node:22-bookworm-slim`) and the aac, assessment and auth
+  service images (`node:22-alpine`) all run 22, and every CI job, the services' own workflows included, tests on 22.
+  A running service container keeps its old Node until its image is rebuilt and the container recreated.
 - **npm**
 - **PostgreSQL** for durable data (Neon, Supabase, or local). Without `DATABASE_URL`, the app runs with **in-memory** storage (lost on restart).
 - **Voice:** Python 3.11. The dev app installs and starts the Qwen3-TTS worker itself (see below). Apple Silicon runs it
