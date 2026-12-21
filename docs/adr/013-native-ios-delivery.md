@@ -1,6 +1,8 @@
 # ADR 013: How the child tablet is delivered on iOS, native shell or browser
 
-**Status:** Proposed. **Not accepted.** The evidence is incomplete; see §6.3 and §9.
+**Status:** Proposed. **Not accepted.** The evidence is incomplete; see §6.3 and §9. **Owner, 2026-12-21:** App Store
+delivery is required for V1, and Xcode will be installed on this machine. That settles the choice in favour of §3,
+which is now pending only the §6.3 simulator and device checks.
 **Date:** 2026-12-21 (SP-12a). This supersedes the 2026-10-10 draft on branch `docs/adr-013-native-ios-delivery`
 (commit `f7bcc5ee`, never merged). Its code findings are re-checked below.
 **Deciders:** the product owner. Engineering prepares the evidence.
@@ -28,7 +30,7 @@ Either way, Talk must keep its guarantees, and security, accessibility and the r
 | R2 | A tap is shown and logged whether or not speech plays; speech never blocks a tap | A-4, §4, V1-3 | Must |
 | R3 | Speech works offline, or the tile still gives visible feedback | A-4 | Must (speech offline: verify) |
 | R4 | Taps made offline are queued durably and synced once, with no duplicates | A-4; `tablet_events_client_event_id_unique` | Must |
-| R5 | The released artifact is submitted to the App Store | §11, §11.5 | Must, as the spec stands |
+| R5 | The released artifact is submitted to the App Store | §11, §11.5; owner 2026-12-21 | Must (confirmed by the owner) |
 | R6 | VoiceOver, Switch Control, large text and reduced motion work on Talk | §4, board D-15, D-26, gate `A11Y-2` | Must |
 | R7 | Child data stays isolated by family; no child data goes to outside hosts | §14, gate `SEC-6` | Must |
 | R8 | The caregiver web app keeps working in browsers, unchanged | §11.1 | Must |
@@ -46,8 +48,8 @@ Constraints found in code on `main` (2026-12-21):
   that needs the network.
 - **Board images** are bundled (`client/public/boards`). The child's profile and settings come from the API.
 - **No service worker, no native project.** There is no `ios/` or `android/` directory and no Capacitor dependency.
-- **This machine has no Xcode,** only the command-line tools, so no iOS build or simulator run was possible
-  (§6.3).
+- **This machine has no Xcode yet,** only the command-line tools, so no iOS build or simulator run was possible
+  (§6.3). The owner will install it here (2026-12-21).
 
 ## 3. Native architecture: Capacitor, web assets bundled in the app
 
@@ -84,7 +86,7 @@ Constraints found in code on `main` (2026-12-21):
 - **Speech:** `speechSynthesis` only. There is no native fallback.
 - **Release:** a deploy updates every device on its next service-worker update. That needs a versioned cache and
   an update flow, so a stale shell can't call a newer API wrongly.
-- **Distribution:** not through the App Store, so it fails **R5** as the spec stands. Apple reviewers reject
+- **Distribution:** not through the App Store, so it fails **R5**. Apple reviewers reject
   wrapped websites that add nothing over the browser, under Guideline 4.2 (source 6), so the browser build can't
   simply be wrapped for the store later.
 
@@ -95,7 +97,7 @@ Constraints found in code on `main` (2026-12-21):
 | **R1 offline cold start** | Code is on the device by construction; data needs the cache layer | Works once the service worker has cached the shell: measured in WebKit through a real outage (§6.1). Depends on the cache surviving eviction | §6.1; sources 1–2 |
 | **R2/R4 tap and queue** | Same client code; queue unchanged | Same | Existing tests: `ChildTablet.talkNeverWaits`, `talkKeepsEveryWord` |
 | **R3 speech offline** | `speechSynthesis`, plus a native TTS fallback if needed | `speechSynthesis` only | 68 voices in desktop WebKit (§6.1); **iOS device check open** |
-| **R5 App Store** | Meets it, if review accepts a bundled, offline-capable app | **Fails** as the spec stands | §11.5; source 6 |
+| **R5 App Store** | Meets it, if review accepts a bundled, offline-capable app | **Fails** (App Store delivery confirmed required) | §11.5; owner 2026-12-21; source 6 |
 | **R6 accessibility** | WebKit accessibility tree (VoiceOver, Switch Control) plus native APIs if needed | WebKit accessibility tree | Same engine for both; **device check open (`A11Y-2`)** |
 | **R7 security** | New: token sessions, Keychain, CORS for one origin, plugin surface. Child data also in native storage | Unchanged cookie model. Child data in browser storage, which the user or WebKit can clear | §2 constraints; sources 3–5 |
 | **Storage reliability** | WKWebView storage for an app; native storage available as a fallback | WebKit eviction rules for websites; Home Screen carve-out with conflicting reports | Sources 1–2; **device check open** |
@@ -111,20 +113,21 @@ queue, and sync once. Whichever is chosen, that work isn't wasted.
 
 ## 6. Recommendation with supporting evidence
 
-**Recommendation (provisional): native delivery with Capacitor and bundled assets (§3), gated on the device
-evidence in §6.3.** Build the shared offline data layer now, since it serves both options.
+**Recommendation: native delivery with Capacitor and bundled assets (§3), gated on the device evidence in §6.3.**
+The owner has confirmed R5, so the browser option (§4) can't meet V1. Build the shared offline data layer now. It is
+needed either way.
 
 Why:
-1. **R5 decides it as the spec stands.** The release process ends in App Store submission, and the browser option
-   can't meet it.
+1. **R5 decides it.** The owner confirmed on 2026-12-21 that V1 is delivered through the App Store, and the browser
+   option can't meet that.
 2. **R1 holds by construction:** the shell is inside the app, so a cold start never needs a cache to have
    survived.
 3. **It keeps a native fallback** for the two biggest unknowns, offline speech and storage reliability, without a
    rewrite (R9).
 
 What would change it:
-- If the owner drops App Store delivery for V1 (amending §11.5), the browser option meets R1 to R4 at a lower cost.
-  §6.1 shows its offline cold start works in WebKit.
+- The owner confirmed App Store delivery (2026-12-21), so the browser option is out for V1. It stays recorded in
+  case that changes: §6.1 shows its offline cold start works in WebKit.
 - If device checks show WKWebView fails R3 or R6 and no plugin fixes it, the native-rewrite alternative (§7) is
   reopened.
 
@@ -156,7 +159,7 @@ The session, API, storage and speech facts in §2.
 
 | Check | Needs | Decides |
 |---|---|---|
-| A Capacitor iOS build launches in the simulator with bundled assets | **Xcode** (not installed here; needs disk space and an administrator) | Native feasibility |
+| A Capacitor iOS build launches in the simulator with bundled assets | **Xcode**: the owner will install it here (needs disk space and an administrator) | Native feasibility |
 | `speechSynthesis` speaks offline in WKWebView on an iPad, or a native TTS plugin does | Device or simulator | R3 |
 | localStorage and IndexedDB in WKWebView survive app restarts and a week of disuse | Device | Storage reliability |
 | A cookie isn't sent from `capacitor://localhost`, and a bearer token is | Simulator build | Confirms the token-session need |
@@ -189,7 +192,7 @@ The session, API, storage and speech facts in §2.
 - **API compatibility:** installed app versions must keep working against a newer server, so the API needs a
   support window.
 
-**Browser only, if R5 is amended:**
+**Browser only, if R5 is ever amended** (not planned: the owner confirmed App Store delivery):
 - **Service worker** with versioned caches and an update flow.
 - **Persistent-storage request** after Home Screen install.
 - **Eviction monitoring:** what the tablet does when its cache is gone.
@@ -207,8 +210,10 @@ The session, API, storage and speech facts in §2.
 - Background suspension delays sync. Accepted: sync on resume.
 
 **Questions for the owner:**
-1. Is App Store delivery required for V1 (§11.5 as written)? This decides between §3 and §4.
-2. Install Xcode on this machine (or provide a macOS CI runner) so the §6.3 simulator checks can run?
+1. ~~Is App Store delivery required for V1?~~ **Answered 2026-12-21: yes.** This decides §3.
+2. ~~Install Xcode on this machine?~~ **Answered 2026-12-21: yes, the owner will install it.** The §6.3 simulator
+   checks run once it is installed. Free disk space is a constraint here: Xcode plus an iOS simulator runtime needs well
+   over 15 GB, and 22 GiB was free on 2026-12-21.
 3. Apple Developer enrollment and test devices: which iPad models, and are they managed (MDM)?
 4. Is Android in scope for V1? The spec names only the App Store.
 
