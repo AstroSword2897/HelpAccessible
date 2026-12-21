@@ -8,8 +8,8 @@ interface ClinicalTelemetryPanelProps {
 /** Consumes shared scoring IndexResult only — no client-side formulas. */
 export function ClinicalTelemetryPanel({ indices }: ClinicalTelemetryPanelProps) {
   return (
-    <section className="rounded-xl border bg-white p-4" aria-label="Clinical telemetry">
-      <h2 className="text-lg font-semibold">Clinical telemetry</h2>
+    <section className="rounded-xl border bg-white p-4" aria-label="Clinical measures">
+      <h2 className="type-section-title">Clinical measures</h2>
       <ul className="mt-3 space-y-2 text-sm">
         {Object.entries(indices).map(([name, result]) => (
           <li key={name} className="flex justify-between gap-3 border-b py-1">
@@ -52,7 +52,7 @@ export function MismatchGuardBanner({
         Mismatch: current independent = L{independent}, planned = L{planned}
       </p>
       {criterionIds.length > 0 ? (
-        <p className="mt-1 text-sm">
+        <p className="mt-1 type-body">
           Criteria:{" "}
           {criterionIds.map((id) => `${id} ${RUBRIC_CRITERIA[id].name}`).join(", ")}
         </p>

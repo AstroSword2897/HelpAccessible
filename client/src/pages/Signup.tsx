@@ -56,8 +56,8 @@ export default function Signup() {
     >
       <div className="mx-auto w-full max-w-md">
         <h2 className="text-2xl font-display font-bold text-foreground">Create your AuXel account</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          You’ll confirm your caregiver name, review the first child profile, and pick the best next setup step right after signup.
+        <p className="mt-2 max-w-prose type-support">
+          After you sign up, you’ll check your name, set up your first child and choose what to do next.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
@@ -72,7 +72,7 @@ export default function Signup() {
               onChange={(e) => setName(e.target.value)}
               autoComplete="name"
               placeholder="e.g. Alex or Parent"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -87,7 +87,7 @@ export default function Signup() {
               required
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -104,10 +104,10 @@ export default function Signup() {
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
               placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
-            <p className="mt-2 text-xs leading-5 text-muted-foreground">
-              {PASSWORD_POLICY_HINT} Recovery codes expire quickly and we rate-limit reset attempts.
+            <p className="mt-2 type-support">
+              {PASSWORD_POLICY_HINT} If you forget it, you can reset it by email.
             </p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
@@ -115,11 +115,11 @@ export default function Signup() {
           </div>
           <RecaptchaV2 />
           {signup.isError && (
-            <p className="text-sm font-medium text-destructive" role="alert">
+            <p className="type-support font-medium text-destructive" role="alert">
               {signup.error?.message}
             </p>
           )}
-          <p className="text-xs leading-5 text-muted-foreground">{MEDICAL_NOTICE_SHORT}</p>
+          <p className="type-support">{MEDICAL_NOTICE_SHORT}</p>
           <button
             type="submit"
             disabled={signup.isPending}
@@ -129,7 +129,7 @@ export default function Signup() {
           </button>
         </form>
       </div>
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center type-support">
         Already have an account?{" "}
         <Link href="/login" className="font-medium text-primary hover:underline">
           Sign in

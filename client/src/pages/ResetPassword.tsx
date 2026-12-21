@@ -66,30 +66,30 @@ export default function ResetPassword() {
     return (
       <AuthShell
         eyebrow="Reset password"
-        title="This recovery link is incomplete or expired"
-        description="Open the newest password reset email, or restart with the code-based recovery flow if the link has expired."
+        title="This reset link doesn’t work anymore"
+        description="Open the newest reset email we sent, or ask for a new code."
         highlights={[
           {
             title: "Use the newest email",
-            description: "Only the most recent recovery email is likely to match your active reset attempt.",
+            description: "Only the most recent reset email will work.",
             icon: <Link2 className="h-5 w-5 text-primary" aria-hidden />,
           },
           {
-            title: "Short-lived recovery",
-            description: "Reset links stay time-bounded to reduce the window for misuse.",
+            title: "Links expire",
+            description: "Reset links stop working after a short time, so an old email can’t be used to get in.",
             icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
           },
           {
-            title: "Restart safely",
-            description: "If anything looks off, request a new code rather than reusing an old recovery email.",
+            title: "Start again any time",
+            description: "If something looks wrong, ask for a new code instead of using an old email.",
             icon: <RefreshCw className="h-5 w-5 text-primary" aria-hidden />,
           },
         ]}
       >
         <div className="mx-auto w-full max-w-md text-center">
           <h2 className="text-2xl font-display font-bold text-foreground">Invalid link</h2>
-          <p className="mt-3 text-sm leading-6 text-muted-foreground">
-            Open the latest link from your email, or complete the verification-code path from forgot password.
+          <p className="mt-3 max-w-prose type-support">
+            Open the newest reset link in your email, or go back and enter the code we sent you.
           </p>
           <Link
             href="/forgot-password"
@@ -105,30 +105,30 @@ export default function ResetPassword() {
   return (
     <AuthShell
       eyebrow="Reset password"
-      title="Finish the secure password reset"
-      description="This link-based path matches the same branded recovery experience as the verification-code flow."
+      title="Choose a new password"
+      description="You’re almost done. Pick a new password, then sign in."
       highlights={[
         {
-          title: "One clear next step",
-          description: "Choose a new password and return to sign in once the update succeeds.",
+          title: "One last step",
+          description: "Choose a new password. We’ll take you back to sign in when it’s saved.",
           icon: <Link2 className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
-          title: "Time-bounded recovery",
-          description: "Expired or invalid links are rejected so stale recovery emails cannot be reused indefinitely.",
+          title: "Old links stop working",
+          description: "An expired link won’t work, so an old email can’t be reused.",
           icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
-          title: "Safe restart path",
-          description: "If this link no longer works, request a fresh recovery code rather than retrying indefinitely.",
+          title: "Link not working?",
+          description: "Ask for a new code from the Forgot password page.",
           icon: <RefreshCw className="h-5 w-5 text-primary" aria-hidden />,
         },
       ]}
     >
       <div className="mx-auto w-full max-w-md">
         <h2 className="text-2xl font-display font-bold text-foreground">Create a new password</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Save a new password for your caregiver account, then sign back in to continue setup or review child settings.
+        <p className="mt-2 max-w-prose type-support">
+          Choose a new password, then sign in again to pick up where you left off.
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-5">
@@ -146,9 +146,9 @@ export default function ResetPassword() {
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
               placeholder={`At least ${PASSWORD_MIN_LENGTH} characters`}
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
-            <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+            <p className="mt-1 type-support">{PASSWORD_POLICY_HINT}</p>
           </div>
           <div>
             <label htmlFor="confirm" className="mb-1 block text-sm font-medium text-foreground">
@@ -163,14 +163,14 @@ export default function ResetPassword() {
               minLength={PASSWORD_MIN_LENGTH}
               maxLength={PASSWORD_MAX_LENGTH}
               autoComplete="new-password"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
             This reset only changes the caregiver password for this account. Child data and consent settings remain untouched.
           </div>
           {error && (
-            <p className="text-sm font-medium text-destructive" role="alert">
+            <p className="type-support font-medium text-destructive" role="alert">
               {error}
             </p>
           )}
@@ -183,7 +183,7 @@ export default function ResetPassword() {
           </button>
         </form>
       </div>
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center type-support">
         <Link href="/login" className="font-medium text-primary hover:underline">
           Back to sign in
         </Link>

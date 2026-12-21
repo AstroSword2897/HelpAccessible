@@ -19,8 +19,8 @@ export function ReviewQueueCard({ item, onDecide, pending = false }: ReviewQueue
   return (
     <article className="rounded-xl border border-border/60 bg-card/80 px-4 py-3" data-testid="review-queue-card">
       <h3 className="font-medium text-foreground">{item.kind.replaceAll("_", " ")}</h3>
-      <p className="text-sm text-muted-foreground">Status: {item.status}</p>
-      <dl className="mt-3 grid gap-2 text-sm">
+      <p className="type-detail">Status: {item.status}</p>
+      <dl className="mt-3 grid gap-3 type-body">
         <div>
           <dt className="font-medium">What happened</dt>
           <dd>{payloadString(payload, "whatHappened")}</dd>

@@ -83,11 +83,11 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
 
           <div>
             <h3 className="text-base font-semibold leading-snug text-foreground">{rec.title}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{rec.caregiverAction}</p>
+            <p className="mt-1 type-body max-w-prose">{rec.caregiverAction}</p>
           </div>
 
           {feedback?.suggestedTarget ? (
-            <p className="flex items-start gap-2 text-sm text-foreground">
+            <p className="flex max-w-prose items-start gap-2 type-body">
               <Target className="mt-0.5 h-4 w-4 shrink-0 text-primary" aria-hidden />
               <span>
                 {/* D-13: only an idea in the plan has "your" goal; a new idea's goal is a suggestion (never imply saved). */}
@@ -101,9 +101,9 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
 
           {feedback?.reviewPrompt === "barriers" ? <BarriersPrompt /> : null}
 
-          {why.length > 0 ? <p className="text-sm text-foreground">Why we suggest this: {why.join("; ")}</p> : null}
+          {why.length > 0 ? <p className="type-body max-w-prose">Why we suggest this: {why.join("; ")}</p> : null}
           {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
-          <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
+          <p className="type-support">Suggested by AuXel's rules from what you've logged.</p>
           <RecommendationSources evidence={evidence} />
         </div>
 
@@ -163,7 +163,7 @@ function StatusChips({
 function CheckInDates({ nextCheck, lastDone }: { nextCheck: string | null; lastDone: string | null }) {
   if (!nextCheck && !lastDone) return null;
   return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    <div className="flex flex-wrap gap-x-4 gap-y-1 type-detail">
       {nextCheck ? (
         <span className="inline-flex items-center gap-1">
           <CalendarClock className="h-3.5 w-3.5" aria-hidden />
@@ -211,7 +211,7 @@ function CardActions({
           Do this
         </Link>
       ) : (
-        <p className="max-w-[10rem] text-xs text-muted-foreground">Do this with your child, away from the app.</p>
+        <p className="max-w-[10rem] type-support">Do this with your child, away from the app.</p>
       )}
       <ConfirmDoneButton itemName={title} pending={doneDisabled} onConfirm={onDone} />
     </div>
@@ -283,7 +283,7 @@ export function RecommendationSources({ evidence }: { evidence: EvidenceAnnotati
                   ) : (
                     <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
                   )}
-                  <p className="mt-1 text-xs text-muted-foreground">
+                  <p className="mt-1 type-detail">
                     {href ? (
                       <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
                         {record.sourceTitle}

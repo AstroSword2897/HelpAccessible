@@ -124,8 +124,8 @@ export default function Account() {
           <h1 className="text-2xl font-display font-bold text-foreground">
             Your account
           </h1>
-          <p className="text-muted-foreground mt-1 text-sm">
-            Manage your profile, password, and the children you’re caring for. Changes save here and apply across the app.
+          <p className="mt-1 max-w-prose type-support">
+            Your profile, your password and the children you care for. Changes you make here apply everywhere in AuXel.
           </p>
         </div>
 
@@ -140,8 +140,8 @@ export default function Account() {
           >
             <User className="w-5 h-5 text-muted-foreground" aria-hidden /> Profile
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            Your email is used to sign in and can’t be changed here. The display name is what we show in the app.
+          <p className="mb-4 max-w-prose type-support">
+            You sign in with your email, so it can’t be changed here. Your display name is the name AuXel shows.
           </p>
           <div className="space-y-4">
             <div>
@@ -161,7 +161,7 @@ export default function Account() {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   placeholder="e.g. Parent or your first name"
-                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                  className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
                 />
               </div>
               <button
@@ -190,8 +190,8 @@ export default function Account() {
           >
             <Key className="w-5 h-5 text-muted-foreground" aria-hidden /> Change password
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            Enter your current password, then choose a new one. Use at least 8 characters. You’ll sign in with the new password next time.
+          <p className="mb-4 max-w-prose type-support">
+            Enter your current password, then choose a new one. Next time, you’ll sign in with the new one.
           </p>
           <form onSubmit={handleChangePassword} className="space-y-4">
             <div>
@@ -206,7 +206,7 @@ export default function Account() {
                 required
                 autoComplete="current-password"
                 placeholder="Enter current password"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
             </div>
             <div>
@@ -223,9 +223,9 @@ export default function Account() {
                 maxLength={PASSWORD_MAX_LENGTH}
                 autoComplete="new-password"
                 placeholder={PASSWORD_POLICY_HINT}
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
-              <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+              <p className="mt-1 type-support">{PASSWORD_POLICY_HINT}</p>
             </div>
             <button
               type="submit"
@@ -282,7 +282,7 @@ export default function Account() {
                 value={newChildName}
                 onChange={(e) => setNewChildName(e.target.value)}
                 placeholder="Child’s name"
-                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground/60"
+                className="w-full rounded-xl border-2 border-border bg-background px-4 py-2 placeholder:text-muted-foreground"
               />
             </div>
             <button
@@ -305,9 +305,9 @@ export default function Account() {
             <Mail className="w-5 h-5 text-primary" aria-hidden />
             Team — invite therapist
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            Therapists get read-only access to one child&apos;s trends, care plan, and exports. They cannot edit data or
-            trigger SOS on your behalf.
+          <p className="mb-4 max-w-prose type-support">
+            A therapist you invite can see one child&apos;s trends, care plan and exports. They can&apos;t change anything
+            or send an SOS for you.
           </p>
           <form
             className="flex flex-wrap gap-3"
@@ -355,7 +355,7 @@ export default function Account() {
             </button>
           </form>
           {activeChildId == null && (
-            <p className="text-xs text-muted-foreground mt-2">Select a child on the dashboard first.</p>
+            <p className="mt-2 type-support">Choose a child on the dashboard first.</p>
           )}
         </section>
 
@@ -363,7 +363,7 @@ export default function Account() {
 
         {/* Sign out */}
         <div className="pt-2">
-          <p className="text-sm text-muted-foreground mb-3">
+          <p className="mb-3 max-w-prose type-support">
             Sign out of this device. You can sign back in anytime with your email and password.
           </p>
           <button
