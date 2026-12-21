@@ -58,6 +58,24 @@ make_fixture "$TMP/orphan"
 printf 'SELECT 1;\n' > "$TMP/orphan/migrations/067_no_such_up_down.sql"
 expect_fail "$TMP/orphan" "a _down file without its up migration fails"
 
+# F-1 (docs/backlog/F-1-down-migrations-required.md): from 075 on, an up migration needs its _down.
+make_fixture "$TMP/nodown"
+printf 'SELECT 1;\n' > "$TMP/nodown/migrations/075_needs_rollback.sql"
+expect_fail "$TMP/nodown" "an up migration at the cut-off (075) without a _down fails"
+
+make_fixture "$TMP/withdown"
+printf 'SELECT 1;\n' > "$TMP/withdown/migrations/075_needs_rollback.sql"
+printf 'SELECT 1;\n' > "$TMP/withdown/migrations/075_needs_rollback_down.sql"
+expect_pass "$TMP/withdown" "an up migration at the cut-off with its _down passes"
+
+make_fixture "$TMP/grandfathered"
+printf 'SELECT 1;\n' > "$TMP/grandfathered/migrations/074_old_change.sql"
+expect_pass "$TMP/grandfathered" "an up migration below the cut-off (074) without a _down passes"
+
+make_fixture "$TMP/later"
+printf 'SELECT 1;\n' > "$TMP/later/migrations/120_future_change.sql"
+expect_fail "$TMP/later" "a later up migration (120) without a _down fails"
+
 if [[ "$FAILED" -ne 0 ]]; then
   echo "ci-migration-numbers.test.sh: FAILED" >&2
   exit 1
