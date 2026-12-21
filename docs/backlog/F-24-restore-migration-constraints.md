@@ -57,7 +57,7 @@ Everything else was checked against the app's value types and writes, and matche
 ## 3. What migration 090 does
 
 `migrations/090_restore_migration_constraints.sql` restores **55** constraints: 24 CHECKs as written, 2 CHECKs
-widened to the app's current values, and 29 foreign keys. It is written so it can't break existing data:
+widened to the app's current values, and 29 foreign keys. It also adds the D2 UNIQUE (§8). It is written so it can't break existing data:
 
 1. **Skip what is there.** A constraint whose definition already exists on the table is skipped, whatever its
    name.
@@ -93,11 +93,11 @@ deploying 090: a non-zero count means that constraint will stay `NOT VALID` unti
 
 | # | Decision | Recommendation |
 |---|---|---|
-| D1 | Restore the three `care_plan_item_id … ON DELETE SET NULL` keys, accepting that after a plan replace an old report shows on the new item for the same idea? | Not yet. Decide the intended behaviour first. If it is "never carry over", the key needs a different design (keep the item, or record the replace) |
-| D2 | `public.therapist_child_links UNIQUE (therapist_id, child_id)` | First a system test for re-link after revoke. If re-linking must work, re-activate the revoked link instead of inserting |
-| D3 | `crisis_suppression_rules UNIQUE (child_id, trigger_type)` | Restore it together with an `ON CONFLICT` upsert, after the preflight shows no duplicates |
-| D4 | Rows the preflight finds that violate a restored constraint, for example orphans whose child is gone | Review the counts. Delete orphaned child-keyed rows through a reviewed, separate script, never inside a migration |
-| D5 | Drizzle parity: declare the restored constraints in `shared/schema.ts` so push creates them too | Yes, as a follow-up PR. Until then, `db:push --force` on an *existing* database could drop constraints it doesn't know about. The documented upgrade path never runs push |
+| D1 | Restore the three `care_plan_item_id … ON DELETE SET NULL` keys? | **Decided 2026-12-21:** yes, but an old report must not attach itself to the new plan. It is shown as a suggestion while planning, labelled as from a previous plan, naming that plan. Separate PR (it needs a schema change and UI) |
+| D2 | `public.therapist_child_links UNIQUE (therapist_id, child_id)` | **Decided 2026-12-21: regression test and fix** (§8) |
+| D3 | `crisis_suppression_rules UNIQUE (child_id, trigger_type)` | Open: explained to the owner, awaiting a decision. Held |
+| D4 | Run the preflight on production | **Decided 2026-12-21: not yet.** There is no cloud database yet: board 3.1 (provider ADR-017), 3.2, 3.3 and 3.9 are `not_started`. The preflight, the cleanup scripts and their review come with the cloud migration. Until then the system is local only, and no infrastructure is created without the owner |
+| D5 | Drizzle parity: declare the restored constraints in `shared/schema.ts` so push creates them too | **Decided 2026-12-21: yes, as the follow-up PR.** Until then, `db:push --force` on an *existing* database could drop constraints it doesn't know about. The documented upgrade path never runs push |
 
 ## 6. Tests
 
@@ -163,3 +163,57 @@ deploying 090: a non-zero count means that constraint will stay `NOT VALID` unti
 - the preflight on production (owner, D4);
 - hosted CI (L2);
 - the five held constraints (D1–D3).
+
+## 8. D2: re-linking a therapist after a revoke (owner decision 2026-12-21: "write a regression test and implement")
+
+**Defect (present on main, with or without 090).** A caregiver can revoke a therapist and later invite them again. The
+expiry message says "Ask the caregiver to re-invite you". Accepting the new invite **inserts a second link row** for the
+same therapist and child (`server/phase4StorageCore.ts:130`, `server/storage/memory/behavior.ts:590`).
+`getTherapistChildLink` then returns either row: Postgres in no set order, memory the first, which is the revoked one.
+That lookup decides two things:
+
+| Path | Effect of returning the old, revoked row |
+|---|---|
+| Therapist access (`server/phase4Middleware.ts:57`) | The re-invited therapist is refused (403) |
+| Caregiver revokes the new invite (`server/registerPhase4Routes.ts:298-301`) | The old row's `invite_id` does not match, so **the active link is not revoked and the therapist keeps access** |
+
+Where the `auth` shadow write is on, its `UNIQUE (therapist_id, child_id)` makes the second insert fail instead.
+
+**Intended behaviour.** One link per therapist and child.
+- **Accepting an invite** re-activates the existing link: active again, pointing at the new invite, with the new
+  caregiver and expiry, revocation cleared and `granted_at` reset. A link is inserted only when none exists. The
+  shadow row is updated the same way.
+- **`getTherapistChildLink`** prefers an active link, then the newest. That keeps databases with legacy duplicate rows
+  deterministic and safe.
+- **090** adds `UNIQUE (therapist_id, child_id)` to `public.therapist_child_links` when no duplicates exist. Otherwise it
+  skips it with a `NOTICE`, and the preflight's D2 row counts the duplicates. No row is changed.
+
+**Tests** (`test/system/therapist-relink.system.test.ts`, Postgres, through the routes):
+1. Invite, accept, revoke, re-invite, accept: the therapist can read the child, with **one** row for the pair pointing
+   at the new invite.
+2. The caregiver revokes the new invite: the therapist is refused (403).
+
+Plus a memory-storage unit test of the same sequence (`server/storage/memory/therapistRelink.test.ts`), and of
+`getTherapistChildLink` preferring the active link over an older revoked duplicate.
+
+**D2 results (2026-12-21, L1).**
+
+| Check | Result |
+|---|---|
+| Memory test before the fix | 2 of 2 fail: second row; revoked duplicate returned |
+| Postgres re-link test before the fix | Fails: two rows for the pair |
+| After the fix | Memory 2 of 2; Postgres re-link plus existing therapist system tests 5 of 5 |
+| Full system suite on push + migrations + 090 | 24 files passed, 1 skipped (105 tests passed, 7 skipped) |
+| 090 round trip (`~/HelpAccessible-local-ci/f24/roundtrip.sh`) | 15 of 15 checks pass |
+
+Round trip details:
+- 56 constraints added and validated;
+- re-run, down and re-apply all leave the schema exact;
+- over an orphan and a duplicate pair, no row changes, the D2 UNIQUE is skipped with a notice, and the preflight
+  counts both.
+
+Mutations, 4 of 4 killed:
+- Postgres accept always inserts;
+- memory accept always inserts;
+- memory lookup unordered;
+- UNIQUE added despite duplicates.
