@@ -102,6 +102,14 @@
       "paths": [
         "shared/behavior/engine/types.ts"
       ]
+    },
+    {
+      "ticket": "Skill check v2: the adaptive baseline gets only scored areas, an unscored area is neutral (docs/assessment/SKILL_CHECK_V2.md, Consumers item 7; PR #318)",
+      "rulesetVersion": "blm-ruleset-9",
+      "approvedBy": "",
+      "paths": [
+        "server/adaptiveEngine.ts"
+      ]
     }
   ]
 }
