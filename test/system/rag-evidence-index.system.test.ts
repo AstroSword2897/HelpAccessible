@@ -27,16 +27,26 @@ async function source(sourceId: string, permission: "granted" | "pending") {
             ${permission === "granted" ? "TEST" : null}, 'professional', '2099-12-31')`);
 }
 
-async function passage(sourceId: string, evidenceId: string, text: string, tags: [kind: string, status: string][]) {
+async function passage(sourceId: string, evidenceId: string, text: string, tags: [kind: string, status: string, value?: string][]) {
   const rows = await db!.execute(sql`
     INSERT INTO rag_chunks (evidence_id, source_id, section, passage, limitations)
     VALUES (${evidenceId}, ${sourceId}, 'Transitions', ${text}, 'Synthetic limitation') RETURNING id`);
   const id = ((Array.isArray(rows) ? rows : (rows as unknown as { rows: { id: number }[] }).rows)[0] as { id: number }).id;
-  for (const [kind, status] of tags) {
+  for (const [kind, status, value = IV] of tags) {
     await db!.execute(sql`
       INSERT INTO rag_chunk_tags (chunk_id, kind, value, status, approved_by, approved_on)
-      VALUES (${id}, ${kind}, ${IV}, ${status}, ${status === "approved" ? "system test" : null}, ${status === "approved" ? "2026-10-28" : null})`);
+      VALUES (${id}, ${kind}, ${value}, ${status}, ${status === "approved" ? "system test" : null}, ${status === "approved" ? "2026-10-28" : null})`);
   }
+  return id;
+}
+
+/** An approved claim with every reviewer field, proposed and reviewed by different people (as the table requires). */
+async function approvedClaim(chunkId: number, interventionId: string, claimText: string) {
+  await db!.execute(sql`
+    INSERT INTO rag_evidence_claims (chunk_id, relationship, intervention_id, claim_text, limitations, proposed_by, status,
+                                     reviewed_by, reviewer_role, reviewed_on)
+    VALUES (${chunkId}, 'limits', ${interventionId}, ${claimText}, 'Synthetic claim limitation', 'system proposer',
+            'approved', 'system reviewer', 'multidisciplinary', '2026-12-07')`);
 }
 
 describeSystem("RAG evidence index on Postgres (RAG-2)", () => {
@@ -63,5 +73,48 @@ describeSystem("RAG evidence index on Postgres (RAG-2)", () => {
     expect(evidence.rule).toBe("E2");
     expect(evidence.cautions).toContain("Synthetic limitation");
     expect(evidence.records[0]).toMatchObject({ sourceTitle: "Synthetic system source", sourceSection: "Transitions", topic: IV });
+  });
+});
+
+// 2026-12-07: a real ingestion run showed an approved claim still reaching caregivers through a pattern tag after its
+// passage's intervention tag was rejected. A claim is shown only while that tag stays approved.
+const CLAIMS_SOURCE = `sys-rag-claims-${STAMP}`;
+const CLAIM_IV = "PREPARE_QUIET_SPACE";
+const PATTERN = "A_B_HIGH_CORRELATION";
+
+describeSystem("RAG evidence claims on Postgres follow their passage's intervention tag", () => {
+  beforeAll(async () => {
+    await source(CLAIMS_SOURCE, "granted");
+    const rejected = await passage(CLAIMS_SOURCE, `${CLAIMS_SOURCE}:rejected:1`, "A quiet space passage whose tag was rejected.", [
+      ["intervention", "rejected", CLAIM_IV],
+      ["pattern", "approved", PATTERN],
+    ]);
+    await approvedClaim(rejected, CLAIM_IV, "Withdrawn with its tag.");
+    const kept = await passage(CLAIMS_SOURCE, `${CLAIMS_SOURCE}:approved:1`, "A quiet space passage with an approved tag.", [
+      ["intervention", "approved", CLAIM_IV],
+      ["pattern", "approved", PATTERN],
+    ]);
+    await approvedClaim(kept, CLAIM_IV, "Shown with its tag.");
+  });
+
+  afterAll(async () => {
+    // Only this block's source; its passages, tags and claims go with it (ON DELETE CASCADE).
+    await db!.execute(sql`DELETE FROM rag_sources WHERE source_id = ${CLAIMS_SOURCE}`);
+  });
+
+  it("returns the passage through the pattern tag without the withdrawn claim, and keeps the claim whose tag is approved", async () => {
+    const retrieved = await retrieveEvidence(new PostgresEvidenceIndex(), [{ interventionId: CLAIM_IV, patternIds: [PATTERN] }], {
+      now: NOW,
+      budgetMs: 5000,
+    });
+    expect(retrieved).not.toBeNull();
+    const byId = new Map(retrieved!.get(CLAIM_IV)!.map((p) => [p.record.evidenceId, p]));
+
+    const withdrawn = byId.get(`${CLAIMS_SOURCE}:rejected:1`);
+    expect(withdrawn?.record.topic).toBe(PATTERN);
+    expect(withdrawn?.record.claims).toEqual([]);
+    expect(withdrawn?.caution).toBe(false);
+
+    expect(byId.get(`${CLAIMS_SOURCE}:approved:1`)?.record.claims.map((c) => c.claimText)).toEqual(["Shown with its tag."]);
   });
 });
