@@ -41,7 +41,7 @@ describeSystem("a report from a replaced plan (Postgres, through the routes)", (
     registerOutcomeReportRoutes(app, storage);
   };
 
-  it("stamps the report before the key clears it, and the list names the replaced plan", async () => {
+  it("stamps the report before the key clears it, keeps it apart from an itemless report, and names the replaced plan", async () => {
     const stamp = `d1-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
     const caregiver = await storage.createUser({ email: `d1-${stamp}@example.com`, passwordHash: "hash", name: "Caregiver", role: "caregiver" });
     const child = await storage.createChildProfile({
@@ -56,6 +56,9 @@ describeSystem("a report from a replaced plan (Postgres, through the routes)", (
 
     await withRealSessionApp(register, async ({ request, loginAs }) => {
       const cg = await loginAs(caregiver);
+      const itemless = await request("POST", "/api/behavior/outcome-reports",
+        { childId: child.id, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", report: "tried" }, cg);
+      expect(itemless.status).toBe(201);
       const reported = await request("POST", "/api/behavior/outcome-reports",
         { childId: child.id, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", carePlanItemId: old.id, report: "helped" }, cg);
       expect(reported.status).toBe(201);
@@ -66,17 +69,27 @@ describeSystem("a report from a replaced plan (Postgres, through the routes)", (
 
       const list = await request("GET", `/api/behavior/outcome-reports?childId=${child.id}`, undefined, cg);
       expect(list.status).toBe(200);
-      const [latest] = (list.json as { latest: unknown[] }).latest;
-      expect(latest).toMatchObject({
+      const latest = (list.json as { latest: Array<{ report: string }> }).latest;
+      expect(latest).toHaveLength(2);
+      expect(latest.find((r) => r.report === "helped")).toMatchObject({
         carePlanItemId: null,
         previousPlan: { planItemId: old.id, itemGoal: "Use a visual timer", goals: ["Use a visual timer"], replacedAt: expect.any(String) },
       });
+      expect(latest.find((r) => r.report === "tried")).toMatchObject({ carePlanItemId: null, previousPlan: null });
     });
 
     const { rows } = await pool!.query(
-      "SELECT care_plan_item_id, previous_plan_item_id, previous_plan_replace_id FROM caregiver_outcome_reports WHERE child_id = $1",
+      `SELECT care_plan_item_id, previous_plan_item_id, previous_plan_replace_id FROM caregiver_outcome_reports
+        WHERE child_id = $1 AND previous_plan_item_id IS NOT NULL`,
       [child.id],
     );
     expect(rows).toEqual([{ care_plan_item_id: null, previous_plan_item_id: old.id, previous_plan_replace_id: expect.any(Number) }]);
+
+    // Another child never gets this child's replace record, even by its id.
+    const other = await storage.createChildProfile({
+      userId: caregiver.id, name: `d1-other-${stamp}`, avatar: "child.png", theme: "calm", complexityLevel: 1, interfaceType: "hybrid",
+    });
+    expect(await storage.listCarePlanReplaceAudits(child.id, [rows[0].previous_plan_replace_id])).toHaveLength(1);
+    expect(await storage.listCarePlanReplaceAudits(other.id, [rows[0].previous_plan_replace_id])).toEqual([]);
   });
 });
