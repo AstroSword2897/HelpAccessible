@@ -20,6 +20,7 @@ import type { GuidancePlanItem } from "@/lib/caregiverGuidance";
 import type { ReactNode } from "react";
 import type { CaregiverReviewDecision, TherapistReview } from "@shared/behavior/therapistReviewContract";
 import { ReviewCard } from "@/components/review/ReviewCard";
+import { ConfirmDoneButton } from "./ConfirmDoneButton";
 
 export type PlanItemActions = {
   onDone: (item: GuidancePlanItem) => void;
@@ -124,17 +125,7 @@ function PlanItemCard({ item, onDone, onReport, pending, detailsFor, footer }: {
           {footer}
         </div>
         {item.interventionId ? (
-          <button
-            type="button"
-            aria-disabled={pending}
-            onClick={() => {
-              if (!pending) onDone(item);
-            }}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground aria-disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" aria-hidden />
-            Done
-          </button>
+          <ConfirmDoneButton itemName={title ?? currentGoalText(item.goalText)} pending={pending} onConfirm={() => onDone(item)} />
         ) : null}
       </div>
     </li>
