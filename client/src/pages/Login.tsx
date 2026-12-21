@@ -41,38 +41,38 @@ export default function Login() {
   return (
     <AuthShell
       eyebrow="Sign in"
-      title="Return to your caregiver workspace"
-      description="Open child-specific dashboard, assessment, and configuration tools from one secure sign-in."
+      title="Welcome back"
+      description="Sign in to see how your child is doing and change the tablet’s settings."
       highlights={[
         {
-          title: "Protected caregiver access",
-          description: "Authentication gates child profiles, telemetry, and voice settings behind your account session.",
+          title: "Only you can see it",
+          description: "Your child’s profile, activity and voice settings stay behind your sign-in.",
           icon: <ShieldCheck className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
-          title: "Short recovery path",
-          description: "If you need help, password recovery uses short-lived verification codes and safe retry guidance.",
+          title: "Forgot your password?",
+          description: "We’ll email you a short code so you can choose a new one.",
           icon: <LockKeyhole className="h-5 w-5 text-primary" aria-hidden />,
         },
         {
           title: "Need support?",
-          description: "Use Care guidance and the dashboard after signing in if you need guided next steps.",
+          description: "After you sign in, Care guidance on the dashboard suggests what to try next.",
           icon: <LifeBuoy className="h-5 w-5 text-primary" aria-hidden />,
         },
       ]}
     >
       <div className="mx-auto w-full max-w-md">
         <h2 className="text-2xl font-display font-bold text-foreground">Sign in to AuXel</h2>
-        <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Sign in as the caregiver responsible for the child profile you want to manage.
+        <p className="mt-2 max-w-prose type-support">
+          Welcome back. Sign in to pick up where you left off.
         </p>
 
         {fromPasswordReset && (
           <p
-            className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 text-sm text-foreground"
+            className="mt-6 rounded-2xl border border-primary/30 bg-primary/5 px-4 py-3 type-body"
             role="status"
           >
-            Password updated. Sign in with your new password to review account and child settings.
+            Password updated. Sign in with your new password.
           </p>
         )}
 
@@ -89,7 +89,7 @@ export default function Login() {
               required
               autoComplete="email"
               placeholder="you@example.com"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
           <div>
@@ -109,17 +109,17 @@ export default function Login() {
               required
               autoComplete="current-password"
               placeholder="Enter your password"
-              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground/60"
+              className="w-full rounded-2xl border-2 border-border bg-background px-4 py-3 placeholder:text-muted-foreground"
             />
           </div>
 
           <div className="rounded-2xl border border-slate-200 bg-slate-50/80 px-4 py-3 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
-            Your session unlocks child-scoped settings, activity, and consent-managed voice tools only for profiles linked to your account.
+            Once you sign in, you’ll only see the children linked to your account.
           </div>
 
           <RecaptchaV2 />
           {login.isError && (
-            <p className="text-sm font-medium text-destructive" role="alert">
+            <p className="type-support font-medium text-destructive" role="alert">
               {login.error?.message}
             </p>
           )}
@@ -132,7 +132,7 @@ export default function Login() {
           </button>
         </form>
       </div>
-      <p className="text-center text-sm text-muted-foreground">
+      <p className="text-center type-support">
         Don’t have an account?{" "}
         <Link href="/signup" className="font-medium text-primary hover:underline">
           Sign up

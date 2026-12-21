@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { ActionContext } from "./index";
 import { readOtp } from "./readOtp";
+import { unsignedBlockReason } from "./recommendationChecks";
 
 const UI_MS = 20_000;
 /** Six recent high-severity ABC entries reliably yield patterns and recommendations (measured 2026-10-20). */
@@ -83,8 +84,15 @@ export async function seed_abc_events(ctx: ActionContext): Promise<void> {
 
 // ── care plan and completion (care_plan_apply.yaml, intervention_complete.yaml) ─────────────────
 
+/** BLOCKED, not failed, when production shows no suggestion because none is signed yet (nothing to press). */
+async function requireSignedSuggestions(ctx: ActionContext): Promise<void> {
+  const reason = unsignedBlockReason(await recommendations(ctx, await ownChildId(ctx)));
+  if (reason) untestable(reason);
+}
+
 /** Overview → "Add to care plan". A later run may find everything already in the plan: both answers are success. */
 export async function add_to_care_plan(ctx: ActionContext): Promise<void> {
+  await requireSignedSuggestions(ctx);
   await ctx.page.goto("/dashboard");
   const button = ctx.page.getByRole("button", { name: "Add to care plan" });
   await expect(button).toBeVisible({ timeout: UI_MS });
@@ -92,13 +100,23 @@ export async function add_to_care_plan(ctx: ActionContext): Promise<void> {
   await expect(ctx.page.getByText(/^(Added to care plan|Care plan unchanged)$/).first()).toBeVisible({ timeout: UI_MS });
 }
 
+/** Done asks "Are you sure?" (owner request 2026-12-08): answer Yes, and the question must close. */
+export async function confirmDone(ctx: ActionContext): Promise<void> {
+  const ask = ctx.page.getByRole("alertdialog", { name: "Are you sure?" });
+  await expect(ask).toBeVisible({ timeout: UI_MS });
+  await ask.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(ask).toBeHidden({ timeout: UI_MS });
+}
+
 /** Overview → "Done" on the first suggestion; the toast confirms it was logged (or already was, within its cooldown). */
 export async function mark_first_suggestion_done(ctx: ActionContext): Promise<void> {
+  await requireSignedSuggestions(ctx);
   ctx.scratch.shownBeforeDone = (await recommendations(ctx, await ownChildId(ctx))).map((r) => r.interventionId);
   await ctx.page.goto("/dashboard");
   const done = ctx.page.getByRole("button", { name: "Done", exact: true }).first();
   await expect(done).toBeVisible({ timeout: UI_MS });
   await done.click();
+  await confirmDone(ctx);
   // Toast wording since 2026-10-27 (plain caregiver copy, D-31).
   await expect(ctx.page.getByText(/^(Marked done|Already marked done)$/).first()).toBeVisible({ timeout: UI_MS });
 }

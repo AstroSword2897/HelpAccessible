@@ -83,11 +83,11 @@ export default function TherapistAccept() {
     return (
       <AuthShell title="Accept therapist invitation" description="Link this child profile to your therapist account.">
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
-            Signed in as <span className="font-medium text-foreground">{user?.email}</span>. Accepting gives you read-only
-            access to this child&apos;s summaries.
+          <p className="max-w-prose type-support">
+            Signed in as <span className="font-medium text-foreground">{user?.email}</span>. If you accept, you can see this
+            child&apos;s summaries but not change them.
           </p>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <p className="type-support text-destructive">{error}</p>}
           <button
             type="button"
             disabled={loading}
@@ -105,7 +105,7 @@ export default function TherapistAccept() {
     return (
       <AuthShell title="Sign in to accept" description="This invitation was sent to an existing therapist account.">
         <div className="space-y-4">
-          <p className="text-sm text-muted-foreground">
+          <p className="max-w-prose type-support">
             You already have an AuXel therapist account. Sign in with it, and you&apos;ll come back here to accept.
           </p>
           <a
@@ -125,8 +125,9 @@ export default function TherapistAccept() {
       description="Create a read-only therapist account linked to one child profile."
     >
       <form onSubmit={handleSubmit} className="space-y-4">
-        <p className="text-sm text-muted-foreground">
-          Create your therapist account to view read-only clinical summaries for a linked child. Already have one?{" "}
+        <p className="max-w-prose type-support">
+          Create your therapist account to see summaries for the child you were invited to. You can view them but not
+          change them. Already have one?{" "}
           <a href={therapistAcceptLoginHref(token)} className="font-medium text-primary underline">
             Sign in to accept
           </a>
@@ -168,9 +169,9 @@ export default function TherapistAccept() {
             maxLength={PASSWORD_MAX_LENGTH}
             required
           />
-          <p className="mt-1 text-xs text-muted-foreground">{PASSWORD_POLICY_HINT}</p>
+          <p className="mt-1 type-support">{PASSWORD_POLICY_HINT}</p>
         </div>
-        {error && <p className="text-sm text-destructive">{error}</p>}
+        {error && <p className="type-support text-destructive">{error}</p>}
         <button
           type="submit"
           disabled={loading}

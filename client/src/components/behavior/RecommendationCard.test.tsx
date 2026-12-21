@@ -2,7 +2,7 @@
  * C-2 §3.1: each recommendation card shows its own feedback in plain words for a parent: status, the goal,
  * the next check-in, and, when stalled, a gentle "what's getting in the way" prompt. No internal codes.
  */
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { describe, expect, it, vi } from "vitest";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
@@ -147,6 +147,19 @@ describe("RecommendationCard (C-2)", () => {
     renderCard({ eligible: false, reason: "unsigned_rule" });
     expect(screen.getByText(/On hold right now/)).toBeInTheDocument();
     expect(screen.queryByText(/behavior specialist/)).toBeNull();
+  });
+
+  it("Done asks 'Are you sure?' naming the idea; No records nothing, Yes records once (owner request 2026-12-08)", () => {
+    const onDone = vi.fn();
+    render(<ul><RecommendationCard rec={base} onDone={onDone} doneDisabled={false} /></ul>);
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const ask = () => screen.getByRole("alertdialog", { name: "Are you sure?" });
+    expect(within(ask()).getByText(`Mark “${base.title}” as done?`)).toBeInTheDocument();
+    fireEvent.click(within(ask()).getByRole("button", { name: "No" }));
+    expect(onDone).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(within(ask()).getByRole("button", { name: "Yes" }));
+    expect(onDone).toHaveBeenCalledTimes(1);
   });
 
   it("works with no feedback (older server): just the idea and its actions", () => {

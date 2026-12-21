@@ -8,7 +8,7 @@ import { COMPONENT_NOTICES, MEDICAL_NOTICE_FULL, type ComponentNotice } from "@s
 export function MedicalNotice({ variant = "full", component }: { variant?: "full"; component?: undefined } | { variant: "component"; component: ComponentNotice }) {
   if (variant === "component" && component) {
     return (
-      <p className="flex items-start gap-1.5 text-xs text-muted-foreground" data-medical-notice={component}>
+      <p className="flex max-w-prose items-start gap-1.5 type-support" data-medical-notice={component}>
         <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden />
         <span>{COMPONENT_NOTICES[component]}</span>
       </p>

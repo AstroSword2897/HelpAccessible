@@ -169,11 +169,11 @@ function ProgressArea({
       <h2 className="text-lg font-semibold font-display">{title}</h2>
       <p className="mt-2 text-base text-foreground">{sentence}</p>
       {(extra ?? []).filter((line): line is string => Boolean(line)).map((line) => (
-        <p key={line} className="mt-1 text-sm text-foreground">
+        <p key={line} className="mt-1 max-w-prose type-body">
           {line}
         </p>
       ))}
-      <p className="mt-2 text-sm text-muted-foreground">Why it matters: {why}</p>
+      <p className="mt-2 max-w-prose type-support">Why it matters: {why}</p>
       {sources.map((s) => (
         <MetricSource key={s.metric} metric={s.metric} window={PROGRESS_WINDOW_LABEL} showMissingNote={s.missingNote} />
       ))}

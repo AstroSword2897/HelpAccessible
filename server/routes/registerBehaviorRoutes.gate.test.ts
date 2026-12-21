@@ -123,6 +123,46 @@ describe("care plan and safety gate (C-2 F2)", () => {
     });
   });
 
+  it("owner switch (2026-12-08): production with BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 shows unsigned suggestions labelled, and adds them", async () => {
+    vi.stubEnv("AUXEL_ENV", "production");
+    vi.stubEnv("BLM_SHOW_UNSIGNED_IN_PRODUCTION", "1");
+    const fam = await familyWithRecommendations();
+
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] })
+        .recommendations;
+      const unsigned = recs.filter((r) => r.reason === "unsigned_rule");
+      expect(unsigned.length).toBeGreaterThan(0);
+      expect(unsigned.every((r) => r.eligible === true)).toBe(true);
+      // feature_off is a different refusal and stays refused.
+      expect(recs.filter((r) => r.reason === "feature_off").every((r) => r.eligible === false)).toBe(true);
+
+      const res = await request("POST", "/api/care-plan/apply-recommendations", { childId: fam.childId, idempotencyKey: `gate-switch-${fam.childId}` });
+      expect(res.status).toBe(200);
+      const inserted = (res.json as ApplyBody).inserted.map((i) => i.interventionId).sort();
+      expect(inserted).toEqual(unsigned.map((r) => r.interventionId).sort());
+    });
+    const items = await storage.listCarePlanItems(fam.childId);
+    expect(items.length).toBeGreaterThan(0);
+    expect(items.every((i) => typeof (i as { sourceRuleId?: string }).sourceRuleId === "string")).toBe(true);
+  });
+
+  it("owner switch set to anything but 1 (here \"true\") leaves production refusing unsigned suggestions", async () => {
+    vi.stubEnv("AUXEL_ENV", "production");
+    vi.stubEnv("BLM_SHOW_UNSIGNED_IN_PRODUCTION", "true");
+    const fam = await familyWithRecommendations();
+
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] })
+        .recommendations;
+      expect(recs.length).toBeGreaterThan(0);
+      expect(recs.every((r) => r.eligible === false)).toBe(true);
+      const res = await request("POST", "/api/care-plan/apply-recommendations", { childId: fam.childId, idempotencyKey: `gate-switch-typo-${fam.childId}` });
+      expect((res.json as ApplyBody).inserted).toEqual([]);
+    });
+    expect(await storage.listCarePlanItems(fam.childId)).toEqual([]);
+  });
+
   it("with no halt, adds what the caregiver chose, logged as applied by the gate", async () => {
     const fam = await familyWithRecommendations();
 

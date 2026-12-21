@@ -75,7 +75,7 @@ export function registerAuthRoutes(app: Express): void {
         user: { id: user.id, email: user.email, name: user.name, role: "caregiver" as const },
       });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Signup failed" });
     }
   });
@@ -113,7 +113,7 @@ export function registerAuthRoutes(app: Express): void {
       setSessionCookie(res, session.token, sessionStore.cookieName);
       res.json({ user: { id: user.id, email: user.email, name: user.name, role } });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Login failed" });
     }
   });
@@ -167,7 +167,7 @@ export function registerAuthRoutes(app: Express): void {
       }
       res.json({ user: { id: updated.id, email: updated.email, name: updated.name } });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Update failed" });
     }
   });
@@ -231,7 +231,7 @@ export function registerAuthRoutes(app: Express): void {
       setSessionCookie(res, session.token, sessionStore.cookieName);
       res.json({ ok: true });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Change password failed" });
     }
   });
@@ -351,7 +351,7 @@ export function registerAuthRoutes(app: Express): void {
         ...(deliveryDebug ? { deliveryDebug } : {}),
       });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not process request" });
     }
   });
@@ -389,7 +389,7 @@ export function registerAuthRoutes(app: Express): void {
       });
       res.json({ resetToken: raw });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not verify code" });
     }
   });
@@ -408,7 +408,7 @@ export function registerAuthRoutes(app: Express): void {
       await sessionStore.deleteSessionsForUser(row.userId);
       res.json({ ok: true });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not reset password" });
     }
   });
@@ -435,7 +435,7 @@ export function registerAuthRoutes(app: Express): void {
       });
       res.status(201).json({ id: child.id, name: child.name });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Create child failed" });
     }
   });

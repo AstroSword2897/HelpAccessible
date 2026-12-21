@@ -45,7 +45,7 @@ export function validateCommunicationTapPayload(
 ): { ok: true; data: CommunicationTapPayload } | { ok: false; message: string } {
   const parsed = communicationTapPayloadSchema.safeParse(payload);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.errors[0]?.message ?? "Invalid communication tap payload" };
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid communication tap payload" };
   }
 
   const data = parsed.data;

@@ -52,7 +52,7 @@ Normative policy for architecture foundations, contracts, database privileges, a
 - **Forbidden on `vN`:** remove/rename fields; change types; require formerly optional fields; change Redis stream entry shape.  
 - **Breaking:** introduce `*.v(N+1)`, dual-publish/read period in RFC, retire `vN` after consumer checklist.  
 - Regenerate with `npm run contracts:generate`; never hand-edit JSON Schema.  
-- **Zod refine caveat:** JSON Schema is a **floor**. `.refine()` / `.superRefine()` (e.g. [`shared/passwordPolicy.ts`](../shared/passwordPolicy.ts), phase4 invite refinements) do **not** survive `zod-to-json-schema`. Consumers must still validate with Zod (or equivalent) for full semantics. See [SERVICE_CONTRACTS.md](./SERVICE_CONTRACTS.md).
+- **Zod refine caveat:** JSON Schema is a **floor**. `.refine()` / `.superRefine()` (e.g. [`shared/passwordPolicy.ts`](../shared/passwordPolicy.ts), phase4 invite refinements) do **not** survive `z.toJSONSchema`. Consumers must still validate with Zod (or equivalent) for full semantics. See [SERVICE_CONTRACTS.md](./SERVICE_CONTRACTS.md).
 
 ## G4. Database privileges and migrations
 

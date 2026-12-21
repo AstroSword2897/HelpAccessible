@@ -20,8 +20,8 @@ export function ThemePreferenceToggle({ childId, resolution, disabled }: Props) 
   return (
     <fieldset className="space-y-2 rounded border p-3" disabled={disabled || put.isPending || !resolution}>
       <legend className="text-sm font-medium">Playtime theme</legend>
-      <p className="text-xs text-slate-500">
-        Theme updates apply on the next activity.
+      <p className="type-support">
+        A new theme shows up from the next activity.
       </p>
       <div className="flex flex-wrap gap-3">
         {OPTIONS.map((opt) => (
@@ -40,7 +40,7 @@ export function ThemePreferenceToggle({ childId, resolution, disabled }: Props) 
         ))}
       </div>
       {put.isError ? (
-        <p className="text-sm text-amber-800" role="alert">
+        <p className="type-support text-amber-800" role="alert">
           Couldn’t save theme preference. Refresh and try again.
         </p>
       ) : null}

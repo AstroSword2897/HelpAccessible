@@ -7,7 +7,8 @@
       "properties": {
         "childId": {
           "type": "integer",
-          "exclusiveMinimum": 0
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991
         },
         "events": {
           "type": "array",
@@ -20,7 +21,8 @@
               },
               "childId": {
                 "type": "integer",
-                "exclusiveMinimum": 0
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991
               },
               "sessionId": {
                 "type": "string",

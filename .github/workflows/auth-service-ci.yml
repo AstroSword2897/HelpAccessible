@@ -44,4 +44,4 @@ jobs:
     uses: ./.github/workflows/service-ci-template.yml
     with:
       working-directory: auth-service
-      node-version: "20"
+      node-version: "22"

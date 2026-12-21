@@ -41,15 +41,15 @@ function percent(rate: number | null | undefined): string {
 
 function JourneyStats({ stats }: { stats: NonNullable<JourneyView["feedback"]["journeyStats"]> }) {
   const rows: Array<[string, string | number]> = [
-    ["Independent correct", percent(stats.independentCorrectRate)],
-    ["Prompt rate", percent(stats.promptRate)],
+    ["Right on their own", percent(stats.independentCorrectRate)],
+    ["Needed a hint", percent(stats.promptRate)],
     ["Sessions", stats.sessionCount],
-    ["Novel settings", stats.novelSettingCount],
-    ["Novel people", stats.novelPersonCount],
-    ["Incorrect trials", stats.incorrectTrialCount],
+    ["New places", stats.novelSettingCount],
+    ["New people", stats.novelPersonCount],
+    ["Missed tries", stats.incorrectTrialCount],
   ];
   return (
-    <dl className="grid grid-cols-2 gap-3 text-sm md:grid-cols-3">
+    <dl className="grid grid-cols-2 gap-4 type-body md:grid-cols-3">
       {rows.map(([label, value]) => (
         <div key={label}>
           <dt className="text-muted-foreground">{label}</dt>
@@ -63,7 +63,7 @@ function JourneyStats({ stats }: { stats: NonNullable<JourneyView["feedback"]["j
 function AssessmentSummary({ assessment }: { assessment: AssessmentView | null | undefined }) {
   if (!assessment) {
     return (
-      <p className="text-sm text-muted-foreground">
+      <p className="type-support">
         No skill assessment yet.{" "}
         <Link href="/assessment" className="font-medium text-primary underline-offset-2 hover:underline">
           Run the skill assessment
@@ -76,13 +76,13 @@ function AssessmentSummary({ assessment }: { assessment: AssessmentView | null |
   const date = assessment.completedAt ? format(new Date(assessment.completedAt), "MMM d, yyyy") : null;
   const summary = assessment.aiSummary;
   return (
-    <div className="space-y-2 text-sm">
-      <p className="text-foreground">
-        {date ? `Latest assessment (${date}): ` : "Latest assessment: "}
+    <div className="space-y-2">
+      <p className="type-body max-w-prose">
+        {date ? `Latest skill check (${date}): ` : "Latest skill check: "}
         {level}.{domain ? ` Most support is needed in ${DOMAIN_LABEL[domain] ?? domain}.` : ""}
       </p>
       {summary ? (
-        <p className="whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/30 p-3 text-foreground">
+        <p className="whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/30 p-3 type-body max-w-prose">
           {summary.length > SUMMARY_PREVIEW_CHARS ? `${summary.slice(0, SUMMARY_PREVIEW_CHARS)}…` : summary}
         </p>
       ) : null}
@@ -94,12 +94,12 @@ export function ObservedPart({ journey, assessment }: { journey: JourneyView | u
   const feedback = journey?.feedback;
   const skills = feedback?.skillFeedback ?? [];
   return (
-    <div className="space-y-4">
-      {feedback?.windowSummary ? <p className="text-sm text-muted-foreground">{feedback.windowSummary}</p> : null}
+    <div className="space-y-6">
+      {feedback?.windowSummary ? <p className="type-support max-w-prose">{feedback.windowSummary}</p> : null}
       {feedback?.windowSummary?.includes("Complete the learner profile") ? (
-        <p className="text-sm">
+        <p className="type-support">
           <Link href="/dashboard/config" className="font-medium text-primary underline-offset-2 hover:underline">
-            Open Configuration → Learner profile
+            Fill in the learner profile in Configuration
           </Link>
         </p>
       ) : null}
@@ -109,16 +109,16 @@ export function ObservedPart({ journey, assessment }: { journey: JourneyView | u
           {skills.slice(0, 6).map((skill) => (
             <li key={skill.targetId} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
               <div className="font-medium text-foreground">{skill.label}</div>
-              <p className="text-sm text-muted-foreground">
+              <p className="type-support">
                 {(skill.displayStatus ?? skill.phase).replaceAll("_", " ")}
-                {skill.phaseIsProposal ? " (proposal)" : ""}
+                {skill.phaseIsProposal ? " (suggested)" : ""}
               </p>
             </li>
           ))}
         </ul>
       ) : null}
       <AssessmentSummary assessment={assessment} />
-      <p className="text-xs text-muted-foreground">This counts what was logged, not everything that happened.</p>
+      <p className="type-support">This only counts what was logged, not everything that happened.</p>
     </div>
   );
 }
