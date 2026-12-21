@@ -50,7 +50,7 @@ Scale: **Production-grade** = built, tested at the right level, no open defect t
 | AI analysis | Not production (off) | A-8 governs; A-17 unpushed |
 | Playtime, Learn | Not production (off) | Built behind a flag; Learn separation is SP-14c |
 | Skill baseline | Usable with gaps | Service image fixed (#317, now conflicting with main). Wall decision pending for #318 |
-| Plans and feedback | Usable with gaps | Care plan items can't be edited or removed (F-14) |
+| Plans and feedback | Usable with gaps | Editing and removing items exists only as a whole-list replace API that no screen calls, with no version check (F-14) |
 | Dashboard, reports | Not assessed in depth | Surface pass only; SP-19a/b |
 | Observability | Built, not deployed | Dashboards validated in CI; `console.*` bypasses redaction (F-5) |
 | Migrations | Usable with gaps | 69 of 88 have no down migration (F-1); duplicate number 069 (F-2) |
@@ -76,7 +76,7 @@ Scale: **Production-grade** = built, tested at the right level, no open defect t
 | F-7 | Crisis insert race skips other triggers | Open. Fix: catch the unique violation per trigger |
 | F-8 | Crisis sweep per child, every process | Open. Needs measurement first (SP-15a) |
 | F-13 | RAG query can't use indexes | Open (SP-9b) |
-| F-14 | No care-plan edit or delete | Open (SP-19d) |
+| F-14 | Edit and delete exist only as a whole-list replace API with no version check; no screen uses it (finding corrected) | Open (SP-19d) |
 | F-5 | 71 `console.*` bypass redaction | Open (SP-22c) |
 | F-10 | Session lookup before rate limit | Open, low; decide in SP-5 |
 | F-1, F-2 | Missing down migrations; duplicate 069 | Open (SP-11a) |
