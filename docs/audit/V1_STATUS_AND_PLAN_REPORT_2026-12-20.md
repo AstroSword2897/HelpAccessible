@@ -75,7 +75,7 @@ Scale: **Production-grade** = built, tested at the right level, no open defect t
 | F-23 | Memory storage hides races | Partly: new tests use snapshot reads; route defaults unchanged |
 | F-7 | Crisis insert race skips other triggers | Fixed, verified on Postgres, PR #327 (open); needs owner `approvedBy` (walled file) |
 | F-8 | Crisis sweep per child, every process | Open. Needs measurement first (SP-15a) |
-| F-13 | RAG query can't use indexes | Open (SP-9b) |
+| F-13 | RAG query can't use indexes | Fixed, PR #330 (open): tag semi-join; 200k chunks 435 → 55 ms, identical results |
 | F-14 | Edit and delete exist only as a whole-list replace API with no version check; no screen uses it (finding corrected) | Open (SP-19d) |
 | F-5 | 71 `console.*` bypass redaction | Fixed, PR #328 (open): logger everywhere but an allow-list, no email in logs, guard test |
 | F-10 | Session lookup before rate limit | Open, low; decide in SP-5 |
