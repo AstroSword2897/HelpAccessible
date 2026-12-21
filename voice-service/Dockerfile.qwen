@@ -8,7 +8,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     QWEN_TTS_BACKEND=torch \
     LISTEN_HOST=0.0.0.0 \
     VOICE_EMBED_CACHE_DIR=/var/lib/auxel-voice/embeddings \
-    HF_HOME=/var/lib/auxel-voice/models
+    HF_HOME=/opt/auxel-voice/models
 
 WORKDIR /app
 
@@ -20,11 +20,20 @@ COPY voice-service/requirements-qwen-torch.txt ./requirements.txt
 RUN pip install --no-cache-dir --upgrade pip setuptools wheel \
     && pip install --no-cache-dir -r requirements.txt
 
+# Download the pretrained model now, so a started container loads it instead of fetching it (owner request
+# 2026-12-08: the model comes with the installation and is never trained). It lives in /opt, outside the
+# /var/lib/auxel-voice data volume, so an existing volume cannot hide a newer image's model. This layer comes
+# before the worker code so code edits do not re-download it. QWEN_TTS_PREFETCH: "auto" (the 1.7B GPU and 0.6B
+# CPU checkpoints), or space-separated Hugging Face ids, e.g. --build-arg QWEN_TTS_PREFETCH="$QWEN_TTS_MODEL".
+ARG QWEN_TTS_PREFETCH=auto
+COPY voice-service/model_selection.py voice-service/prefetch_model.py ./
+RUN QWEN_TTS_PREFETCH="$QWEN_TTS_PREFETCH" python prefetch_model.py
+
 COPY voice-service/qwen_main.py voice-service/metrics.py voice-service/service_auth.py ./
 
 RUN useradd --create-home --uid 10001 auxel \
-    && mkdir -p /var/lib/auxel-voice/embeddings /var/lib/auxel-voice/models \
-    && chown -R auxel:auxel /app /var/lib/auxel-voice
+    && mkdir -p /var/lib/auxel-voice/embeddings \
+    && chown -R auxel:auxel /app /var/lib/auxel-voice /opt/auxel-voice
 
 USER auxel
 EXPOSE 8080
