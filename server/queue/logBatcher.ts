@@ -5,6 +5,7 @@
  * Under 1 000 requests/s this reduces DB round-trips by 1 000×.
  */
 import type { InsertSessionLog, SessionLog } from "@shared/schema";
+import { logger } from "../log";
 
 type FlushFn = (batch: InsertSessionLog[]) => Promise<SessionLog[]>;
 
@@ -21,7 +22,7 @@ export function startLogBatcher(flush: FlushFn, intervalMs = 1000): void {
     try {
       await flushFn(batch);
     } catch (err) {
-      console.error("[logBatcher] flush error:", err);
+      logger.error({ err }, "[logBatcher] flush error");
       // Re-queue on failure (best-effort)
       buffer.unshift(...batch);
     }

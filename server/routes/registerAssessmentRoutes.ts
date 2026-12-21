@@ -83,13 +83,13 @@ export function registerAssessmentRoutes(app: Express): void {
         await storage.insertOutboxEvent(insert);
         acknowledgeAssessmentCompleted(envelope);
       } catch (e) {
-        console.error("[skill-assessment] assessment.completed.v1 outbox failed (non-fatal)", e);
+        logger.error({ err: e }, "[skill-assessment] assessment.completed.v1 outbox failed (non-fatal)");
       }
 
       try {
         await reconcileAdaptiveBaseline(storage, childId, "caregiver");
       } catch (e) {
-        console.error("[skill-assessment] adaptive reconcile failed (non-fatal)", e);
+        logger.error({ err: e }, "[skill-assessment] adaptive reconcile failed (non-fatal)");
       }
 
       // Invariant A: never return theta / shadow_* / cutpoint_version on this route.
@@ -187,7 +187,7 @@ export function registerAssessmentRoutes(app: Express): void {
               }
             }
           } catch (e) {
-            console.error("[skill-assessment] shadow scoring failed (non-fatal)", e);
+            logger.error({ err: e }, "[skill-assessment] shadow scoring failed (non-fatal)");
           }
         })();
       }
@@ -199,7 +199,7 @@ export function registerAssessmentRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[skill-assessment]", err);
+      logger.error({ err }, "[skill-assessment]");
       // SEC-09: never return internal error text on a 5xx.
       res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }
@@ -278,9 +278,9 @@ export function registerAssessmentRoutes(app: Express): void {
 
       const updated = await storage.updateLatestSkillAssessmentAiSummary(childId, summary);
       if (!updated) {
-        console.warn(
-          "[assessment/analyze] No latest skill assessment row found to persist aiSummary for childId=%s",
-          childId,
+        logger.warn(
+          { childId },
+          "[assessment/analyze] No latest skill assessment row found to persist aiSummary",
         );
       }
 
@@ -289,7 +289,7 @@ export function registerAssessmentRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[assessment/analyze]", err);
+      logger.error({ err }, "[assessment/analyze]");
       // SEC-09: never return internal error text on a 5xx.
       res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }

@@ -189,7 +189,7 @@ function createRuntimeStore(): RuntimeSessionStore {
     });
     redis.connect().catch((error: unknown) => {
       const message = error instanceof Error ? error.message : String(error);
-      console.error("[session-store] Redis connection failed, falling back to database sessions.", message);
+      logger.error({ detail: message }, "[session-store] Redis connection failed, falling back to database sessions.");
     });
     return new RedisBackedSessionStore(redis);
   }

@@ -100,7 +100,7 @@ export function registerAuthRoutes(app: Express): void {
         try {
           await storage.updateUser(user.id, { passwordHash: await hashPassword(password) });
         } catch (rehashErr) {
-          console.warn("[auth/login] password rehash failed; login continues", rehashErr);
+          logger.warn({ err: rehashErr }, "[auth/login] password rehash failed; login continues");
         }
       }
       const role = user.role === "therapist" ? "therapist" : "caregiver";
@@ -328,7 +328,10 @@ export function registerAuthRoutes(app: Express): void {
         }
         if (!delivery.ok) {
           if (process.env.NODE_ENV === "development") {
-            console.log(`[password reset] email not sent for ${user.email} — check SMTP config`);
+            logger.warn(
+              { event_type: "password_reset_mail_failed", userId: user.id, failureReason: delivery.failureReason },
+              "[password reset] email not sent; check SMTP config",
+            );
           } else {
             // SEC-07: the user id only; an email address must not reach production logs.
             logger.error(
@@ -337,12 +340,13 @@ export function registerAuthRoutes(app: Express): void {
             );
           }
         } else if (process.env.NODE_ENV !== "production") {
-          console.log("[password reset] provider accepted OTP email", {
-            email: user.email,
+          logger.info({
+            event_type: "password_reset_mail_accepted",
+            userId: user.id,
             provider: delivery.provider,
             providerMessageId: delivery.providerMessageId,
             providerLastEvent: delivery.providerLastEvent,
-          });
+          }, "[password reset] provider accepted OTP email");
         }
       }
       res.json({
