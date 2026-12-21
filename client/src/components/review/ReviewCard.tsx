@@ -33,19 +33,19 @@ export function ReviewCard({
   const finding = review.finding ? THERAPIST_REVIEW_FINDING_LABELS[review.finding] : null;
   return (
     <li className="rounded-xl border border-border/60 bg-card/80 p-4" aria-label={`Therapist review: ${reviewTopic(review)}`}>
-      <p className="flex items-center gap-2 text-sm font-medium text-foreground">
+      <p className="flex items-center gap-2 type-label text-foreground">
         <Stethoscope className="h-4 w-4 text-primary" aria-hidden />
         Therapist review of {reviewTopic(review)}
         {finding ? `: ${finding}` : ""}
       </p>
-      {review.note ? <p className="mt-2 whitespace-pre-wrap text-sm text-foreground">{review.note}</p> : null}
-      <p className="mt-1 text-xs text-muted-foreground">
+      {review.note ? <p className="mt-2 max-w-prose whitespace-pre-wrap type-body">{review.note}</p> : null}
+      <p className="mt-2 type-detail">
         {day(review.reviewedAt) ? `Reviewed ${day(review.reviewedAt)}` : null}
-        {review.decision ? ` · Caregiver: ${CAREGIVER_REVIEW_DECISION_LABELS[review.decision]}` : null}
+        {review.decision ? ` · Caregiver chose: ${CAREGIVER_REVIEW_DECISION_LABELS[review.decision]}` : null}
       </p>
       {onDecide ? (
         <div role="group" aria-label="Your decision" className="mt-3 space-y-2">
-          <p className="text-xs text-muted-foreground">Your plan only changes if you change it.</p>
+          <p className="type-support">Your plan only changes if you change it.</p>
           <MedicalNotice variant="component" component="therapistReview" />
           <div className="flex flex-wrap gap-2">
             {CAREGIVER_REVIEW_DECISIONS.map((decision) => (

@@ -112,3 +112,15 @@ describe("medical notice on every dashboard page (docs/legal/MEDICAL_NOTICE_AND_
   });
 });
 
+
+// Owner request 2026-12-08: the Test Inbox tab is gone, even in development builds (where it used to show).
+describe("DashboardLayout Test Inbox", () => {
+  it("offers no Test Inbox link in a development build, and keeps the other links", () => {
+    expect(import.meta.env.DEV).toBe(true);
+    isLearnAndPlayUiEnabled.mockReturnValue(false);
+    renderLayout();
+    expect(screen.queryByRole("link", { name: /Test Inbox/i, ...hidden })).not.toBeInTheDocument();
+    expect(document.querySelector('a[href="/dashboard/test-inbox"]')).toBeNull();
+    expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
+  });
+});

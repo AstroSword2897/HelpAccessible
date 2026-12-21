@@ -70,3 +70,34 @@ is in beta.
   - 0.42 and 0.43 only removed duplicate exports and changed things for other databases.
 
 **Unchanged:** drizzle-kit 0.31 and drizzle-zod 0.7 both accept 0.45, so this doesn't depend on the zod upgrade.
+
+## zod 3 to 4.6.7 (R-1, part 4)
+
+GHSA-mrhx-c7xc-m3w5 (high): an array schema records one issue for **every** failing element, with no cap, so a
+large array of bad elements exhausts memory.
+- **Zod 3 has no fixed version.** The advisory covers everything below 4.6.6.
+- **`.max()` doesn't help on zod 3:** it adds a "too big" issue and still parses every element. This was checked in
+  the zod 3 source, and in the `zod/v3` copy shipped inside 4.6.7, which is not a fix.
+- **Exposure:** the 100kb body limit caps an array at about 50,000 elements. The ~104 MB voice bodies are parsed
+  only after sign-in and ownership checks (B-8, PR #304).
+
+**Scope:**
+- the app (shared/, server/, client/, scripts/);
+- the three services (aac, assessment, auth). They import `shared/*-service/schemas.ts`, so they move to zod 4 in the
+  same change; one schema file must not be compiled under two major versions;
+- drizzle-zod 0.7 to 0.8 (supports zod 4);
+- zod-validation-error 3 to 5 (v3 requires zod 3; no code imports it);
+- `zod-to-json-schema`, which doesn't support zod 4. It is replaced in `scripts/generate-contracts.ts` by zod 4's
+  built-in `z.toJSONSchema`, and the committed contracts are regenerated and reviewed.
+
+**Rules for the migration:**
+- **Behaviour stays the same.** Every request that was accepted is still accepted, and every rejection keeps the
+  message a caregiver sees.
+  - Zod 4 rewrote its default messages ("Required" became "Invalid input: expected …").
+  - So one error map (`shared/zodMessages.ts`) keeps the zod 3 wording for the issue codes the app's forms and routes
+    show. Tests pin it.
+- **`ZodError.errors` is gone in zod 4.** Read `.issues` (about 100 call sites, a mechanical rename the compiler
+  finds).
+- **`z.record(value)` needs a key schema:** `z.record(z.string(), value)`.
+- **Stricter by default:** `.uuid()` (RFC variant), `z.number()` (no Infinity, safe integers only), `.default()` with
+  transforms, `superRefine` context. Each use is checked; any change in what is accepted is listed in the PR.

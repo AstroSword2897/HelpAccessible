@@ -56,9 +56,9 @@ export default function RoutineEditorPage() {
     <DashboardLayout>
       <div className="mx-auto max-w-3xl space-y-4 p-4">
         <h1 className="text-2xl font-semibold">Routine builder</h1>
-        <p className="text-sm text-slate-600">
-          Default target uses growth step <code>nextTargetLevel</code> (= L{defaultTarget}), not comfort-zone
-          independence alone. Apply theme images only changes this draft — not the child’s global preference.
+        <p className="max-w-prose type-support">
+          The starting level is the next step up for your child (level {defaultTarget}), not only what they already do on
+          their own. Theme pictures you apply here change this routine only, not your child’s theme everywhere.
         </p>
         <label className="block text-sm">
           Name
@@ -115,7 +115,7 @@ export default function RoutineEditorPage() {
         </ul>
         <div className="rounded border border-dashed p-3">
           <h2 className="text-sm font-medium">Learner preview</h2>
-          <p className="text-xs text-slate-500">
+          <p className="type-detail">
             {name} · L{targetComplexity} · theme {themeId}
           </p>
           <ol className="mt-2 list-decimal pl-5 text-sm">

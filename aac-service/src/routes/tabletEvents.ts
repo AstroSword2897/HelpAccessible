@@ -23,7 +23,7 @@ export function ingestHandler(store: TabletEventStore) {
     if (!parsed.success) {
       res.status(400).json({
         code: "validation_error",
-        message: parsed.error.errors[0]?.message ?? "invalid body",
+        message: parsed.error.issues[0]?.message ?? "invalid body",
         requestId: requestIdOf(req),
       });
       return;

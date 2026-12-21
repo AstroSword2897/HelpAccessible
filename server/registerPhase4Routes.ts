@@ -886,8 +886,13 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     );
   });
 
+  // The union of the acknowledge, escalate and resolve body shapes. zod 4 types ZodTypeAny output as unknown,
+  // so each route's schema is held to this shape instead.
+  type CrisisTransitionBody = z.infer<typeof acknowledgeBodySchema> &
+    Partial<z.infer<typeof escalateBodySchema>> &
+    z.infer<typeof resolveBodySchema>;
   const transition =
-    (targetStatus: CrisisStatus, bodySchema: z.ZodTypeAny, afterResolve?: boolean) =>
+    (targetStatus: CrisisStatus, bodySchema: z.ZodType<CrisisTransitionBody>, afterResolve?: boolean) =>
     async (req: Request, res: Response) => {
       if (!requireAuth(req, res)) return;
       const eventId = Number(req.params.id);

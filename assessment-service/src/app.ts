@@ -1,4 +1,5 @@
 import express, { type Express } from "express";
+import { installZod3Messages } from "@shared/zodMessages";
 import { requestIdMiddleware } from "./http";
 import {
   analyzeHandler,
@@ -10,6 +11,7 @@ import { requireServiceToken, serviceTokenFromEnv } from "./serviceAuth";
 import { createMemoryStore, type AssessmentStore } from "./store";
 
 export function createApp(overrides?: { store?: AssessmentStore; serviceToken?: string }): Express {
+  installZod3Messages();
   const app = express();
   const store = overrides?.store ?? createMemoryStore();
   app.use(requestIdMiddleware);

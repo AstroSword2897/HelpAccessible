@@ -87,11 +87,16 @@ export class MemoryEvidenceIndex implements EvidenceIndex {
     });
     scored.sort((a, b) => b.tagRank - a.tagRank || b.textRank - a.textRank || a.c.evidenceId.localeCompare(b.c.evidenceId));
     return scored.slice(0, q.limit).map(({ c, source, textRank, caution, topic }) => {
+      // A claim keeps its approval prerequisite while it is shown: its passage must still carry an approved
+      // intervention tag for the claim's intervention (docs/rag/EVIDENCE_CLAIMS.md, "Staying valid").
+      const taggedFor = (interventionId: string) =>
+        c.tags.some((t) => t.status === "approved" && t.kind === "intervention" && t.value === interventionId);
       const claims: EvidenceClaim[] = (c.claims ?? [])
         .filter(
           (claim) =>
             claim.status === "approved" &&
             claim.interventionId === q.interventionId &&
+            taggedFor(claim.interventionId) &&
             (claim.patternId == null || q.patternIds.includes(claim.patternId)) &&
             claim.reviewedBy != null &&
             claim.reviewerRole != null &&
@@ -211,6 +216,11 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
                  AND ec.status = 'approved'
                  AND ec.intervention_id = ${q.interventionId}
                  AND ${inList(sql`ec.pattern_id`, claimPatterns)}
+                 AND EXISTS (
+                   SELECT 1 FROM rag_chunk_tags it
+                   WHERE it.chunk_id = c.id AND it.kind = 'intervention'
+                     AND it.value = ec.intervention_id AND it.status = 'approved'
+                 )
              ), '[]'::jsonb) AS claims
       FROM rag_chunks c
       JOIN rag_sources s ON s.source_id = c.source_id
@@ -255,3 +265,4 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
 export function defaultEvidenceIndex(): EvidenceIndex {
   return isDatabaseConfigured ? new PostgresEvidenceIndex() : new MemoryEvidenceIndex([], []);
 }
+// Task (PR #310): a RAG claim is withdrawn when its passage's intervention tag is rejected.

@@ -2,7 +2,7 @@
 # Build from the repo root:
 #   docker build -f auth-service/Dockerfile -t auxel-auth .
 
-FROM node:20-alpine
+FROM node:22-alpine
 
 WORKDIR /app
 

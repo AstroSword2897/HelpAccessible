@@ -22,8 +22,8 @@ export default function AdaptiveExplainability() {
         <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
           <div>
             <h1 className="text-3xl font-display font-bold text-foreground">Adaptive Engine</h1>
-            <p className="text-muted-foreground">
-              Deterministic landscape, UI contract, and rule trace for the current child context.
+            <p className="max-w-prose type-body text-muted-foreground">
+              How the tablet is set up for this child right now, and the rules behind it.
             </p>
           </div>
           <label className="flex items-center gap-3 text-sm font-medium">
@@ -44,39 +44,39 @@ export default function AdaptiveExplainability() {
 
         {!activeChildId ? (
           <div className="rounded-2xl border bg-card p-6 text-muted-foreground">
-            No child profile is available for adaptive explainability yet.
+            Add a child profile to see how the tablet adapts.
           </div>
         ) : isLoading || !adaptiveState ? (
           <div className="rounded-2xl border bg-card p-6 text-muted-foreground">
-            Loading adaptive state...
+            Loading the tablet settings…
           </div>
         ) : (
           <>
             <div className="grid gap-4 md:grid-cols-3">
-              <MetricCard label="Landscape" value={adaptiveState.uiContract.landscape.replaceAll("_", " ")} />
+              <MetricCard label="Layout" value={adaptiveState.uiContract.landscape.replaceAll("_", " ")} />
               <MetricCard label="Session load" value={adaptiveState.uiContract.metrics.sessionLoadScore.toFixed(2)} />
-              <MetricCard label="Choices" value={String(adaptiveState.uiContract.maxSimultaneousChoices)} />
+              <MetricCard label="Choices at once" value={String(adaptiveState.uiContract.maxSimultaneousChoices)} />
             </div>
 
             <div className="grid gap-6 lg:grid-cols-[1.1fr_0.9fr]">
               <section className="rounded-3xl border bg-card p-6 shadow-sm">
-                <h2 className="text-xl font-display font-bold">Derived UI Contract</h2>
+                <h2 className="text-xl font-display font-bold">How the tablet is set up</h2>
                 <div className="mt-4 grid gap-3 text-sm text-muted-foreground md:grid-cols-2">
                   <InfoRow label="Child" value={activeChild?.name ?? "Unknown"} />
-                  <InfoRow label="Visible Modes" value={adaptiveState.uiContract.visibleModes.join(", ")} />
-                  <InfoRow label="Allowed Actions" value={adaptiveState.uiContract.allowedActions.join(", ")} />
-                  <InfoRow label="Forbidden Actions" value={adaptiveState.uiContract.forbiddenActions.join(", ") || "None"} />
-                  <InfoRow label="Interaction Density" value={adaptiveState.uiContract.interactionDensity} />
-                  <InfoRow label="Sensory Intensity" value={adaptiveState.uiContract.sensoryIntensity} />
-                  <InfoRow label="Transition Gate" value={adaptiveState.uiContract.transitionGate ? "On" : "Off"} />
-                  <InfoRow label="Single Focus" value={adaptiveState.uiContract.singleFocus ? "On" : "Off"} />
-                  <InfoRow label="Audio Enabled" value={adaptiveState.uiContract.audioEnabled ? "Yes" : "No"} />
+                  <InfoRow label="Modes shown" value={adaptiveState.uiContract.visibleModes.join(", ")} />
+                  <InfoRow label="Allowed actions" value={adaptiveState.uiContract.allowedActions.join(", ")} />
+                  <InfoRow label="Blocked actions" value={adaptiveState.uiContract.forbiddenActions.join(", ") || "None"} />
+                  <InfoRow label="How busy the screen is" value={adaptiveState.uiContract.interactionDensity} />
+                  <InfoRow label="Sensory level" value={adaptiveState.uiContract.sensoryIntensity} />
+                  <InfoRow label="Transition step" value={adaptiveState.uiContract.transitionGate ? "On" : "Off"} />
+                  <InfoRow label="One thing at a time" value={adaptiveState.uiContract.singleFocus ? "On" : "Off"} />
+                  <InfoRow label="Sound on" value={adaptiveState.uiContract.audioEnabled ? "Yes" : "No"} />
                 </div>
                 {metrics && (
                   <div className="mt-6 rounded-2xl bg-muted/40 p-4 text-sm">
-                    <p className="font-semibold text-foreground">Ephemeral Metrics</p>
+                    <p className="font-semibold text-foreground">This session</p>
                     <p className="mt-2 text-muted-foreground">
-                      Communication success {metrics.communicationSuccessRate.toFixed(2)} | Adaptation consistency{" "}
+                      Communication success {metrics.communicationSuccessRate.toFixed(2)} · Consistency{" "}
                       {metrics.adaptationConsistencyScore.toFixed(2)}
                     </p>
                   </div>
@@ -84,7 +84,7 @@ export default function AdaptiveExplainability() {
               </section>
 
               <section className="rounded-3xl border bg-card p-6 shadow-sm">
-                <h2 className="text-xl font-display font-bold">Policy Trace</h2>
+                <h2 className="text-xl font-display font-bold">Rules that set it up</h2>
                 <div className="mt-4 space-y-3">
                   {ruleTrace.length ? ruleTrace.map((step) => (
                     <div key={`${step.ruleId}-${step.reason}`} className="rounded-2xl border px-4 py-3 text-sm">
@@ -96,8 +96,7 @@ export default function AdaptiveExplainability() {
                     </div>
                   )) : (
                     <div className="rounded-2xl border border-dashed px-4 py-4 text-sm text-muted-foreground">
-                      No policy trace is available yet. Interacting with the tablet or applying adaptive events will populate the
-                      deterministic rule history shown here.
+                      No rules have run yet. They show up here once your child uses the tablet.
                     </div>
                   )}
                 </div>
@@ -106,8 +105,8 @@ export default function AdaptiveExplainability() {
 
             <section className="rounded-3xl border bg-card p-6 shadow-sm">
               <h2 className="text-xl font-display font-bold">Why this changed</h2>
-              <p className="mt-1 text-sm text-muted-foreground">
-                Committed instructional decisions, not raw vectors.
+              <p className="mt-1 max-w-prose type-support">
+                What the tablet decided to change, and whether it was applied.
               </p>
               <div className="mt-4 space-y-3">
                 {instructionalDecisions.length ? instructionalDecisions.map((row) => (
@@ -123,7 +122,7 @@ export default function AdaptiveExplainability() {
                   </div>
                 )) : (
                   <div className="rounded-2xl border border-dashed px-4 py-4 text-sm text-muted-foreground">
-                    No instructional decisions have been committed yet.
+                    No changes yet.
                   </div>
                 )}
               </div>
@@ -173,7 +172,7 @@ export default function AdaptiveExplainability() {
 function MetricCard({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-3xl border bg-card p-5 shadow-sm">
-      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      <p className="type-label text-muted-foreground">{label}</p>
       <p className="mt-2 text-2xl font-display font-bold text-foreground">{value}</p>
     </div>
   );
@@ -182,7 +181,7 @@ function MetricCard({ label, value }: { label: string; value: string }) {
 function InfoRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-2xl bg-muted/30 px-4 py-3">
-      <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</p>
+      <p className="type-detail font-semibold uppercase tracking-wide">{label}</p>
       <p className="mt-1 text-foreground">{value}</p>
     </div>
   );

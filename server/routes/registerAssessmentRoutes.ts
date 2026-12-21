@@ -19,7 +19,7 @@ export function registerAssessmentRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.skillAssessment.getLatest.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
@@ -197,7 +197,7 @@ export function registerAssessmentRoutes(app: Express): void {
       res.status(201).json(assessment);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       console.error("[skill-assessment]", err);
       // SEC-09: never return internal error text on a 5xx.
@@ -287,7 +287,7 @@ export function registerAssessmentRoutes(app: Express): void {
       res.json(api.assessmentAnalyze.responses[200].parse({ summary, suggestedDomainScores, suggestedSupportLevel }));
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       console.error("[assessment/analyze]", err);
       // SEC-09: never return internal error text on a 5xx.
