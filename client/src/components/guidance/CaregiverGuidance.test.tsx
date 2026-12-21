@@ -5,7 +5,9 @@ import { fireEvent, render, screen, within } from "@testing-library/react";
 import { CaregiverGuidance } from "./CaregiverGuidance";
 import { ObservedPart } from "./ObservedPart";
 import { PlanPart, ReviewPart } from "./PlanParts";
-import type { GuidancePlanItem } from "@/lib/caregiverGuidance";
+import { NextPart } from "./NextPart";
+import type { GuidancePlanItem, GuidanceReport } from "@/lib/caregiverGuidance";
+import type { RankedIntervention } from "@shared/behavior/interventionRules";
 
 vi.mock("wouter", () => ({ Link: ({ href, children }: { href: string; children: React.ReactNode }) => <a href={href}>{children}</a> }));
 
@@ -17,6 +19,7 @@ const planItem = (extra: Partial<GuidancePlanItem> = {}): GuidancePlanItem => ({
   lastCompletedAt: null,
   latestReport: null,
   reviewReason: null,
+  previousPlanSuggestion: null,
   ...extra,
 });
 
@@ -195,5 +198,77 @@ describe("ReviewPart", () => {
     render(<ReviewPart items={[planItem({ reviewReason: "stalled" })]} complexity={null} channel={channel(true)} onDone={vi.fn()} onReport={vi.fn()} pending={false} />);
     expect(screen.getByText("Waiting for your therapist.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Ask your therapist" })).toBeNull();
+  });
+});
+
+// D1 (docs/backlog/D1-previous-plan-report-suggestions.md): a report from a replaced plan is a suggestion that says it
+// came from a previous plan and names that plan. It is never shown as "You said" for the new item.
+describe("a report from a previous plan (D1)", () => {
+  const fromOldPlan = (over: Partial<NonNullable<GuidanceReport["previousPlan"]>> = {}): GuidanceReport => ({
+    interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+    carePlanItemId: null,
+    report: "helped",
+    reportedAt: "2026-12-07T10:00:00.000Z",
+    previousPlan: {
+      planItemId: 7,
+      itemGoal: "Use a visual timer",
+      replacedAt: "2026-12-14T15:00:00.000Z",
+      goals: ["Use a visual timer", "Offer two choices"],
+      ...over,
+    },
+  });
+  const actions = { onDone: vi.fn(), onReport: vi.fn(), pending: false };
+
+  it("shows on the plan item as a suggestion from a previous plan, naming the plan, and not as 'You said'", () => {
+    render(<PlanPart items={[planItem({ previousPlanSuggestion: fromOldPlan() })]} {...actions} />);
+    const note = screen.getByRole("note", { name: "From a previous plan" });
+    expect(within(note).getByText("You said: Helped (Mon, Dec 7)")).toBeTruthy();
+    expect(within(note).getByText("That plan was replaced on Mon, Dec 14. It had: Use a visual timer; Offer two choices.")).toBeTruthy();
+    expect(screen.queryByText(/^You said: Helped,/)).toBeNull();
+    expect(screen.getByRole("button", { name: "Helped" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("leaves out the plan line when the replace record is gone", () => {
+    render(<PlanPart items={[planItem({ previousPlanSuggestion: fromOldPlan({ replacedAt: null, goals: [], itemGoal: null }) })]} {...actions} />);
+    const note = screen.getByRole("note", { name: "From a previous plan" });
+    expect(within(note).queryByText(/That plan was replaced/)).toBeNull();
+  });
+
+  it("shows nothing extra on a plan item without one", () => {
+    render(<PlanPart items={[planItem()]} {...actions} />);
+    expect(screen.queryByRole("note", { name: "From a previous plan" })).toBeNull();
+  });
+
+  it("shows on the idea's card in 'What to do next' when the idea is not in the plan", () => {
+    const idea: RankedIntervention = {
+      interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+      rank: 1,
+      effectivePriority: 54,
+      title: "Use a visual schedule before transitions",
+      caregiverAction: "Show the picture schedule a minute before each change.",
+      href: "/dashboard/talk",
+      triggeredByPatterns: [],
+      trace: [],
+      eligible: true,
+      requiresHumanReview: true,
+    };
+    render(
+      <NextPart
+        ideas={[idea]}
+        evidenceFor={() => undefined}
+        previousPlanFor={(id) => (id === idea.interventionId ? fromOldPlan() : null)}
+        ideasDone={null}
+        suppressedCount={0}
+        emptyMessage="none"
+        onApply={vi.fn()}
+        applyDisabled={false}
+        applyPending={false}
+        onDone={vi.fn()}
+        doneDisabled={false}
+      />,
+    );
+    const card = screen.getByRole("listitem", { name: /Use a visual schedule before transitions/ });
+    const note = within(card).getByRole("note", { name: "From a previous plan" });
+    expect(within(note).getByText("You said: Helped (Mon, Dec 7)")).toBeTruthy();
   });
 });

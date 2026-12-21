@@ -17,6 +17,11 @@ Overview then shows it on the **new** item for the same idea as if it were about
 (`latestReportForItem`, `client/src/lib/caregiverGuidance.ts`). A "Didn't help" from the old plan would also move the
 new item to *Needs review*.
 
+**How the same idea comes back.** The replace route takes no idea on its new items (`api.carePlanItems.replace`), so
+a replaced plan's items never name one. An item for the same idea comes back later, when the caregiver adds that idea
+from *What to do next* ("Add to care plan"). Until then the idea sits in *What to do next*, which is where the
+caregiver plans.
+
 The question put to the owner: after a plan is replaced, should a caregiver's report about an old plan item show on
 the new item for the same idea?
 
@@ -109,8 +114,7 @@ the new item for the same idea?
 
 | Test | Proves |
 |---|---|
-| Memory storage: replace stamps the report and clears its item; an itemless report on the same idea is untouched | §2.1 |
-| Memory storage: latest keeps a previous-plan report and an itemless report on the same idea apart | §4 latest |
+| Route on memory storage: replace stamps the report and clears its item; a report that never named an item, on the same idea, is untouched and kept apart in `latest`; the list names the replaced plan | §2.1, §4 |
 | System (Postgres, real routes, **with the `SET NULL` key added**): report on item A, replace with item B for the same idea, GET → the report has no item, `previousPlan` names A, its goal and the old plan's goals | §2.1 runs before the key fires |
 | System: another family's report can't surface this family's replace record | §5 privacy |
 | `caregiverGuidance`: `latestReportForItem` ignores a previous-plan report; placement doesn't move the item to *Needs review* for a previous-plan "Didn't help"; the suggestion picks the newest | §2.2, §2.3 |

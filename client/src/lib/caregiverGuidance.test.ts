@@ -7,6 +7,8 @@ import {
   newIdeas,
   nextEmptyMessage,
   placePlanItems,
+  previousPlanCopy,
+  previousPlanSuggestionFor,
   type GuidanceReport,
   type PlanItemInput,
 } from "./caregiverGuidance";
@@ -146,5 +148,71 @@ describe("latestCompletionByIntervention (review finding 1)", () => {
       { B: "2026-11-15T00:00:00.000Z", A: "2026-11-01T00:00:00.000Z" },
     ]);
     expect(merged).toEqual({ A: "2026-11-20T00:00:00.000Z", B: "2026-11-15T00:00:00.000Z" });
+  });
+});
+
+// D1 (docs/backlog/D1-previous-plan-report-suggestions.md): a report about an item from a replaced plan is held as a
+// suggestion. It is never the new item's report and never moves it to "Needs review".
+describe("reports from a previous plan (D1)", () => {
+  const previousPlan = (over: Partial<NonNullable<GuidanceReport["previousPlan"]>> = {}): GuidanceReport["previousPlan"] => ({
+    planItemId: 7,
+    itemGoal: "Use a visual timer",
+    replacedAt: "2026-12-14T15:00:00.000Z",
+    goals: ["Use a visual timer", "Offer two choices"],
+    ...over,
+  });
+  const fromOldPlan = (r: GuidanceReport["report"], reportedAt: string, over = {}): GuidanceReport => ({
+    ...report("PRE_TRANSITION_VISUAL_SCHEDULE", r, reportedAt),
+    previousPlan: previousPlan(over),
+  });
+
+  it("is not the new item's report, and a previous-plan 'Didn't help' leaves the item in the plan", () => {
+    const out = place([item(9, "PRE_TRANSITION_VISUAL_SCHEDULE")], {
+      reports: [fromOldPlan("did_not_help", "2026-12-07T10:00:00.000Z")],
+    });
+    expect(out.needsReview).toEqual([]);
+    expect(out.inPlan[0].latestReport).toBeNull();
+    expect(out.inPlan[0].previousPlanSuggestion?.report).toBe("did_not_help");
+  });
+
+  it("still lets a report that was never about a plan item count for the item", () => {
+    const never = report("PRE_TRANSITION_VISUAL_SCHEDULE", "not_a_fit", "2026-12-15T10:00:00.000Z");
+    const out = place([item(9, "PRE_TRANSITION_VISUAL_SCHEDULE")], {
+      reports: [fromOldPlan("helped", "2026-12-16T10:00:00.000Z"), never],
+    });
+    expect(out.needsReview[0].latestReport).toEqual(never);
+    expect(out.needsReview[0].reviewReason).toBe("reported");
+    expect(out.needsReview[0].previousPlanSuggestion?.report).toBe("helped");
+  });
+
+  it("picks the newest previous-plan report for the idea and ignores other ideas", () => {
+    const reports = [
+      fromOldPlan("tried", "2026-12-01T10:00:00.000Z"),
+      fromOldPlan("helped", "2026-12-07T10:00:00.000Z"),
+      { ...fromOldPlan("not_a_fit", "2026-12-09T10:00:00.000Z"), interventionId: "REDUCE_TABLET_COMPLEXITY" },
+      report("PRE_TRANSITION_VISUAL_SCHEDULE", "needs_support", "2026-12-10T10:00:00.000Z"),
+    ];
+    expect(previousPlanSuggestionFor("PRE_TRANSITION_VISUAL_SCHEDULE", reports)?.report).toBe("helped");
+    expect(previousPlanSuggestionFor("ENABLE_REGULATION_MODE", reports)).toBeNull();
+  });
+
+  it("says it is from a previous plan and names that plan by its goals", () => {
+    const copy = previousPlanCopy(fromOldPlan("helped", "2026-12-07T10:00:00.000Z"));
+    expect(copy.heading).toBe("From a previous plan");
+    expect(copy.said).toBe("You said: Helped (Mon, Dec 7)");
+    expect(copy.plan).toBe("That plan was replaced on Mon, Dec 14. It had: Use a visual timer; Offer two choices.");
+  });
+
+  it("lists at most five goals, then how many more", () => {
+    const goals = ["a", "b", "c", "d", "e", "f", "g"];
+    expect(previousPlanCopy(fromOldPlan("tried", "2026-12-07T10:00:00.000Z", { goals })).plan).toBe(
+      "That plan was replaced on Mon, Dec 14. It had: a; b; c; d; e; and 2 more.",
+    );
+  });
+
+  it("leaves out the plan line when the replace record is gone, but still says it is from a previous plan", () => {
+    const copy = previousPlanCopy(fromOldPlan("helped", "2026-12-07T10:00:00.000Z", { replacedAt: null, goals: [], itemGoal: null }));
+    expect(copy.heading).toBe("From a previous plan");
+    expect(copy.plan).toBeNull();
   });
 });
