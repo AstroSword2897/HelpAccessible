@@ -304,3 +304,107 @@ describe("AbcLog", () => {
     expect(document.body.textContent).not.toMatch(/A_B_HIGH_CORRELATION|pattern ids?/i);
   });
 });
+
+// V1-13 (docs/backlog/V1-13-dashboard-ideas-states-and-sos.md): with no idea to list, the ABC Log still says why.
+describe("AbcLog suggestion states (V1-13)", () => {
+  beforeEach(() => {
+    localStorage.setItem("auxel_onboarding_complete_v1", "1");
+    localStorage.setItem("auxel_active_child_id", "1");
+    server.use(
+      http.get("/api/behavior-events*", () => HttpResponse.json([], { status: 200 })),
+      http.get("/api/behavior-events/patterns*", () => HttpResponse.json(emptyPatterns, { status: 200 })),
+    );
+  });
+
+  const suggestionsSection = async () => {
+    const heading = await screen.findByRole("heading", { name: "Suggestions" });
+    return heading.closest("section") as HTMLElement;
+  };
+
+  it("says it is checking while suggestions load", async () => {
+    server.use(http.get("/api/behavior/recommendations*", () => new Promise<never>(() => {})));
+    render(<AbcLog />, { wrapper: createWrapper() });
+    const section = await suggestionsSection();
+    expect(section).toHaveTextContent("Checking for new ideas…");
+  });
+
+  it("says suggestions could not load, and Try again asks the server again", async () => {
+    let calls = 0;
+    server.use(
+      http.get("/api/behavior/recommendations*", () => {
+        calls += 1;
+        return HttpResponse.json({ message: "Internal Server Error" }, { status: 500 });
+      }),
+    );
+    render(<AbcLog />, { wrapper: createWrapper() });
+    const section = await suggestionsSection();
+    await waitFor(() => expect(section).toHaveTextContent("We couldn't load ideas right now. Your plan and your logs are safe."));
+    const before = calls;
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    await waitFor(() => expect(calls).toBe(before + 1));
+  });
+
+  it("with no observations, asks for a few logged moments", async () => {
+    server.use(http.get("/api/behavior/recommendations*", () => HttpResponse.json(emptyRecs, { status: 200 })));
+    render(<AbcLog />, { wrapper: createWrapper() });
+    const section = await suggestionsSection();
+    await waitFor(() => expect(section).toHaveTextContent(/Not enough observations yet/));
+  });
+
+  it("counts resting ideas without naming them (the ABC Log has no record of what was done)", async () => {
+    server.use(
+      http.get("/api/behavior/recommendations*", () =>
+        HttpResponse.json(
+          {
+            ...emptyRecs,
+            patterns: [{ patternId: "ENGAGEMENT_STEADY", severity: "info", confidence: 0.8, title: "t", summary: "s", evidence: {} }],
+            suppressed: [
+              { interventionId: "ENABLE_REGULATION_MODE", reason: "cooldown", detail: "Cooldown 24h; last completed 0.2h ago", until: "2026-12-23T23:33:38.324Z" },
+              { interventionId: "PREPARE_QUIET_SPACE", reason: "contraindication", detail: "x" },
+            ],
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<AbcLog />, { wrapper: createWrapper() });
+    const section = await suggestionsSection();
+    await waitFor(() => expect(section).toHaveTextContent(/nothing new to suggest right now/));
+    expect(section).toHaveTextContent("2 ideas are resting for now: they were tried recently, or aren't a good fit at the moment.");
+    expect(section.textContent).not.toMatch(/calm break|quiet spot|[A-Z]{2,}_[A-Z_]+|Cooldown/);
+  });
+
+  it("an unsigned suggestion leaves only the 'not reviewed yet' sentence, never the idea", async () => {
+    server.use(
+      http.get("/api/behavior/recommendations*", () =>
+        HttpResponse.json(
+          {
+            ...emptyRecs,
+            patterns: [{ patternId: "A_B_HIGH_CORRELATION", severity: "watch", confidence: 0.8, title: "t", summary: "s", evidence: {} }],
+            recommendations: [
+              {
+                interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
+                rank: 1,
+                effectivePriority: 100,
+                title: "Use a transition visual before changes",
+                caregiverAction: "Show a simple first-then or countdown before the known trigger.",
+                href: "/dashboard/config",
+                triggeredByPatterns: ["A_B_HIGH_CORRELATION"],
+                trace: [],
+                requiresHumanReview: true,
+                eligible: false,
+                reason: "unsigned_rule",
+              },
+            ],
+          },
+          { status: 200 },
+        ),
+      ),
+    );
+    render(<AbcLog />, { wrapper: createWrapper() });
+    const section = await suggestionsSection();
+    await waitFor(() => expect(section).toHaveTextContent("No reviewed suggestions are available yet."));
+    expect(screen.queryByText("Use a transition visual before changes")).toBeNull();
+    expect(screen.queryByText("Recommended next steps")).toBeNull();
+  });
+});
