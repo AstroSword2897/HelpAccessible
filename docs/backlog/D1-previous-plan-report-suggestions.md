@@ -1,7 +1,7 @@
 # D1: a report from a previous plan is held as a suggestion
 
-Status: implemented (L1), awaiting review. Owner decision D1 from F-24 (`docs/backlog/F-24-restore-migration-constraints.md` on PR #333),
-2026-12-21.
+Status: implemented (L1), awaiting review. Owner decision D1 from F-24
+(`docs/backlog/F-24-restore-migration-constraints.md` on PR #333), 2026-12-21.
 
 ## 1. The question and the decision
 
@@ -121,12 +121,13 @@ the new item for the same idea?
 | Component: a plan item shows "From a previous plan", the report and the old plan's goals, and not "You said" for it; an unplanned idea card shows the same; with no replace record, the plan line is left out | §2.3, §2.4 |
 | Account deletion system test (existing) passes with the new key | §3 `SET NULL` |
 
-**Mutation checks:**
-- stamping after the delete;
-- no stamping;
-- latest without the new key;
-- `latestReportForItem` accepting previous-plan reports;
-- audits loaded without the child filter.
+**Mutation checks** (10, results in §8):
+- Postgres: stamping after the delete; latest grouped without `previous_plan_item_id`; audits loaded without the
+  child filter;
+- memory: no stamping on replace; latest grouped without `previous_plan_item_id`; audits loaded without the child
+  filter;
+- client: `latestReportForItem` accepting previous-plan reports; no suggestion on the plan item; the plan line shown
+  without naming the plan; the idea card without the suggestion.
 
 ## 7. Not in scope
 
@@ -142,5 +143,5 @@ the new item for the same idea?
 | New tests before the code | 11 failing (rules, components, route on memory storage) |
 | After | All pass. Unit suite: 485 files passed, 4 skipped (6,235 tests passed). System suite on push + migrations: 23 files passed, 1 skipped (98 tests passed, 7 skipped) |
 | Migration 091 (`~/HelpAccessible-local-ci/f24/check091.sh`) | 7 of 7: push and the upgrade of a database built from `main` give the same key and columns; re-run, down and re-apply leave the schema exact |
-| Mutations | 10 of 10 killed, each by its own assertion (Postgres stamping after the delete, latest grouping, child filter; the memory equivalents; the client rule, suggestion, plan line and idea card) |
+| Mutations (`~/HelpAccessible-local-ci/f24/mutate-d1.sh`) | 10 of 10 killed, each by its own assertion (the list in §6) |
 | tsc, ESLint (changed files), `check:banned-copy`, migration-number gate | Pass |
