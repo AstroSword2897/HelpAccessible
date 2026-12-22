@@ -83,6 +83,7 @@ describe("Onboarding: caregiver destinations ask for the PIN", () => {
   });
 
   for (const [button, destination] of [
+    ["Run skill assessment", "/assessment"],
     ["Configure tablet", "/dashboard/config"],
     ["Go to dashboard", "/dashboard"],
     ["Skip for now", "/dashboard"],
