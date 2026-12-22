@@ -204,15 +204,18 @@ describe("ReviewPart", () => {
 // D1 (docs/backlog/D1-previous-plan-report-suggestions.md): a report from a replaced plan is a suggestion that says it
 // came from a previous plan and names that plan. It is never shown as "You said" for the new item.
 describe("a report from a previous plan (D1)", () => {
+  // Noon on that local date: the copy shows the caregiver's local date, so the fixture must not cross midnight in any
+  // time zone (a UTC instant would read as the day before in UTC-11).
+  const localNoon = (month: number, day: number) => new Date(2026, month - 1, day, 12).toISOString();
   const fromOldPlan = (over: Partial<NonNullable<GuidanceReport["previousPlan"]>> = {}): GuidanceReport => ({
     interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
     carePlanItemId: null,
     report: "helped",
-    reportedAt: "2026-12-07T10:00:00.000Z",
+    reportedAt: localNoon(12, 7),
     previousPlan: {
       planItemId: 7,
       itemGoal: "Use a visual timer",
-      replacedAt: "2026-12-14T15:00:00.000Z",
+      replacedAt: localNoon(12, 14),
       goals: ["Use a visual timer", "Offer two choices"],
       ...over,
     },
