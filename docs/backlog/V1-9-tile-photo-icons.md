@@ -103,3 +103,18 @@ The worst case per child is 100 × 50 KB = 5 MB in Postgres; a typical board use
 - **Tablet:** a tile with a picture renders the image (`alt=""`) and keeps its label. Without one it renders the
   standard icon, and a load error falls back to it.
 - **Caregiver panel:** preview, save and remove call the API.
+
+## End-to-end record (2026-12-21, isolated run)
+Run on its own port (:3106) against the code the owner's local copy runs (UI refresh, PIN-1 and V1-7) plus these
+commits. The database was a copy of that copy's schema (no rows) with only migration 093 applied. A fake caregiver and
+child were used; no app `.env`.
+
+| Check | Result |
+|---|---|
+| Migration 093 on the real schema, then re-run | applied; re-run left the schema unchanged |
+| 3000 × 3000 PNG (10.6 MB) chosen in Configuration → Tile pictures | browser preview shown; saved as a 13 254-byte 256 × 256 JPEG |
+| Metadata | the colour profile Chrome adds was stripped by the server; the stored file starts with JPEG + JFIF only |
+| Tablet (Talk, Daily Activities) | "Turn on the TV please" shows the picture (`alt=""`, lazy, 48 px like the icons); labels line up |
+| Child Mode | writes refused (`CHILD_MODE_LOCKED`); reads are pinned to the tablet's child |
+| Remove | list empty; image 404 |
+| Found and fixed | an image URL without `v=` was cached for a year, so a removed picture could still load from the browser cache. Only the versioned URL is now cached for good |
