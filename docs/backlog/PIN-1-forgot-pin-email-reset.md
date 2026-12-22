@@ -193,3 +193,53 @@ three.
 - Against a broken reset that kept the old PIN, it failed.
 
 **Redis rate-limit system test.** `test/system/pin-rate-limit.system.test.ts` passes on real Redis.
+
+## 9. Owner's real use on the local copy, and the fix (2026-12-22)
+
+### What happened
+The owner reported "the code sent to me does not work". The server log of that attempt shows:
+- 3 wrong PINs, then "Forgot your PIN?" (code A sent);
+- 2 minutes later a second send (code B), which **replaces** code A (rule 2: a new request replaces any earlier
+  code). The second send comes from tapping "Send a new code", or from going **Back** and tapping "Forgot your
+  PIN?" again: opening the panel always sends;
+- two more tries on the **PIN pad**, not the code form. The second one locked the PIN for 5 minutes;
+- **no** request to `/pin/reset` at all.
+
+So the code never reached the code form. It was typed where the PIN goes, and the PIN pad checks it as a PIN.
+
+### Reproduced on an isolated copy of the same code (:3106, own database and mail sink)
+- The full flow works: 3 wrong PINs → Forgot → code → new PIN → "Exit to Home / +15 more minutes". The old PIN is
+  refused and the new one accepted.
+- It also works while the PIN is locked out.
+- **Trap 1:** code A, then Back, then Forgot again. That sends code B, and code A is then refused with "That code is
+  not right", which doesn't say a newer email replaced it.
+- **Trap 2:** after Back, the PIN pad offers only "Forgot your PIN?". There is no way back to the code form without
+  sending a new code, which voids the one in hand. Typing the code on the PIN pad uses up PIN tries.
+
+### Intended behaviour (adds to §3)
+1. **One code at a time, sent on purpose.**
+   - Opening the panel sends a code only when no earlier code is still within its lifetime.
+   - Otherwise the panel shows the form at once, says which address the code went to and when it stops working, and
+     sends nothing.
+   - The panel remembers the code for that browser tab only: its masked address and expiry, never the code.
+2. **The PIN pad points back to the form.** While a code is still live, the button under the keypad reads **"Enter
+   the code from your email"** instead of "Forgot your PIN?". It opens the form without sending. Once the code has
+   run out, it reads "Forgot your PIN?" again.
+3. **"Send a new code" says what it did.** After a resend the panel says "A new code is on its way. Use the newest
+   email — earlier codes no longer work."
+4. **A wrong code says which email to use.** "That code is not right. Use the code from the newest email. N tries
+   left."
+5. **Run-out is shown.** When the code's lifetime ends while the form is open, the panel says "This code has run out.
+   Tap Send a new code." The server's check stays the real gate; the screen only explains it.
+
+Nothing on the server changes. Rules kept: the 2-minute lifetime, the send limit, single use, 5 wrong codes, and the
+PIN never emailed. The code itself is never stored in the browser.
+
+### Tests (written first)
+- Opening the panel twice within the lifetime sends once (counts `/pin/forgot` requests).
+- After Back, the keypad button reads "Enter the code from your email", and opening it sends nothing.
+- After the lifetime ends, the button reads "Forgot your PIN?" again and opening the panel sends a new code.
+- "Send a new code" sends, and shows the "earlier codes no longer work" line.
+- A wrong code shows the "newest email" line and the tries left.
+- Run-out shows while the form is open (fake timers).
+- The existing PIN-1 client tests still pass unchanged.
