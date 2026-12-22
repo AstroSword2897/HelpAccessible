@@ -15,17 +15,20 @@ import { ChevronDown, Loader2, TabletSmartphone } from "lucide-react";
 
 type NextAction = "/child" | "/assessment" | "/dashboard/config" | "/dashboard";
 
-/** V1-11: destinations that open caregiver pages, so they ask for the PIN first. "skip" also lands on /dashboard. */
-type PinGatedDestination = "/dashboard/config" | "/dashboard" | "skip";
+/** V1-11: destinations that open caregiver pages, so they ask for the PIN first. "skip" also lands on /dashboard.
+ * "/assessment" was added by the owner on 2026-12-22. */
+type PinGatedDestination = "/assessment" | "/dashboard/config" | "/dashboard" | "skip";
 
 const PIN_PROMPT_TEXT: Record<PinGatedDestination, string> = {
+  "/assessment": "Enter the PIN to start the skill assessment.",
   "/dashboard/config": "Enter the PIN to open Configuration.",
   "/dashboard": "Enter the PIN to open the dashboard.",
   skip: "Enter the PIN to open the dashboard.",
 };
 
-function isPinGated(destination: NextAction): destination is "/dashboard/config" | "/dashboard" {
-  return destination === "/dashboard/config" || destination === "/dashboard";
+function isPinGated(destination: NextAction): destination is Exclude<NextAction, "/child"> {
+  // Every destination except the child's own tablet is a caregiver page.
+  return destination !== "/child";
 }
 
 const NEXT_OPTIONS: Array<{ value: NextAction; title: string }> = [
