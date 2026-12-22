@@ -1,7 +1,7 @@
 # D5: declare F-24's restored constraints in the Drizzle schema
 
-Status: implemented (L1), awaiting review; merge after #333. Owner decision D5 (2026-12-21): "yes, within the follow[-up]". Follows F-24
-(`docs/backlog/F-24-restore-migration-constraints.md`, PR #333) and needs it merged first.
+Status: implemented (L1), awaiting review; merge after #333. Owner decision D5 (2026-12-21): "yes, within the
+follow[-up]". Follows F-24 (`docs/backlog/F-24-restore-migration-constraints.md`, PR #333) and needs it merged first.
 
 ## 1. Why
 
