@@ -1,6 +1,6 @@
 # D5: declare F-24's restored constraints in the Drizzle schema
 
-Status: proposed. Owner decision D5 (2026-12-21): "yes, within the follow[-up]". Follows F-24
+Status: implemented (L1), awaiting review; merge after #333. Owner decision D5 (2026-12-21): "yes, within the follow[-up]". Follows F-24
 (`docs/backlog/F-24-restore-migration-constraints.md`, PR #333) and needs it merged first.
 
 ## 1. Why
@@ -57,3 +57,17 @@ constraints never existed on such databases. Migration 090 restores them. Until 
 - a missing CHECK;
 - a key with the wrong delete action;
 - a CHECK with a narrower value list (the parity test passes, `check-d5.sh` must catch it).
+
+## 6. Results (L1, 2026-12-21)
+
+| Check | Result |
+|---|---|
+| Parity test before the change | 56 of 56 missing |
+| After | 57 of 57 pass |
+| `check-d5.sh` on Postgres | 5 of 5: push alone succeeds; all 56 present under 090's names; every definition equals 090's exactly and is validated; 090 after a D5 push marks nothing (was 56); the schema equals push + 090 on the F-24 branch, 090's comments aside |
+| System suite (push + migrations) | 24 files passed, 1 skipped (105 tests passed, 7 skipped) |
+| Unit suite | 487 files passed, 4 skipped (6,282 tests passed). One Talk test (`ChildTablet.talkKeepsEveryWord`) failed once under full-suite load and passed alone on this branch and on #333's, and in a full re-run: a timing flake, not this change |
+| Mutations | 3 of 3 killed: a CHECK left out and a key with the wrong delete action (parity test); the crisis CHECK without `child_safety_signal`, same name (`check-d5.sh`) |
+| tsc; ESLint (no new errors); gitleaks | Pass |
+
+The declarations were generated from 090's own rows (`~/HelpAccessible-local-ci/f24/d5-codemod.py`), then checked as above.
