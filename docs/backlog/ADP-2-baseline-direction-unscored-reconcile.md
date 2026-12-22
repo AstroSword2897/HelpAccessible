@@ -57,9 +57,16 @@ Everything else is unchanged:
 
   For example, a Talk tap moves communicationAccess. The value then starts from the 0.5 placeholder plus the change.
   This is the one point where the placeholder's value matters, and it is documented here.
-- **"Mark it for review later".** The caregiver sees "Not answered yet: …" on the skill-check results, with the
-  existing "Correct or retake answers" path. The note is worked out from the saved assessment, which has no score
-  for those domains; nothing new is stored.
+- **"Mark it for review later".** The caregiver sees "Not answered yet: …" on the questionnaire summary card
+  (Configuration), next to the existing "Correct or retake answers" link.
+  - The note is worked out from the saved assessment. A domain counts as not answered when its score is missing or
+    0, which is how `domainScoresFromAnswers` stores a domain with no answers. Nothing new is stored.
+  - Today on main every submission must answer all 72 questions, so the note appears only for older rows.
+  - With #318, which allows partial answers, it is the caregiver's reminder. #318 already turns a 0 into "not scored"
+    before the engine (`scoredDomainScores`), so a skipped domain reaches this code as missing and is marked
+    unscored here. The baseline schema keeps refusing 0 (AV-01 INVALID_BASELINES).
+  - With no saved questionnaire at all, every assessed field is unscored and the card already says "No setup
+    questionnaire has been saved yet".
 
 ### 3.3 Reconcile (`reconcileAdaptiveStateWithBaseline`)
 - **Talk gains are tracked.** A new optional field `aacCommunicationGain`, from 0 to 1, adds up the communicationAccess
@@ -94,8 +101,24 @@ Everything else is unchanged:
 | `shared/adaptive/model.ts` | Schema (two optional fields); baseline direction and placeholders; reconcile rules; metrics that leave out unscored terms |
 | `shared/adaptive/reducer.ts` | Overload `max`; `aacCommunicationGain`; removing a field from `unscoredFields` once an event changes it |
 | `shared/adaptive/policies.ts` | Skipping conditions on unscored fields, with trace reason `unscored` |
+| `shared/instructional-safety/gate.ts` | The landscape heuristics skip unscored fields, like the policies |
+| `shared/adaptive/unansweredDomains.ts` | Lists the assessed domains with no score (missing or 0), for the note |
+| `server/adaptiveEngine.golden.test.ts` + golden | The "highSupport" profile gets 1s (it had 3s, written under the old reading); golden regenerated |
 | Skill-check results screen | "Not answered yet" note |
 | `test/verification/adaptive/*` | AV-01 reference and requirements updated to these rules; matrix regenerated |
+
+## 5a. Found while doing this (not changed here)
+- **The "limit choices" rule raises choices for the child who needs the most help.**
+  - The rule `support-high-executive-need` (executiveFunctionSupportNeed ≥ 0.8) sets 4 choices.
+  - `selectedChoiceLimit` takes `max(rule value, choiceLimitCap)`, because `choiceLimitCap` is a floor
+    (`docs/INSTRUCTIONAL_SAFETY_LAYER.md`). A support-level-3 child (floor 2) with a limited adaptive answer
+    therefore gets 4 choices, which also lets more actions into Learn and My World.
+  - It was already true before ADP-2: the adaptive direction is unchanged. The golden shows it now that its
+    high-support profile has consistent answers.
+  - This is a policy-rule question for AV-02 (policies), for the owner to decide. Talk is not affected: it always
+    shows every tile.
+- **The structured Talk layout still can't start from an assessment alone.** Its threshold is communicationAccess
+  < 0.2, and the lowest baseline is now 1/3 (answer 1). Thresholds are AV-02's subject.
 
 ## 6. Tests (written first)
 - **Direction:** every mapped domain at 1, 2 and 3 gives the values in the table (reference plus explicit values).
