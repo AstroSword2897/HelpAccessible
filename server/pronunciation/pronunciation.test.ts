@@ -37,12 +37,26 @@ describe("layered pronunciation", () => {
     expect(prepared.speakable).toBe("epp ih nef rin");
   });
 
-  it("runs G2P for long unknown words without storing them", async () => {
+  it("flags long unknown words for review without respelling them (V1-7)", async () => {
     const result = await prepareSpeakableTextAsync("supercalifragilistic", {
       overrides: {},
       g2p: async (w) => (w.length > 10 ? "soo per cal i fraj" : null),
     });
-    expect(result.speakable).toContain("soo per cal i fraj");
+    expect(result.speakable).toBe("supercalifragilistic");
     expect(result.g2pTokens).toContain("supercalifragilistic");
+  });
+
+  it("speaks a tile's long words unchanged while the child's saved fix still wins (V1-7)", async () => {
+    await upsertPronunciationOverride({
+      childId: 1,
+      term: "epinephrine",
+      spoken: "epp ih nef rin",
+      category: "medication",
+      source: "caregiver",
+      verified: true,
+    });
+    const prepared = await prepareSpeakableForChild("I feel anxious, need epinephrine", 1);
+    expect(prepared.speakable).toBe("I feel anxious, need epp ih nef rin");
+    expect(prepared.g2pTokens).toContain("anxious");
   });
 });
