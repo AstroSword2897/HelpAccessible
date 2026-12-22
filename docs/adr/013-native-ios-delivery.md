@@ -213,7 +213,8 @@ The session, API, storage and speech facts in §2.
 1. ~~Is App Store delivery required for V1?~~ **Answered 2026-12-21: yes.** This decides §3.
 2. ~~Install Xcode on this machine?~~ **Answered 2026-12-21: yes, the owner will install it.** The §6.3 simulator
    checks run once it is installed. Free disk space is a constraint here: Xcode plus an iOS simulator runtime needs well
-   over 15 GB, and 22 GiB was free on 2026-12-21.
+   over 15 GB. 22 GiB was free on the morning of 2026-12-21 and 13 GiB that afternoon, so space must be freed before
+   the install.
 3. Apple Developer enrollment and test devices: which iPad models, and are they managed (MDM)?
 4. Is Android in scope for V1? The spec names only the App Store.
 
