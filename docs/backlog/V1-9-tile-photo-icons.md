@@ -58,7 +58,11 @@ The worst case per child is 100 × 50 KB = 5 MB in Postgres; a typical board use
   gets a new URL.
 - **Nothing leaves the app.** Pictures are never logged, never sent to a third party, and never used by the adaptive
   engine or ML.
-- **Only catalog tiles.** A tileId must be a non-letter tile in the catalog; anything else gets 400.
+- **Only ordinary phrase tiles.** A tileId must be a `phrase` tile on a board drawn as tiles; anything else gets 400.
+  - Letters, pain-scale points and **safety tiles** (crisis and "help" tiles marked `safety`) keep their standard
+    icons, so they always look the same. This is a conservative default the owner can change.
+  - A tileId can appear on several boards ("I have something to say" is on three). Its picture shows on every board
+    that has it, because it is the same phrase.
 
 ## API
 | Method | Path | Body or query | Result |
