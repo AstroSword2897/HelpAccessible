@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AAC_BOARD_CATALOG, getAacBoard } from "@shared/communicationBoards";
 import { BoardTileGrid } from "./BoardTileGrid";
 
@@ -13,6 +13,10 @@ function tileAt(level: 1 | 2 | 3, pictures = new Map<string, string>()) {
 }
 
 describe("BoardTileGrid tile sizes", () => {
+  // Browsers with container units (iOS 16+, Chrome 105+); the fallback case below turns this off.
+  beforeEach(() => vi.stubGlobal("CSS", { supports: (property: string, value: string) => property === "width" && value === "1cqi" }));
+  afterEach(() => vi.unstubAllGlobals());
+
   it.each([
     [1, "clamp(2.25rem, 30cqi, 3.5rem)", "clamp(0.875rem, 7cqi, 1rem)"],
     [2, "clamp(2.5rem, 34cqi, 4.25rem)", "clamp(0.9375rem, 7.5cqi, 1.125rem)"],
@@ -41,6 +45,13 @@ describe("BoardTileGrid tile sizes", () => {
     const img = button.querySelector<HTMLImageElement>("img")!;
     expect(img.style.width).toBe("var(--tile-icon-size)");
     expect(img.style.height).toBe("var(--tile-icon-size)");
+  });
+
+  it("without container units, uses the level's fixed minimum so icons never collapse", () => {
+    vi.stubGlobal("CSS", { supports: () => false });
+    const { button } = tileAt(3);
+    expect(button.style.getPropertyValue("--tile-icon-size")).toBe("3rem");
+    expect(button.style.getPropertyValue("--tile-label-size")).toBe("1rem");
   });
 
   it("a safety tile is sized the same way and still never shows a picture", () => {

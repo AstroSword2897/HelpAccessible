@@ -1,5 +1,5 @@
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
-import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
+import { supportLevelUi, type TileRelativeSize } from "@shared/adaptive/supportLevelUi";
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
 
@@ -21,6 +21,22 @@ const ALPHABET_ROWS = [
 
 type OrbTone = { a: string; b: string; glow: string };
 
+/** V1-10: sizes read by the tile's icon orb, picture and label (set on each tile). */
+const TILE_ICON_SIZE = "var(--tile-icon-size)";
+const TILE_LABEL_SIZE = "var(--tile-label-size)";
+
+function containerUnitsSupported(): boolean {
+  return typeof CSS !== "undefined" && typeof CSS.supports === "function" && CSS.supports("width", "1cqi");
+}
+
+/**
+ * V1-10 (docs/backlog/V1-10-tile-icons-scale.md): a share of the tile's width, kept between the level's minimum and
+ * maximum. Browsers without container units get the minimum, so nothing collapses.
+ */
+function tileSizeCss(size: TileRelativeSize, fluid: boolean): string {
+  return fluid ? `clamp(${size.minRem}rem, ${size.shareCqi}cqi, ${size.maxRem}rem)` : `${size.minRem}rem`;
+}
+
 function orbStyle(tone: OrbTone): CSSProperties {
   return {
     ["--orb-a" as string]: tone.a,
@@ -35,13 +51,20 @@ function IconOrb({
   children,
 }: {
   tone: OrbTone;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "tile";
   children: ReactNode;
 }) {
   const sizeClass =
-    size === "lg" ? "h-14 w-14 rounded-[1.1rem]" : size === "sm" ? "h-8 w-8 rounded-xl" : "h-12 w-12 rounded-[1rem]";
+    size === "tile"
+      ? "rounded-[22%]"
+      : size === "lg"
+        ? "h-14 w-14 rounded-[1.1rem]"
+        : size === "sm"
+          ? "h-8 w-8 rounded-xl"
+          : "h-12 w-12 rounded-[1rem]";
+  const sizeStyle: CSSProperties = size === "tile" ? { width: TILE_ICON_SIZE, height: TILE_ICON_SIZE } : {};
   return (
-    <span className={`aac-icon-orb ${sizeClass}`} style={orbStyle(tone)}>
+    <span className={`aac-icon-orb ${sizeClass}`} style={{ ...orbStyle(tone), ...sizeStyle }}>
       <span className="aac-icon-orb__face" aria-hidden />
       <span className="aac-icon-orb__content">{children}</span>
     </span>
@@ -73,6 +96,11 @@ export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTile
 
   const baseColumns = board.id === "simple" ? 3 : board.id === "feelings" || board.id === "pain-scale" ? 5 : 4;
   const cols = Math.max(2, baseColumns - adaptiveUi.columnReduction);
+  const fluid = containerUnitsSupported();
+  const tileSizes = {
+    iconSize: tileSizeCss(adaptiveUi.tileIcon, fluid),
+    labelSize: tileSizeCss(adaptiveUi.tileLabel, fluid),
+  };
 
   return (
     <div className="h-full min-h-0 overflow-y-auto pr-1">
@@ -89,6 +117,7 @@ export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTile
             index={index}
             cols={cols}
             minHeightRem={adaptiveUi.tileMinHeightRem}
+            {...tileSizes}
             disabled={disabled}
             pictureUrl={tile.kind === "phrase" ? tilePictures?.get(tile.tileId) : undefined}
             onTileTap={onTileTap}
@@ -156,6 +185,8 @@ function SymbolTile({
   index,
   cols,
   minHeightRem,
+  iconSize,
+  labelSize,
   disabled,
   pictureUrl,
   onTileTap,
@@ -164,6 +195,8 @@ function SymbolTile({
   index: number;
   cols: number;
   minHeightRem: number;
+  iconSize: string;
+  labelSize: string;
   disabled?: boolean;
   pictureUrl?: string;
   onTileTap: (tile: AacHotspot) => void;
@@ -183,7 +216,13 @@ function SymbolTile({
       disabled={disabled}
       aria-label={tile.label}
       onClick={() => onTileTap(tile)}
-      style={{ minHeight: `${minHeightRem}rem` }}
+      style={{
+        minHeight: `${minHeightRem}rem`,
+        // The tile is the size container its icon and label are measured against.
+        containerType: "inline-size",
+        ["--tile-icon-size" as string]: iconSize,
+        ["--tile-label-size" as string]: labelSize,
+      }}
       className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
         safety ? "border-red-200" : "border-slate-200/90"
       }`}
@@ -197,14 +236,23 @@ function SymbolTile({
           decoding="async"
           draggable={false}
           onError={() => setFailedUrl(pictureUrl)}
-          className="h-12 w-12 rounded-[1rem] object-cover border border-slate-200 bg-slate-50"
+          style={{ width: TILE_ICON_SIZE, height: TILE_ICON_SIZE }}
+          className="rounded-[22%] object-cover border border-slate-200 bg-slate-50"
         />
       ) : (
-        <IconOrb tone={tone}>
-          <Icon className="h-6 w-6 text-slate-800" strokeWidth={1.9} aria-hidden />
+        <IconOrb tone={tone} size="tile">
+          <Icon
+            className="text-slate-800"
+            style={{ width: `calc(${TILE_ICON_SIZE} * 0.5)`, height: `calc(${TILE_ICON_SIZE} * 0.5)` }}
+            strokeWidth={1.9}
+            aria-hidden
+          />
         </IconOrb>
       )}
-      <span className="text-sm md:text-[0.95rem] font-semibold leading-snug text-center break-words text-slate-800">
+      <span
+        className="font-semibold leading-snug text-center break-words text-slate-800"
+        style={{ fontSize: TILE_LABEL_SIZE }}
+      >
         {tile.label}
       </span>
     </button>
