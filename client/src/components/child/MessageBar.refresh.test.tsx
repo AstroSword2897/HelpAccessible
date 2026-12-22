@@ -11,8 +11,9 @@ function renderBar(flag: boolean, message = "HI") {
   state.uiRefresh = flag;
   const onSpeak = vi.fn();
   const onClear = vi.fn();
-  const view = render(<MessageBar message={message} onSpeak={onSpeak} onClear={onClear} />);
-  return { ...view, onSpeak, onClear };
+  const onSpace = vi.fn();
+  const view = render(<MessageBar message={message} onSpeak={onSpeak} onClear={onClear} onSpace={onSpace} />);
+  return { ...view, onSpeak, onClear, onSpace };
 }
 
 describe("MessageBar (uiRefresh)", () => {
@@ -45,5 +46,20 @@ describe("MessageBar (uiRefresh)", () => {
     expect(container.querySelector("[data-message-chip]")).toBeNull();
     expect(screen.getByRole("button", { name: /speak/i })).not.toHaveClass("min-h-16");
     expect(container.querySelector("[aria-live='polite']")).toHaveTextContent("HI");
+  });
+
+  // V1-6 (owner request 2026-12-21): a Space key in both bars, tablet-size with the flag on.
+  it.each([true, false])("flag %s: Space sits before Clear and Speak and fires on click", (flag) => {
+    const { onSpace } = renderBar(flag);
+    const names = screen.getAllByRole("button").map((b) => b.textContent?.trim());
+    expect(names).toEqual(["Space", "Clear", "Speak"]);
+    fireEvent.click(screen.getByRole("button", { name: "Space" }));
+    expect(onSpace).toHaveBeenCalledTimes(1);
+    if (flag) expect(screen.getByRole("button", { name: "Space" })).toHaveClass("min-h-16");
+  });
+
+  it("Space is unavailable while the message is empty", () => {
+    renderBar(true, "");
+    expect(screen.getByRole("button", { name: "Space" })).toBeDisabled();
   });
 });
