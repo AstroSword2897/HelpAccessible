@@ -134,8 +134,28 @@ until the owner says so.
 | Q5 | **`SENSORY_OVERLOAD_DETECTED` sets the channel to the intensity**, so a reading lower than the current load lowers it (intensity 0 sets it to 0) | Should an overload reading only raise the load (`max(current, i)`)? |
 | Q6 | **`count`, numerically:** N successes in a row. **Semantically:** the tablet groups up to 20 taps within 3 seconds into one event, and still records each tap separately as `communication_tap` (READY-1 §4.1) | The numbers are verified here. Whether the tablet groups correctly is a client behaviour, verified in AV-03/AV-12 |
 
-## 5. Results
-Filled in from the test run and the matrix (`docs/verification/AV-01-matrix.md`). See section 7.
+## 5. Results (2026-12-21, main at 513ba8b9)
+- **Tests.** `test/verification/adaptive/`: 3 files, **304 tests, all passed**.
+  - Transitions: 51 payload variants across the 16 event types, from each of the 5 controlled states (255 cases).
+    Every case is compared with the reference, and also checked for range, determinism, no clock and no randomness,
+    an unchanged input and a frozen output.
+  - `count` 1–50 from every state. 25 refused events, 8 refused states, and a v1 migration case.
+  - Baseline: 16 domain-level cases, the 256-input domain grid and the 512-input settings grid. 10 refused inputs.
+  - Reconcile: 6 live states × 3 inputs, plus the v1 case.
+  - Independence: the 3 reference files.
+- **Matrix.** `docs/verification/AV-01-matrix.md`: **108 rows, 108 PASS, 0 FAIL**. Regenerating it gives an identical
+  file (`--check`).
+- **The owner's ADP-001 example** holds within 1e-9:
+  - one success gives 0.48000000000000004, 0.53 and 0.25 / 0.35000000000000003 / 0.15000000000000002;
+  - `count: 3` gives 0.64, 0.5900000000000001 and 0.15000000000000002 / 0.25000000000000006 / 0.05000000000000002.
+- **Mutation checks, 32 of 32 caught.** Each of these one-line changes to the production code makes a verification
+  test fail:
+  - 22 in the reducer: every event's deltas, `count`, the settles, a flipped `correct`, a stop that does nothing, the
+    overload rule, clamping, freezing and the v1 migration;
+  - 1 in the event schema: the count limit;
+  - 8 in the baseline and reconcile: the missing-score default, pace, complexity precedence, choice cap, a sensory
+    start value, reconcile overwriting a live field, min instead of max, and no averaging;
+  - 1 in the reference: importing a production function.
 
 ## 6. Mutation checks
 `~/HelpAccessible-local-ci/av01/mutate.sh` (local tooling, outside the repo). Each mutant changes one thing in a
@@ -143,12 +163,26 @@ temporary copy of the production code and must make a verification test fail. Af
 checked.
 
 ## 7. Verdicts
-Filled in after execution.
+**The code conforms to every requirement in section 3, and no test failed.** Where a verdict is less than VERIFIED,
+the reason is an open owner decision or reviewer step, not a failure.
 
-| Area | Requirements | Verdict | Technical reviewer | Operational reviewer |
-|---|---|---|---|---|
-| State transitions | ADP-REQ-01 to 16 | (pending run) | Pending | Not applicable |
-| Cross-cutting | ADP-REQ-20 to 27 | (pending run) | Pending | Not applicable |
-| Baseline | BASE-REQ-01 to 11 | (pending run) | Pending | Not applicable |
-| Reconciliation | REC-REQ-01 to 05 | (pending run) | Pending | Not applicable |
-| Measurement and interpretation validity | — | NOT TESTED (out of scope) | — | — |
+| Area | Requirements | Verdict | Why | Technical reviewer | Operational reviewer |
+|---|---|---|---|---|---|
+| Transitions in the owner's table (§2.1, 12 rows) | parts of ADP-REQ-03, 05, 06, 07, 10, 11 | **VERIFIED** | All 12 match, from 5 states | Pending | Not applicable |
+| Transitions beyond the owner's table | the rest of ADP-REQ-01 to 16 | **PARTIALLY VERIFIED** | The code matches its own documented behaviour; whether that is intended is Q1 (owner) | Pending | Not applicable |
+| Clamping, refusals, no mutation, determinism, v1 migration | ADP-REQ-20 to 25 | **VERIFIED** | | Pending | Not applicable |
+| `count` | ADP-REQ-26 | **VERIFIED** (numbers); grouping on the tablet **NOT TESTED** here (Q6) | | Pending | Not applicable |
+| ADP-001 example | ADP-REQ-27 | **VERIFIED** within 1e-9 | Unrounded values (Q2) | Pending | Not applicable |
+| Baseline mapping | BASE-REQ-01 to 04, 06 to 11 | **VERIFIED** | 784 inputs | Pending | Not applicable |
+| Missing domain score counts as 2 | BASE-REQ-05 | **VERIFIED** as built; intended contract **BLOCKED** on Q3 | | Pending | Not applicable |
+| Reconciliation | REC-REQ-01 to 05 | **VERIFIED** as described | Whether live communicationAccess should survive is Q4 | Pending | Not applicable |
+| Sensory overload can lower load | ADP-REQ-14 | **VERIFIED** as built; intended rule **BLOCKED** on Q5 | | Pending | Not applicable |
+| Measurement and interpretation validity | — | **NOT TESTED** (out of scope) | | — | — |
+
+**AV-01 overall: PARTIALLY VERIFIED.** The implementation conforms. Still open:
+- the owner's decisions on Q1 and Q3–Q5;
+- independent derivation of chosen matrix rows by the technical reviewer.
+
+Q2 (rounding) is a choice, not a gap.
+
+**Next.** AV-02 (policies and landscapes) is not started; it begins only once the owner says so.
