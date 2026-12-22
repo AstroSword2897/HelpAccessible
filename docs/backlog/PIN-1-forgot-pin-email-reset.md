@@ -227,8 +227,8 @@ So the code never reached the code form. It was typed where the PIN goes, and th
    run out, it reads "Forgot your PIN?" again.
 3. **"Send a new code" says what it did.** After a resend the panel says "A new code is on its way. Use the newest
    email — earlier codes no longer work."
-4. **A wrong code says which email to use.** "That code is not right. Use the code from the newest email. N tries
-   left."
+4. **A wrong code says which email to use.** "That code is not right. N tries left. Use the code from the newest
+   email."
 5. **Run-out is shown.** When the code's lifetime ends while the form is open, the panel says "This code has run out.
    Tap Send a new code." The server's check stays the real gate; the screen only explains it.
 
