@@ -16,7 +16,7 @@ on:
         description: Node.js major version
         required: false
         type: string
-        default: "20"
+        default: "22"
 
 jobs:
   service:

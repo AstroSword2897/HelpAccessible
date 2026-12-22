@@ -62,6 +62,18 @@ Done on a plan item, or on a recommendation whose idea is in the plan, now sends
 completion is recorded against the right item. The completion route refuses (422) a `carePlanItemId` whose item is
 for a different intervention.
 
+### "Are you sure?" before Done (owner request, 2026-12-08)
+
+Pressing **Done**, on a suggestion card or on a plan item, now opens a small question before anything is recorded.
+- **What it asks:** "Are you sure?", naming the idea ("Mark *Show what's coming before a change* as done?").
+- **The two answers:** **✓ Yes** (check mark) and **✗ No** (X).
+- **Yes** records the completion exactly as Done did before: same request, same toast, same cooldown.
+- **No**, Escape or tapping outside closes the question and sends nothing.
+
+A slip of the finger no longer records a completion that would start a cooldown and change "Last done". Both buttons
+share one component, `ConfirmDoneButton`, so the wording is the same everywhere. While a request is pending, Done
+still ignores presses, as before.
+
 ## 2. Governance
 
 - **ADR-019 §4 invariant:** a caregiver report is outcome context, not clinical validation, and never a BLM input. The
@@ -85,6 +97,7 @@ for a different intervention.
 | `server/routes/registerOutcomeReportRoutes.ts` | `POST`/`GET /api/behavior/outcome-reports`: caregiver auth, ownership, item check |
 | `client/src/lib/caregiverGuidance.ts` | Pure placement: which plan items go to *In your plan* or *Needs review*; which ideas are new; latest report per idea |
 | `client/src/components/guidance/*` | The section (`CaregiverGuidance`) and its parts: `ObservedPart`, `PlanParts` (plan, review, report control), `NextPart` |
+| `client/src/components/guidance/ConfirmDoneButton.tsx` | Done with its "Are you sure?" question (✓ Yes / ✗ No); used by plan items and suggestion cards |
 | `client/src/hooks/use-outcome-reports.ts`, `use-guidance-actions.ts` | Fetch the plan and reports; the buttons' mutations, toasts and cooldowns |
 | `client/src/pages/dashboard/Overview.tsx` | Fetches and composes; no placement logic |
 
@@ -95,6 +108,8 @@ for a different intervention.
 - Routes: auth, caregiver only, ownership, unknown intervention, item from another child (403), item for another
   intervention (422), invalid report (400); a report creates no completion and leaves the pipeline cache alone.
 - Completion route: a mismatched `carePlanItemId` is refused.
+- Done confirmation: Yes records once; No, Escape and a pending request record nothing; plan item and suggestion
+  card both ask.
 - Isolation: no BLM, crisis or rule-effectiveness module references outcome reports.
 - Overview: one "This week" section with the four parts in order; no usage target; journey next steps not rendered;
   an idea in the plan appears once.

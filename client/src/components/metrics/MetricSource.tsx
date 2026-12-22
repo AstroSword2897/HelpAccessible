@@ -3,7 +3,7 @@ import { METRIC_DEFINITIONS, metricSourceLine, type MetricId } from "@shared/met
 
 export function MetricSource({ metric, window, showMissingNote = false }: { metric: MetricId; window: string; showMissingNote?: boolean }) {
   return (
-    <p className="mt-1 text-xs text-muted-foreground">
+    <p className="mt-1 type-detail">
       {metricSourceLine(metric, window)}
       {showMissingNote ? <span className="block">{METRIC_DEFINITIONS[metric].missingData}</span> : null}
     </p>

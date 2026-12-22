@@ -83,13 +83,8 @@ const BETA_TEST_DOMAINS = DOMAINS;
 
 const SCALE_LABELS = ["Limited / rarely", "Sometimes / emerging", "Often / consistently"];
 
-
-const FREE_RESPONSE_PROMPT = "Anything else you'd like to add about this area (observations, examples, or context for the assessor)?";
-
 /** Test flow steps: intro → domain (0..n) → gateway between each → results. Vocal abilities excluded from beta. */
 export type AssessmentStep = "intro" | "domain" | "gateway" | "results";
-
-const ASSESSMENT_STEPS: AssessmentStep[] = ["intro", "domain", "gateway", "results"];
 
 export default function SkillAssessment() {
   const [step, setStep] = useState<AssessmentStep>("intro");
@@ -314,7 +309,7 @@ export default function SkillAssessment() {
                   <li>• 6 domains, multiple questions each</li>
                   <li>• Quick 3-point scale per item</li>
                   <li>• Optional notes per domain</li>
-                  <li>• Results recommend a support tier and tablet complexity</li>
+                  <li>• Answers suggest an app assistance setting</li>
                 </ul>
               </div>
               <div className="flex justify-center">
@@ -329,7 +324,7 @@ export default function SkillAssessment() {
                   }}
                   className="px-8 py-4 rounded-2xl font-semibold bg-primary text-primary-foreground shadow-md hover:bg-primary/90 transition-all flex items-center gap-2"
                 >
-                  Start assessment <ArrowRight className="w-5 h-5" />
+                  Start questionnaire <ArrowRight className="w-5 h-5" />
                 </button>
               </div>
             </div>
@@ -403,7 +398,7 @@ export default function SkillAssessment() {
                 </div>
                 <div className="mt-6 pt-4 border-t border-border">
                   <label className="block font-medium text-foreground mb-2">
-                    Optional: Free response about performance
+                    Optional: Add context about what you have noticed
                   </label>
                   <textarea
                     placeholder="e.g. strengths in X, struggles with Y, recent progress…"
@@ -492,10 +487,10 @@ export default function SkillAssessment() {
                   <Sparkles className="w-8 h-8 text-accent" />
                 </div>
                 <h1 className="text-2xl font-display font-bold text-foreground mb-2">
-                  Assessment complete
+                  Setup questionnaire saved
                 </h1>
                 <p className="text-muted-foreground">
-                  Here are the results and recommended settings.
+                  These caregiver-reported responses can help configure the app.
                 </p>
               </div>
 
@@ -505,7 +500,7 @@ export default function SkillAssessment() {
                 return (
                   <div className="space-y-6">
                     <div className="rounded-2xl border bg-card p-6 shadow-sm">
-                      <h2 className="font-display font-semibold text-lg mb-4">Domain scores</h2>
+                      <h2 className="font-display font-semibold text-lg mb-4">Caregiver-reported responses</h2>
                       <div className="grid grid-cols-2 gap-4">
                         {DOMAINS.map((d) => (
                           <div
@@ -549,6 +544,13 @@ export default function SkillAssessment() {
                           Open configuration
                         </button>
                       </Link>
+                      <button
+                        type="button"
+                        onClick={resetAssessment}
+                        className="px-8 py-4 rounded-2xl font-semibold border-2 border-border text-foreground hover:bg-muted transition-all"
+                      >
+                        Correct or retake answers
+                      </button>
                     </div>
                   </div>
                 );

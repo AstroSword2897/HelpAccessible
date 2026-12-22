@@ -145,7 +145,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
         <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
           <Gamepad2 className="text-primary w-5 h-5" strokeWidth={1.8} />
         </div>
-        <h2 className="font-semibold text-lg">Playtime</h2>
+        <h2 className="type-section-title">Playtime</h2>
       </div>
       <div className="p-6 space-y-6">
         <label className="flex items-center gap-3">
@@ -155,11 +155,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
             onChange={(e) => setForm({ ...form, playtimeEnabled: e.target.checked })}
             className="w-5 h-5 rounded"
           />
-          <span className="text-sm font-medium">Enable Playtime for {childName || "this child"}</span>
+          <span className="type-label">Enable Playtime for {childName || "this child"}</span>
         </label>
 
         <div>
-          <p className="text-sm font-medium mb-2">Available worlds</p>
+          <p className="type-label mb-2">Available worlds</p>
           <div className="flex flex-wrap gap-4">
             {LAP_THEME_IDS.map((worldId) => (
               <label key={worldId} className="flex items-center gap-2">
@@ -171,14 +171,14 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                   }
                   className="w-5 h-5 rounded"
                 />
-                <span className="text-sm">{themeLabel(worldId)}</span>
+                <span className="type-body">{themeLabel(worldId)}</span>
               </label>
             ))}
           </div>
         </div>
 
         <div>
-          <p className="text-sm font-medium mb-2">Available activity categories</p>
+          <p className="type-label mb-2">Available activity categories</p>
           <div className="grid grid-cols-2 gap-2">
             {DOMAIN_IDS.map((domainId) => (
               <label key={domainId} className="flex items-center gap-2">
@@ -198,14 +198,14 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                   }}
                   className="w-5 h-5 rounded"
                 />
-                <span className="text-sm">{DOMAINS[domainId].label}</span>
+                <span className="type-body">{DOMAINS[domainId].label}</span>
               </label>
             ))}
           </div>
         </div>
 
         <div>
-          <label className="block text-sm font-medium mb-1">Session duration (minutes)</label>
+          <label className="block type-label mb-2">Session duration (minutes)</label>
           <input
             type="number"
             min={1}
@@ -223,7 +223,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
         </div>
 
         <div>
-          <p className="text-sm font-medium mb-2">Sensory presentation</p>
+          <p className="type-label mb-2">Sensory presentation</p>
           <div className="flex flex-col gap-2">
             {SENSORY_INTENSITY_OPTIONS.map((opt) => (
               <label key={opt.value} className="flex items-center gap-2">
@@ -234,7 +234,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                   onChange={() => setForm({ ...form, sensoryIntensity: opt.value })}
                   className="w-5 h-5"
                 />
-                <span className="text-sm">{opt.label}</span>
+                <span className="type-body">{opt.label}</span>
               </label>
             ))}
           </div>
@@ -247,7 +247,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
             onChange={(e) => setForm({ ...form, reducedMotion: e.target.checked })}
             className="w-5 h-5 rounded"
           />
-          <span className="text-sm">Reduce motion/animation during Playtime</span>
+          <span className="type-body">Reduce motion/animation during Playtime</span>
         </label>
 
         <label className="flex items-center gap-3">
@@ -257,11 +257,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
             onChange={(e) => setForm({ ...form, soundEnabled: e.target.checked })}
             className="w-5 h-5 rounded"
           />
-          <span className="text-sm">Sound during Playtime</span>
+          <span className="type-body">Sound during Playtime</span>
         </label>
 
         <div>
-          <p className="text-sm font-medium mb-2">Communication modes allowed during Playtime</p>
+          <p className="type-label mb-2">Communication modes allowed during Playtime</p>
           <div className="grid grid-cols-2 gap-2">
             {ALL_COMMUNICATION_MODALITIES.map((modality) => {
               const isAac = modality === AAC_ALWAYS_AVAILABLE_MODALITY;
@@ -282,7 +282,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                     }
                     className="w-5 h-5 rounded"
                   />
-                  <span className="text-sm">{MODALITY_LABELS[modality]}</span>
+                  <span className="type-body">{MODALITY_LABELS[modality]}</span>
                 </label>
               );
             })}
@@ -290,11 +290,11 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
         </div>
 
         <div>
-          <p className="text-sm font-medium mb-2">Required activities</p>
+          <p className="type-label mb-2">Required activities</p>
           <div className="space-y-3">
             {DOMAIN_IDS.filter((domainId) => form.allowedDomainIds.includes(domainId)).map((domainId) => (
               <div key={domainId}>
-                <p className="text-xs font-medium text-muted-foreground mb-1">{DOMAINS[domainId].label}</p>
+                <p className="type-detail font-medium mb-1">{DOMAINS[domainId].label}</p>
                 <div className="grid grid-cols-2 gap-2 pl-2">
                   {subdomainsForDomain(domainId).map((subdomainId) => (
                     <label key={subdomainId} className="flex items-center gap-2">
@@ -309,7 +309,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                         }
                         className="w-5 h-5 rounded"
                       />
-                      <span className="text-sm">{SUBDOMAINS[subdomainId].label}</span>
+                      <span className="type-body">{SUBDOMAINS[subdomainId].label}</span>
                     </label>
                   ))}
                 </div>
@@ -327,9 +327,9 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
               onChange={(e) => setForm({ ...form, customizationEnabled: e.target.checked })}
               className="w-5 h-5 rounded"
             />
-            <span className="text-sm">Let {childName} decorate their world</span>
+            <span className="type-body">Let {childName} decorate their world</span>
           </label>
-          <p className="text-xs text-muted-foreground">
+          <p className="type-support max-w-prose">
             Off by default. When on, {childName} can pick from the set colours you allow below.
             These are decorations only — they never change activities or difficulty.
           </p>
@@ -349,7 +349,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
                     }
                     className="w-4 h-4 rounded"
                   />
-                  <span className="text-sm">{option.label}</span>
+                  <span className="type-body">{option.label}</span>
                 </label>
               ))}
             </div>
@@ -365,14 +365,14 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
           {isPending ? "Saving…" : "Save Playtime settings"}
         </button>
         {saveError ? (
-          <p role="alert" className="text-sm text-destructive">
+          <p role="alert" className="type-support text-destructive">
             {saveErrorMessage(saveError)}
           </p>
         ) : null}
 
         <div className="border-t pt-5 space-y-2">
-          <p className="text-sm font-medium">Start {childName}&apos;s world over</p>
-          <p className="text-xs text-muted-foreground">
+          <p className="type-label">Start {childName}&apos;s world over</p>
+          <p className="type-support max-w-prose">
             Clears what {childName} has collected, built and decorated. Their activity history,
             stars and progress records are not affected.
           </p>
@@ -386,7 +386,7 @@ export function PlaytimeSettingsCard({ childId, childName }: { childId: number |
             {isResetting ? "Resetting…" : "Reset world"}
           </button>
           {resetError ? (
-            <p role="alert" className="text-sm text-destructive">
+            <p role="alert" className="type-support text-destructive">
               {saveErrorMessage(resetError)}
             </p>
           ) : null}

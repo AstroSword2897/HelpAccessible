@@ -15,6 +15,7 @@ import { useBehaviorEvents } from "@/hooks/use-behavior-events";
 import { format } from "date-fns";
 import { FileText, Activity, Stethoscope, AlertTriangle, Printer, TrendingUp } from "lucide-react";
 import { Link } from "wouter";
+import { Stack } from "@/components/ui/stack";
 import { supportLevelLabel } from "@/lib/supportLevelCopy";
 
 /** Package 5: the window the packet's Talk number covers, the same daily counts Progress uses. */
@@ -99,14 +100,14 @@ export default function VisitPacket() {
         }
       `}</style>
 
-      <div className="max-w-4xl mx-auto space-y-6">
+      <Stack space="section" className="max-w-4xl mx-auto">
         <div className="no-print flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
             <h1 className="text-2xl font-display font-bold text-foreground flex items-center gap-2">
               <FileText className="w-7 h-7 text-primary" aria-hidden />
               Visit packet for clinician handoff
             </h1>
-            <p className="text-muted-foreground mt-1">
+            <p className="type-body mt-2 max-w-prose text-muted-foreground">
               A caregiver-managed, structured summary of activity and assessment insights. AuXel does not replace licensed medical evaluation.
             </p>
           </div>
@@ -132,27 +133,27 @@ export default function VisitPacket() {
         <div className="rounded-2xl border border-border/50 bg-card p-6">
           <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Child</div>
+              <div className="type-detail font-semibold uppercase tracking-wide">Child</div>
               <div className="text-lg font-semibold mt-1">{profile?.name || activeChild?.name || "—"}</div>
-              <div className="text-sm text-muted-foreground mt-1">
+              <div className="type-support mt-1">
                 Complexity: {profile?.complexityLevel ?? "—"} • Interface: {profile?.interfaceType ?? "—"} • Theme:{" "}
                 {profile?.theme ?? "—"}
               </div>
             </div>
             <div>
-              <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">Packet time</div>
-              <div className="text-sm font-medium mt-1">{format(new Date(), "MMM d, yyyy • h:mm a")}</div>
+              <div className="type-detail font-semibold uppercase tracking-wide">Packet time</div>
+              <div className="type-support mt-1 font-medium text-foreground">{format(new Date(), "MMM d, yyyy • h:mm a")}</div>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           <section className="rounded-2xl border border-border/50 bg-card p-6">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
+            <h2 className="type-section-title flex items-center gap-2">
               <Stethoscope className="w-5 h-5 text-primary" aria-hidden />
               Latest assessment snapshot
             </h2>
-            <p className="text-sm text-muted-foreground mt-2">
+            <p className="type-support mt-2 max-w-prose">
               Not a diagnosis. Use for structured preparation and caregiver-clinician communication.
             </p>
             <div className="mt-2">
@@ -163,7 +164,7 @@ export default function VisitPacket() {
               <>
                 <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                    <div className="text-xs text-muted-foreground">Completed</div>
+                    <div className="type-detail">Completed</div>
                     <div className="font-semibold">{completedAtLabel ?? "—"}</div>
                   </div>
                 </div>
@@ -173,17 +174,17 @@ export default function VisitPacket() {
 
                 {aiSummaryText ? (
                   <div className="mt-4 rounded-xl border border-border/60 bg-muted/20 p-4">
-                    <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">AI caregiver summary</div>
-                    <p className="text-sm text-foreground mt-2 whitespace-pre-wrap">{aiSummaryText}</p>
+                    <div className="type-detail font-semibold uppercase tracking-wide">AI caregiver summary</div>
+                    <p className="type-body mt-2 max-w-prose whitespace-pre-wrap">{aiSummaryText}</p>
                   </div>
                 ) : (
-                  <div className="mt-4 text-sm text-muted-foreground">No AI summary saved yet for this assessment.</div>
+                  <div className="mt-4 type-support">No AI summary saved yet for this assessment.</div>
                 )}
 
                 <div className="mt-4">
-                  <div className="text-sm font-semibold">Most support-needed areas (from assessment)</div>
+                  <div className="type-label">Areas needing the most support (from the skill check)</div>
                   {domainScoresSorted.length ? (
-                    <ul className="mt-2 text-sm text-muted-foreground list-disc pl-5 space-y-1">
+                    <ul className="mt-2 type-support list-disc pl-5 space-y-2">
                       {domainScoresSorted.slice(0, 4).map(([k, v]) => (
                         <li key={k}>
                           <span className="text-foreground font-medium">{k}</span> (score {v})
@@ -191,50 +192,50 @@ export default function VisitPacket() {
                       ))}
                     </ul>
                   ) : (
-                    <div className="text-sm text-muted-foreground mt-2">Domain scores not available.</div>
+                    <div className="type-support mt-2">No area scores yet.</div>
                   )}
                 </div>
 
-                <div className="mt-4 text-sm text-muted-foreground">
+                <div className="mt-4 type-support">
                   Support setting (from the caregiver's answers): {supportLevelLabel(assessment.supportLevel) ?? assessment.supportLevel}
                 </div>
               </>
             ) : (
-              <div className="mt-4 text-sm text-muted-foreground">
-                No assessment found for this child yet. You can still export session logs, but assessment-driven prep will be blank.
+              <div className="mt-4 type-support max-w-prose">
+                No skill check saved for this child yet. You can still print the activity below. The skill check part will be empty.
               </div>
             )}
           </section>
 
           <section className="rounded-2xl border border-border/50 bg-card p-6">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
+            <h2 className="type-section-title flex items-center gap-2">
               <Activity className="w-5 h-5 text-primary" aria-hidden />
               Recent caregiver activity logs
             </h2>
-            <p className="text-sm text-muted-foreground mt-2">
-              Communication and learning actions captured from the tablet activity stream.
+            <p className="type-support mt-2 max-w-prose">
+              What your child did on the tablet: talking and lessons.
             </p>
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">Talk uses</div>
+                <div className="type-detail">Talk uses</div>
                 <div className="font-semibold">{talkUses}</div>
                 <MetricSource metric="talk_uses" window={`last ${TALK_WINDOW_DAYS} days`} />
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">Lesson actions</div>
+                <div className="type-detail">Lesson actions</div>
                 <div className="font-semibold">{promptLogs.length}</div>
                 <MetricSource metric="lesson_actions" window={`in the latest ${LOG_PAGE} log entries`} />
               </div>
             </div>
 
             <div className="mt-4">
-              <div className="text-sm font-semibold">Latest communication events</div>
+              <div className="type-label">Latest communication events</div>
               {communicationLogs.length ? (
-                <ul className="mt-2 text-sm text-muted-foreground space-y-2">
+                <ul className="mt-2 type-support space-y-3">
                   {communicationLogs.slice(0, 10).map((l) => (
                     <li key={l.id} className="border-b border-border/40 last:border-0 pb-2 last:pb-0">
-                      <div className="text-muted-foreground text-xs">
+                      <div className="type-detail">
                         {l.createdAt ? format(new Date(l.createdAt), "MMM d, h:mm a") : "—"}
                       </div>
                       <div className="text-foreground font-medium">
@@ -244,17 +245,17 @@ export default function VisitPacket() {
                   ))}
                 </ul>
               ) : (
-                <div className="text-sm text-muted-foreground mt-2">No communication events recorded yet.</div>
+                <div className="type-support mt-2">No communication events recorded yet.</div>
               )}
             </div>
 
             {tabletTaps && tabletTaps.length > 0 && (
               <div className="mt-6">
-                <div className="text-sm font-semibold">Board pack taps (structured)</div>
-                <ul className="mt-2 text-sm text-muted-foreground space-y-2">
+                <div className="type-label">Board taps</div>
+                <ul className="mt-2 type-support space-y-3">
                   {tabletTaps.slice(0, 8).map((tap) => (
                     <li key={tap.id} className="border-b border-border/40 last:border-0 pb-2 last:pb-0">
-                      <div className="text-muted-foreground text-xs">
+                      <div className="type-detail">
                         {tap.occurredAt ? format(new Date(tap.occurredAt), "MMM d, h:mm a") : "—"}
                       </div>
                       <div className="text-foreground font-medium">
@@ -270,25 +271,25 @@ export default function VisitPacket() {
 
         {(patterns?.abcEventCount ?? 0) > 0 && (
           <section className="rounded-2xl border border-border/50 bg-card p-6">
-            <h2 className="text-lg font-semibold flex items-center gap-2">
+            <h2 className="type-section-title flex items-center gap-2">
               <TrendingUp className="w-5 h-5 text-primary" aria-hidden />
               ABC pattern summary ({patterns?.windowDays} days)
             </h2>
-            <p className="text-sm text-muted-foreground mt-2">
-              Caregiver-logged antecedent-behavior-consequence entries and deterministic trend signals.
+            <p className="type-support mt-2 max-w-prose">
+              Hard moments you logged (before, behavior, after) and patterns found by fixed rules.
             </p>
 
             <div className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3">
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">ABC entries</div>
+                <div className="type-detail">ABC entries</div>
                 <div className="font-semibold">{patterns?.abcEventCount ?? 0}</div>
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">High severity</div>
+                <div className="type-detail">High severity</div>
                 <div className="font-semibold">{patterns?.severityCounts.high ?? 0}</div>
               </div>
               <div className="rounded-xl border border-border/60 bg-muted/30 p-4">
-                <div className="text-xs text-muted-foreground">Trigger loops</div>
+                <div className="type-detail">Trigger loops</div>
                 <div className="font-semibold">{patterns?.triggerLoops.length ?? 0}</div>
               </div>
             </div>
@@ -296,7 +297,7 @@ export default function VisitPacket() {
             <MetricSource metric="hard_moments_logged" window={`last ${patterns?.windowDays ?? 0} days`} showMissingNote />
 
             {patterns?.insights.length ? (
-              <ul className="mt-4 text-sm space-y-2">
+              <ul className="mt-4 type-support space-y-3">
                 {patterns.insights.slice(0, 5).map((insight) => (
                   <li key={insight.id} className="border-b border-border/40 last:border-0 pb-2 last:pb-0">
                     <div className="font-medium text-foreground">{insight.title}</div>
@@ -308,11 +309,11 @@ export default function VisitPacket() {
 
             {(abcEvents?.length ?? 0) > 0 && (
               <div className="mt-4">
-                <div className="text-sm font-semibold">Recent ABC entries</div>
-                <ul className="mt-2 text-sm text-muted-foreground space-y-2">
+                <div className="type-label">Recent ABC entries</div>
+                <ul className="mt-2 type-support space-y-3">
                   {(abcEvents ?? []).slice(0, 8).map((e) => (
                     <li key={e.id} className="border-b border-border/40 last:border-0 pb-2 last:pb-0">
-                      <div className="text-xs">
+                      <div className="type-detail">
                         {e.occurredAt ? format(new Date(e.occurredAt), "MMM d, h:mm a") : "—"}
                         {" · "}
                         <span className="capitalize">{e.severity}</span>
@@ -331,17 +332,17 @@ export default function VisitPacket() {
         )}
 
         <section className="rounded-2xl border border-amber-200/70 bg-amber-50/60 p-6">
-          <h2 className="text-lg font-semibold flex items-center gap-2">
+          <h2 className="type-section-title flex items-center gap-2">
             <AlertTriangle className="w-5 h-5 text-amber-700" aria-hidden />
             Disclaimer & safe use
           </h2>
-          <ul className="mt-3 text-sm text-amber-950/90 space-y-2 list-disc pl-5">
+          <ul className="mt-3 type-support text-amber-950 space-y-2 list-disc pl-5 max-w-prose">
             <li>AuXel is a caregiver-organized support tool and does not diagnose autism or medical conditions.</li>
             <li>Use this packet for communication preparation with your clinician. Decisions should be made with licensed professionals.</li>
             <li>Caregiver-managed data may be incomplete; share context with your care team.</li>
           </ul>
         </section>
-      </div>
+      </Stack>
     </DashboardLayout>
   );
 }

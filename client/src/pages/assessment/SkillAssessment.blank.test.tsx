@@ -57,7 +57,7 @@ describe("SkillAssessment blank after Next domain", () => {
     render(<SkillAssessment />, { wrapper: createWrapper() });
 
     await screen.findByRole("heading", { name: /Skill assessment/i });
-    fireEvent.click(screen.getByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Start questionnaire/i }));
 
     await screen.findByText(/Domain 1 of/i);
     await answerAllVisibleScaleQuestions();
@@ -96,7 +96,7 @@ describe("SkillAssessment blank after Next domain", () => {
   // Walks all six domains through the UI; under full-suite load it needs more than the 5 s default.
   it("survives free response + Next domain + Continue across all domains to results", { timeout: 20_000 }, async () => {
     render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start questionnaire/i }));
 
     // 6 domains: for each, answer, free-response, next; continue through gateways.
     for (let d = 0; d < 6; d++) {
@@ -122,21 +122,23 @@ describe("SkillAssessment blank after Next domain", () => {
 
     await waitFor(() => {
       expect(
-        screen.queryByText(/Assessment complete/i),
+        screen.queryByText(/Setup questionnaire saved/i),
         "blank or missing results after final domain",
       ).toBeTruthy();
     });
-    expect(screen.getByText(/Domain scores/i)).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: /Caregiver-reported responses/i }),
+    ).toBeInTheDocument();
   });
 
-  // 2026-10-27 (found by the repeated synthetic runs): the results said "Assessment complete" before the server had
-  // saved anything. A caregiver must never be told it is complete when the save failed.
+  // 2026-10-27 (found by the repeated synthetic runs): the results claimed the questionnaire was saved before the
+  // server had persisted anything. A caregiver must never be shown the saved state when the request failed.
   it("a refused save does not say complete: it says not saved, keeps the answers, and offers to try again", { timeout: 20_000 }, async () => {
     server.use(
       http.post("/api/skill-assessment", () => HttpResponse.json({ message: "Database unavailable" }, { status: 500 })),
     );
     render(<SkillAssessment />, { wrapper: createWrapper() });
-    fireEvent.click(await screen.findByRole("button", { name: /Start assessment/i }));
+    fireEvent.click(await screen.findByRole("button", { name: /Start questionnaire/i }));
     for (let d = 0; d < 6; d++) {
       await screen.findByText(new RegExp(`Domain ${d + 1} of`, "i"));
       await answerAllVisibleScaleQuestions();
@@ -146,7 +148,7 @@ describe("SkillAssessment blank after Next domain", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Assessment not saved. Your answers are still here. Try again in a moment.",
     );
-    expect(screen.queryByText(/Assessment complete/i)).toBeNull();
+    expect(screen.queryByText(/Setup questionnaire saved/i)).toBeNull();
     expect(screen.getByText(/Domain 6 of/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /See results/i })).not.toBeDisabled();
     expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);

@@ -1,6 +1,7 @@
 # SIGN-1: families see only suggestions a BCBA has signed (plan 2.1, A-12)
 
-**Status:** built and tested. Nothing is signed yet, so production shows no suggestions until a BCBA signs (plan 2.1b).
+**Status:** built and tested. Nothing is signed yet, so production shows no suggestions until a BCBA signs (plan 2.1b),
+unless the owner switch below is on.
 
 ## The rule
 - **What is signed:** each sign-off covers one rule, meaning one pattern → intervention pair (rule id
@@ -17,6 +18,29 @@
   rule ids never change.
 - **A broken sign-off file:** a malformed `release/blm-signoffs.json` is logged (`blm_signoffs_invalid`) and counts
   nothing as signed. It never stops the server, so Talk keeps working.
+
+## Owner switch: show unsigned suggestions in production (2026-12-08)
+**Owner decision, 2026-12-08:** for now, production may show suggestions before a BCBA signs them.
+
+**How:** setting `BLM_SHOW_UNSIGNED_IN_PRODUCTION=1` on the server makes production treat unsigned pairs the way
+staging does.
+- Each one shows with the label "Not yet checked by a behavior specialist".
+- Parents can add it to the care plan and mark it done.
+- The care plan records which rule it came from.
+
+**What stays the same:**
+- Only the value `1` turns it on (surrounding spaces are ignored). Unset, empty, `true`, `yes` or anything else leaves the gate enforcing, so a
+  typo fails closed.
+- Signed pairs and `release/blm-signoffs.json` are unchanged. The switch signs nothing, and
+  `npm run check:blm-evidence` still reports every unsigned pair.
+- Every other refusal (safety, halt, opt-out, `feature_off`) still applies.
+- Outside production the switch changes nothing: unsigned pairs are already labelled there.
+
+**Seeing that it's on:** the server logs `blm_signoff_override` (warning) the first time it decides with the switch on.
+
+**Turning it off:** unset the variable and restart. Unsigned pairs are refused again at once, for display and for
+"Add to care plan". Items already in a care plan stay there, each with its `sourceRuleId`, so they can be found and
+reviewed.
 
 ## Who controls it
 - **The record:** `release/blm-signoffs.json` is what the gate enforces. Only the owner may change it (CODEOWNERS), and
@@ -64,7 +88,7 @@ do it. So the gate refuses it with reason `feature_off` while Learn & Play is of
 ## Who does what
 | Unit | Does |
 |---|---|
-| `server/behavior/signedPairs.ts` | Loads and checks the record; `signedRuleIds`, `signoffEnforced`, `withSignoff` |
+| `server/behavior/signedPairs.ts` | Loads and checks the record; `signedRuleIds`, `signoffEnforced` (with the owner switch), `withSignoff` |
 | `server/behavior/featureAvailability.ts` | Refuses an intervention whose feature is off in this release (A-13) |
 | `server/behaviorGate.ts` | Evaluates the rule, then the sign-off, then feature availability; one decision for display, apply and the log |
 | `client/src/lib/recommendationDisclosure.ts` | What a parent may see; whether everything is awaiting review |

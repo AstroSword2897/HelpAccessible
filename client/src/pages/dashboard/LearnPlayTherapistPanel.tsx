@@ -77,14 +77,14 @@ export default function LearnPlayTherapistPanel() {
             className="rounded border px-2 py-1"
           />
         </label>
-        <p className="text-xs text-slate-500">
-          Adjust sets planned to L{suggestedAdjust} (independent + 1, capped at 5).
+        <p className="max-w-prose type-support">
+          Adjust sets the planned level to L{suggestedAdjust}: one above their independent level, up to 5.
         </p>
         <ClinicalTelemetryPanel indices={indices} />
         {grOk ? (
-          <p className="text-sm text-emerald-700">Biggest win eligible (exceeds MDC).</p>
+          <p className="type-body text-emerald-700">Growth is big enough to show as a biggest win (above the minimal detectable change).</p>
         ) : (
-          <p className="text-sm text-slate-500">Biggest win suppressed (below MDC).</p>
+          <p className="type-support">Growth is too small to show as a biggest win (below the minimal detectable change).</p>
         )}
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" />

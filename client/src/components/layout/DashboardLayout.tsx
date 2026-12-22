@@ -12,7 +12,6 @@ import {
   UserCircle,
   Stethoscope,
   AudioLines,
-  Inbox,
   Gamepad2,
   TrendingUp,
 } from "lucide-react";
@@ -33,7 +32,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   const [location] = useLocation();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
-  const showTestInbox = import.meta.env.DEV;
   // 3.10: Playtime is off in V1; no entry point to it is shown when its flag is off.
   const learnAndPlayEnabled = isLearnAndPlayUiEnabled();
 
@@ -49,9 +47,6 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
     { name: "Skill Assessment", path: "/assessment", icon: FileCheck },
     { name: "Configuration", path: "/dashboard/config", icon: SlidersHorizontal },
     { name: "Care guidance", path: "/dashboard/diagnose", icon: Stethoscope },
-    ...(showTestInbox
-      ? [{ name: "Test Inbox", path: "/dashboard/test-inbox", icon: Inbox }]
-      : []),
     { name: "Account", path: "/dashboard/account", icon: UserCircle },
   ];
 

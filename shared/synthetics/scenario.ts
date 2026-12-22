@@ -40,7 +40,7 @@ export type SyntheticTester = (typeof SYNTHETIC_TESTERS)[number];
 
 export const syntheticStepSchema = z.object({
   action: z.string().min(1).max(80),
-  args: z.record(z.unknown()).optional(),
+  args: z.record(z.string(), z.unknown()).optional(),
   adversarial_hint: z.string().max(200).optional(),
 });
 

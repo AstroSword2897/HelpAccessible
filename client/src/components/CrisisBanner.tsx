@@ -42,7 +42,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
   const moreAlerts =
     others.length > 0 ? (
       <div className="mt-3">
-        <p className="text-xs font-semibold text-foreground">
+        <p className="type-detail font-semibold text-foreground">
           {others.length} more {others.length === 1 ? "alert" : "alerts"}
         </p>
         <ul className="mt-1 flex flex-wrap gap-2">
@@ -105,7 +105,7 @@ export function CrisisBanner({ childId }: { childId: number }) {
       >
         <div className="flex flex-wrap items-center gap-3">
           <AlertTriangle className="w-5 h-5 shrink-0 text-red-600" aria-hidden />
-          <p className="flex-1 min-w-0 text-sm font-semibold text-foreground">{primary.title}</p>
+          <p className="flex-1 min-w-0 type-body font-semibold text-foreground">{primary.title}</p>
           <div className="flex flex-wrap gap-2">
             {resolveButton}
             {primary.status !== "escalated" && (
@@ -120,12 +120,12 @@ export function CrisisBanner({ childId }: { childId: number }) {
           </div>
         </div>
         {primary.status === "escalated" && (
-          <p className="mt-2 text-xs text-muted-foreground ml-8">Escalated — handoff recorded.</p>
+          <p className="mt-2 type-support ml-8">Escalated — handoff recorded.</p>
         )}
         {deliveryLine && (
-          <p className="mt-2 text-xs text-muted-foreground ml-8">{deliveryLine}</p>
+          <p className="mt-2 type-support ml-8">{deliveryLine}</p>
         )}
-        <p className="mt-2 text-xs font-medium text-foreground ml-8">{CRISIS_EMERGENCY_LINE}</p>
+        <p className="mt-2 type-support font-medium text-foreground ml-8">{CRISIS_EMERGENCY_LINE}</p>
         {moreAlerts && <div className="ml-8">{moreAlerts}</div>}
         {resolveId === primary.id && (
           <div className="mt-3 ml-8">
@@ -190,11 +190,11 @@ export function CrisisBanner({ childId }: { childId: number }) {
         <AlertTriangle className="w-6 h-6 shrink-0 text-red-600" aria-hidden />
         <div className="flex-1 min-w-0">
           <p className="font-semibold text-foreground">{primary.title}</p>
-          <p className="text-sm text-muted-foreground mt-1">{primary.description}</p>
+          <p className="type-body text-muted-foreground mt-1 max-w-prose">{primary.description}</p>
           {deliveryLine && (
-            <p className="text-xs text-muted-foreground mt-2">{deliveryLine}</p>
+            <p className="type-support mt-2">{deliveryLine}</p>
           )}
-          <p className="text-sm font-medium text-foreground mt-2">{CRISIS_EMERGENCY_LINE}</p>
+          <p className="type-body font-medium text-foreground mt-2">{CRISIS_EMERGENCY_LINE}</p>
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               type="button"

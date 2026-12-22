@@ -145,7 +145,7 @@ export function PronunciationFeedback({
       <p className="text-sm text-muted-foreground">
         Did AuXel pronounce this correctly?
         {g2pTokens.length > 0 ? (
-          <span className="block mt-1 text-foreground/80 text-xs">
+          <span className="block mt-1 text-muted-foreground text-xs">
             Flagged words: {g2pTokens.slice(0, 3).join(", ")}
           </span>
         ) : null}

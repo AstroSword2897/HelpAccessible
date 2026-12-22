@@ -36,6 +36,10 @@ flowchart TD
 | `NODE_ENV` | `production` | Or `AUXEL_ENV=production` |
 | `BEHAVIOR_WINDOW_LOADER` | `shadow` → `active` | See loader rollout below; default `legacy` is last-200 only for recommendations |
 
+Optional: `BLM_SHOW_UNSIGNED_IN_PRODUCTION=1` shows suggestions a BCBA hasn't signed yet, labelled, as staging does
+(owner decision 2026-12-08; only the exact value `1`; logs `blm_signoff_override`). See
+[SIGN-1](../../docs/backlog/SIGN-1-signed-pairs.md#owner-switch-show-unsigned-suggestions-in-production-2026-12-08).
+
 Optional: `BEHAVIOR_PIPELINE_MAX_EVENTS` (default 8000, clamped 500–15000). Profile staging volumes before raising — see [BEHAVIOR_B1_PERF_BUDGET.md](../../docs/BEHAVIOR_B1_PERF_BUDGET.md).
 
 ## 3. Loader rollout (caregiver recommendations)

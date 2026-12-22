@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { completeAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
 export const assessmentPgSchema = pgSchema("assessment");
 
@@ -116,13 +117,11 @@ export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).
 });
 
 /** Optional item-level capture payload (Invariant B: itemCode + response only). */
-export const assessmentItemResponseInputSchema = z.object({
-  itemCode: z.string().min(3).max(40),
-  response: z.number().int().min(1).max(3),
-});
+// Defined in a database-free module so the assessment-service image can validate submissions without drizzle-orm.
+export { assessmentItemResponseInputSchema, completeAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
 export const submitSkillAssessmentInputSchema = insertSkillAssessmentSchema.extend({
-  itemResponses: z.array(assessmentItemResponseInputSchema).max(72).optional(),
+  itemResponses: completeAssessmentItemResponsesSchema,
 });
 
 export type SkillAssessment = typeof skillAssessments.$inferSelect;

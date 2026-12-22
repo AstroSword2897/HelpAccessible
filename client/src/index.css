@@ -8,6 +8,7 @@
 @tailwind utilities;
 
 @layer base {
+  /* Text colours meet 4.6:1 on their surfaces in every theme (docs/design/READABLE_TEXT.md). */
   :root {
     --font-display: 'Fredoka', sans-serif;
     --font-sans: 'Nunito', sans-serif;
@@ -16,11 +17,11 @@
     --background: 55 30% 97%;
     --foreground: 220 25% 18%;
 
-    --primary: 207 90% 54%;
+    --primary: 207 90% 39%;
     --primary-foreground: 0 0% 100%;
 
     --secondary: 142 71% 45%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary-foreground: 220 25% 18%;
 
     --accent: 45 93% 53%;
     --accent-foreground: 220 25% 18%;
@@ -28,12 +29,12 @@
     --muted: 55 25% 93%;
     --muted-foreground: 220 15% 40%;
 
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 47%;
     --destructive-foreground: 0 0% 100%;
 
     --border: 55 20% 88%;
     --input: 55 20% 88%;
-    --ring: 207 90% 54%;
+    --ring: 207 90% 39%;
 
     --card: 0 0% 100%;
     --card-foreground: 220 25% 18%;
@@ -62,8 +63,8 @@
     --muted-foreground: 215 20% 65%;
     --accent: 142 71% 40%;
     --accent-foreground: 222 47% 11%;
-    --destructive: 346 80% 50%;
-    --destructive-foreground: 210 40% 98%;
+    --destructive: 346 80% 65%;
+    --destructive-foreground: 222 47% 11%;
     --border: 217 32% 17%;
     --input: 217 32% 17%;
     --ring: 224 71% 4%;
@@ -77,24 +78,24 @@
     --background: 210 14% 96%;
     --foreground: 215 16% 28%;
 
-    --primary: 205 28% 48%;
+    --primary: 205 28% 42%;
     --primary-foreground: 0 0% 100%;
 
-    --secondary: 160 18% 42%;
+    --secondary: 160 18% 41%;
     --secondary-foreground: 0 0% 100%;
 
     --accent: 42 28% 58%;
     --accent-foreground: 215 16% 22%;
 
     --muted: 210 12% 92%;
-    --muted-foreground: 215 10% 48%;
+    --muted-foreground: 215 10% 41%;
 
-    --destructive: 0 55% 52%;
+    --destructive: 0 55% 46%;
     --destructive-foreground: 0 0% 100%;
 
     --border: 210 12% 88%;
     --input: 210 12% 88%;
-    --ring: 205 28% 48%;
+    --ring: 205 28% 42%;
 
     --card: 0 0% 100%;
     --card-foreground: 215 16% 28%;
@@ -111,19 +112,19 @@
   .theme-playful {
     --background: 55 30% 97%;
     --foreground: 220 25% 18%;
-    --primary: 207 90% 54%;
+    --primary: 207 90% 39%;
     --primary-foreground: 0 0% 100%;
     --secondary: 142 71% 45%;
-    --secondary-foreground: 0 0% 100%;
+    --secondary-foreground: 220 25% 18%;
     --accent: 45 93% 53%;
     --accent-foreground: 220 25% 18%;
     --muted: 55 25% 93%;
     --muted-foreground: 220 15% 40%;
-    --destructive: 0 84% 60%;
+    --destructive: 0 84% 47%;
     --destructive-foreground: 0 0% 100%;
     --border: 55 20% 88%;
     --input: 55 20% 88%;
-    --ring: 207 90% 54%;
+    --ring: 207 90% 39%;
     --card: 0 0% 100%;
     --card-foreground: 220 25% 18%;
     --card-border: 55 20% 90%;
@@ -156,10 +157,21 @@
     @apply bg-background text-foreground antialiased;
     font-family: var(--font-sans);
   }
+  /* docs/design/READABLE_TEXT.md: normal letter spacing; the rounded heading font crowds when tightened. */
   h1, h2, h3, h4, h5, h6 {
     font-family: var(--font-display);
-    @apply tracking-tight;
   }
+}
+
+/* docs/design/READABLE_TEXT.md §5: pick a text role, not a size. Plain CSS so the guard test can read the numbers.
+   The type- prefix keeps tailwind-merge from treating these as text colours. */
+@layer components {
+  .type-page-title { font-family: var(--font-display); font-size: 1.5rem; line-height: 1.25; font-weight: 600; }
+  .type-section-title { font-family: var(--font-display); font-size: 1.125rem; line-height: 1.4; font-weight: 600; }
+  .type-body { font-size: 1rem; line-height: 1.6; }
+  .type-support { font-size: 0.9375rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+  .type-detail { font-size: 0.8125rem; line-height: 1.5; color: hsl(var(--muted-foreground)); }
+  .type-label { font-size: 0.9375rem; line-height: 1.4; font-weight: 500; }
 }
 
 /* Custom Utilities for Tablet UI */
