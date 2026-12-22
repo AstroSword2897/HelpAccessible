@@ -83,6 +83,16 @@ the new item for the same idea?
   (`caregiver_outcome_reports_previous_plan_replace_id_fkey`). So `db:push` creates it, and the migration's
   `IF NOT EXISTS` doesn't silently skip it (the F-24 lesson).
 - **Number.** 091, because 089 (#318) and 090 (#333) are taken. The numbering gate allows the gap.
+- **Down migration restores what the report held before.** Before 091, replacing a plan on a database with no key on
+  `care_plan_item_id` (built by `db:push`) left the report's item id in place, so the report never showed on a new
+  item. On a database with the key, `SET NULL` cleared it. The down migration therefore:
+  - with **no** foreign key on `care_plan_item_id`: copies `previous_plan_item_id` back into `care_plan_item_id`
+    where that is empty, then drops the columns. Without this, a rollback would turn every previous-plan report into
+    a report about the idea with no item, and it would show on the new plan's item, which D1 prevents;
+  - with a key there (valid or `NOT VALID`): leaves `care_plan_item_id` empty, as `SET NULL` had left it, because
+    the old item id would be refused.
+
+  The marker columns are dropped either way. Nothing else is changed.
 
 ## 4. What each piece does
 
@@ -142,6 +152,6 @@ the new item for the same idea?
 |---|---|
 | New tests before the code | 11 failing (rules, components, route on memory storage) |
 | After | All pass. Unit suite: 485 files passed, 4 skipped (6,235 tests passed). System suite on push + migrations: 23 files passed, 1 skipped (98 tests passed, 7 skipped) |
-| Migration 091 (`~/HelpAccessible-local-ci/f24/check091.sh`) | 7 of 7: push and the upgrade of a database built from `main` give the same key and columns; re-run, down and re-apply leave the schema exact |
+| Migration 091 (`~/HelpAccessible-local-ci/f24/check091.sh`) | 9 of 9: push and the upgrade of a database built from `main` give the same key and columns; re-run, down and re-apply leave the schema exact; down puts a previous-plan report's item id back where there is no key on `care_plan_item_id`, and leaves it empty (and succeeds) where there is one |
 | Mutations (`~/HelpAccessible-local-ci/f24/mutate-d1.sh`) | 10 of 10 killed, each by its own assertion (the list in §6) |
 | tsc, ESLint (changed files), `check:banned-copy`, migration-number gate | Pass |
