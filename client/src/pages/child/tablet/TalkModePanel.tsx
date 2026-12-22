@@ -1,5 +1,6 @@
 import { motion } from "framer-motion";
 import { BoardTileGrid } from "@/components/child/BoardTileGrid";
+import { useTileIcons } from "@/lib/useTileIcons";
 import { BoardPicker } from "@/components/child/BoardPicker";
 import { MessageBar } from "@/components/child/MessageBar";
 import { PronunciationFeedback } from "@/components/child/PronunciationFeedback";
@@ -67,6 +68,7 @@ export function TalkModePanel({
   onPronunciationSaved,
 }: Props) {
   const adaptiveUi = assistanceUi ?? supportLevelUi(supportLevel, adaptiveRuntime);
+  const tilePictures = useTileIcons(childId);
   return (
     <motion.div
       key="communicate"
@@ -133,6 +135,7 @@ export function TalkModePanel({
               pageIndex={boardPageIndex}
               disabled={isBusy}
               supportLevel={adaptiveUi.level}
+              tilePictures={tilePictures}
               onTileTap={onTileTap}
             />
           </div>

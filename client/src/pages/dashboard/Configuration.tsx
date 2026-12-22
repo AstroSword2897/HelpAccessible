@@ -22,6 +22,7 @@ import {
 import { PlaytimeSettingsCard } from "@/components/dashboard/PlaytimeSettingsCard";
 import { VoiceEnrollmentWizard, TONE_PRESETS } from "@/components/voice/VoiceEnrollmentWizard";
 import { PronunciationOverridesPanel } from "@/components/voice/PronunciationOverridesPanel";
+import { TilePicturesPanel } from "@/components/dashboard/TilePicturesPanel";
 import type { VoiceTone } from "@shared/schema";
 import { normalizeCommunicationBoard } from "@shared/communicationBoard";
 import {
@@ -1065,6 +1066,8 @@ export default function Configuration() {
                 {profile?.id != null ? (
                   <PronunciationOverridesPanel childId={profile.id} />
                 ) : null}
+
+                {profile?.id != null ? <TilePicturesPanel childId={profile.id} /> : null}
               </div>
             </div>
           </div>

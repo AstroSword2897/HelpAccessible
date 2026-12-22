@@ -20,7 +20,7 @@ beforeEach(() => resetStorageForTests());
 const FIXTURE = readFileSync(path.join(__dirname, "../tileIcons/__fixtures__/tiny.jpg"));
 const B64 = FIXTURE.toString("base64");
 const OTHER_B64 = readFileSync(path.join(__dirname, "../tileIcons/__fixtures__/tiny-other.jpg")).toString("base64");
-type Raw = { status: number; headers: http.IncomingHttpHeaders; body: Buffer; json: any };
+type Raw = { status: number; headers: http.IncomingHttpHeaders; body: Buffer; json: Record<string, unknown> & { version?: string; updatedAt?: string; reason?: string } };
 type Childmode = { active: true; childId: number } | undefined;
 
 async function withApp(user: SessionUser | undefined, run: (req: (m: string, p: string, b?: unknown) => Promise<Raw>) => Promise<void>, childMode?: Childmode) {

@@ -1,6 +1,6 @@
 import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
 import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
-import type { CSSProperties, ReactNode } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
 
 type BoardTileGridProps = {
@@ -9,6 +9,8 @@ type BoardTileGridProps = {
   disabled?: boolean;
   supportLevel?: number | null;
   onTileTap: (tile: AacHotspot) => void;
+  /** V1-9: tile id → this child's picture URL. Only phrase tiles use it; safety, letter and scale tiles never do. */
+  tilePictures?: ReadonlyMap<string, string>;
 };
 
 const ALPHABET_ROWS = [
@@ -46,7 +48,7 @@ function IconOrb({
   );
 }
 
-export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTileTap }: BoardTileGridProps) {
+export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTileTap, tilePictures }: BoardTileGridProps) {
   const tiles = board.hotspots.filter((tile) => tile.page === pageIndex);
   const adaptiveUi = supportLevelUi(supportLevel);
   if (tiles.length === 0) {
@@ -88,6 +90,7 @@ export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTile
             cols={cols}
             minHeightRem={adaptiveUi.tileMinHeightRem}
             disabled={disabled}
+            pictureUrl={tile.kind === "phrase" ? tilePictures?.get(tile.tileId) : undefined}
             onTileTap={onTileTap}
           />
         ))}
@@ -154,6 +157,7 @@ function SymbolTile({
   cols,
   minHeightRem,
   disabled,
+  pictureUrl,
   onTileTap,
 }: {
   tile: AacHotspot;
@@ -161,9 +165,13 @@ function SymbolTile({
   cols: number;
   minHeightRem: number;
   disabled?: boolean;
+  pictureUrl?: string;
   onTileTap: (tile: AacHotspot) => void;
 }) {
   const Icon = iconForTile(tile.tileId);
+  // A picture that fails to load falls back to the standard icon until its URL changes.
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPicture = pictureUrl !== undefined && failedUrl !== pictureUrl;
   const safety = tile.kind === "safety";
   const tone = safety
     ? { a: "#fecaca", b: "#f87171", glow: "rgba(248, 113, 113, 0.5)" }
@@ -180,9 +188,22 @@ function SymbolTile({
         safety ? "border-red-200" : "border-slate-200/90"
       }`}
     >
-      <IconOrb tone={tone}>
-        <Icon className="h-6 w-6 text-slate-800" strokeWidth={1.9} aria-hidden />
-      </IconOrb>
+      {showPicture ? (
+        // Decorative: the button's label already names the tile.
+        <img
+          src={pictureUrl}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          draggable={false}
+          onError={() => setFailedUrl(pictureUrl)}
+          className="h-14 w-14 rounded-[1rem] object-cover border border-slate-200 bg-slate-50"
+        />
+      ) : (
+        <IconOrb tone={tone}>
+          <Icon className="h-6 w-6 text-slate-800" strokeWidth={1.9} aria-hidden />
+        </IconOrb>
+      )}
       <span className="text-sm md:text-[0.95rem] font-semibold leading-snug text-center break-words text-slate-800">
         {tile.label}
       </span>
