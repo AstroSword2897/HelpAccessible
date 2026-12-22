@@ -3,6 +3,7 @@ import { usePinEntry } from "@/hooks/use-pin-entry";
 import { useVerifyParentalPin } from "@/hooks/use-parental-controls";
 import { PinEntryPad } from "./PinEntryPad";
 import { ForgotPinPanel } from "./ForgotPinPanel";
+import { useLivePinResetCode } from "@/lib/pinResetCodeRecord";
 
 export function PinExitModal({
   open,
@@ -69,10 +70,12 @@ export function PinExitModal({
   );
 }
 
+/** PIN-1 §9: while an emailed code is still live, point back to the code form so the code isn't typed as a PIN. */
 export function ForgotPinButton({ onClick }: { onClick: () => void }) {
+  const liveCode = useLivePinResetCode();
   return (
     <button type="button" onClick={onClick} className="w-full text-sm font-medium text-primary underline underline-offset-4">
-      Forgot your PIN?
+      {liveCode ? "Enter the code from your email" : "Forgot your PIN?"}
     </button>
   );
 }

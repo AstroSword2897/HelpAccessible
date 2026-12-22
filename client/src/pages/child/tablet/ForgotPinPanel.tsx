@@ -1,28 +1,40 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { PARENTAL_PIN_RESET_CODE_PATTERN, PIN_PATTERN } from "@shared/parentalControls";
 import { useRequestPinResetCode, useResetPinWithCode } from "@/hooks/use-parental-controls";
+import { useLivePinResetCode } from "@/lib/pinResetCodeRecord";
+
+/** Why the code form is showing: a code sent on opening, one already out (no new send), or a resend. */
+type CodeNotice = { kind: "fresh"; minutes: number } | { kind: "reused" } | { kind: "resent" };
+
+function worksUntil(expiresAt: number): string {
+  return new Date(expiresAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+}
 
 /**
  * PIN-1 (docs/backlog/PIN-1-forgot-pin-email-reset.md): "Forgot your PIN?".
  * Intended function: email the caregiver a one-time code, then let them choose a new PIN with it. The PIN itself is a
  * one-way hash and can't be emailed. Overall: opening the panel sends the code (the button press is the request);
  * on success the caller carries on with the new PIN, as if it had been typed correctly.
+ * §9: only one live code at a time. While an earlier code is still live, opening the panel shows the form and sends
+ * nothing, because a new send voids the code the caregiver already holds. Only "Send a new code" replaces it.
  */
 export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onReset: (newPin: string) => void }) {
   const { mutateAsync: requestCode, isPending: sending } = useRequestPinResetCode();
   const { mutateAsync: resetPin, isPending: saving } = useResetPinWithCode();
-  const [sent, setSent] = useState<{ sentTo: string; expiresInMinutes: number } | null>(null);
+  const live = useLivePinResetCode();
+  const [notice, setNotice] = useState<CodeNotice | null>(null);
+  const [hadLiveCode, setHadLiveCode] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [newPin, setNewPin] = useState("");
   const [newPinAgain, setNewPinAgain] = useState("");
   const firstSend = useRef(false);
 
-  async function send() {
+  async function send(isResend: boolean) {
     setStatus(null);
     const result = await requestCode();
     if (result.ok) {
-      setSent({ sentTo: result.sentTo, expiresInMinutes: result.expiresInMinutes });
+      setNotice(isResend ? { kind: "resent" } : { kind: "fresh", minutes: result.expiresInMinutes });
       setCode("");
     } else {
       setStatus(result.message);
@@ -32,9 +44,17 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
   useEffect(() => {
     if (firstSend.current) return;
     firstSend.current = true;
-    void send();
+    if (live) {
+      setNotice({ kind: "reused" });
+      return;
+    }
+    void send(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (live) setHadLiveCode(true);
+  }, [live]);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -46,7 +66,8 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
     if (result.ok) return onReset(newPin);
     if (result.kind === "wrong_code") {
       setStatus(
-        `That code is not right. ${result.remainingAttempts} ${result.remainingAttempts === 1 ? "try" : "tries"} left.`,
+        `That code is not right. ${result.remainingAttempts} ${result.remainingAttempts === 1 ? "try" : "tries"} left. ` +
+          "Use the code from the newest email.",
       );
       return;
     }
@@ -58,13 +79,9 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
   return (
     <div className="space-y-4">
       <div aria-live="polite" className="text-sm space-y-1">
-        {sending && !sent ? <p>Sending a code to your email…</p> : null}
-        {sent ? (
-          <p>
-            We emailed a 6-digit code to {sent.sentTo}. It expires in {sent.expiresInMinutes} minutes. If it isn't in
-            your inbox, check spam.
-          </p>
-        ) : null}
+        {sending && !live ? <p>Sending a code to your email…</p> : null}
+        {live && notice ? <CodeNoticeText notice={notice} sentTo={live.sentTo} expiresAt={live.expiresAt} /> : null}
+        {!live && hadLiveCode && !sending ? <p>This code has run out. Tap Send a new code.</p> : null}
         {status ? (
           <p className="text-destructive" role="alert">
             {status}
@@ -72,7 +89,7 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
         ) : null}
       </div>
 
-      {sent ? (
+      {live ? (
         <form className="space-y-3" onSubmit={submit} noValidate>
           <label className="block text-sm font-medium">
             <span>Code from your email</span>
@@ -125,7 +142,7 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
         </button>
         <button
           type="button"
-          onClick={() => void send()}
+          onClick={() => void send(true)}
           disabled={sending}
           className="h-11 px-4 rounded-xl border text-sm font-medium hover:bg-muted disabled:opacity-50"
         >
@@ -133,5 +150,30 @@ export function ForgotPinPanel({ onBack, onReset }: { onBack: () => void; onRese
         </button>
       </div>
     </div>
+  );
+}
+
+function CodeNoticeText({ notice, sentTo, expiresAt }: { notice: CodeNotice; sentTo: string; expiresAt: number }) {
+  if (notice.kind === "reused") {
+    return (
+      <p>
+        We already emailed a 6-digit code to {sentTo}. Use that code: it works until {worksUntil(expiresAt)}. If it
+        isn't in your inbox, check spam.
+      </p>
+    );
+  }
+  if (notice.kind === "resent") {
+    return (
+      <>
+        <p>A new code is on its way. Use the newest email — earlier codes no longer work.</p>
+        <p>We emailed it to {sentTo}. It works until {worksUntil(expiresAt)}.</p>
+      </>
+    );
+  }
+  return (
+    <p>
+      We emailed a 6-digit code to {sentTo}. It expires in {notice.minutes} minutes. If it isn't in your inbox, check
+      spam.
+    </p>
   );
 }

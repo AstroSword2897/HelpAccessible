@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@shared/routes";
 import { apiFetch, ApiError } from "@/lib/apiFetch";
 import type { PinVerifyOutcome } from "./use-pin-entry";
+import { forgetPinResetCode, rememberPinResetCode } from "@/lib/pinResetCodeRecord";
 
 export type VerifyPinResult = PinVerifyOutcome;
 
@@ -102,6 +103,7 @@ export type RequestPinResetCodeResult =
 
 /** PIN-1: email a one-time code to the account address. Never throws; the panel shows the message inline. */
 export function useRequestPinResetCode() {
+  const queryClient = useQueryClient();
   return useMutation({
     mutationFn: async (): Promise<RequestPinResetCodeResult> => {
       try {
@@ -118,6 +120,9 @@ export function useRequestPinResetCode() {
       } catch {
         return { ok: false, message: "The code couldn't be sent. Check the connection and try again." };
       }
+    },
+    onSuccess: (result) => {
+      if (result.ok) rememberPinResetCode(queryClient, result.sentTo, result.expiresInMinutes);
     },
   });
 }
@@ -156,6 +161,8 @@ export function useResetPinWithCode() {
       }
     },
     onSuccess: (result) => {
+      // A used or dead code is no longer worth pointing the caregiver back to.
+      if (result.ok || result.kind === "expired") forgetPinResetCode(queryClient);
       if (result.ok) void queryClient.invalidateQueries({ queryKey: PARENTAL_CONTROLS_QUERY_KEY });
     },
   });
