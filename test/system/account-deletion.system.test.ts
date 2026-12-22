@@ -38,7 +38,7 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   therapist_reviews: () => ({ opened_by: "caregiver", status: "requested" }),
   // VERIFY-2: the id is 64 lowercase hex characters, one per row.
   voice_enrollments: () => ({ enrollment_id: randomBytes(32).toString("hex") }),
-  // F-24: CHECK constraints the migrations define and migration 089 restores on push-built databases.
+  // F-24: CHECK constraints the migrations define and migration 090 restores on push-built databases.
   communication_messages: () => ({ segments: "[]", output_mode: "visual", status: "draft" }),
   // Resolved: a partial unique index allows one open event per child and trigger, and two are seeded.
   crisis_events: () => ({ severity: "warning", status: "resolved", trigger_type: "caregiver_sos" }),

@@ -1,6 +1,7 @@
 # F-24: restore the constraints the migrations define but push-built databases lack
 
-**Status:** proposed (PR open, not approved). Five constraints are held for owner decisions (§5).
+**Status:** proposed (PR open, not approved). Four constraints are held for owner decisions (§5): the three
+`care_plan_item_id` keys (D1, PR #334) and one UNIQUE (D3).
 **Found in:** SP-4a audit (`docs/audit/V1_STATUS_AND_PLAN_REPORT_2026-12-20.md`, row F-24), which named two tables.
 This investigation found the problem is general.
 
@@ -41,9 +42,9 @@ The constraints were checked one by one against what the app writes today:
 |---|---|---|
 | **A child's safety alert would be refused.** `crisis_events.trigger_type` CHECK (018) allows `pattern_threshold`, `caregiver_sos`, `recommendation_neglect`. The app also writes `child_safety_signal` (`server/registerPhase4Routes.ts:653`). Likewise `crisis_signal_snapshots.source` lacks `child_safety_signal` (`server/crisisEngine.ts:13-18`) | Insert on C: `violates check constraint "crisis_events_trigger_type_check"`. On A: accepted | Restored as written, the CHECK would block child-raised safety alerts. Restored here with the app's current value sets (`shared/schema.ts:1577-1583`, `CrisisEvaluationSource`) |
 | **Account deletion would fail** for any family with a crisis suppression rule. `crisis_suppression_rules.created_by_event → crisis_events` has no `ON DELETE` action. Deletion removes `crisis_events` before `crisis_suppression_rules` (alphabetical `CHILD_ID_TABLES`). The app sets `created_by_event` (`server/registerPhase4Routes.ts:964`) | `account-deletion.system.test.ts` on C: `violates foreign key constraint "crisis_suppression_rules_created_by_event_fkey"` | Fixed in `server/storage/db/accountDeletion.ts`: suppression rules are deleted before the events. Same rows deleted, in a different order |
-| **Plan replace would change what the Overview shows.** The three `care_plan_item_id` keys (`caregiver_outcome_reports` 087, `intervention_completions`, `therapist_reviews` 088) are `ON DELETE SET NULL`. Replacing a plan deletes its items (`server/storage/db/behavior.ts:95`). The Overview shows a plan item's newest report that names the item, **or names no item for the same idea** (`client/src/lib/caregiverGuidance.ts:56-66`) | Code reading | With the keys, a report about an old item becomes item-less, so it appears on the new plan's item for that idea. Today it never does. **Held: owner decision D1** |
-| `public.therapist_child_links UNIQUE (therapist_id, child_id)`: the app inserts a link on every accepted invite with no existing-link check (`server/phase4StorageCore.ts:130, 177`) | Code reading; the `auth` shadow already has this UNIQUE | Re-linking a therapist after a revoke may already conflict in the shadow, and would conflict in `public`. **Held: D2**, needs a test of re-link after revoke |
-| `crisis_suppression_rules UNIQUE (child_id, trigger_type)`: the upsert is select-then-insert with no lock (`server/phase4StorageCore.ts:545-575`) | Code reading | Concurrent requests may already have made duplicates. With the UNIQUE, the second request errors. **Held: D3** |
+| **Plan replace would change what the Overview shows.** The three `care_plan_item_id` keys (`caregiver_outcome_reports` 087, `intervention_completions`, `therapist_reviews` 088) are `ON DELETE SET NULL`. Replacing a plan deletes its items (`server/storage/db/behavior.ts:95`). The Overview shows a plan item's newest report that names the item, **or names no item for the same idea** (`client/src/lib/caregiverGuidance.ts:56-66`) | Code reading | With the keys, a report about an old item becomes item-less, so it appears on the new plan's item for that idea. Today it never does. **Held: owner decision D1**, built in PR #334 |
+| `public.therapist_child_links UNIQUE (therapist_id, child_id)`: on `main` the app inserts a link on every accepted invite with no existing-link check (`dbAcceptTherapistInvite`, `dbCreateTherapistChildLink`) | Code reading; the `auth` shadow already has this UNIQUE | Re-linking a therapist after a revoke may already conflict in the shadow, and would conflict in `public`. **D2: fixed and added in this PR (§8)** |
+| `crisis_suppression_rules UNIQUE (child_id, trigger_type)`: the upsert is select-then-insert with no lock (`dbUpsertCrisisSuppressionRule`, `server/phase4StorageCore.ts`) | Code reading | Concurrent requests may already have made duplicates. With the UNIQUE, the second request errors. **Held: D3** |
 | 3 UNIQUE constraints (`behavior_apply_idempotency`, `data_retention_policies`, `outbox_events`) | Equivalent unique indexes exist on A | Already enforced. Nothing to restore |
 
 Everything else was checked against the app's value types and writes, and matches:
@@ -51,13 +52,14 @@ Everything else was checked against the app's value types and writes, and matche
   contexts, `recorded_by`, `selected_by`, `initiated_by`, alert channel, synthetic ids and statuses, completion
   source, and the RAG claim arrays and non-empty text (`server/rag/ingest.ts:38`);
 - the 29 other foreign keys. Only the child's caregiver can acknowledge, escalate or resolve a crisis
-  (`server/registerPhase4Routes.ts:956-960`), so the `*_by → users` keys always name an account whose rows go
+  (`server/registerPhase4Routes.ts:911-915`), so the `*_by → users` keys always name an account whose rows go
   first.
 
 ## 3. What migration 090 does
 
 `migrations/090_restore_migration_constraints.sql` restores **55** constraints: 24 CHECKs as written, 2 CHECKs
-widened to the app's current values, and 29 foreign keys. It also adds the D2 UNIQUE (§8). It is written so it can't break existing data:
+widened to the app's current values, and 29 foreign keys. It also adds the D2 UNIQUE (§8). It is written so it can't
+break existing data:
 
 1. **Skip what is there.** A constraint whose definition already exists on the table is skipped, whatever its
    name.
@@ -75,8 +77,9 @@ widened to the app's current values, and 29 foreign keys. It also adds the D2 UN
 narrow CHECK from its `F-24 090: widened from …` comment. Constraints that existed before 090 are untouched.
 
 **Read-only preflight:** `scripts/f24-preflight.sql` counts, for each of the 55 constraints, the existing rows that
-would violate it, plus duplicates for the held UNIQUE constraints. It writes nothing. Run it on production before
-deploying 090: a non-zero count means that constraint will stay `NOT VALID` until the rows are dealt with (D4).
+would violate it, plus duplicate pairs for the UNIQUE constraints. It writes nothing. A non-zero count means that
+constraint will stay `NOT VALID` until the rows are dealt with. Running it on production is deferred until there is a
+cloud database (D4).
 
 ## 4. Deletion behaviour
 
@@ -107,6 +110,8 @@ deploying 090: a non-zero count means that constraint will stay `NOT VALID` unti
     - a crisis from the child's safety signal is accepted;
     - an unknown trigger is refused by `crisis_events_trigger_type_check`;
     - a crisis for a missing child is refused by `crisis_events_child_id_fkey`;
+    - a second link for the same therapist and child is refused by `therapist_child_links_therapist_id_child_id_key`
+      (D2);
     - a tablet event for a missing child is refused by `tablet_events_child_id_fkey`.
 - **`test/system/account-deletion.system.test.ts`.**
   - Its fixture gives the restored CHECK columns valid values, and points cross-row references within the family.
@@ -141,8 +146,8 @@ deploying 090: a non-zero count means that constraint will stay `NOT VALID` unti
 - a safety-signal crisis is then accepted;
 - down restores the narrow CHECKs exactly.
 
-**System suite, P plus 090:** 22 files passed, 1 skipped (97 tests passed, 7 skipped). The new guard test fails
-4 of 6 on P without 090 and passes 6 of 6 with it.
+**System suite, P plus 090 (before D2; for after, see §8):** 22 files passed, 1 skipped (97 tests passed, 7
+skipped). The new guard test fails 4 of 6 on P without 090 and passes 6 of 6 with it.
 
 **Mutations, 10 of 10 killed:**
 
@@ -160,15 +165,17 @@ deploying 090: a non-zero count means that constraint will stay `NOT VALID` unti
 | Deletion order fix reverted | `account-deletion.system.test.ts`: `crisis_suppression_rules_created_by_event_fkey` |
 
 **Not done here:**
-- the preflight on production (owner, D4);
+- the preflight on production (deferred until there is a cloud database, D4);
 - hosted CI (L2);
-- the five held constraints (D1–D3).
+- the four held constraints: the three `care_plan_item_id` keys (D1, PR #334) and the suppression-rule UNIQUE (D3);
+- declaring these constraints in Drizzle (D5, PR #335).
 
 ## 8. D2: re-linking a therapist after a revoke (owner decision 2026-12-21: "write a regression test and implement")
 
 **Defect (present on main, with or without 090).** A caregiver can revoke a therapist and later invite them again. The
 expiry message says "Ask the caregiver to re-invite you". Accepting the new invite **inserts a second link row** for the
-same therapist and child (`server/phase4StorageCore.ts:130`, `server/storage/memory/behavior.ts:590`).
+same therapist and child (on `main`: `dbAcceptTherapistInvite` in `server/phase4StorageCore.ts`, and
+`createTherapistChildLink` in `server/storage/memory/behavior.ts`).
 `getTherapistChildLink` then returns either row: Postgres in no set order, memory the first, which is the revoked one.
 That lookup decides two things:
 
@@ -217,3 +224,13 @@ Mutations, 4 of 4 killed:
 - memory accept always inserts;
 - memory lookup unordered;
 - UNIQUE added despite duplicates.
+
+**Known limit.** Accepting an invite claims that invite first (pending → accepted, in the same transaction), so one
+invite can't be accepted twice. Two *different* pending invites for the same therapist and child accepted at the same
+instant can still race when no link exists yet:
+- **Where the UNIQUE is in place:** the second accept fails (500) and its invite stays pending. A retry re-activates
+  the link, so access is never granted wrongly.
+- **Where the UNIQUE was skipped** because old duplicates exist: a duplicate active row is possible until those
+  duplicates are cleaned up (D4).
+
+No test can make this race fail reliably, so it is recorded here rather than changed.
