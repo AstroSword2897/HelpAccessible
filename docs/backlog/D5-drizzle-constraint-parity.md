@@ -34,7 +34,7 @@ constraints never existed on such databases. Migration 090 restores them. Until 
 |---|---|
 | `shared/schema.ts` | Each table's extras declare the CHECKs with `check(name, sql…)`, the keys with `foreignKey({ name, … }).onDelete(…)` and the D2 `unique(name)` |
 | `shared/schemaConstraintParity.test.ts` (new) | Reads 090's own list and checks that Drizzle declares each one: the name; for keys, the column, the referenced table and column, and the delete action; for the UNIQUE, its columns |
-| `~/HelpAccessible-local-ci/f24/check-d5.sh` (local L1 harness) | On a throwaway Postgres: (1) a database built by `db:push` alone has every 090 definition exactly (`pg_get_constraintdef`); (2) push + migrations: 090 adds and widens nothing |
+| `~/HelpAccessible-local-ci/f24/check-d5.sh` (local L1 harness) | On a throwaway Postgres: (1) `db:push` alone succeeds; (2) it creates all 56 under 090's names; (3) each definition equals 090's exactly (`pg_get_constraintdef`) and is validated; (4) push + migrations: 090 adds and widens nothing; (5) the schema equals push + 090 on the F-24 branch, 090's comments aside |
 
 ## 4. Governance and risk
 
@@ -70,4 +70,12 @@ constraints never existed on such databases. Migration 090 restores them. Until 
 | Mutations | 3 of 3 killed: a CHECK left out and a key with the wrong delete action (parity test); the crisis CHECK without `child_safety_signal`, same name (`check-d5.sh`) |
 | tsc; ESLint (no new errors); gitleaks | Pass |
 
-The declarations were generated from 090's own rows (`~/HelpAccessible-local-ci/f24/d5-codemod.py`), then checked as above.
+The declarations were generated from 090's own rows (`~/HelpAccessible-local-ci/f24/d5-codemod.py`), then checked as
+above.
+
+## 7. Merging with D1 (#334)
+
+D1 also edits `shared/schema.ts`. The two PRs conflict on one line only, the `drizzle-orm/pg-core` import: both add
+`foreignKey`, and D5 also adds `unique`. Whichever merges second keeps both. Checked on a throwaway merge (not pushed):
+with that line resolved, tsc is clean, the parity test passes 57 of 57, and on a database built by push plus
+migrations 090 and 091, the D1, D2, F-24 and account-deletion system tests pass 24 of 24.
