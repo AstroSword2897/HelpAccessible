@@ -36,6 +36,7 @@ Status: implementing on `fix/talk-tap-gap-stop-spell` (from `origin/main` 513ba8
   - board tiles;
   - the six support words, in the Talk row, in the calm view and on the quiet screen;
   - the header and tray support buttons, which do the same jobs.
+- **Pain-scale picks** are covered too: each pick speaks at once, so it is a board button.
 - **Never covered:**
   - the **safety (crisis) tile**: D3, the Crisis Engine, is unchanged, and an alert must never wait;
   - letters, Space, Clear and Speak;
@@ -57,6 +58,8 @@ Status: implementing on `fix/talk-tap-gap-stop-spell` (from `origin/main` 513ba8
   board. It shows page 1 and clears the message. In Playtime it still returns to Talk, as before.
 - **"Keep going"** (formerly "Close") closes the box and changes nothing else. Its value stays `close_app`, so
   stored events and Playtime keep working.
+  - In Playtime, "Close" used to send the child back to Talk. "Keep going" now leaves them in the activity, as the
+    label says. "Go home" is the choice that returns to Talk.
 - "Open support" is unchanged: it opens the calm break view.
 
 ### 3.3 Header Break / Stop speak
@@ -115,3 +118,42 @@ Status: implementing on `fix/talk-tap-gap-stop-spell` (from `origin/main` 513ba8
   - Space adds doubles;
   - "Go home" does nothing;
   - "Stay quietly" does nothing.
+
+## 7. Results (2026-12-21, L1 local)
+
+**What changed against §3, and why:**
+- Pain-scale picks were added to the gap (§3.1), because each pick speaks straight away, like a tile.
+- **Adaptive grouping.** Talk taps are grouped into one adaptive event per 3 s (READY-1 §4.1). With a 2.5 s gap, a
+  group now holds at most two taps. The grouping test was changed to two taps, and still proves grouping and order.
+
+**Existing tests updated for the new behaviour:**
+- Talk support words, Talk-never-waits and adaptive grouping now space their presses 2.5 s apart. They move the
+  clock rather than turning the gap off.
+- "Close" became "Keep going" in the Stop tests and in the `use_talk_support_words` synthetic journey. Playwright
+  waits on `aria-disabled`, so the journey waits out the gap on its own.
+
+**Checks:**
+- **Red, then green.** 12 new tablet tests, 4 for the gap rule, 3 for spelling, plus the Stop-rule tests. All failed
+  first for the intended reason (the crisis one passed, as expected), then passed.
+- **Full suite.** `vitest run`: 489 files, 6253 passed, 16 skipped, 0 failed.
+- **Static checks.** `tsc` 0; `lint:changed` OK (21 files); `check:banned-copy` OK; `check:migration-numbers` OK;
+  `npm run build` OK; `release:manifest -- --expect release/v1.0.features.json` matches (clean production env).
+- **Mutation checks.** 19 mutants, 19 killed (`~/HelpAccessible-local-ci/talkgap/mutate.sh`, outside the repo):
+  - gap set to 0;
+  - a refused press restarting the gap;
+  - the gap boundary moved;
+  - the crisis tile put under the gap;
+  - the crisis tile shown paused;
+  - letters put under the gap;
+  - support words or pain picks not gated;
+  - header support silent;
+  - tiles or support words not shown paused;
+  - capitals kept;
+  - Space doubling or leading;
+  - no Space key;
+  - Stay quietly or Go home doing nothing;
+  - "Keep going" relabelled "Close", navigating away, or opening the quiet screen.
+
+  The first run found a weak crisis test: its first tap was itself a crisis tile. The test now taps an ordinary tile
+  first and checks the alert names `not-safe`.
+- **Not run.** Hosted CI (blocked by billing) and the synthetic journeys in a browser. Those are L2/L3.

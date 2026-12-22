@@ -164,12 +164,18 @@ describe("V1-6 Talk tap gap, Stop choices, spelling", () => {
       localStorage.setItem(activeBoardStorageKey(1), "mental-health");
       await renderTalk();
       fireEvent.click(await screen.findByRole("button", { name: /who & subjects/i }));
-      fireEvent.click(await screen.findByRole("button", { name: /^trauma$/i }));
-      await waitFor(() => expect(spoken()).toContain("Trauma"));
-      // Not safe is a crisis tile; it goes straight through, 100 ms after another press.
+      // An ordinary tile starts the gap...
+      fireEvent.click(await screen.findByRole("button", { name: /^safe$/i }));
+      await waitFor(() => expect(spoken()).toContain("I feel safe"));
+      expect(crisisSignals).toEqual([]);
+      // ...and "Not safe" (a crisis tile) still goes straight through 100 ms later, never looking paused.
       await advance(100);
-      fireEvent.click(screen.getByRole("button", { name: /not safe/i }));
-      await waitFor(() => expect(crisisSignals.length).toBeGreaterThanOrEqual(1));
+      const notSafe = screen.getByRole("button", { name: /not safe/i });
+      expect(notSafe.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(notSafe);
+      await waitFor(() =>
+        expect(crisisSignals).toEqual([expect.objectContaining({ tileId: "not-safe" })]),
+      );
     });
 
     it("letters are not covered: fast letters all land, and a tile right after still works", async () => {
