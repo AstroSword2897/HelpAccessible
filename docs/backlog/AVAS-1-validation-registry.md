@@ -113,3 +113,15 @@ The output is deterministic: sorted, with no timestamps.
 ## Mutation check
 
 Each rule is removed from the validator in turn; the suite must go red for each.
+
+## Results (L1, 2026-12-21)
+
+| Check | Result |
+|---|---|
+| Suite before the module existed | Red |
+| `scripts/v1-registry.test.ts` | 42 of 42 pass |
+| Mutations | 37 of 37 killed: each removes or weakens one rule |
+| `check:v1-registry` on the real repository | OK, 28 entries; the render is unchanged on re-run |
+| Merged with `main` and the open F-24 (#333) and D1 (#334) branches | Still OK, 28 entries (checked on a throwaway merge) |
+| Against PR #323's amended spec | Fails and names A-20 to A-27, as intended (see "Not in this change") |
+| tsc; `check:evidence-ledger`; banned-copy; gitleaks | Pass |
