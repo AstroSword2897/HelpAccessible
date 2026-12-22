@@ -241,6 +241,39 @@ contact", "appropriately" or "meltdown", every item has an example field (empty 
 This closes **DR-20** (docs/backlog/AUX-128.md): the two v1 items that said "without prolonged meltdown" are gone,
 and their exceptions are removed from `scripts/ci-banned-copy.mjs`.
 
+## Merging with main's complete-questionnaire rule (#317, owner decision 2026-12-21)
+PR #317, now on `main`, made every submission contain all 72 items exactly once. It also made the saved results
+read-only in Configuration, and renamed the flow a caregiver-reported "setup questionnaire". Skill check v2 sends only
+the items that were asked and answered: items above the child's age and "Not sure" answers are left out. The two rules
+can't both hold. Owner decision: **keep v2's age-based skipping, "Not sure" and per-area notes, while still refusing
+unknown or repeated items as main does.**
+
+**Submission rule** (`answeredAssessmentItemResponsesSchema` in `shared/assessment/itemResponses.ts`, used by the app
+server and the assessment service):
+- `itemResponses` is required and holds 1 to 72 answers;
+- every `itemCode` is one of the fixed form's 72 codes, and each appears at most once;
+- missing items are allowed. Whether an area has enough answers to be scored is still decided by the server
+  (`scoreSkillCheck`, `NotEnoughAnswersError` → 400);
+- a submission with no item answers is refused. The scores always come from item answers, never from client-sent
+  summary scores (main's #317 intent).
+
+**Kept from main:**
+- **Configuration** shows the saved results read-only, with "Correct or retake answers". v2's "Not scored" option on
+  the old editable score boxes is dropped, because those boxes no longer exist. The read-only summary shows no
+  per-area numbers, so an unscored area needs nothing extra there.
+- **Wording:**
+  - the start button is "Start questionnaire";
+  - the saved heading is "Setup questionnaire saved";
+  - the results page also offers "Correct or retake answers".
+
+  v2's other text is unchanged: answer labels, area titles, the results in words, and the not-a-diagnosis line.
+
+**Tests:**
+- the rule accepts the full form and a partial one (age-skipped or "Not sure");
+- it refuses an empty submission, an unknown code and a repeated code;
+- the assessment service refuses the same cases;
+- the page tests use the new wording.
+
 ## Review before production
 
 - BCBA or SLP review of the wording and of every "team" anchor age (27 of 72).
