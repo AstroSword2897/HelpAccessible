@@ -161,3 +161,35 @@ from the request.
   - `release:manifest --expect` passes in the production environment, and `npm run build` passes.
 - **Not yet done.** Hosted CI (blocked on billing), and a real email through Mailgun. Mailgun has only a sandbox
   domain, so on :3000 codes go to the local mail catcher (see `reset-email` notes).
+
+## 8. End-to-end in a running app (isolated, 2026-12-21)
+**Setup.** An isolated app on :3105, built from this branch, with:
+- a throwaway database on the test Postgres (55432) and the test Redis (56379);
+- an SMTP sink, and `env -i`, so no app `.env` was read.
+
+It was driven in Chrome as a caregiver. The database was checked after each step, then dropped.
+
+| Case | What happened |
+|---|---|
+| Wrong PINs on the tablet | "Incorrect PIN. 4 / 3 / 2 attempts left." "Forgot your PIN?" is hidden after the first and second wrong PIN, and shown after the third |
+| Send the code | Email "Your AuXel caregiver PIN reset code". The screen shows the masked address and "expires in 2 minutes". Only the code's hash is stored |
+| Wrong code | "That code is not right. 4 tries left." The stored wrong-try count is 1 |
+| Right code | The tablet is left with the new PIN. The old PIN is refused (401) and the new one accepted (200) |
+| Same code again | 400 `reset_code_expired` (single use) |
+| Five wrong codes, then the right one | 401 with 4, 3, 2, 1, 0 tries left, then 400 `reset_code_attempts_exhausted`. The PIN is unchanged |
+| Normal PIN change after a code was sent | The change succeeds, and the code is then refused (400 `reset_code_expired`) |
+| 4th send within 10 minutes | 429 "Too many codes requested. Try again in about 8 minute(s)." |
+| Code used after 2 minutes | 400 `reset_code_expired`. The old PIN still works, and the PIN was not changed |
+| Plain text | No code or PIN appears in `parental_controls` or in any email |
+
+**Wrong-PIN limit.** The existing 5-wrong-PINs-a-minute limit also applies here. A 6th wrong PIN within a minute is
+refused (429) and isn't counted towards the three tries, so "Forgot your PIN?" waits until the count really reaches
+three.
+
+**Synthetic journey `caregiver.forgot_pin`** (`test/synthetics/catalog/forgot_pin.yaml`, disposable accounts only):
+- It covers three wrong PINs on the tablet, then "Forgot your PIN?", the emailed code, a new PIN, leaving the tablet,
+  the old PIN refused and the new PIN accepted.
+- It passed on an isolated synthetics run, together with `caregiver.reset_password` as a control.
+- Against a broken reset that kept the old PIN, it failed.
+
+**Redis rate-limit system test.** `test/system/pin-rate-limit.system.test.ts` passes on real Redis.
