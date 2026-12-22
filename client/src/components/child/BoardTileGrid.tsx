@@ -197,7 +197,7 @@ function SymbolTile({
           decoding="async"
           draggable={false}
           onError={() => setFailedUrl(pictureUrl)}
-          className="h-14 w-14 rounded-[1rem] object-cover border border-slate-200 bg-slate-50"
+          className="h-12 w-12 rounded-[1rem] object-cover border border-slate-200 bg-slate-50"
         />
       ) : (
         <IconOrb tone={tone}>
