@@ -6,6 +6,7 @@
 import { randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { ActionContext } from "./index";
+import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { readOtp } from "./readOtp";
 import { unsignedBlockReason } from "./recommendationChecks";
 
@@ -219,6 +220,54 @@ async function loginStatus(ctx: ActionContext, email: string, password: string):
   return res.status();
 }
 
+// ── forgot caregiver PIN (forgot_pin.yaml, PIN-1) ───────────────────────────────────────────────
+
+/** A PIN of the same length as `pin` that differs in every digit, so it is always wrong. */
+function wrongPin(pin: string): string {
+  return [...pin].map((d) => String((Number(d) + 1) % 10)).join("");
+}
+
+async function verifyPinStatus(ctx: ActionContext, pin: string): Promise<number> {
+  const res = await ctx.request.post(`${ctx.baseUrl}/api/parental-controls/pin/verify`, { headers: await headers(ctx), data: { pin } });
+  return res.status();
+}
+
+/**
+ * PIN-1: on the tablet, three wrong PINs show "Forgot your PIN?"; the emailed code sets a new PIN, which leaves Child
+ * Mode. Afterwards the old PIN is refused and the new one accepted. Runs on a disposable account, because it changes
+ * the PIN every other journey uses. BLOCKED without a mail transport or a code source.
+ */
+export async function reset_pin_with_code(ctx: ActionContext): Promise<void> {
+  if (ctx.scenario.persona !== "disposable") throw new Error("reset_pin_with_code runs only on a disposable account");
+  const oldPin = loadSyntheticsRunnerEnv().caregiverPin;
+  await ctx.page.goto("/child");
+  await ctx.page.getByRole("button", { name: "Exit tablet" }).click();
+  const dialog = ctx.page.getByRole("dialog");
+  await expect(dialog).toBeVisible({ timeout: UI_MS });
+  const forgot = dialog.getByRole("button", { name: "Forgot your PIN?" });
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await expect(forgot, `"Forgot your PIN?" hidden before ${attempt} wrong PINs`).toHaveCount(0);
+    for (const digit of wrongPin(oldPin)) await dialog.getByRole("button", { name: digit, exact: true }).click();
+    await dialog.getByRole("button", { name: /Unlock/i }).click();
+    await expect(dialog.getByText(new RegExp(`Incorrect PIN\\. ${5 - attempt} attempts? left`))).toBeVisible({ timeout: UI_MS });
+  }
+  const since = new Date(Date.now() - 1000);
+  const answer = ctx.page.waitForResponse((r) => r.url().endsWith("/api/parental-controls/pin/forgot") && r.request().method() === "POST");
+  await forgot.click();
+  const res = await answer;
+  if (res.status() === 503) untestable("email delivery is not configured in this environment");
+  expect(res.status(), `send code ${res.status()}`).toBe(200);
+  const code = await readOtp({ to: ctx.lease.email, since, timeoutMs: OTP_WAIT_MS });
+  const newPin = wrongPin(wrongPin(oldPin));
+  await dialog.getByLabel("Code from your email").fill(code);
+  await dialog.getByLabel("New PIN", { exact: true }).fill(newPin);
+  await dialog.getByLabel("New PIN again").fill(newPin);
+  await dialog.getByRole("button", { name: "Set new PIN" }).click();
+  await ctx.page.waitForURL((url) => !url.pathname.startsWith("/child"), { timeout: UI_MS });
+  ctx.scratch.oldPinStatus = await verifyPinStatus(ctx, oldPin);
+  ctx.scratch.newPinStatus = await verifyPinStatus(ctx, newPin);
+}
+
 // ── therapist (therapist_readonly.yaml) ─────────────────────────────────────────────────────────
 
 /** The linked therapist sees the family's child read-only. */
@@ -319,6 +368,7 @@ export const V1_BACKEND_CHECKS = [
   "user_exists",
   "assessment_saved",
   "old_password_refused",
+  "old_pin_refused",
 ] as const;
 export type V1BackendCheck = (typeof V1_BACKEND_CHECKS)[number];
 
@@ -351,6 +401,10 @@ export async function assertV1Backend(ctx: ActionContext, kind: V1BackendCheck):
     case "old_password_refused":
       expect(ctx.scratch.oldPasswordRefused, "sign-in with the old password").toBe(401);
       return;
+    case "old_pin_refused":
+      expect(ctx.scratch.oldPinStatus, "the old PIN after a reset").toBe(401);
+      expect(ctx.scratch.newPinStatus, "the new PIN after a reset").toBe(200);
+      return;
     case "therapist_link_exists": {
       const { status, body } = await getJson<unknown>(ctx, "/api/therapist/children");
       expect(status).toBe(200);
@@ -381,6 +435,7 @@ export const V1_ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> =
   delete_account_ui,
   signup_fresh,
   reset_password_with_code,
+  reset_pin_with_code,
   therapist_view_child,
   therapist_writes_refused,
   voice_enrollment,

@@ -1,0 +1,20 @@
+# PIN-1: three wrong PINs on the tablet → "Forgot your PIN?" → the emailed code (mail source, 1.3b) → a new PIN, which
+# leaves Child Mode. BLOCKED without a mail transport or a code source. Runs on a throwaway account: it changes the PIN.
+id: caregiver.forgot_pin
+name: Reset a forgotten caregiver PIN
+persona: disposable
+goal: After three wrong PINs the caregiver can reset the PIN with an emailed code; the old PIN stops working and the new one works.
+severity: critical
+timeout_ms: 150000
+schedule: nightly
+spec_refs: ["docs/backlog/PIN-1-forgot-pin-email-reset.md"]
+steps:
+  - action: login
+  - action: set_parental_pin
+  - action: enable_pin_lock
+  - action: reset_pin_with_code
+assertions:
+  http_5xx: 0
+  console_errors: 0
+  backend:
+    - { kind: old_pin_refused }
