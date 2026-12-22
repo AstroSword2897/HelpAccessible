@@ -478,6 +478,34 @@ export const pronunciationOverrides = pgTable(
   }),
 );
 
+const tileIconBytes = customType<{ data: Uint8Array; driverData: Buffer }>({
+  dataType: () => "bytea",
+  toDriver: (value) => Buffer.from(value),
+  fromDriver: (value) => new Uint8Array(value),
+});
+
+/** V1-9 (migration 093): a caregiver's own JPEG (≤ 50 KB) for a phrase tile; one per child and tile. */
+export const childTileIcons = pgTable(
+  "child_tile_icons",
+  {
+    id: serial("id").primaryKey(),
+    childId: integer("child_id").notNull().references(() => childProfiles.id, { onDelete: "cascade" }),
+    tileId: text("tile_id").notNull(),
+    mime: text("mime").notNull().default("image/jpeg"),
+    image: tileIconBytes("image").notNull(),
+    width: integer("width").notNull(),
+    height: integer("height").notNull(),
+    sha256: text("sha256").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    childTileIconsChildTileUniq: uniqueIndex("child_tile_icons_child_tile_uniq").on(t.childId, t.tileId),
+    childTileIconsChildIdIdx: index("child_tile_icons_child_id_idx").on(t.childId),
+  }),
+);
+export type ChildTileIconRow = typeof childTileIcons.$inferSelect;
+
 /**
  * Server-only key to a child's voice model in the voice service (VERIFY-2). Never returned by or
  * accepted from any API route; read only to request a single-use handle per speak request.

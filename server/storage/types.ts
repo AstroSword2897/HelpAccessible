@@ -101,6 +101,16 @@ export type NewRuleEffectivenessFlag = {
 };
 
 /** Package 5: the fields a review's lifecycle step may set. */
+/** V1-9: a sanitised tile picture to store for a child's tile. */
+export type TileIconWrite = {
+  childId: number;
+  tileId: string;
+  image: Uint8Array;
+  width: number;
+  height: number;
+  sha256: string;
+};
+
 export type TherapistReviewPatch = Partial<
   Pick<
     import("@shared/schema").TherapistReviewRow,
@@ -521,6 +531,15 @@ export interface IStorage {
   ): Promise<import("@shared/schema").TherapistReviewRow | undefined>;
   /** The child's reviews and requests, newest first (at most 100). */
   listTherapistReviews(childId: number): Promise<import("@shared/schema").TherapistReviewRow[]>;
+
+  /** V1-9: a caregiver's own pictures for phrase tiles, one per child and tile (sorted by tileId). */
+  listTileIcons(childId: number): Promise<import("@shared/schema").ChildTileIconRow[]>;
+  getTileIcon(childId: number, tileId: string): Promise<import("@shared/schema").ChildTileIconRow | undefined>;
+  countTileIcons(childId: number): Promise<number>;
+  /** Inserts, or replaces the picture of an existing child and tile. */
+  upsertTileIcon(write: TileIconWrite): Promise<import("@shared/schema").ChildTileIconRow>;
+  /** True when a picture was removed. */
+  deleteTileIcon(childId: number, tileId: string): Promise<boolean>;
 
   ingestTabletEvents(childId: number, events: InsertTabletEvent[]): Promise<{ accepted: number; deduped: number }>;
   listTabletEvents(

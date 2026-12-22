@@ -19,6 +19,7 @@ beforeEach(() => resetStorageForTests());
 
 const FIXTURE = readFileSync(path.join(__dirname, "../tileIcons/__fixtures__/tiny.jpg"));
 const B64 = FIXTURE.toString("base64");
+const OTHER_B64 = readFileSync(path.join(__dirname, "../tileIcons/__fixtures__/tiny-other.jpg")).toString("base64");
 type Raw = { status: number; headers: http.IncomingHttpHeaders; body: Buffer; json: any };
 type Childmode = { active: true; childId: number } | undefined;
 
@@ -117,8 +118,12 @@ describe("V1-9 tile icon routes", () => {
       const pngRes = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: png });
       expect(pngRes.status).toBe(400);
       expect(pngRes.json.reason).toBe("not_jpeg");
-      const big = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: padded(51_200 - FIXTURE.length + 10) });
+      // One byte over 50 KB: within the base64 limit, refused by the size check.
+      const big = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: padded(51_201 - FIXTURE.length - 4) });
       expect(big.status).toBe(413);
+      expect(big.json.reason).toBe("too_large");
+      // Far over: refused by the base64 limit before decoding.
+      expect((await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: padded(60_000) })).status).toBe(400);
       expect((await req("GET", `/api/tile-icons?childId=${childId}`)).json).toEqual([]);
     });
   });
@@ -136,7 +141,10 @@ describe("V1-9 tile icon routes", () => {
     await withApp(caregiver, async (req) => {
       const first = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: B64 });
       expect(first.status).toBe(200);
-      const replaced = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: padded(16) });
+      // Only a metadata block added: the stored picture is the same, so is its version.
+      const sameAfterStrip = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: padded(16) });
+      expect(sameAfterStrip.json.version).toBe(first.json.version);
+      const replaced = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: OTHER_B64 });
       expect(replaced.status).toBe(200);
       expect(replaced.json.version).not.toBe(first.json.version);
     });

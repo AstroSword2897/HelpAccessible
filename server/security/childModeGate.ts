@@ -27,6 +27,9 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
   // Read-only, minimal projection of caregiver Playtime settings the tablet must apply (AU-PLAY-02).
   { method: "GET", path: "/api/playtime/settings/child-view" },
   { method: "GET", path: "/api/child-mode/status" },
+  // V1-9: the tablet reads its child's tile pictures; saving and removing stay caregiver-only.
+  { method: "GET", path: "/api/tile-icons" },
+  { method: "GET", path: "/api/tile-icons/:tileId/image" },
   { method: "POST", path: "/api/child-mode/exit" },
 
   // Learn & Play gameplay (not telemetry/mismatch-override — clinical/override actions).

@@ -171,6 +171,16 @@ export const behaviorAbcWriteLimit = rateLimit({
   message: "Too many behavior writes. Please wait and try again.",
 });
 
+/** V1-9 tile picture saves and removals — keyed by userId; each save carries up to 50 KB. */
+export const tileIconWriteLimit = rateLimit({
+  windowMs: 60_000,
+  max: testOrVitest ? 10_000 : 20,
+  keyPrefix: "tile-icon:write",
+  keyFn: behaviorUserKey("tile-icon:write"),
+  requireRedis: !testOrVitest,
+  message: "Too many picture changes. Please wait a minute and try again.",
+});
+
 /** Parental PIN verify — keyed by userId, not IP (child and caregiver share the same home network). */
 export const parentalPinVerifyRateLimit = rateLimit({
   windowMs: 60_000,

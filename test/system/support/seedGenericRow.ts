@@ -79,6 +79,8 @@ async function fillValue(client: PoolClient, c: ColumnInfo): Promise<unknown> {
       return new Date().toISOString();
     case "ARRAY":
       return [];
+    case "bytea":
+      return Buffer.from([0x00, 0x00, 0x00, 0x00]);
     case "USER-DEFINED": {
       const { rows } = await client.query<{ label: string }>(
         `SELECT e.enumlabel AS label FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid
