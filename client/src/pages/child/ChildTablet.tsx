@@ -39,6 +39,10 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import { QuietTimeScreen } from "./tablet/QuietTimeScreen";
+import { useTalkTapGap } from "./tablet/useTalkTapGap";
+import { appendSpelledLetter, appendSpelledSpace } from "@/lib/spelledMessage";
+import { isCrisisTile } from "@/components/child/BoardTileGrid";
 import { ProfileLoadNotice } from "./tablet/ProfileLoadNotice";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
@@ -103,7 +107,7 @@ function medianMs(values: number[]): number | null {
 }
 
 const PENDING_MODE_SWITCH_TTL_MS = 3000;
-/** Per-tile lockout so the same AAC button cannot be mashed; other tiles stay usable. */
+/** Per-tile lockout so the same AAC button cannot be mashed (letters included; V1-6 adds the shared gap on top). */
 const BOARD_TAP_COOLDOWN_MS = 500;
 
 export default function ChildTablet() {
@@ -120,6 +124,9 @@ export default function ChildTablet() {
   const [interactionState, setInteractionState] = useState<TabletInteractionState>("active");
   const [showNeutralStop, setShowNeutralStop] = useState(false);
   const [supportOverlayOpen, setSupportOverlayOpen] = useState(false);
+  const [quietScreenOpen, setQuietScreenOpen] = useState(false);
+  // V1-6: one 2.5 s gap across board tiles and support words (never letters or the crisis tile).
+  const { gapActive: tapGapActive, acceptPress: acceptTapGapPress } = useTalkTapGap();
   const [activeBoardId, setActiveBoardId] = useState(DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities");
   const [boardPageIndex, setBoardPageIndex] = useState(0);
   const [messageBuffer, setMessageBuffer] = useState("");
@@ -573,6 +580,9 @@ export default function ChildTablet() {
     const nowMs = Date.now();
     const lastTapMs = lastBoardTapByTileMs.current.get(tapKey) ?? 0;
     if (nowMs - lastTapMs < BOARD_TAP_COOLDOWN_MS) return;
+    // V1-6: letters and the crisis tile are never held back by the shared gap.
+    const coveredByTapGap = hotspot.kind !== "letter" && !isCrisisTile(hotspot);
+    if (coveredByTapGap && !acceptTapGapPress()) return;
     lastBoardTapByTileMs.current.set(tapKey, nowMs);
 
     const payload = {
@@ -605,7 +615,7 @@ export default function ChildTablet() {
     });
 
     if (hotspot.kind === "letter") {
-      setMessageBuffer((prev) => `${prev}${hotspot.speak}`);
+      setMessageBuffer((prev) => appendSpelledLetter(prev, hotspot.speak));
       return;
     }
 
@@ -674,6 +684,8 @@ export default function ChildTablet() {
     reportsPain: boolean,
   ) {
     if (!activeBoard) return;
+    // V1-6: a pain pick is a board button, so it shares the tap gap.
+    if (!acceptTapGapPress()) return;
     tabletEvents.enqueue("communication_tap", {
       boardId: activeBoard.id,
       tileId: "pain-composed",
@@ -809,6 +821,9 @@ export default function ChildTablet() {
     // Only the functional_support_events path needs an identified child; mapped
     // actions still flow through onLearnerSupport, which reports its own state.
     if (!item.learnerSupportAction && childId == null) return;
+    // V1-6: header and tray support share the Talk gap, and a support word speaks as it does in the Talk row.
+    if (!acceptTapGapPress()) return;
+    if (item.learnerSupportAction) void speakPhrase(item.label, "talkSupportWord");
     const source = activeMode === "world" ? "play" : "talk";
     // Galaxy has no selected FS context; fingerprint context is "".
     const kind = await dispatchFastSupport({
@@ -829,11 +844,8 @@ export default function ChildTablet() {
    * All done are communication, logged as a Core 40 tap. Never depends on Learn & Play.
    */
   async function onTalkSupportWord(word: TalkSupportWord) {
-    // S5-2: Talk stays enabled during requests, so double taps are paced here, as tiles are.
-    const tapKey = `support:${word.id}`;
-    const nowMs = Date.now();
-    if (nowMs - (lastBoardTapByTileMs.current.get(tapKey) ?? 0) < BOARD_TAP_COOLDOWN_MS) return;
-    lastBoardTapByTileMs.current.set(tapKey, nowMs);
+    // S5-2 / V1-6: Talk stays enabled during requests; presses are paced by the shared tap gap, as tiles are.
+    if (!acceptTapGapPress()) return;
     if (word.learnerSupportAction) {
       void speakPhrase(word.label, "talkSupportWord");
       await onLearnerSupport(word.learnerSupportAction, "talk");
@@ -881,6 +893,14 @@ export default function ChildTablet() {
     setShowNeutralStop(false);
     if (resolved.openSupportOverlay) {
       openCalmBreak("talk");
+    }
+    if (resolved.openQuietScreen) {
+      setQuietScreenOpen(true);
+    }
+    if (resolved.returnToHomeBoard) {
+      handleBoardChange(normalizeActiveBoardId(board.activeBoardId ?? null, enabledBoardIds));
+      setBoardPageIndex(0);
+      setMessageBuffer("");
     }
     if (resolved.navigateTo) {
       setLocation(resolved.navigateTo);
@@ -1115,8 +1135,9 @@ export default function ChildTablet() {
                 type="button"
                 data-testid="learner-break"
                 disabled={isBusy}
+                aria-disabled={tapGapActive ? true : undefined}
                 onClick={() => void onFastSupportById("break")}
-                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50"
+                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-sky-100 text-sky-950 border border-sky-200 hover:bg-sky-200 disabled:opacity-50 aria-disabled:opacity-50"
               >
                 Break
               </button>
@@ -1124,8 +1145,9 @@ export default function ChildTablet() {
                 type="button"
                 data-testid="learner-stop"
                 disabled={isBusy}
+                aria-disabled={tapGapActive ? true : undefined}
                 onClick={() => void onFastSupportById("stop")}
-                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50"
+                className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50 aria-disabled:opacity-50"
               >
                 Stop
               </button>
@@ -1204,6 +1226,7 @@ export default function ChildTablet() {
               messageBuffer={messageBuffer}
               // S5-2: Talk is never disabled by a pending request; taps are paced by the cooldown.
               isBusy={false}
+              tapGapActive={tapGapActive}
               childId={childId}
               supportLevel={assessedSupportLevel}
               assistanceUi={adaptiveAssistance}
@@ -1226,6 +1249,7 @@ export default function ChildTablet() {
               onSupportWord={(word) => void onTalkSupportWord(word)}
               onPainCompose={(statement, parts, reportsPain) => void handlePainCompose(statement, parts, reportsPain)}
               onClearMessage={() => setMessageBuffer("")}
+              onSpaceMessage={() => setMessageBuffer(appendSpelledSpace)}
               onSpeakMessage={() => {
                 if (!messageBuffer.trim()) return;
                 void speakPhrase(messageBuffer.trim(), "messageBarSpeak");
@@ -1300,7 +1324,12 @@ export default function ChildTablet() {
         >
           <p className="play-comm-neutral-stop__title">Break time. Take a slow breath.</p>
           {/* The child can still say what they need during a break. */}
-          <TalkSupportRow disabled={false} only={["help", "no", "all_done"]} onSelect={(word) => void onTalkSupportWord(word)} />
+          <TalkSupportRow
+            disabled={false}
+            paused={tapGapActive}
+            only={["help", "no", "all_done"]}
+            onSelect={(word) => void onTalkSupportWord(word)}
+          />
           <button
             type="button"
             className="play-comm-neutral-stop__btn"
@@ -1310,6 +1339,16 @@ export default function ChildTablet() {
             Ready for more
           </button>
         </div>
+      ) : null}
+      {quietScreenOpen ? (
+        <QuietTimeScreen
+          paused={tapGapActive}
+          onSupportWord={(word) => void onTalkSupportWord(word)}
+          onReady={() => {
+            setQuietScreenOpen(false);
+            setInteractionState("active");
+          }}
+        />
       ) : null}
     </div>
   );

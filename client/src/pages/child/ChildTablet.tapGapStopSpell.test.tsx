@@ -145,6 +145,21 @@ describe("V1-6 Talk tap gap, Stop choices, spelling", () => {
       );
     });
 
+    it("pain-scale picks are board buttons too: a second pick within the gap is ignored", async () => {
+      await renderTalk();
+      fireEvent.click(await screen.findByRole("button", { name: /^Pain Scale$/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Severe pain" }));
+      await waitFor(() => expect(spoken()).toContain("Severe pain"));
+      await advance(1000);
+      fireEvent.click(screen.getByRole("button", { name: "No pain" }));
+      await advance(50);
+      expect(spoken()).not.toContain("No pain");
+      expect(screen.getByRole("button", { name: "No pain" }).getAttribute("aria-disabled")).toBe("true");
+      await advance(1500);
+      fireEvent.click(screen.getByRole("button", { name: "No pain" }));
+      await waitFor(() => expect(spoken()).toContain("No pain"));
+    });
+
     it("the crisis tile is never held back by the gap", async () => {
       localStorage.setItem(activeBoardStorageKey(1), "mental-health");
       await renderTalk();

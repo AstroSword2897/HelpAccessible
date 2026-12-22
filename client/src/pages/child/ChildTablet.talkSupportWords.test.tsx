@@ -5,17 +5,19 @@
  * Renders the real ChildTablet against MSW with the Learn & Play UI flag off (or the per-child
  * Playtime setting off) and checks what a child can do from Talk: every word is visible, speaks,
  * and is logged on the right path (learner support for Help/Break/Stop/More time, a core
- * communication tap for No/All done); Stop opens the neutral options and "Close" stays on Talk;
+ * communication tap for No/All done); Stop opens the neutral options and "Keep going" stays on Talk;
+ * presses are spaced by the V1-6 tap gap (2.5 s), as a child's would have to be;
  * nothing calls /api/play-comm.
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+import { TALK_TAP_GAP_MS } from "./tablet/talkTapGap";
 
 const flags = { lapEnabled: false };
 vi.mock("@/lib/learn-and-play/featureFlag", () => ({
@@ -63,6 +65,13 @@ function onRequest({ request }: { request: Request }) {
   requestedPaths.push(new URL(request.url).pathname);
 }
 
+/** V1-6: covered presses are 2.5 s apart; move the clock past the gap before the next one. */
+async function passTapGap() {
+  await act(async () => {
+    vi.advanceTimersByTime(TALK_TAP_GAP_MS);
+  });
+}
+
 async function renderTalk() {
   render(<ChildTablet />, { wrapper: createWrapper() });
   return screen.findByRole("group", { name: "Say it fast" });
@@ -70,6 +79,7 @@ async function renderTalk() {
 
 describe("Talk core support words with Learn & Play off (V1-3)", () => {
   beforeEach(() => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     flags.lapEnabled = false;
     flushedEvents.length = 0;
     requestedPaths.length = 0;
@@ -91,6 +101,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     server.events.removeListener("request:start", onRequest);
     flags.lapEnabled = true;
   });
@@ -106,6 +117,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
 
     for (const word of WORDS.filter((w) => w !== "Stop")) {
       speakCommunicationPhrase.mockClear();
+      await passTapGap();
       fireEvent.click(within(row).getByRole("button", { name: word }));
       await waitFor(() => expect(speakCommunicationPhrase).toHaveBeenCalled());
       expect(speakCommunicationPhrase.mock.calls[0][0]).toBe(word);
@@ -119,6 +131,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     for (const word of ["Help", "Break", "More time", "No", "All done"]) {
       const button = within(row).getByRole("button", { name: word });
       await waitFor(() => expect(button).toBeEnabled());
+      await passTapGap();
       const before = tabletEvents().length;
       fireEvent.click(button);
       await waitFor(() => expect(tabletEvents().length).toBeGreaterThan(before));
@@ -147,14 +160,14 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     expect(requestedPaths.filter((p) => p.startsWith("/api/play-comm"))).toEqual([]);
   });
 
-  it("Stop opens the neutral options, and Close stays on Talk instead of a caregiver page", async () => {
+  it("Stop opens the neutral options, and Keep going stays on Talk instead of a caregiver page", async () => {
     const row = await renderTalk();
 
     fireEvent.click(within(row).getByRole("button", { name: "Stop" }));
 
     const options = await screen.findByTestId("neutral-stop-options");
     await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "stop_requested")).toBe(true));
-    fireEvent.click(within(options).getByText("Close"));
+    fireEvent.click(within(options).getByText("Keep going"));
 
     await waitFor(() => expect(screen.queryByTestId("neutral-stop-options")).not.toBeInTheDocument());
     expect(window.location.pathname).toBe("/child");
@@ -175,6 +188,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     // Communication stays available during the break.
     expect(within(calm).getAllByRole("button").map((b) => b.textContent?.trim())).toEqual(["Help", "No", "All done", "Ready for more"]);
     speakCommunicationPhrase.mockClear();
+    await passTapGap();
     fireEvent.click(within(calm).getByRole("button", { name: "No" }));
     await waitFor(() => expect(speakCommunicationPhrase.mock.calls[0]?.[0]).toBe("No"));
   });
@@ -237,6 +251,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Feelings$/ }));
     fireEvent.click(await screen.findByRole("button", { name: /Anxious/ }));
     await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    await passTapGap();
     fireEvent.click(await screen.findByRole("button", { name: /Optimistic/ }));
     await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
     const reports = tabletEvents().filter((e) => e.eventType === "distress_reported");
@@ -250,6 +265,7 @@ describe("Talk core support words with Learn & Play off (V1-3)", () => {
     fireEvent.click(await screen.findByRole("button", { name: /^Pain Scale$/ }));
     fireEvent.click(await screen.findByRole("button", { name: "Severe pain" }));
     await waitFor(() => expect(tabletEvents().some((e) => e.eventType === "distress_reported")).toBe(true));
+    await passTapGap();
     fireEvent.click(await screen.findByRole("button", { name: "No pain" }));
     await waitFor(() => expect(tabletEvents().filter((e) => e.eventType === "communication_tap")).toHaveLength(2));
     const taps = tabletEvents().filter((e) => e.eventType === "communication_tap");
