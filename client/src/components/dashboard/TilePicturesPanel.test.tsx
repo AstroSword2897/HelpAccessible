@@ -43,11 +43,32 @@ async function chooseTvTile() {
 
 function chooseFile() {
   const file = new File([new Uint8Array(10)], "photo.png", { type: "image/png" });
-  fireEvent.change(screen.getByLabelText("Choose a photo or picture"), { target: { files: [file] } });
+  fireEvent.change(screen.getByLabelText("Upload a photo or picture"), { target: { files: [file] } });
   return file;
 }
 
 describe("TilePicturesPanel", () => {
+  it("offers an upload and a camera button for pictures", () => {
+    render(<TilePicturesPanel childId={7} />);
+    const upload = screen.getByLabelText("Upload a photo or picture");
+    const camera = screen.getByLabelText("Take a photo");
+    expect(upload).toHaveAttribute("type", "file");
+    expect(upload).toHaveAttribute("accept", "image/*");
+    expect(upload).not.toHaveAttribute("capture");
+    expect(camera).toHaveAttribute("type", "file");
+    expect(camera).toHaveAttribute("accept", "image/*");
+    expect(camera).toHaveAttribute("capture", "environment");
+  });
+
+  it("a photo taken with the camera is prepared and previewed like an upload", async () => {
+    prepareTileIcon.mockResolvedValue({ ok: true, base64: "/9j/2Q==", bytes: 4, quality: 0.85 });
+    await chooseTvTile();
+    const file = new File([new Uint8Array(10)], "camera.jpg", { type: "image/jpeg" });
+    fireEvent.change(screen.getByLabelText("Take a photo"), { target: { files: [file] } });
+    await waitFor(() => expect(screen.getByAltText(`Preview of the picture for ${tvLabel}`)).toBeInTheDocument());
+    expect(prepareTileIcon).toHaveBeenCalledWith(file);
+  });
+
   it("offers only phrase tiles, never safety or letter tiles", async () => {
     render(<TilePicturesPanel childId={7} />);
     const boardOptions = Array.from((screen.getByLabelText("Board") as HTMLSelectElement).options).map((o) => o.value);

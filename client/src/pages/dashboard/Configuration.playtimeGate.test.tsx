@@ -104,6 +104,17 @@ describe("Configuration offers Playtime settings only when Learn & Play is on (3
     expect(await screen.findByText("PLAYTIME SETTINGS CARD")).toBeInTheDocument();
   });
 
+  it("offers \"Make your own icons\" as its own section, not inside the voice settings (V1-9)", async () => {
+    renderPage();
+    const section = await screen.findByRole("region", { name: "Make your own icons" });
+    expect(within(section).getByLabelText("Upload a photo or picture")).toBeInTheDocument();
+    expect(within(section).getByLabelText("Take a photo")).toBeInTheDocument();
+    const boards = screen.getByRole("region", { name: "Child tablet — communication boards" });
+    expect(within(boards).queryByLabelText("Upload a photo or picture")).not.toBeInTheDocument();
+    // Straight after the board settings.
+    expect(boards.nextElementSibling).toBe(section);
+  });
+
   it("shows the caregiver questionnaire as a correctable summary, not spectrum placement", async () => {
     renderPage();
     expect(await screen.findByText("Setup questionnaire summary")).toBeInTheDocument();
