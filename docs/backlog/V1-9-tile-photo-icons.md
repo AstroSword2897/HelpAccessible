@@ -5,7 +5,14 @@
 chose **"Own photo or picture"**: upload a photo, shrunk to about 256 px and under ~50 KB.
 
 ## Intended behaviour
-### Caregiver (dashboard → Configuration → "Tile pictures")
+### Caregiver (dashboard → Configuration → "Make your own icons")
+**Where (owner request 2026-12-22):** "add the make your own icon option in the caregiver settings with an upload
+availability as well"; chose **"Easy-to-find upload"**. The section is its own card, straight after "Child tablet —
+communication boards". It is no longer at the bottom of the voice settings. It has two buttons:
+- **Upload a photo or picture:** any picture file on the device.
+- **Take a photo:** opens the camera on an iPad or phone (`capture="environment"`). On a computer it opens the file
+  picker.
+
 1. **Pick a tile:** a board, then one of its tiles.
 2. **Choose a photo or picture** from the device.
 3. **The browser prepares it.** It crops to the centre square and draws it at 256 × 256 px. It then saves it as JPEG
