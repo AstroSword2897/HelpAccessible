@@ -76,7 +76,7 @@ listed. "Settle s" means every sensory channel becomes `clamp(channel − s)`.
 | ADP-REQ-11 | `REGULATION_EXIT_REQUESTED` | transitionReadiness +0.14; regulationStability +0.10; interactionTolerance +0.05; sessionDemand −0.04; settle 0.3 |
 | ADP-REQ-12 | `BREAK_REQUESTED` | sessionDemand −0.05 |
 | ADP-REQ-13 | `STOP_REQUESTED` | sessionDemand −0.05 |
-| ADP-REQ-14 | `SENSORY_OVERLOAD_DETECTED` (channel c, intensity i) | sensoryLoad[c] set to i; regulationStability −0.2·i; interactionTolerance −0.15·i; sessionDemand +0.1·i |
+| ADP-REQ-14 | `SENSORY_OVERLOAD_DETECTED` (channel c, intensity i) | sensoryLoad[c] = max(sensoryLoad[c], i) (ADP-2 §3.4: a reading only raises load); regulationStability −0.2·i; interactionTolerance −0.15·i; sessionDemand +0.1·i |
 | ADP-REQ-15 | `STABILITY_SIGNAL_RECORDED` | Each provided field (regulationStability, transitionReadiness, interactionTolerance) is set to its value; others unchanged |
 | ADP-REQ-16 | `BASELINE_RECONCILED` | No change in the reducer (the engine reconciles instead; see 3.3) |
 
@@ -98,11 +98,11 @@ A domain score s ∈ {1, 2, 3} is inverted to `(4 − s) / 3`, so a score of 1 (
 
 | Id | Requirement |
 |---|---|
-| BASE-REQ-01 | communicationAccess = invert(communication score) |
-| BASE-REQ-02 | regulationStability = invert(social score) |
-| BASE-REQ-03 | executiveFunctionSupportNeed = invert(adaptive score) |
-| BASE-REQ-04 | interactionTolerance = invert(play score) |
-| BASE-REQ-05 | A missing domain score counts as **2** (see question Q3) |
+| BASE-REQ-01 | communicationAccess = score / 3 for the communication score (ADP-2 §3.1: 1 = "Limited / rarely" is low) |
+| BASE-REQ-02 | regulationStability = score / 3 for the social score (ADP-2 §3.1) |
+| BASE-REQ-03 | executiveFunctionSupportNeed = invert(adaptive score), a need, so limited means high (unchanged) |
+| BASE-REQ-04 | interactionTolerance = score / 3 for the play score (ADP-2 §3.1) |
+| BASE-REQ-05 | A missing domain score gives the placeholder 0.5 and lists the field in `unscoredFields`; no policy, heuristic or metric uses it, and a live event that changes it makes it real data (ADP-2 §3.2, Q3) |
 | BASE-REQ-06 | presentationPacePreset = complexity / 3, where complexity is `recommendedComplexity` if given, else `complexityLevel` (default 1) |
 | BASE-REQ-07 | supportLevel = `assessmentSupportLevel` if given, else 4 − complexity. transitionReadiness = invert(supportLevel); choiceLimitCap = 5 − supportLevel, within [1, 4] |
 | BASE-REQ-08 | Sensory start values: sound 0.2 if sound is on, else 0.65; visual 0.25 / 0.55; haptic 0.2 / 0.5. The `supports` toggles mirror the input |
@@ -115,8 +115,8 @@ The engine calls this for `BASELINE_RECONCILED`, after migrating the stored stat
 
 | Id | Requirement (as the code comments and the owner's §2.2 describe it) |
 |---|---|
-| REC-REQ-01 | **Kept from the live state:** sessionDemand, regulationStability, interactionTolerance |
-| REC-REQ-02 | **Taken from the new baseline:** presentationPacePreset, executiveFunctionSupportNeed, communicationAccess, supports |
+| REC-REQ-01 | **Kept from the live state:** sessionDemand; regulationStability and interactionTolerance when scored (a placeholder takes the new baseline; ADP-2 §3.3) |
+| REC-REQ-02 | **Taken from the new baseline:** presentationPacePreset, executiveFunctionSupportNeed, supports; communicationAccess = new baseline + `aacCommunicationGain` (Talk gains kept, Playtime changes dropped; ADP-2 §3.3, Q4) |
 | REC-REQ-03 | **Sensory load:** the higher of the live and the baseline value, per channel (a reconcile never lowers live sensory load) |
 | REC-REQ-04 | **transitionReadiness:** the average of the live and the baseline value |
 | REC-REQ-05 | **Reproducible:** equal inputs give equal output; the inputs are not mutated |
@@ -129,9 +129,9 @@ until the owner says so.
 |---|---|---|
 | Q1 | The reducer accepts **16** event types; the owner's table (§2.1) lists 12 transitions across 6 of them. `REGULATION_ENTER_REQUESTED` also does sessionDemand −0.05 and transitionReadiness +0.08. `PROMPT_COMPLETED` also does communicationAccess +0.02 / −0.01. `REGULATION_EXIT_REQUESTED` also changes 4 more fields | Is the code's full list (3.1) the intended specification? |
 | Q2 | **No rounding.** 0.40 + 0.08 is stored as 0.48000000000000004 | **Decided (owner, 2026-12-21): keep values unrounded; that is preferred.** Comparisons use the 1e-9 tolerance |
-| Q3 | **A missing domain score counts as 2** (the middle level), so an unanswered domain looks like "some support needed". (The support level already leaves unanswered domains out of its average: `computeSupportLevel`.) | **Decided (owner, 2026-12-21): an unanswered domain is marked for review later and not included.** The current behaviour therefore does not meet the intended contract; the change is a separate ticket (design pending) |
-| Q4 | **Reconcile replaces communicationAccess and executiveFunctionSupportNeed** with the baseline values, which drops what live events added (for example `COMMUNICATION_SUCCEEDED` +0.08 each). regulationStability and interactionTolerance, which also come from the baseline, are kept | Should live gains in communicationAccess survive a reconcile? |
-| Q5 | **`SENSORY_OVERLOAD_DETECTED` sets the channel to the intensity**, so a reading lower than the current load lowers it (intensity 0 sets it to 0) | Should an overload reading only raise the load (`max(current, i)`)? |
+| Q3 | **A missing domain score counts as 2** (the middle level), so an unanswered domain looks like "some support needed" | **Decided (owner, 2026-12-21): an unanswered domain is marked for review later and not included.** Built in ADP-2 §3.2 |
+| Q4 | **Reconcile replaces communicationAccess and executiveFunctionSupportNeed** with the baseline values, which drops what live events added (for example `COMMUNICATION_SUCCEEDED` +0.08 each). regulationStability and interactionTolerance, which also come from the baseline, are kept | **Decided (owner, 2026-12-21): Talk (AAC) gains are kept, Playtime gains are not.** Built in ADP-2 §3.3 |
+| Q5 | **`SENSORY_OVERLOAD_DETECTED` sets the channel to the intensity**, so a reading lower than the current load lowers it (intensity 0 sets it to 0) | **Decided (owner, 2026-12-21): a reading only raises the load.** Built in ADP-2 §3.4 |
 | Q6 | **`count`, numerically:** N successes in a row. **Semantically:** the tablet groups up to 20 taps within 3 seconds into one event, and still records each tap separately as `communication_tap` (READY-1 §4.1) | The numbers are verified here. Whether the tablet groups correctly is a client behaviour, verified in AV-03/AV-12 |
 
 ## 5. Results (2026-12-21, main at 513ba8b9)
@@ -174,15 +174,18 @@ the reason is an open owner decision or reviewer step, not a failure.
 | `count` | ADP-REQ-26 | **VERIFIED** (numbers); grouping on the tablet **NOT TESTED** here (Q6) | | Pending | Not applicable |
 | ADP-001 example | ADP-REQ-27 | **VERIFIED** within 1e-9 | Unrounded values, as the owner prefers (Q2) | Pending | Not applicable |
 | Baseline mapping | BASE-REQ-01 to 04, 06 to 11 | **VERIFIED** | 784 inputs | Pending | Not applicable |
-| Missing domain score counts as 2 | BASE-REQ-05 | **VERIFIED** as built; **FAILED** against the owner's intended contract (Q3, decided 2026-12-21) | | Pending | Not applicable |
-| Reconciliation | REC-REQ-01 to 05 | **VERIFIED** as described | Whether live communicationAccess should survive is Q4 | Pending | Not applicable |
-| Sensory overload can lower load | ADP-REQ-14 | **VERIFIED** as built; intended rule **BLOCKED** on Q5 | | Pending | Not applicable |
+| Unanswered domain excluded | BASE-REQ-05 | **VERIFIED** against the ADP-2 contract (Q3) | 256-input domain grid, plus `shared/adaptive/adp2.test.ts` | Pending | Not applicable |
+| Reconciliation | REC-REQ-01 to 05 | **VERIFIED** against the ADP-2 contract (Q4) | | Pending | Not applicable |
+| Sensory overload only raises load | ADP-REQ-14 | **VERIFIED** against the ADP-2 contract (Q5) | | Pending | Not applicable |
 | Measurement and interpretation validity | — | **NOT TESTED** (out of scope) | | — | — |
 
 **AV-01 overall: PARTIALLY VERIFIED.** The implementation conforms. Still open:
-- the owner's decisions on Q1, Q4 and Q5;
-- the Q3 change (an unanswered domain is marked for review and not included), which isn't built yet;
+- the owner's decision on Q1;
 - independent derivation of chosen matrix rows by the technical reviewer.
 
+
+**Update (ADP-2, 2026-12-21).** Q3, Q4 and Q5 are built (`docs/backlog/ADP-2-baseline-direction-unscored-reconcile.md`),
+and so is the score-direction fix: a limited answer gives low communicationAccess, regulationStability and
+interactionTolerance. The reference, the requirements above and the matrix follow the ADP-2 contract.
 
 **Next.** AV-02 (policies and landscapes) is not started; it begins only once the owner says so.

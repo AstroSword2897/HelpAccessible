@@ -16,13 +16,25 @@ type Scalar =
   | "transitionReadiness"
   | "sessionDemand";
 
-/** One step of a transition: absolute sets, then clamped additions in the listed order, then a sensory settle. */
+/**
+ * One step of a transition: absolute sets, then a channel raise, then clamped additions in the listed order, then a
+ * sensory settle. `talkGain` records the communicationAccess the step actually added (ADP-2 §3.3).
+ */
 type Step = {
   set?: Partial<Record<Scalar, number>>;
   add?: Array<[Scalar, number]>;
   settle?: number;
-  setChannel?: { channel: "sound" | "visual" | "haptic"; value: number };
+  raiseChannel?: { channel: "sound" | "visual" | "haptic"; value: number };
+  talkGain?: true;
 };
+
+/** ADP-2 §3.2: the assessed fields, in the order the state lists them when unscored. */
+const ASSESSED: readonly Scalar[] = [
+  "communicationAccess",
+  "regulationStability",
+  "executiveFunctionSupportNeed",
+  "interactionTolerance",
+];
 
 const LOW = 0;
 const HIGH = 1;
@@ -45,7 +57,7 @@ function stepsFor(event: AdaptiveEventEnvelope): Step[] {
     case "SESSION_STARTED":
       return [{ set: { sessionDemand: 0.2 }, add: [["transitionReadiness", 0.05]], settle: 0.3 }];
     case "COMMUNICATION_SUCCEEDED": {
-      const one: Step = { add: [["communicationAccess", 0.08], ["regulationStability", 0.03]], settle: 0.05 };
+      const one: Step = { add: [["communicationAccess", 0.08], ["regulationStability", 0.03]], settle: 0.05, talkGain: true };
       return Array.from({ length: event.payload.count ?? 1 }, () => one);
     }
     case "PROMPT_STARTED":
@@ -73,7 +85,7 @@ function stepsFor(event: AdaptiveEventEnvelope): Step[] {
     case "SENSORY_OVERLOAD_DETECTED": {
       const i = event.payload.intensity;
       return [{
-        setChannel: { channel: event.payload.channel, value: i },
+        raiseChannel: { channel: event.payload.channel, value: i },
         add: [["regulationStability", -(i * 0.2)], ["interactionTolerance", -(i * 0.15)], ["sessionDemand", i * 0.1]],
       }];
     }
@@ -91,8 +103,16 @@ function stepsFor(event: AdaptiveEventEnvelope): Step[] {
 function applyStep(state: AdaptiveStateVector, step: Step): AdaptiveStateVector {
   const next: AdaptiveStateVector = { ...state, sensoryLoad: { ...state.sensoryLoad }, supports: { ...state.supports } };
   for (const [field, value] of Object.entries(step.set ?? {}) as Array<[Scalar, number]>) next[field] = refClamp(value);
-  if (step.setChannel) next.sensoryLoad[step.setChannel.channel] = refClamp(step.setChannel.value);
+  if (step.raiseChannel) {
+    // ADP-2 §3.4: a reading only raises the channel.
+    const { channel, value } = step.raiseChannel;
+    next.sensoryLoad[channel] = Math.max(next.sensoryLoad[channel], refClamp(value));
+  }
+  const accessBefore = next.communicationAccess;
   for (const [field, delta] of step.add ?? []) next[field] = refClamp(next[field] + delta);
+  if (step.talkGain) {
+    next.aacCommunicationGain = refClamp((next.aacCommunicationGain ?? 0) + next.communicationAccess - accessBefore);
+  }
   if (step.settle != null) {
     next.sensoryLoad = {
       sound: refClamp(next.sensoryLoad.sound - step.settle),
@@ -105,5 +125,9 @@ function applyStep(state: AdaptiveStateVector, step: Step): AdaptiveStateVector 
 
 /** The expected next state for a valid version-2 state and a valid event. */
 export function referenceReduce(state: AdaptiveStateVector, event: AdaptiveEventEnvelope): AdaptiveStateVector {
-  return stepsFor(event).reduce(applyStep, { ...state, sensoryLoad: { ...state.sensoryLoad }, supports: { ...state.supports } });
+  const next = stepsFor(event).reduce(applyStep, { ...state, sensoryLoad: { ...state.sensoryLoad }, supports: { ...state.supports } });
+  // ADP-2 §3.2: a field the event changed is real data and leaves the unscored list; an empty list is dropped.
+  const still = ASSESSED.filter((field) => (state.unscoredFields ?? []).includes(field as never) && next[field] === state[field]);
+  const { unscoredFields: _dropped, ...rest } = next;
+  return (still.length > 0 ? { ...rest, unscoredFields: still } : rest) as AdaptiveStateVector;
 }

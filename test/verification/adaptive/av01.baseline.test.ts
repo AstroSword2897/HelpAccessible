@@ -30,13 +30,25 @@ const FIELD_FOR: Record<(typeof DOMAINS)[number], keyof AdaptiveStateVector> = {
   play: "interactionTolerance",
 };
 
+/** ADP-2 §3.1: skills map to s / 3 (1 = "Limited / rarely" is low); the adaptive domain is a need, (4 − s) / 3. */
+function expectedFor(domain: (typeof DOMAINS)[number], level: number): number {
+  return domain === "adaptive" ? (4 - level) / 3 : level / 3;
+}
+
 describe("AV-01 BASE-REQ-01..05 each mapped domain at every level, and missing", () => {
   it.each(DOMAINS.flatMap((d) => [1, 2, 3, undefined].map((level) => [d, level] as const)))(
-    "%s at %s maps to (4 - score) / 3 (missing counts as 2)",
+    "%s at %s maps to its ADP-2 value (missing: placeholder 0.5, marked unscored)",
     (domain, level) => {
       const input: AdaptiveBaselineInput = level == null ? { domainScores: {} } : { domainScores: { [domain]: level } };
       const out = deriveAdaptiveStateFromBaseline(input);
-      expect(out[FIELD_FOR[domain]]).toBeCloseTo((4 - (level ?? 2)) / 3, 12);
+      const field = FIELD_FOR[domain];
+      if (level == null) {
+        expect(out[field]).toBe(0.5);
+        expect(out.unscoredFields).toContain(field);
+      } else {
+        expect(out[field]).toBeCloseTo(expectedFor(domain, level), 12);
+        expect(out.unscoredFields ?? []).not.toContain(field);
+      }
     },
   );
 
