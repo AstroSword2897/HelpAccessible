@@ -55,3 +55,13 @@ minimum.
 
 ## Not behind the BLM wall
 `shared/adaptive/supportLevelUi.ts` and the tablet components are outside it.
+
+## Measured in a real browser (2026-12-22, isolated run like the owner's copy, level 2, Daily Activities)
+| Screen | Tile width | Icon | Symbol | Label |
+|---|---|---|---|---|
+| Phone 390 × 844 | 105 px | 40 px (level minimum) | 20 px | 15 px |
+| iPad landscape 1180 × 820 | 239 px | 68 px (level maximum) | 34 px | 16 px |
+| Desktop 1920 × 1080 | 473 px | 74 px (maximum; the UI refresh's root font is 17.3 px here) | 37 px | 19.5 px |
+
+Before this change the icon was 48 px and the symbol 24 px on every screen and at every level. Levels 1 and 3 use the
+same mechanism with their own numbers (unit tests).
