@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "NODE_ENV=development tsx --import ./server/instrumentation.ts --env-file=.env server/index.ts",
+    "voice:install": "python3 scripts/start_qwen_voice_service.py --prepare",
     "build": "tsx script/build.ts",
     "prestart": "npm run build",
     "start": "NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs",
@@ -30,6 +31,7 @@
     "release:manifest": "tsx scripts/release-manifest.ts",
     "check:evidence-ledger": "tsx scripts/release-control.ts",
     "render:release-control": "tsx scripts/release-control.ts --render",
+    "rag:evaluate": "tsx scripts/rag-eval.ts",
     "bench:engines": "bash scripts/bench-engines.sh",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",

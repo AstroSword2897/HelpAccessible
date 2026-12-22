@@ -178,7 +178,7 @@ export default function SkillAssessment() {
                 <PartyPopper aria-hidden="true" className="w-8 h-8 text-primary" />
               </div>
               <h1 ref={headingRef} tabIndex={-1} className="text-3xl font-display font-bold outline-none">
-                Assessment complete
+                Setup questionnaire saved
               </h1>
               <p className="text-lg text-muted-foreground">Thank you. Here is what you told us about {childName}.</p>
             </div>
@@ -201,6 +201,14 @@ export default function SkillAssessment() {
               >
                 Open configuration
               </Link>
+              {/* #317: saved answers are corrected by retaking, so every item is recalculated together. */}
+              <button
+                type="button"
+                onClick={start}
+                className="inline-flex min-h-[48px] items-center justify-center rounded-2xl border-2 border-border px-8 py-3 font-semibold text-foreground hover:bg-muted"
+              >
+                Correct or retake answers
+              </button>
             </div>
           </div>
         ) : !screens || !screen ? (

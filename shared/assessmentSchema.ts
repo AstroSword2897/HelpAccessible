@@ -16,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { answeredAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
 export const assessmentPgSchema = pgSchema("assessment");
 
@@ -120,10 +121,8 @@ export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).
 });
 
 /** Optional item-level capture payload (Invariant B: itemCode + response only). */
-export const assessmentItemResponseInputSchema = z.object({
-  itemCode: z.string().min(3).max(40),
-  response: z.number().int().min(1).max(3),
-});
+// Defined in a database-free module so the assessment-service image can validate submissions without drizzle-orm.
+export { assessmentItemResponseInputSchema, answeredAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
 /** Skill check notes: one per area, `<area>-performance`, at most 500 characters (docs/assessment/SKILL_CHECK_V2.md). */
 export const SKILL_CHECK_NOTE_MAX_CHARS = 500;
@@ -139,7 +138,8 @@ const SKILL_CHECK_NOTE_KEYS: ReadonlySet<string> = new Set([
 export const submitSkillAssessmentInputSchema = insertSkillAssessmentSchema
   .omit({ ageMonths: true })
   .extend({
-    itemResponses: z.array(assessmentItemResponseInputSchema).max(72).optional(),
+    // Answered items only (age-skipped and "Not sure" left out); unknown or repeated codes refused.
+    itemResponses: answeredAssessmentItemResponsesSchema,
     freeResponseData: z
       // Key check by refine, not an enum key schema: zod 4 makes enum-keyed records exhaustive.
       .record(z.string(), z.string().max(SKILL_CHECK_NOTE_MAX_CHARS))

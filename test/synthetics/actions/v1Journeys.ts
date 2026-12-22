@@ -262,15 +262,15 @@ export async function voice_enrollment(ctx: ActionContext): Promise<void> {
 
 /**
  * Skill check v2 (docs/assessment/SKILL_CHECK_V2.md "Flow"): start each area, answer every question "With help"
- * (one per screen), continue past each area's notes, then See results.
+ * (one per screen), continue past each area's notes, then See results; ends on the saved-questionnaire screen.
  */
 export async function submit_assessment(ctx: ActionContext): Promise<void> {
   const page = ctx.page;
   await page.goto("/assessment");
-  const startButton = page.getByRole("button", { name: /Start assessment/i });
+  const startButton = page.getByRole("button", { name: /Start questionnaire/i });
   await expect(startButton).toBeEnabled({ timeout: UI_MS });
   await startButton.click();
-  const done = page.getByRole("heading", { name: "Assessment complete" });
+  const done = page.getByRole("heading", { name: "Setup questionnaire saved" });
   const startArea = page.getByRole("button", { name: /^Start this area/ });
   const withHelp = page.getByRole("button", { name: /^With help/ });
   const proceed = page.getByRole("button", { name: /^(Continue|See results)/ });

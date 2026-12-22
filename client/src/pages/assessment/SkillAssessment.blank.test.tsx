@@ -64,14 +64,14 @@ async function start() {
   render(<SkillAssessment />, { wrapper: createWrapper() });
   await screen.findByRole("heading", { name: /Skill assessment/i });
   // Wait for the profile so the age-based question list is known before starting.
-  await waitFor(() => expect(screen.getByRole("button", { name: /Start assessment/i })).not.toBeDisabled());
-  fireEvent.click(screen.getByRole("button", { name: /Start assessment/i }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /Start questionnaire/i })).not.toBeDisabled());
+  fireEvent.click(screen.getByRole("button", { name: /Start questionnaire/i }));
 }
 
 /** Walk every screen: start each area, answer each question with `answer`, add a note, continue. */
 async function walkAll(answer: RegExp, opts: { note?: string } = {}) {
   for (let guard = 0; guard < 200; guard++) {
-    if (screen.queryByRole("heading", { name: /Assessment complete/i })) return;
+    if (screen.queryByRole("heading", { name: /Setup questionnaire saved/i })) return;
     const startArea = screen.queryByRole("button", { name: /^Start this area/ });
     if (startArea) {
       fireEvent.click(startArea);
@@ -118,11 +118,23 @@ describe("skill check v2 flow", () => {
     expect(screen.getByRole("button", { name: /^With help/ })).toHaveAttribute("aria-pressed", "false");
   });
 
+  // #317 merge (docs/assessment/SKILL_CHECK_V2.md): saved answers are corrected by retaking, never by editing scores.
+  it("the saved screen offers 'Correct or retake answers', which starts a fresh questionnaire", { timeout: 30_000 }, async () => {
+    await start();
+    await walkAll(/^With help/);
+    await screen.findByRole("heading", { name: /Setup questionnaire saved/i });
+    fireEvent.click(screen.getByRole("button", { name: /Correct or retake answers/i }));
+    expect(screen.queryByRole("heading", { name: /Setup questionnaire saved/i })).toBeNull();
+    fireEvent.click(await screen.findByRole("button", { name: /^Start this area/ }));
+    expect(await screen.findByText(/Question 1 of 72/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /^With help/ })).toHaveAttribute("aria-pressed", "false");
+  });
+
   it("sends every answer as an item response with notes, no age, and shows what the server saved", { timeout: 30_000 }, async () => {
     await start();
     await walkAll(/^With help/, { note: "Loves trains." });
 
-    await screen.findByRole("heading", { name: /Assessment complete/i });
+    await screen.findByRole("heading", { name: /Setup questionnaire saved/i });
     expect(posted).toHaveLength(1);
     const body = posted[0]!;
     expect(body.itemResponses).toHaveLength(72);
@@ -139,7 +151,7 @@ describe("skill check v2 flow", () => {
     await walkAll(/^Not sure/);
     expect(await screen.findByRole("alert")).toHaveTextContent(/Not enough answers to score any area/);
     expect(posted).toHaveLength(0);
-    expect(screen.queryByRole("heading", { name: /Assessment complete/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Setup questionnaire saved/i })).toBeNull();
   });
 
   it("skips questions above the child's age", async () => {
@@ -182,7 +194,7 @@ describe("skill check v2 flow", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Assessment not saved. Your answers are still here. Try again in a moment.",
     );
-    expect(screen.queryByRole("heading", { name: /Assessment complete/i })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /Setup questionnaire saved/i })).toBeNull();
     expect(screen.getByRole("button", { name: /^See results/ })).not.toBeDisabled();
     expect(document.body.textContent).not.toMatch(/DATABASE_URL|db:push/);
   });

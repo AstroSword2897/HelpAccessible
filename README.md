@@ -196,6 +196,7 @@ cp .env.example .env
 # Optional: VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
 
 npm install
+npm run voice:install  # downloads the pretrained voice model (about 2 GB); nothing is trained
 npm run db:push    # Drizzle schema (new database)
 npm run db:migrate # SQL migrations (outbox, indexes, FKs): needs DATABASE_URL exported
 npm run dev        # default PORT=3000; or PORT=5001 npm run dev
@@ -213,7 +214,11 @@ npm run dev
 
 - **Voice:** with `VOICE_TTS_SERVICE_URL` unset, or set to `http://127.0.0.1:8080`, the dev app starts the Qwen3-TTS
   worker on 8080 (`server/localQwenVoice.ts`).
-  - The first start installs its packages and downloads the model (about 2 GB). Later starts reuse them.
+  - `npm run voice:install` (part of the Quickstart) sets up the worker's Python environment and downloads the
+    pretrained Qwen3-TTS model, then stops. The model is used as published: AuXel never trains or fine-tunes it.
+    Enrolling a voice stores a short voice sample's embedding, not a new model.
+  - If you skip it, the first start does the same setup and the model downloads on the first spoken phrase. Later
+    starts reuse both.
   - Keep the venv and voice directories outside temporary folders, so enrolled voices survive.
   - `VOICE_AUTO_START_QWEN=0` turns the auto-start off.
 - **macOS:** port 5000 is taken by AirPlay Receiver (System Settings → General → AirDrop & Handoff).

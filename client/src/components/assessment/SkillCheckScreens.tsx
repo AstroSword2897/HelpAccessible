@@ -109,7 +109,7 @@ export function Intro(props: {
       </section>
       <div className="flex justify-center">
         <button type="button" onClick={props.onStart} disabled={!props.ready} className={PRIMARY_BUTTON}>
-          Start assessment <ArrowRight aria-hidden="true" className="w-5 h-5" />
+          Start questionnaire <ArrowRight aria-hidden="true" className="w-5 h-5" />
         </button>
       </div>
     </div>

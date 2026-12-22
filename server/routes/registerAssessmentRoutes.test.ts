@@ -13,6 +13,7 @@ import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { registerAssessmentRoutes } from "./registerAssessmentRoutes";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
 import { computeSupportLevel } from "@shared/assessment/deterministicScoring";
+import { FIXED_FORM_ITEMS } from "@shared/assessment/fixedForm";
 
 vi.mock("../adaptiveEngine", () => ({
   reconcileAdaptiveBaseline: vi.fn().mockResolvedValue(undefined),
@@ -137,7 +138,6 @@ beforeAll(() => {
   delete process.env.OPENAI_API_KEY;
   mswServer.close();
 });
-
 afterAll(() => {
   mswServer.listen({ onUnhandledRequest: "error" });
 });
@@ -250,6 +250,10 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
             domainScores,
             supportLevel: 1,
             recommendedComplexity: 3,
+            itemResponses: FIXED_FORM_ITEMS.map((item) => ({
+              itemCode: item.itemCode,
+              response: 1,
+            })),
           },
         });
         expect(res.status).toBe(201);
@@ -275,6 +279,35 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
       childId: child.id,
     });
     assertNoShadowLeakage(completed[0]?.payload);
+  });
+
+  // Skill check v2 merged with #317 (docs/assessment/SKILL_CHECK_V2.md): missing items are allowed (age-skipped,
+  // "Not sure"), but an unknown or repeated item code is refused before anything is stored.
+  const twelveAnswers = () => FIXED_FORM_ITEMS.slice(0, 12).map((item) => ({ itemCode: item.itemCode, response: 2 }));
+  it.each([
+    ["an unknown item code", () => [...twelveAnswers(), { itemCode: "invented.01", response: 2 }]],
+    ["a repeated item code", () => [...twelveAnswers(), { itemCode: FIXED_FORM_ITEMS[0].itemCode, response: 3 }]],
+    ["no item answers", () => []],
+  ])("rejects %s before storage", async (_label, itemResponses) => {
+    const { caregiver, child } = await seedCaregiverChildTherapist();
+    await withAssessmentApp(
+      { id: caregiver.id, email: caregiver.email, name: caregiver.name, role: "caregiver" },
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+            supportLevel: 2,
+            itemResponses: itemResponses(),
+          },
+        });
+        expect(res.status).toBe(400);
+      },
+      { defaultChildId: child.id },
+    );
+    expect(await storage.getLatestSkillAssessment(child.id)).toBeUndefined();
   });
 
   it("strips IRT params from GET /api/assessment/item-bank", async () => {
