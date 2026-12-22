@@ -129,6 +129,11 @@ describe("ADP-2 §3.2 an unanswered domain is a placeholder that nothing acts on
     expect(metrics.adaptationConsistencyScore).toBeCloseTo(1 - sessionLoad, 9);
   });
 
+  it("an unscored field's value is never used, whatever it holds", () => {
+    const state = { ...deriveAdaptiveStateFromBaseline(baseline(undefined)), communicationAccess: 0.1 } as AdaptiveStateVector;
+    expect(computeAdaptiveMetrics(state).communicationSuccessRate).toBe(0.5);
+  });
+
   it("an event that changes an unscored field makes it real data", () => {
     const start = deriveAdaptiveStateFromBaseline(baseline(undefined));
     const next = reduceAdaptiveState(start, event("COMMUNICATION_SUCCEEDED", {}));
