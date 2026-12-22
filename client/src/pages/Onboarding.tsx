@@ -8,10 +8,25 @@ import { useActiveChild } from "@/hooks/use-active-child";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useToast } from "@/hooks/use-toast";
 import { authApi } from "@shared/routes";
+import { useParentalControls } from "@/hooks/use-parental-controls";
+import { PinExitModal } from "@/pages/child/tablet/PinExitModal";
 import { ChevronDown, Loader2, TabletSmartphone } from "lucide-react";
 
 
 type NextAction = "/child" | "/assessment" | "/dashboard/config" | "/dashboard";
+
+/** V1-11: destinations that open caregiver pages, so they ask for the PIN first. "skip" also lands on /dashboard. */
+type PinGatedDestination = "/dashboard/config" | "/dashboard" | "skip";
+
+const PIN_PROMPT_TEXT: Record<PinGatedDestination, string> = {
+  "/dashboard/config": "Enter the PIN to open Configuration.",
+  "/dashboard": "Enter the PIN to open the dashboard.",
+  skip: "Enter the PIN to open the dashboard.",
+};
+
+function isPinGated(destination: NextAction): destination is "/dashboard/config" | "/dashboard" {
+  return destination === "/dashboard/config" || destination === "/dashboard";
+}
 
 const NEXT_OPTIONS: Array<{ value: NextAction; title: string }> = [
   { value: "/child", title: "Open child tablet" },
@@ -26,6 +41,10 @@ export default function Onboarding() {
   const { toast } = useToast();
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { data: profile } = useChildProfile(activeChildId);
+  const { data: parentalControls, isLoading: parentalLoading } = useParentalControls();
+  const [pinPromptFor, setPinPromptFor] = useState<PinGatedDestination | null>(null);
+  // V1-11: same rule as the home page's "Open dashboard". Fail closed while the PIN settings are loading or unreadable.
+  const requirePin = parentalLoading || parentalControls == null || parentalControls.pinLockEnabled === true;
   const updateChildProfile = useUpdateChildProfile();
   const [caregiverName, setCaregiverName] = useState("");
   const [childName, setChildName] = useState("");
@@ -74,6 +93,49 @@ export default function Onboarding() {
     setActiveChildId(body.id);
     await refetch();
     return body.id;
+  }
+
+  async function skipForNow() {
+    // D-1: skipping details still needs the responsibility confirmation, like Continue.
+    if (!responsibilityChecked) {
+      toast({ variant: "destructive", title: "Please confirm", description: "Check the consent box to continue." });
+      return;
+    }
+    setSaving(true);
+    try {
+      // Even when skipping, we need at least one child profile so the main app isn't blank.
+      const childId = await ensureChildProfile();
+      await updateChildProfile.mutateAsync({ childId, acknowledgeSetup: true });
+      await refetch();
+      // Shown only after the server saved it; says what was saved, nothing more.
+      toast({
+        title: "Child added",
+        description: "You can finish details anytime from your dashboard.",
+      });
+      window.location.href = "/dashboard";
+    } catch (err) {
+      toast({
+        variant: "destructive",
+        title: "Couldn’t skip for now",
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** V1-11: caregiver destinations ask for the PIN first, after the consent check (which each destination makes). */
+  function openDestination(destination: PinGatedDestination) {
+    if (responsibilityChecked && requirePin) {
+      setPinPromptFor(destination);
+      return;
+    }
+    runDestination(destination);
+  }
+
+  function runDestination(destination: PinGatedDestination) {
+    if (destination === "skip") void skipForNow();
+    else void finishSetup(destination);
   }
 
   async function finishSetup(destination: NextAction) {
@@ -131,6 +193,17 @@ export default function Onboarding() {
 
   return (
     <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] px-4 py-10 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_32%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+      <PinExitModal
+        open={pinPromptFor != null}
+        title="Caregiver PIN required"
+        description={pinPromptFor ? PIN_PROMPT_TEXT[pinPromptFor] : ""}
+        onClose={() => setPinPromptFor(null)}
+        onVerified={() => {
+          const destination = pinPromptFor;
+          setPinPromptFor(null);
+          if (destination) runDestination(destination);
+        }}
+      />
       <div className="mx-auto max-w-lg">
         <AppLogoLockup
           subtitle={setupMode ? "Welcome" : "Quick setup"}
@@ -224,7 +297,8 @@ export default function Onboarding() {
                     disabled={saving}
                     onClick={() => {
                       setNextAction(option.value);
-                      void finishSetup(option.value);
+                      if (isPinGated(option.value)) openDestination(option.value);
+                      else void finishSetup(option.value);
                     }}
                     //PAGEDISPLAY
                     className={`rounded-xl border px-4 py-3 text-left text-sm font-medium transition-colors ${
@@ -239,34 +313,7 @@ export default function Onboarding() {
 
                 <button
                   type="button"
-                  onClick={async () => {
-                    // D-1: skipping details still needs the responsibility confirmation, like Continue.
-                    if (!responsibilityChecked) {
-                      toast({ variant: "destructive", title: "Please confirm", description: "Check the consent box to continue." });
-                      return;
-                    }
-                    setSaving(true);
-                    try {
-                      // Even when skipping, we need at least one child profile so the main app isn't blank.
-                      const childId = await ensureChildProfile();
-                      await updateChildProfile.mutateAsync({ childId, acknowledgeSetup: true });
-                      await refetch();
-                      // Shown only after the server saved it; says what was saved, nothing more.
-                      toast({
-                        title: "Child added",
-                        description: "You can finish details anytime from your dashboard.",
-                      });
-                      window.location.href = "/dashboard";
-                    } catch (err) {
-                      toast({
-                        variant: "destructive",
-                        title: "Couldn’t skip for now",
-                        description: err instanceof Error ? err.message : "Please try again.",
-                      });
-                    } finally {
-                      setSaving(false);
-                    }
-                  }}
+                  onClick={() => openDestination("skip")}
                   disabled={saving || updateChildProfile.isPending}
                   className="rounded-2xl border border-border px-6 py-3 font-medium text-foreground hover:bg-muted disabled:opacity-50 disabled:cursor-not-allowed"
                 >
