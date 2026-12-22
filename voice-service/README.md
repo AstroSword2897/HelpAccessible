@@ -23,8 +23,14 @@ One command starts both services:
 npm run dev
 ```
 
-The first run creates a backend-specific virtual environment, installs its dependencies, and
-downloads the model, so it can take several minutes. The web app remains available during this work and
+**Installing (2026-12-08):** `npm run voice:install` runs `scripts/start_qwen_voice_service.py --prepare`. It
+creates the backend's virtual environment, installs its dependencies, downloads the pretrained model with
+`huggingface_hub.snapshot_download` into the Hugging Face cache (`HF_HOME`, default `~/.cache/huggingface`), and exits.
+It starts no server. The model is used as published: **nothing is trained or fine-tuned**, here or at runtime;
+enrollment stores a voice embedding only. Running it again re-checks the cache and downloads only missing files.
+
+Without that step, the first run creates the same environment, and the model downloads on the first synthesis
+request, so it can take several minutes. The web app remains available during this work and
 continues without cloned voice if setup fails. Later runs reuse that environment and model cache. An
 already-running worker is reused only when its Qwen identity and service token both validate. Node stops
 only workers it launches; an externally managed worker remains the developer's responsibility. Set
@@ -32,7 +38,10 @@ only workers it launches; an externally managed worker remains the developer's r
 
 Production never spawns a local model. Configure `VOICE_TTS_SERVICE_URL` with the private deployed
 GPU-service URL and provide `VOICE_SERVICE_TOKEN` through the deployment secret manager.
-The checked-in `voice-service/Dockerfile.qwen` packages that worker. The Compose `app` profile starts
+The checked-in `voice-service/Dockerfile.qwen` packages that worker, and downloads the model while the image is
+built (`QWEN_TTS_PREFETCH`, default the two PyTorch checkpoints the worker chooses between: 1.7B with a GPU, 0.6B
+without) into `/opt/auxel-voice/models`, outside the `/var/lib/auxel-voice` data volume. A started container then
+loads it from the image instead of downloading it. The Compose `app` profile starts
 it as the private `voice` service and waits for its health check; on another hosting platform, deploy
 that image as a separate GPU service and set the Node service URL to its private address.
 

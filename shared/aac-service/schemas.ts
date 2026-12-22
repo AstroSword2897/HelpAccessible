@@ -40,7 +40,7 @@ export const aacTabletEventIngestSchema = z
         z.object({
           clientEventId: z.string().min(1).max(120),
           eventType: z.string().min(1),
-          payload: z.record(z.unknown()),
+          payload: z.record(z.string(), z.unknown()),
           occurredAt: z.string().min(1),
         }),
       )

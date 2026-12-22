@@ -38,7 +38,7 @@ export function validateTabletEventPayload(event: TabletEventIngestRow): { ok: t
 
   const parsed = communicationTapPayloadSchema.safeParse(event.payload);
   if (!parsed.success) {
-    return { ok: false, message: parsed.error.errors[0]?.message ?? "Invalid communication_tap payload" };
+    return { ok: false, message: parsed.error.issues[0]?.message ?? "Invalid communication_tap payload" };
   }
 
   const { boardId, tileId, page, text, kind } = parsed.data;

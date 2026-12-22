@@ -36,7 +36,7 @@ export const patternInstanceSchema = z.object({
   engineConfidence: z.number().min(0).max(1),
   title: z.string(),
   summary: z.string(),
-  evidence: z.record(z.unknown()),
+  evidence: z.record(z.string(), z.unknown()),
   instanceKey: z.string().optional(),
   matchKind: z.enum(["registry", "legacy"]).optional(),
   evidenceLevel: evidenceLevelSchema,

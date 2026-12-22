@@ -96,6 +96,14 @@
       ]
     },
     {
+      "ticket": "zod 3 to 4.6.7 (R-1 part 4, docs/security/DEPENDENCY_AUDIT_2026-12-06.md): zod 4 requires an explicit key schema, so z.record(z.unknown()) becomes z.record(z.string(), z.unknown()); same keys accepted as under zod 3, no rule or scoring change, so no rule-set bump",
+      "rulesetVersion": "blm-ruleset-9",
+      "approvedBy": "AstroSword2897",
+      "paths": [
+        "shared/behavior/engine/types.ts"
+      ]
+    },
+    {
       "ticket": "Toolkit priority as canonical intervention importance (docs/behavior/TOOLKIT_PRIORITY.md)",
       "rulesetVersion": "blm-ruleset-10",
       "approvedBy": "",

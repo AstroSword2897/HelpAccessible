@@ -84,8 +84,8 @@ export default function Diagnose() {
               <Stethoscope className="w-5 h-5 text-primary" aria-hidden />
               Latest assessment snapshot
             </h2>
-            <p className="text-sm text-muted-foreground mb-4">
-              Use this summary as a structured prep packet for your clinician. AuXel is not a medical diagnosis tool.
+            <p className="mb-4 max-w-prose type-support">
+              Bring this summary to your clinician to help plan the visit. AuXel is not a medical diagnosis tool.
             </p>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -163,7 +163,7 @@ export default function Diagnose() {
           role="status"
         >
           <AlertCircle className="w-5 h-5 text-amber-700 dark:text-amber-400 shrink-0 mt-0.5" aria-hidden />
-          <p className="text-sm text-amber-900 dark:text-amber-100">
+          <p className="max-w-prose type-body text-amber-900 dark:text-amber-100">
             <strong>Medical disclaimer:</strong> Nothing here diagnoses autism or any condition. Screening tools are for
             education only. Always follow your physician, psychologist, or regional guidance.
           </p>
@@ -174,8 +174,8 @@ export default function Diagnose() {
             <ClipboardCheck className="w-5 h-5 text-primary" aria-hidden />
             Visit preparation checklist
           </h2>
-          <p className="text-sm text-muted-foreground mb-4">
-            Saved per-child in this browser&apos;s local storage. Clearing site data resets the checklist.
+          <p className="mb-4 max-w-prose type-support">
+            This checklist is saved for each child on this device only. Clearing your browser data clears it.
           </p>
           <ul className="space-y-3">
             {DEFAULT_ITEMS.map((item) => (
@@ -193,7 +193,7 @@ export default function Diagnose() {
               </li>
             ))}
           </ul>
-          <p className="text-xs text-muted-foreground mt-4">
+          <p className="mt-4 type-detail">
             Progress: {doneCount}/{DEFAULT_ITEMS.length} items checked.
           </p>
         </section>

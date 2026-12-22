@@ -34,7 +34,7 @@ export const instructionalReviewQueueRowSchema = z.object({
   id: z.number().int(),
   childId: z.number().int(),
   kind: instructionalReviewQueueKindSchema,
-  payload: z.record(z.unknown()),
+  payload: z.record(z.string(), z.unknown()),
   status: instructionalReviewQueueStatusSchema,
   decidedBy: z.string().nullable(),
   decidedAt: z.string().nullable(),

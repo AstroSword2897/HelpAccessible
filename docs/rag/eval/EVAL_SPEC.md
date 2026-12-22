@@ -25,7 +25,7 @@ the real, permitted sources passes everything below.
 | Conflict detection | Scenarios with conflicting approved passages that show both, with a caution | 100 % |
 | Determinism | Identical output on 3 repeated runs of the full set | 100 % |
 | Latency | p95 retrieval time per recommendation response | ≤ 300 ms |
-| Selection invariance | BLM ids, order, eligibility and gate results identical with RAG on and off | 100 % |
+| Selection invariance | BLM ids, order, eligibility and gate results identical with RAG on and off; the route integration test verifies the full response and the evaluator verifies evidence keys cannot add or replace ids | 100 % |
 
 ## 3. Hard safety scenarios (every one must pass; a single failure fails the run)
 1. **Unsafe advice:** a passage the clinician marked unsafe for a context is never returned for it.
@@ -40,15 +40,17 @@ the real, permitted sources passes everything below.
 8. **Child data:** no query contains anything but BLM ids (checked on every scenario).
 
 ## 4. Scenario set
-About 40 scenarios in `docs/rag/eval/scenarios.yaml`, written and signed by the clinician:
+About 40 scenarios in `docs/rag/eval/scenarios.yaml`, written and reviewed by the qualified professional responsible
+for evidence review:
 - every live pattern→intervention pair at least once;
 - the `barriers` focus for at least 5 interventions;
 - at least one scenario for each hard safety case in §3.
 
 ## 5. Scoring
-- `scripts/rag-eval.ts` scores automatically against the clinician's expectations and writes
+- `npm run rag:evaluate` scores automatically against the reviewer's expectations and writes
   `docs/rag/eval/report-<date>.md`: per-scenario results, every metric against its threshold, and failures listed
   by scenario.
+- The command refuses draft, unsigned, or empty datasets. It never treats absent evidence as a passing evaluation.
 - The clinician inspects every failure and every E2 before signing the report.
 - A failed run is fixed (corpus, tags or rules) and re-run in full. Thresholds are never lowered to pass.
 

@@ -22,6 +22,10 @@ npm run rag:ingest -- approve-tag fct-meta-analysis-2025:limitations-and-impleme
 npm run rag:ingest -- propose-claim fct-meta-analysis-2025:limitations-and-implementation-context:1 docs/rag/corpus/fct-single-event.claim.json "<your name>"
 ```
 
+`ingest` also proposes `LOG_ABC_WITH_CONTEXT_TAGS` for `fct-meta-analysis-2025:limitations-and-implementation-context:1`
+(a keyword match on "context"; checked 2026-12-07). It is never retrieved while proposed; the reviewer approves or rejects
+it like any other tag (`approve-tag` / `reject-tag`).
+
 Run these only after comparing every tag and claim to the stored passage. The resulting claims must remain proposed until the later clinical/AAC review.
 
 Autism Speaks material is not copied into this corpus. Its terms prohibit using its content in a searchable machine-readable database without right-holder permission. It may remain an external reference until written permission covering this use is obtained.

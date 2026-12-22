@@ -146,11 +146,11 @@ export default function Home() {
             </div>
 
             {user && (
-              <p className="mt-8 text-sm text-muted-foreground">
+              <p className="mt-8 type-support">
                 Signed in as <span className="font-semibold text-foreground">{user.name}</span>
                 {children.length > 0
                   ? ` · ${children.length} child profile${children.length === 1 ? "" : "s"}`
-                  : " · setup will create your first child profile"}
+                  : " · setup will add your first child"}
               </p>
             )}
           </div>
@@ -160,12 +160,12 @@ export default function Home() {
               {
                 title: "Consent first",
                 icon: HeartHandshake,
-                description: "Voice features stay opt-in and child-scoped.",
+                description: "Voice features stay off until you turn them on, and each voice belongs to one child.",
               },
               {
                 title: "Security by default",
                 icon: LockKeyhole,
-                description: "Recovery flows are rate-limited and short-lived.",
+                description: "Password reset codes expire quickly, and repeated guesses are blocked.",
               },
               {
                 title: "Ethical boundaries",
@@ -175,8 +175,8 @@ export default function Home() {
             ].map((item) => (
               <div key={item.title} className="text-center px-2">
                 <item.icon className="mx-auto h-5 w-5 text-primary" strokeWidth={1.8} aria-hidden />
-                <p className="mt-3 text-sm font-semibold text-foreground">{item.title}</p>
-                <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{item.description}</p>
+                <p className="mt-3 type-label font-semibold text-foreground">{item.title}</p>
+                <p className="mt-1.5 type-support">{item.description}</p>
               </div>
             ))}
           </div>
@@ -187,21 +187,21 @@ export default function Home() {
             {
               href: "/welcome",
               title: "Guided setup",
-              body: "Confirm child details and choose the best next step.",
+              body: "Check your child’s details and choose what to do next.",
               cta: user ? "Continue" : "Preview",
               icon: Sparkles,
             },
             {
               href: "/assessment",
               title: "Skill assessment",
-              body: "Map support needs into tablet complexity.",
+              body: "Find the right tablet level for your child.",
               cta: "Start",
               icon: BookOpenCheck,
             },
             {
               href: canOpenDashboard ? "/dashboard" : "/welcome",
               title: "Dashboard",
-              body: "Review activity and tune configuration.",
+              body: "See what happened and adjust settings.",
               cta: canOpenDashboard ? "Open" : "Setup first",
               icon: LayoutGrid,
               requiresDashboardPin: canOpenDashboard,
@@ -224,7 +224,7 @@ export default function Home() {
                       <card.icon className="w-6 h-6" strokeWidth={1.8} />
                     </div>
                     <h2 className="text-xl font-semibold text-foreground">{card.title}</h2>
-                    <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{card.body}</p>
+                    <p className="mt-2 flex-1 type-support">{card.body}</p>
                     <span className="mt-5 inline-flex items-center gap-1 text-sm font-semibold text-primary">
                       {card.cta} <ArrowRight className="h-3.5 w-3.5" />
                     </span>
@@ -237,7 +237,7 @@ export default function Home() {
                     <card.icon className="w-6 h-6" strokeWidth={1.8} />
                   </div>
                   <h2 className="text-xl font-display font-semibold text-foreground">{card.title}</h2>
-                  <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{card.body}</p>
+                  <p className="mt-2 flex-1 type-support">{card.body}</p>
                   <div className="mt-6 flex items-center text-sm font-semibold text-primary">
                     {card.cta} <ArrowRight className="ml-1.5 h-4 w-4 transition-transform group-hover:translate-x-0.5" strokeWidth={1.8} />
                   </div>

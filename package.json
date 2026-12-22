@@ -5,6 +5,7 @@
   "license": "MIT",
   "scripts": {
     "dev": "NODE_ENV=development tsx --import ./server/instrumentation.ts --env-file=.env server/index.ts",
+    "voice:install": "python3 scripts/start_qwen_voice_service.py --prepare",
     "build": "tsx script/build.ts",
     "prestart": "npm run build",
     "start": "NODE_ENV=production node --import ./dist/instrumentation.cjs --env-file=.env dist/index.cjs",
@@ -30,6 +31,7 @@
     "release:manifest": "tsx scripts/release-manifest.ts",
     "check:evidence-ledger": "tsx scripts/release-control.ts",
     "render:release-control": "tsx scripts/release-control.ts --render",
+    "rag:evaluate": "tsx scripts/rag-eval.ts",
     "bench:engines": "bash scripts/bench-engines.sh",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",
@@ -141,7 +143,7 @@
     "connect-pg-simple": "^10.0.0",
     "date-fns": "^3.6.0",
     "drizzle-orm": "^0.45.4",
-    "drizzle-zod": "^0.7.0",
+    "drizzle-zod": "^0.8.3",
     "embla-carousel-react": "^8.6.0",
     "express": "^5.0.1",
     "express-session": "^1.18.1",
@@ -170,8 +172,8 @@
     "vaul": "^1.1.2",
     "wouter": "^3.3.5",
     "ws": "^8.18.0",
-    "zod": "^3.24.2",
-    "zod-validation-error": "^3.4.0"
+    "zod": "^4.6.7",
+    "zod-validation-error": "^5.0.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
@@ -211,8 +213,7 @@
     "typescript-eslint": "^8.71.0",
     "vite": "^7.3.0",
     "vitest": "^4.1.0",
-    "yaml": "^2.8.0",
-    "zod-to-json-schema": "^3.25.2"
+    "yaml": "^2.8.0"
   },
   "overrides": {
     "drizzle-kit": {

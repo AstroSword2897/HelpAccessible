@@ -37,7 +37,7 @@ export function registerParentalControlsRoutes(app: Express): void {
       res.json(serializeControls(row));
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -59,7 +59,7 @@ export function registerParentalControlsRoutes(app: Express): void {
       res.json(serializeControls(row));
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -95,7 +95,7 @@ export function registerParentalControlsRoutes(app: Express): void {
         return res.status(401).json({ ok: false, remainingAttempts });
       } catch (err) {
         if (err instanceof z.ZodError) {
-          return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+          return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
         }
         res.status(500).json({ message: "Internal Server Error" });
       }
@@ -122,7 +122,7 @@ export function registerParentalControlsRoutes(app: Express): void {
       res.json(status);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -132,7 +132,7 @@ export function registerParentalControlsRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.parentalControls.usageStatus.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const profile = await storage.getChildProfile(parsed.data.childId);
     if (!profile) return res.status(404).json({ message: "Profile not found" });
@@ -187,7 +187,7 @@ export function registerParentalControlsRoutes(app: Express): void {
         res.json(computeScreenTimeStatus(settings, usage, now));
       } catch (err) {
         if (err instanceof z.ZodError) {
-          return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+          return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
         }
         res.status(500).json({ message: "Internal Server Error" });
       }
