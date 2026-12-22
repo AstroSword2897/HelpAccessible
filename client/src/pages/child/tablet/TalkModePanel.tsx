@@ -49,6 +49,8 @@ type Props = {
     reportsPain: boolean,
   ) => void;
   onClearMessage: () => void;
+  /** V1-6: Space in the message bar. */
+  onSpaceMessage: () => void;
   onSpeakMessage: () => void;
   onPronunciationDismiss: () => void;
   onPronunciationSaved: () => void;
@@ -73,6 +75,7 @@ export function TalkModePanel({
   onSupportWord,
   onPainCompose,
   onClearMessage,
+  onSpaceMessage,
   onSpeakMessage,
   onPronunciationDismiss,
   onPronunciationSaved,
@@ -157,6 +160,7 @@ export function TalkModePanel({
             message={messageBuffer}
             disabled={isBusy}
             onClear={onClearMessage}
+            onSpace={onSpaceMessage}
             onSpeak={onSpeakMessage}
           />
         )}

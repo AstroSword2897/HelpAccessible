@@ -41,6 +41,7 @@ import { useParentalControls } from "@/hooks/use-parental-controls";
 import { useEnterChildMode, useExitChildMode } from "@/hooks/use-child-mode";
 import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time";
 import { TalkModePanel } from "./tablet/TalkModePanel";
+import { appendSpelledLetter, appendSpelledSpace } from "@/lib/spelledMessage";
 import { ProfileLoadNotice } from "./tablet/ProfileLoadNotice";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import { MyWorldPanel } from "./tablet/MyWorldPanel";
@@ -607,7 +608,7 @@ export default function ChildTablet() {
     });
 
     if (hotspot.kind === "letter") {
-      setMessageBuffer((prev) => `${prev}${hotspot.speak}`);
+      setMessageBuffer((prev) => appendSpelledLetter(prev, hotspot.speak));
       return;
     }
 
@@ -1228,6 +1229,7 @@ export default function ChildTablet() {
               onSupportWord={(word) => void onTalkSupportWord(word)}
               onPainCompose={(statement, parts, reportsPain) => void handlePainCompose(statement, parts, reportsPain)}
               onClearMessage={() => setMessageBuffer("")}
+              onSpaceMessage={() => setMessageBuffer(appendSpelledSpace)}
               onSpeakMessage={() => {
                 if (!messageBuffer.trim()) return;
                 void speakPhrase(messageBuffer.trim(), "messageBarSpeak");
