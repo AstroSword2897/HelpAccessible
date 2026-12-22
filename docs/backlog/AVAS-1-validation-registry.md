@@ -34,6 +34,7 @@ One entry per V1 item, sorted by `id`. Each entry has:
 | `amendments` | The §18 amendments that shape it (`A-4`) |
 | `flags` | The `featureRegistry.ts` ids it is released under |
 | `implementation` | Files or directories that implement it (must exist) |
+| `notBuiltReason` | When `implementation` is empty: why it isn't built yet, stated. Reported as not built |
 | `tests` | Test files that validate it (must exist) |
 | `testGap` | When `tests` is empty: why, stated. Reported as unvalidated |
 | `ledgerCriteria` | Ledger criterion ids it answers to |
@@ -64,7 +65,7 @@ It fails, naming the item, when:
 5. **Implementation links:**
    - an `implementation` or `tests` path doesn't exist;
    - a `tests` path isn't a test file;
-   - an entry that isn't `excluded` has no implementation;
+   - an entry that isn't `excluded` has no implementation and no `notBuiltReason`, or has both;
    - an entry has neither tests nor a `testGap`, or both.
 6. **Review and ownership:**
    - `clinicalReview` is required without a known reviewer role, or not required without a reason;
