@@ -2,7 +2,7 @@
  * V1-9 (docs/backlog/V1-9-tile-photo-icons.md): the caregiver picks a tile, chooses a photo or picture, previews it
  * and saves it. The tablet then shows it in place of that tile's standard icon. Remove brings the icon back.
  */
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { z } from "zod";
 import { AAC_BOARD_CATALOG, type AacHotspot } from "@shared/communicationBoards";
 import {
@@ -12,6 +12,7 @@ import {
   tileIconSummarySchema,
   type TileIconSummary,
 } from "@shared/tileIcons/contract";
+import { Camera, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { prepareTileIcon } from "@/lib/tileIconImage";
 
@@ -47,6 +48,47 @@ const LABEL_BY_TILE: ReadonlyMap<string, string> = new Map(
 async function messageFrom(res: Response, fallback: string): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { message?: unknown };
   return typeof body.message === "string" ? body.message : fallback;
+}
+
+/**
+ * A file picker that looks like a button. With `capture`, phones and iPads open the camera; computers show the file
+ * picker. The input stays in the label, so it keeps keyboard focus and its accessible name.
+ */
+function PictureButton({
+  label,
+  icon,
+  capture,
+  disabled,
+  onFile,
+}: {
+  label: string;
+  icon: ReactNode;
+  capture?: "environment";
+  disabled: boolean;
+  onFile: (file: File | undefined) => void;
+}) {
+  return (
+    <label
+      className={`inline-flex items-center gap-2 rounded-xl border border-border bg-background px-4 py-2 text-sm font-medium focus-within:ring-2 focus-within:ring-primary ${
+        disabled ? "opacity-60 cursor-not-allowed" : "cursor-pointer hover:bg-muted"
+      }`}
+    >
+      {icon}
+      <span>{label}</span>
+      <input
+        type="file"
+        accept="image/*"
+        capture={capture}
+        disabled={disabled}
+        aria-label={label}
+        className="sr-only"
+        onChange={(e) => {
+          onFile(e.target.files?.[0]);
+          e.target.value = "";
+        }}
+      />
+    </label>
+  );
 }
 
 export function TilePicturesPanel({ childId }: Props) {
@@ -140,8 +182,7 @@ export function TilePicturesPanel({ childId }: Props) {
   return (
     <div className="rounded-xl border border-border bg-background/80 p-4 space-y-3">
       <div>
-        <h3 className="text-sm font-semibold text-foreground">Tile pictures</h3>
-        <p className="mt-1 max-w-prose type-support">
+        <p className="max-w-prose type-support">
           Use your own photo or picture on a tile. It shows on the tablet in place of the tile&apos;s icon, and the
           tile still says the same words. Pictures are shrunk to a small square before they are saved.
         </p>
@@ -174,18 +215,19 @@ export function TilePicturesPanel({ childId }: Props) {
             ))}
           </select>
         </div>
-        <div className="flex flex-col gap-1">
-          <label htmlFor={`${ids}-file`} className="type-detail">Choose a photo or picture</label>
-          <input
-            id={`${ids}-file`}
-            type="file"
-            accept="image/*"
+        <div className="flex flex-wrap gap-2">
+          <PictureButton
+            label="Upload a photo or picture"
+            icon={<Upload className="h-4 w-4" aria-hidden />}
             disabled={busy || !tileId}
-            className="text-sm"
-            onChange={(e) => {
-              void choosePicture(e.target.files?.[0]);
-              e.target.value = "";
-            }}
+            onFile={(file) => void choosePicture(file)}
+          />
+          <PictureButton
+            label="Take a photo"
+            icon={<Camera className="h-4 w-4" aria-hidden />}
+            capture="environment"
+            disabled={busy || !tileId}
+            onFile={(file) => void choosePicture(file)}
           />
         </div>
       </div>

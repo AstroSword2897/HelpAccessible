@@ -13,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle, Lock } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle, Lock, ImagePlus } from "lucide-react";
 import {
   useParentalControls,
   useSetParentalPin,
@@ -817,12 +817,15 @@ export default function Configuration() {
           </div>
 
           {/* AAC communication board */}
-          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
+          <section
+            aria-labelledby="config-boards-title"
+            className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50"
+          >
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <MessageSquare className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="type-section-title">Child tablet — communication boards</h2>
+              <h2 id="config-boards-title" className="type-section-title">Child tablet — communication boards</h2>
             </div>
             <div className="p-6 space-y-6">
               <div className="rounded-xl border border-border bg-background p-4 space-y-4">
@@ -1066,11 +1069,27 @@ export default function Configuration() {
                 {profile?.id != null ? (
                   <PronunciationOverridesPanel childId={profile.id} />
                 ) : null}
-
-                {profile?.id != null ? <TilePicturesPanel childId={profile.id} /> : null}
               </div>
             </div>
-          </div>
+          </section>
+
+          {/* V1-9: the caregiver's own photo or picture on a tile, in its own easy-to-find section. */}
+          {profile?.id != null ? (
+            <section
+              aria-labelledby="config-own-icons-title"
+              className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50"
+            >
+              <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
+                <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
+                  <ImagePlus className="text-primary w-5 h-5" strokeWidth={1.8} />
+                </div>
+                <h2 id="config-own-icons-title" className="type-section-title">Make your own icons</h2>
+              </div>
+              <div className="p-6">
+                <TilePicturesPanel childId={profile.id} />
+              </div>
+            </section>
+          ) : null}
 
           {/* Caregiver-reported setup questionnaire */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
