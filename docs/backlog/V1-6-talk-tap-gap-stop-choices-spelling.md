@@ -67,7 +67,7 @@ Status: implementing on `fix/talk-tap-gap-stop-spell` (from `origin/main` 513ba8
 
 ### 3.4 Spelling
 - Letters go into the message in **lower case**, so a spelled word is spoken as a word: "cat", not "C A T".
-- Known acronyms are still said letter by letter, for example "tv", which is in `KNOWN_ACRONYMS`.
+- Words in `KNOWN_ACRONYMS` (for example "icu", "adhd") are still said letter by letter, even when spelled in lower case. "tv" is not in that list, so a spelled "tv" is read as a word; the board's "TV" tiles are in capitals and are still said "T V".
 - A **Space** button sits next to Clear and Speak whenever the message bar is shown.
   - It adds a single space after the last word.
   - It never adds a leading space or two spaces in a row.
