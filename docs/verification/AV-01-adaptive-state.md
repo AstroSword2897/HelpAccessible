@@ -128,8 +128,8 @@ until the owner says so.
 | # | Finding | Question |
 |---|---|---|
 | Q1 | The reducer accepts **16** event types; the owner's table (§2.1) lists 12 transitions across 6 of them. `REGULATION_ENTER_REQUESTED` also does sessionDemand −0.05 and transitionReadiness +0.08. `PROMPT_COMPLETED` also does communicationAccess +0.02 / −0.01. `REGULATION_EXIT_REQUESTED` also changes 4 more fields | Is the code's full list (3.1) the intended specification? |
-| Q2 | **No rounding.** 0.40 + 0.08 is stored as 0.48000000000000004 | Is plain floating point acceptable, or should stored values be rounded (for example to 4 decimals)? |
-| Q3 | **A missing domain score counts as 2** (the middle level), so an unanswered domain looks like "some support needed" | Is the middle level the intended default for incomplete assessments? |
+| Q2 | **No rounding.** 0.40 + 0.08 is stored as 0.48000000000000004 | **Decided (owner, 2026-12-21): keep values unrounded; that is preferred.** Comparisons use the 1e-9 tolerance |
+| Q3 | **A missing domain score counts as 2** (the middle level), so an unanswered domain looks like "some support needed". (The support level already leaves unanswered domains out of its average: `computeSupportLevel`.) | **Decided (owner, 2026-12-21): an unanswered domain is marked for review later and not included.** The current behaviour therefore does not meet the intended contract; the change is a separate ticket (design pending) |
 | Q4 | **Reconcile replaces communicationAccess and executiveFunctionSupportNeed** with the baseline values, which drops what live events added (for example `COMMUNICATION_SUCCEEDED` +0.08 each). regulationStability and interactionTolerance, which also come from the baseline, are kept | Should live gains in communicationAccess survive a reconcile? |
 | Q5 | **`SENSORY_OVERLOAD_DETECTED` sets the channel to the intensity**, so a reading lower than the current load lowers it (intensity 0 sets it to 0) | Should an overload reading only raise the load (`max(current, i)`)? |
 | Q6 | **`count`, numerically:** N successes in a row. **Semantically:** the tablet groups up to 20 taps within 3 seconds into one event, and still records each tap separately as `communication_tap` (READY-1 §4.1) | The numbers are verified here. Whether the tablet groups correctly is a client behaviour, verified in AV-03/AV-12 |
@@ -172,17 +172,17 @@ the reason is an open owner decision or reviewer step, not a failure.
 | Transitions beyond the owner's table | the rest of ADP-REQ-01 to 16 | **PARTIALLY VERIFIED** | The code matches its own documented behaviour; whether that is intended is Q1 (owner) | Pending | Not applicable |
 | Clamping, refusals, no mutation, determinism, v1 migration | ADP-REQ-20 to 25 | **VERIFIED** | | Pending | Not applicable |
 | `count` | ADP-REQ-26 | **VERIFIED** (numbers); grouping on the tablet **NOT TESTED** here (Q6) | | Pending | Not applicable |
-| ADP-001 example | ADP-REQ-27 | **VERIFIED** within 1e-9 | Unrounded values (Q2) | Pending | Not applicable |
+| ADP-001 example | ADP-REQ-27 | **VERIFIED** within 1e-9 | Unrounded values, as the owner prefers (Q2) | Pending | Not applicable |
 | Baseline mapping | BASE-REQ-01 to 04, 06 to 11 | **VERIFIED** | 784 inputs | Pending | Not applicable |
-| Missing domain score counts as 2 | BASE-REQ-05 | **VERIFIED** as built; intended contract **BLOCKED** on Q3 | | Pending | Not applicable |
+| Missing domain score counts as 2 | BASE-REQ-05 | **VERIFIED** as built; **FAILED** against the owner's intended contract (Q3, decided 2026-12-21) | | Pending | Not applicable |
 | Reconciliation | REC-REQ-01 to 05 | **VERIFIED** as described | Whether live communicationAccess should survive is Q4 | Pending | Not applicable |
 | Sensory overload can lower load | ADP-REQ-14 | **VERIFIED** as built; intended rule **BLOCKED** on Q5 | | Pending | Not applicable |
 | Measurement and interpretation validity | — | **NOT TESTED** (out of scope) | | — | — |
 
 **AV-01 overall: PARTIALLY VERIFIED.** The implementation conforms. Still open:
-- the owner's decisions on Q1 and Q3–Q5;
+- the owner's decisions on Q1, Q4 and Q5;
+- the Q3 change (an unanswered domain is marked for review and not included), which isn't built yet;
 - independent derivation of chosen matrix rows by the technical reviewer.
 
-Q2 (rounding) is a choice, not a gap.
 
 **Next.** AV-02 (policies and landscapes) is not started; it begins only once the owner says so.
