@@ -7,7 +7,10 @@ import { useBehaviorPatterns } from "@/hooks/use-behavior-patterns";
 import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations";
 import { format } from "date-fns";
 import { AlertCircle, ClipboardPlus, History, TrendingUp } from "lucide-react";
-import { RECOMMENDATION_DISCLOSURE, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { RECOMMENDATION_DISCLOSURE, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { nextEmptyMessage } from "@/lib/caregiverGuidance";
+import { ideasViewState, restingLines } from "@/lib/ideasState";
+import { IdeasStateNote } from "@/components/guidance/IdeasStateNote";
 import { RecommendationSources } from "@/components/behavior/RecommendationCard";
 import { ABC_OCCURRED_AT_MAX_AGE_DAYS, abcOccurredAtProblem } from "@shared/routes";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
@@ -23,8 +26,24 @@ export default function AbcLog() {
   const { children, activeChildId, setActiveChildId } = useActiveChild();
   const { data: events, isLoading } = useBehaviorEvents(activeChildId);
   const { data: patterns } = useBehaviorPatterns(activeChildId);
-  const { data: recommendations } = useBehaviorRecommendations(activeChildId);
-  const shownRecommendations = visibleRecommendations(recommendations?.recommendations ?? []);
+  const {
+    data: recommendations,
+    isError: recommendationsFailed,
+    refetch: refetchRecommendations,
+  } = useBehaviorRecommendations(activeChildId);
+  const allRecommendations = recommendations?.recommendations ?? [];
+  const shownRecommendations = visibleRecommendations(allRecommendations);
+  // V1-13: with no idea to list, still say why. The ABC Log has no record of what was done, so resting ideas are counted.
+  const suggestionsState = ideasViewState({
+    query: { hasData: recommendations != null, isError: recommendationsFailed },
+    listedCount: shownRecommendations.length,
+    emptyMessage: nextEmptyMessage({
+      awaitingClinicalReview: isAwaitingClinicalReview(allRecommendations, shownRecommendations),
+      hasPatterns: (recommendations?.patterns.length ?? 0) > 0,
+      allInPlan: false,
+    }),
+    resting: restingLines(recommendations?.suppressed ?? [], {}),
+  });
   const create = useCreateBehaviorEvent();
 
   const [antecedent, setAntecedent] = useState("");
@@ -283,6 +302,15 @@ export default function AbcLog() {
               Some of the history was incomplete, so AuXel held back a suggestion rather than guess from part of the
               record.
             </p>
+          </section>
+        )}
+
+        {suggestionsState.kind !== "available" && activeChildId != null && (
+          <section className="rounded-2xl border bg-card p-6 shadow-sm" aria-labelledby="abc-suggestions-title">
+            <h2 id="abc-suggestions-title" className="type-section-title mb-2">
+              Suggestions
+            </h2>
+            <IdeasStateNote state={suggestionsState} onRetry={() => void refetchRecommendations()} />
           </section>
         )}
 

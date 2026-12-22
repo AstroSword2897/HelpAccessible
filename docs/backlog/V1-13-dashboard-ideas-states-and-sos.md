@@ -36,16 +36,26 @@ No state is ever an empty box, and no state shows an internal id or pattern code
   for it, so it has already been in front of them. The line reads: "<title>: you marked this done. It can be
   suggested again from <weekday, day month, time>."
 - **Counted only:** any other resting idea (a contraindication, an idea on hold because of another pattern, or a
-  cooldown without a recorded completion). The line reads "One more idea is resting for now." or "<n> more ideas are
-  resting for now." Its title is never shown, because the safety gate only decides on the ideas being offered, not
-  on the resting ones.
+  cooldown without a recorded completion). If an idea has several entries and any of them isn't a cooldown, it is
+  counted once.
+  - With named ideas above it, the line reads "One more idea is resting for now." or "<n> more ideas are resting for
+    now."
+  - On its own, it keeps today's sentence: "One idea is resting for now: it was tried recently, or it isn't a good fit
+    at the moment."
+  - Its title is never shown, because the safety gate only decides on the ideas being offered, not on the resting
+    ones.
 - **Titles** come from the static catalog (`INTERVENTION_CATALOG`). If an id isn't in the catalog, the idea is
   counted, not named.
 - **The cooldown's "until" time** comes from the server. If it is missing or invalid, the line leaves out the "from"
   clause.
 
-**The ABC Log** shows the same loading, failed, empty and resting text. It has no completion list, so its resting
-ideas are always counted only.
+**The ABC Log** shows the same loading, failed, empty and resting text, under a "Suggestions" heading.
+- "Recommended next steps" stays the heading for listed ideas only, so a refused, unsigned idea still leaves no such
+  heading (the SIGN-2 test is unchanged).
+- It has no completion list, so its resting ideas are always counted only.
+
+**The dashboard no longer waits for the ideas** before it renders. Before, a slow ideas request held up the whole
+page, and a failed one left "What to do next" empty.
 
 ## Dashboard SOS button: removed
 - **Removed from the Overview:** the "Optional note for SOS" field and the "SOS — need help now" button. The

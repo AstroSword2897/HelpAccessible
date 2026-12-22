@@ -24,7 +24,7 @@ document is a defect.
 | Trigger | Raised by | Severity | Suppressed after resolve? |
 |---|---|---|---|
 | `child_safety_signal` | The child presses a registered safety tile on Talk (`POST /api/crisis/child-signal`) | critical | **Never** |
-| `caregiver_sos` | The caregiver presses SOS (`POST /api/crisis/sos`) | urgent, or critical when an action-level pattern is active | **Never** |
+| `caregiver_sos` | A call to `POST /api/crisis/sos` (the dashboard button was removed on 2026-12-22, V1-13; the route and trigger are unchanged) | urgent, or critical when an action-level pattern is active | **Never** |
 | `pattern_threshold` | The crisis engine: the same action-level pattern in the last two analysis windows | warning, urgent or critical by count | 72 h |
 | `recommendation_neglect` | The crisis engine: a suggested step not marked done for ≥ 5 days | by days | 48 h |
 

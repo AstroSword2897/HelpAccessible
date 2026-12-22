@@ -349,7 +349,7 @@ Started once via `globalThis.__auxelCronsStarted` in `server/index.ts`.
 | Surface | Path | Role |
 |---------|------|------|
 | AbcLog | `client/src/pages/dashboard/AbcLog.tsx` | `/dashboard/abc-log` — ABC form + patterns + recs |
-| Overview | `client/src/pages/dashboard/Overview.tsx` | `/dashboard` — recs, journey, SOS, CrisisBanner |
+| Overview | `client/src/pages/dashboard/Overview.tsx` | `/dashboard` — recs, journey, CrisisBanner (no SOS button since V1-13, 2026-12-22) |
 | AdaptiveExplainability | `…/AdaptiveExplainability.tsx` | `/dashboard/adaptive` — landscape / policy / history |
 | CrisisBanner | `client/src/components/CrisisBanner.tsx` | Embedded alert chrome |
 | ChildTablet | `client/src/pages/child/ChildTablet.tsx` | `/child` — tablet events + safety signal + adaptive |

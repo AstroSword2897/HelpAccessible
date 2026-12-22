@@ -338,7 +338,8 @@ describe("AbcLog suggestion states (V1-13)", () => {
     );
     render(<AbcLog />, { wrapper: createWrapper() });
     const section = await suggestionsSection();
-    await waitFor(() => expect(section).toHaveTextContent("We couldn't load ideas right now. Your plan and your logs are safe."));
+    // The hook retries once before it reports a failure.
+    await waitFor(() => expect(section).toHaveTextContent("We couldn't load ideas right now. Your plan and your logs are safe."), { timeout: 4000 });
     const before = calls;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(calls).toBe(before + 1));
@@ -357,7 +358,7 @@ describe("AbcLog suggestion states (V1-13)", () => {
         HttpResponse.json(
           {
             ...emptyRecs,
-            patterns: [{ patternId: "ENGAGEMENT_STEADY", severity: "info", confidence: 0.8, title: "t", summary: "s", evidence: {} }],
+            patterns: [{ patternId: "ENGAGEMENT_STEADY", severity: "info", confidence: 0.8, title: "t", summary: "s", evidence: { windowDays: 28 } }],
             suppressed: [
               { interventionId: "ENABLE_REGULATION_MODE", reason: "cooldown", detail: "Cooldown 24h; last completed 0.2h ago", until: "2026-12-23T23:33:38.324Z" },
               { interventionId: "PREPARE_QUIET_SPACE", reason: "contraindication", detail: "x" },
@@ -380,7 +381,7 @@ describe("AbcLog suggestion states (V1-13)", () => {
         HttpResponse.json(
           {
             ...emptyRecs,
-            patterns: [{ patternId: "A_B_HIGH_CORRELATION", severity: "watch", confidence: 0.8, title: "t", summary: "s", evidence: {} }],
+            patterns: [{ patternId: "A_B_HIGH_CORRELATION", severity: "watch", confidence: 0.8, title: "t", summary: "s", evidence: { windowDays: 28 } }],
             recommendations: [
               {
                 interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",

@@ -6,14 +6,19 @@ import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { RecommendationCard } from "@/components/behavior/RecommendationCard";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import type { EvidenceAnnotation } from "@shared/rag/evidence";
+import type { IdeasViewState } from "@/lib/ideasState";
+import { IdeasStateNote } from "./IdeasStateNote";
 
 export type NextPartProps = {
   /** The ideas listed (already limited to the ones shown). */
   ideas: readonly RankedIntervention[];
   evidenceFor: (interventionId: string) => EvidenceAnnotation | undefined;
   ideasDone: string | null;
-  suppressedCount: number;
-  emptyMessage: string;
+  /** V1-13: which state the section is in (loading, failed, empty with resting lines, or ideas to list). */
+  state: IdeasViewState;
+  /** Plain-language lines for resting ideas (`restingLines`), also shown under a list of ideas. */
+  resting: readonly string[];
+  onRetry: () => void;
   onApply: () => void;
   applyDisabled: boolean;
   applyPending: boolean;
@@ -21,23 +26,8 @@ export type NextPartProps = {
   doneDisabled: boolean;
 };
 
-function restingNote(count: number): string | null {
-  if (count === 0) return null;
-  return count === 1
-    ? "One idea is resting for now: it was tried recently, or it isn't a good fit at the moment."
-    : `${count} ideas are resting for now: they were tried recently, or aren't a good fit at the moment.`;
-}
-
 export function NextPart(props: NextPartProps) {
-  const resting = restingNote(props.suppressedCount);
-  if (props.ideas.length === 0) {
-    return (
-      <div className="space-y-2" role="status">
-        <p className="type-support max-w-prose">{props.emptyMessage}</p>
-        {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
-      </div>
-    );
-  }
+  if (props.state.kind !== "available") return <IdeasStateNote state={props.state} onRetry={props.onRetry} />;
   return (
     <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
@@ -66,7 +56,15 @@ export function NextPart(props: NextPartProps) {
           />
         ))}
       </ul>
-      {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
+      {props.resting.length > 0 ? (
+        <ul className="space-y-1">
+          {props.resting.map((line) => (
+            <li key={line} className="type-support max-w-prose">
+              {line}
+            </li>
+          ))}
+        </ul>
+      ) : null}
     </div>
   );
 }
