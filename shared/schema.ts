@@ -258,6 +258,10 @@ export const parentalControls = pgTable(
     pinLockEnabled: boolean("pin_lock_enabled").notNull().default(false),
     failedAttempts: integer("failed_attempts").notNull().default(0),
     lockedUntil: timestamp("locked_until", { withTimezone: true, mode: "date" }),
+    // PIN-1 (migration 092): the emailed "forgot PIN" code, stored only as a SHA-256 hash; single use.
+    pinResetCodeHash: text("pin_reset_code_hash"),
+    pinResetExpiresAt: timestamp("pin_reset_expires_at", { withTimezone: true, mode: "date" }),
+    pinResetAttempts: integer("pin_reset_attempts").notNull().default(0),
     updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
@@ -265,6 +269,14 @@ export const parentalControls = pgTable(
     parentalControlsFailedAttemptsChk: check(
       "parental_controls_failed_attempts_check",
       sql`${t.failedAttempts} >= 0 AND ${t.failedAttempts} <= 20`,
+    ),
+    parentalControlsPinResetAttemptsChk: check(
+      "parental_controls_pin_reset_attempts_check",
+      sql`${t.pinResetAttempts} >= 0 AND ${t.pinResetAttempts} <= 20`,
+    ),
+    parentalControlsPinResetPairChk: check(
+      "parental_controls_pin_reset_pair_check",
+      sql`(${t.pinResetCodeHash} IS NULL) = (${t.pinResetExpiresAt} IS NULL)`,
     ),
   }),
 );

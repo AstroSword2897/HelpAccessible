@@ -1,6 +1,7 @@
 # PIN-1: "Forgot your PIN?" after three wrong tries, reset by an emailed code
 
-Status: implementing on `feat/pin-forgot-email-reset` (from `origin/main` 513ba8b9). Owner request, 2026-12-21.
+Status: built on `feat/pin-forgot-email-reset` (from `origin/main` 513ba8b9), local checks (L1) pass; not pushed. Owner
+request, 2026-12-21.
 
 ## 1. Problem
 
@@ -129,3 +130,34 @@ from the request.
 - drop the attempt limit;
 - drop the expiry check;
 - allowlist `PUT …/pin`.
+
+## 7. Results (L1, local, 2026-12-21)
+
+- **New tests.**
+  - 19 route tests, 2 allowlist tests and 5 client tests, all failing before the code and passing after.
+  - 5 Postgres tests on a fresh database on the test Postgres (port 55432), whose schema came from `main` with a
+    `drizzle-kit push` and then every migration.
+- **Migration 092.**
+  - It adds the three columns and both checks.
+  - Re-running every migration leaves the schema unchanged (the same `pg_dump` check CI runs).
+  - The `_down` file removes the columns and checks, and can itself be re-run.
+  - Applying 092 again after the rollback gives a schema identical to the first pass.
+- **Mutation checks.** 17 of 17 killed (`~/HelpAccessible-local-ci/pin1/mutate.sh`, outside the repo). They cover:
+  - the threshold (3 → 0, `>=` → `>`), and dropping the server's threshold check;
+  - the code appearing in the response, or the address being taken from the request;
+  - a failed send leaving the code in place;
+  - dropping the attempt limit, or not counting wrong codes;
+  - the swap not being single-use, in memory and in Postgres;
+  - a normal PIN change leaving the code in place;
+  - allowlisting `PUT …/pin`;
+  - the client not checking that the two PINs match, or not counting wrong tries;
+  - the Postgres swap ignoring the expiry, the attempt limit or the code hash.
+
+  Removing the route's own expiry check alone is not tested on its own. The storage swap refuses an expired code as a
+  second check, and removing that check in Postgres is killed.
+- **Standard checks.**
+  - Full `vitest run`: 490 files and 6,258 tests passed, 16 skipped, 0 failed.
+  - `tsc --noEmit`, `lint:changed`, `check:banned-copy` and `check:migration-numbers` (next free number is 093) pass.
+  - `release:manifest --expect` passes in the production environment, and `npm run build` passes.
+- **Not yet done.** Hosted CI (blocked on billing), and a real email through Mailgun. Mailgun has only a sandbox
+  domain, so on :3000 codes go to the local mail catcher (see `reset-email` notes).

@@ -95,3 +95,68 @@ export function useVerifyParentalPin() {
     },
   });
 }
+
+export type RequestPinResetCodeResult =
+  | { ok: true; sentTo: string; expiresInMinutes: number }
+  | { ok: false; message: string };
+
+/** PIN-1: email a one-time code to the account address. Never throws; the panel shows the message inline. */
+export function useRequestPinResetCode() {
+  return useMutation({
+    mutationFn: async (): Promise<RequestPinResetCodeResult> => {
+      try {
+        const res = await fetch(api.parentalControls.forgotPin.path, {
+          method: api.parentalControls.forgotPin.method,
+          credentials: "include",
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) {
+          const parsed = api.parentalControls.forgotPin.responses[200].parse(body);
+          return { ok: true, sentTo: parsed.sentTo, expiresInMinutes: parsed.expiresInMinutes };
+        }
+        return { ok: false, message: body.message ?? "The code couldn't be sent. Try again." };
+      } catch {
+        return { ok: false, message: "The code couldn't be sent. Check the connection and try again." };
+      }
+    },
+  });
+}
+
+export type ResetPinWithCodeResult =
+  | { ok: true }
+  | { ok: false; kind: "wrong_code"; remainingAttempts: number }
+  | { ok: false; kind: "expired" | "error"; message: string };
+
+/** PIN-1: use the emailed code to set a new PIN. Never throws; outcomes are shown inline. */
+export function useResetPinWithCode() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { code: string; pin: string }): Promise<ResetPinWithCodeResult> => {
+      try {
+        const res = await fetch(api.parentalControls.resetPinWithCode.path, {
+          method: api.parentalControls.resetPinWithCode.method,
+          credentials: "include",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok) return { ok: true };
+        if (res.status === 401 && body.ok === false) {
+          return { ok: false, kind: "wrong_code", remainingAttempts: body.remainingAttempts ?? 0 };
+        }
+        if (res.status === 401) {
+          return { ok: false, kind: "error", message: "Your session has ended. Sign in again to continue." };
+        }
+        if (body.code === "reset_code_expired" || body.code === "reset_code_attempts_exhausted") {
+          return { ok: false, kind: "expired", message: body.message ?? "Ask for a new code." };
+        }
+        return { ok: false, kind: "error", message: body.message ?? "The PIN couldn't be changed. Try again." };
+      } catch {
+        return { ok: false, kind: "error", message: "The PIN couldn't be changed. Check the connection and try again." };
+      }
+    },
+    onSuccess: (result) => {
+      if (result.ok) void queryClient.invalidateQueries({ queryKey: PARENTAL_CONTROLS_QUERY_KEY });
+    },
+  });
+}

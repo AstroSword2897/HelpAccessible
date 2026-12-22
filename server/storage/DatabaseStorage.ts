@@ -229,6 +229,10 @@ export class DatabaseStorage implements IStorage {
   setParentalPinLockEnabled = parentalControlsDb.setParentalPinLockEnabled;
   recordParentalPinFailure = parentalControlsDb.recordParentalPinFailure;
   recordParentalPinSuccess = parentalControlsDb.recordParentalPinSuccess;
+  setParentalPinResetCode = parentalControlsDb.setParentalPinResetCode;
+  incrementParentalPinResetAttempts = parentalControlsDb.incrementParentalPinResetAttempts;
+  clearParentalPinResetCode = parentalControlsDb.clearParentalPinResetCode;
+  resetParentalPinWithCode = parentalControlsDb.resetParentalPinWithCode;
   getChildScreenTimeUsage = parentalControlsDb.getChildScreenTimeUsage;
   incrementChildScreenTimeUsage = parentalControlsDb.incrementChildScreenTimeUsage;
   grantExtraScreenTimeMinutes = parentalControlsDb.grantExtraScreenTimeMinutes;
