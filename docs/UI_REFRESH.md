@@ -177,6 +177,17 @@ components render exactly as before.
     no step between the tap and the existing handler, and records a browser measurement of tap to speech call, flag
     off against flag on, in the PR.
 
+### Space key and spelled words (owner request 2026-12-21, from V1-6)
+The owner uses this build, so the V1-6 spelling fixes (PR #336, `docs/backlog/V1-6-talk-tap-gap-stop-choices-spelling.md`
+on that branch) are added here too. **Only the spelling parts are added**; the tap gap and the Stop choices come in
+with #336.
+- **Space key.** It sits before Clear and Speak in both message bars, flag on and off. It adds one space after a word,
+  never a leading space or two in a row. With the flag on it is tablet-size, like Clear and Speak.
+- **Lower-case letters.** Spelled letters go into the message in lower case, so C-A-T is spoken as "cat". In capitals,
+  `prepareSpeakableText` read any 2-6 letter word as an acronym ("C A T").
+- **The code is the same as #336** (`client/src/lib/spelledMessage.ts`, `onSpace`, `onSpaceMessage`), so the two merge
+  without conflicts in those parts.
+
 ## Scaling to the window size (owner request 2026-12-14)
 Every screen scales with the size of the window it opens in. All of this applies only with `uiRefresh` on; with it
 off, sizes and layouts are as before.
