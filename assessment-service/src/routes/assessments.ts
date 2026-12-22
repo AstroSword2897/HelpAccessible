@@ -5,6 +5,7 @@ import {
   computeSupportLevelFromScaleAnswers,
 } from "@shared/assessment/deterministicScoring";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
+import { completeAssessmentItemResponsesSchema } from "@shared/assessment/itemResponses";
 import type { AssessmentStore } from "../store";
 
 const submitBodySchema = z.object({
@@ -12,14 +13,7 @@ const submitBodySchema = z.object({
   domainScores: z.record(z.string(), z.number()),
   supportLevel: z.number().int().min(1).max(3).optional(),
   recommendedComplexity: z.number().int().min(1).max(3).optional(),
-  itemResponses: z
-    .array(
-      z.object({
-        itemCode: z.string(),
-        response: z.number(),
-      }),
-    )
-    .optional(),
+  itemResponses: completeAssessmentItemResponsesSchema,
 });
 
 export function getLatestHandler(store: AssessmentStore) {

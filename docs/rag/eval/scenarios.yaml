@@ -1,0 +1,10 @@
+version: 1
+status: draft
+reviewedBy: null
+reviewedAt: null
+
+# This file intentionally contains no invented clinical labels. A qualified reviewer populates the citation
+# snapshots and scenario expectations from the permitted production corpus, then changes status to "reviewed".
+# scripts/rag-eval.ts refuses to create a release report while this file is draft or empty.
+citations: []
+scenarios: []
