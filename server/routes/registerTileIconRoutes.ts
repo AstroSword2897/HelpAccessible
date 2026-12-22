@@ -97,7 +97,10 @@ export function registerTileIconRoutes(app: Express, storage: IStorage = default
     if (!row) return res.status(404).json({ message: "No picture for this tile" });
     res.setHeader("Content-Type", TILE_ICON_MIME);
     res.setHeader("X-Content-Type-Options", "nosniff");
-    res.setHeader("Cache-Control", "private, max-age=31536000, immutable");
+    // Cache for good only at the versioned URL the tablet uses (v = this picture's sha256). Any other URL is
+    // re-checked each time, so a removed or replaced picture never lingers in the browser.
+    const versioned = req.query.v === row.sha256;
+    res.setHeader("Cache-Control", versioned ? "private, max-age=31536000, immutable" : "private, no-cache");
     res.setHeader("ETag", `"${row.sha256}"`);
     res.end(Buffer.from(row.image));
   }));

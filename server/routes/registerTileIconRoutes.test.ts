@@ -81,7 +81,14 @@ describe("V1-9 tile icon routes", () => {
       expect(image.status).toBe(200);
       expect(image.headers["content-type"]).toBe("image/jpeg");
       expect(image.headers["x-content-type-options"]).toBe("nosniff");
-      expect(image.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+      // Only the versioned URL the tablet uses may be cached for good; anything else is re-checked each time,
+      // so a removed or replaced picture never lingers in the browser.
+      expect(image.headers["cache-control"]).toBe("private, no-cache");
+      const versioned = await req("GET", `/api/tile-icons/tv-on/image?childId=${childId}&v=${saved.json.version}`);
+      expect(versioned.headers["cache-control"]).toBe("private, max-age=31536000, immutable");
+      const stale = await req("GET", `/api/tile-icons/tv-on/image?childId=${childId}&v=${"0".repeat(64)}`);
+      expect(stale.status).toBe(200);
+      expect(stale.headers["cache-control"]).toBe("private, no-cache");
       expect([...image.body.subarray(0, 2)]).toEqual([0xff, 0xd8]);
       // Stored sanitised: the EXIF block from the upload is gone.
       expect(image.body.includes(Buffer.from("Exif"))).toBe(false);
