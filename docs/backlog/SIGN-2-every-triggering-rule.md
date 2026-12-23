@@ -36,6 +36,18 @@ plan.
   showed as refused, gets `gate_refused (unsigned_rule)`. The refused choice is still logged through `commit()`
   (ADR-004).
 
+## Owner answer (2026-12-23): staging refuses too
+Asked "Should staging refuse too?", the owner answered yes.
+- **Staging enforces sign-off like production:** `AUXEL_ENV=staging` is no longer in the list of environments that only
+  label (`NON_PRODUCTION_ENVIRONMENTS` in `signedPairs.ts`). An unsigned idea is refused there with `unsigned_rule`.
+- **Development, test and local still label** unsigned ideas as drafts, so engineering can work with them.
+- **`BLM_SHOW_UNSIGNED_IN_PRODUCTION=1` still labels instead of refusing wherever sign-off is enforced**, staging
+  included. It stays the owner's one switch.
+- **Tests:**
+  - `AUXEL_ENV=staging` enforces, even with `NODE_ENV=production`, where it used to label.
+  - The route tests show staging refusing and development labelling.
+  - The override-log test uses development as the environment where nothing is enforced.
+
 ## What does not change
 - No database, migration or stored-data change. `care_plan_items.source_rule_id` still stores the first rule
   (`carePlanPatch.ts`), so rule-effectiveness reports and the patch digest are unchanged.
