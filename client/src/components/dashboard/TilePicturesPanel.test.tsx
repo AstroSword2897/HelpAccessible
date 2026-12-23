@@ -4,6 +4,7 @@ import { AAC_BOARD_CATALOG, getAacBoard } from "@shared/communicationBoards";
 import { installFakeCamera, removeFakeCamera } from "./cameraTestDoubles";
 
 // V1-9: the caregiver picks a tile, chooses a photo, previews it, then saves or removes it.
+// V1-15 (docs/backlog/V1-15-typed-tiles.md): the tile is chosen by typing its words; new words add a typed tile.
 const prepareTileIcon = vi.fn();
 vi.mock("@/lib/tileIconImage", () => ({ prepareTileIcon: (...args: unknown[]) => prepareTileIcon(...args) }));
 
@@ -13,7 +14,8 @@ const VERSION = "b".repeat(64);
 const tvLabel = getAacBoard("daily-activities")!.hotspots.find((t) => t.tileId === "tv-on")!.label;
 type Call = { url: string; init?: RequestInit };
 let calls: Call[];
-let saved: Array<{ tileId: string; version: string; updatedAt: string }>;
+type SavedRow = { tileId: string; version: string; updatedAt: string; boardId?: string; words?: string };
+let saved: SavedRow[];
 let putResponse: () => Response;
 let deleteResponse: () => Response;
 
@@ -29,7 +31,11 @@ beforeEach(() => {
     if (method === "GET") return new Response(JSON.stringify(saved), { status: 200 });
     if (method === "PUT") {
       const res = putResponse();
-      if (res.ok) saved = [{ tileId: "tv-on", version: VERSION, updatedAt: "now" }];
+      if (res.ok) {
+        const tileId = decodeURIComponent(url.split("/").pop()!);
+        const { boardId, words } = JSON.parse(String(init!.body)) as { boardId?: string; words?: string };
+        saved = [...saved.filter((row) => row.tileId !== tileId), { tileId, version: VERSION, updatedAt: "now", ...(words ? { boardId, words } : {}) }];
+      }
       return res;
     }
     const res = deleteResponse();
@@ -61,10 +67,14 @@ function unreachable(): Response {
   throw new TypeError("Failed to fetch");
 }
 
+function typeWords(words: string, boardId = "daily-activities") {
+  fireEvent.change(screen.getByLabelText("Board"), { target: { value: boardId } });
+  fireEvent.change(screen.getByLabelText("Words on the tile"), { target: { value: words } });
+}
+
 async function chooseTvTile() {
   render(<TilePicturesPanel childId={7} />);
-  fireEvent.change(screen.getByLabelText("Board"), { target: { value: "daily-activities" } });
-  fireEvent.change(screen.getByLabelText("Tile"), { target: { value: "tv-on" } });
+  typeWords(tvLabel);
 }
 
 function chooseFile() {
@@ -97,16 +107,21 @@ describe("TilePicturesPanel", () => {
     expect(prepareTileIcon).toHaveBeenCalledWith(file);
   });
 
-  it("offers only phrase tiles, never safety or letter tiles", async () => {
+  it("suggests the chosen board's phrase tiles while typing, never safety or letter tiles", async () => {
     render(<TilePicturesPanel childId={7} />);
     const boardOptions = Array.from((screen.getByLabelText("Board") as HTMLSelectElement).options).map((o) => o.value);
-    expect(boardOptions).not.toContain("spell");
+    expect(boardOptions).not.toContain("alphabet");
+    expect(boardOptions).not.toContain("pain-scale");
+    const input = screen.getByLabelText("Words on the tile");
+    expect(input.tagName).toBe("INPUT");
+    expect(input).toHaveAttribute("maxLength", "60");
     for (const boardId of boardOptions) {
       fireEvent.change(screen.getByLabelText("Board"), { target: { value: boardId } });
       const board = getAacBoard(boardId)!;
-      const tileIds = Array.from((screen.getByLabelText("Tile") as HTMLSelectElement).options).map((o) => o.value);
-      for (const tileId of tileIds) {
-        expect(board.hotspots.find((t) => t.tileId === tileId)?.kind).toBe("phrase");
+      const suggestions = Array.from(document.getElementById(input.getAttribute("list")!)!.querySelectorAll("option")).map((o) => o.value);
+      expect(suggestions.length).toBeGreaterThan(0);
+      for (const words of suggestions) {
+        expect(board.hotspots.find((t) => t.label === words)?.kind, words).toBe("phrase");
       }
     }
   });
@@ -227,5 +242,84 @@ describe("TilePicturesPanel", () => {
     ).map((board) => board.title);
     expect(boards.length).toBeGreaterThan(0);
     for (const title of boards) expect(within(list).getByText(title, { exact: false })).toBeInTheDocument();
+  });
+
+  // V1-15 (docs/backlog/V1-15-typed-tiles.md)
+  const TYPED_PATH = /^\/api\/tile-icons\/custom-[0-9a-f]{32}$/;
+  const EXISTING = `custom-${"e".repeat(32)}`;
+
+  async function pictureAndSave(): Promise<Call> {
+    chooseFile();
+    fireEvent.click(await screen.findByRole("button", { name: "Save picture" }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
+    return calls.find((c) => c.init?.method === "PUT")!;
+  }
+
+  it("words that match a tile on the board put the picture on that tile, ignoring case and extra spaces", async () => {
+    prepareTileIcon.mockResolvedValue({ ok: true, base64: "/9j/2Q==", bytes: 4, quality: 0.85 });
+    render(<TilePicturesPanel childId={7} />);
+    typeWords(`  ${tvLabel.toUpperCase().replace(/ /g, "   ")} `);
+    const put = await pictureAndSave();
+    expect(put.url).toBe("/api/tile-icons/tv-on");
+    expect(JSON.parse(String(put.init!.body))).toEqual({ childId: 7, imageBase64: "/9j/2Q==" });
+  });
+
+  it("new words add a typed tile on the chosen board that says them, listed with its board", async () => {
+    prepareTileIcon.mockResolvedValue({ ok: true, base64: "/9j/2Q==", bytes: 4, quality: 0.85 });
+    render(<TilePicturesPanel childId={7} />);
+    typeWords("  Grandma's   house ");
+    chooseFile();
+    expect(await screen.findByAltText("Preview of the picture for Grandma's house")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save picture" }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "PUT")).toBe(true));
+    const put = calls.find((c) => c.init?.method === "PUT")!;
+    expect(put.url).toMatch(TYPED_PATH);
+    expect(JSON.parse(String(put.init!.body))).toEqual({ childId: 7, imageBase64: "/9j/2Q==", boardId: "daily-activities", words: "Grandma's house" });
+
+    const list = await screen.findByRole("list", { name: "Your icons (1)" });
+    const row = within(list).getByText("Grandma's house").closest("li")!;
+    expect(within(row).getByText("Daily Activities")).toBeInTheDocument();
+    expect(within(row).getByRole("button", { name: "Remove the tile Grandma's house" })).toBeInTheDocument();
+  });
+
+  it("words that match a typed tile on that board replace its picture; the same words on another board make a new tile", async () => {
+    saved = [{ tileId: EXISTING, version: VERSION, updatedAt: "now", boardId: "daily-activities", words: "Grandma's house" }];
+    prepareTileIcon.mockResolvedValue({ ok: true, base64: "/9j/2Q==", bytes: 4, quality: 0.85 });
+    render(<TilePicturesPanel childId={7} />);
+    await screen.findByRole("button", { name: "Remove the tile Grandma's house" });
+    typeWords("grandma's HOUSE");
+    const put = await pictureAndSave();
+    expect(put.url).toBe(`/api/tile-icons/${EXISTING}`);
+    expect(JSON.parse(String(put.init!.body))).toMatchObject({ boardId: "daily-activities", words: "Grandma's house" });
+
+    calls = [];
+    typeWords("Grandma's house", "feelings");
+    const other = await pictureAndSave();
+    expect(other.url).toMatch(TYPED_PATH);
+    expect(other.url).not.toBe(`/api/tile-icons/${EXISTING}`);
+    expect(JSON.parse(String(other.init!.body))).toMatchObject({ boardId: "feelings", words: "Grandma's house" });
+  });
+
+  it("removing a typed tile removes that tile", async () => {
+    saved = [{ tileId: EXISTING, version: VERSION, updatedAt: "now", boardId: "daily-activities", words: "Grandma's house" }];
+    render(<TilePicturesPanel childId={7} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Remove the tile Grandma's house" }));
+    await waitFor(() => expect(calls.some((c) => c.init?.method === "DELETE")).toBe(true));
+    expect(calls.find((c) => c.init?.method === "DELETE")!.url).toBe(`/api/tile-icons/${EXISTING}?childId=7`);
+  });
+
+  it("with no words the picture buttons are off; words that are too long are explained and nothing is sent", async () => {
+    prepareTileIcon.mockResolvedValue({ ok: true, base64: "/9j/2Q==", bytes: 4, quality: 0.85 });
+    render(<TilePicturesPanel childId={7} />);
+    expect(screen.getByLabelText("Upload a photo or picture")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Take a photo" })).toBeDisabled();
+    typeWords("   ");
+    expect(screen.getByLabelText("Upload a photo or picture")).toBeDisabled();
+
+    typeWords("a".repeat(61));
+    chooseFile();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Use up to 60 characters for the tile's words.");
+    expect(prepareTileIcon).not.toHaveBeenCalled();
+    expect(calls.some((c) => c.init?.method === "PUT")).toBe(false);
   });
 });

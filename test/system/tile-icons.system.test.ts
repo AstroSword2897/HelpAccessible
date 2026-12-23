@@ -59,6 +59,24 @@ describeSystem("V1-9 child_tile_icons (Postgres)", () => {
     await expect(tiles.upsertTileIcon(write({ tileId: "Bad Id" }))).rejects.toThrow();
   });
 
+  // V1-15 (docs/backlog/V1-15-typed-tiles.md): a typed tile keeps its board and words; a built-in tile has neither.
+  it("a typed tile round-trips its board and words, and the database refuses mixed rows", async () => {
+    const typed = `custom-${"0".repeat(32)}`;
+    const row = await tiles.upsertTileIcon(write({ tileId: typed, boardId: "daily-activities", words: "Grandma's house" }));
+    expect(row).toMatchObject({ boardId: "daily-activities", words: "Grandma's house" });
+    const replaced = await tiles.upsertTileIcon(write({ tileId: typed, boardId: "daily-activities", words: "Grandma's home" }));
+    expect(replaced.id).toBe(row.id);
+    expect((await tiles.getTileIcon(childId, typed))?.words).toBe("Grandma's home");
+    expect((await tiles.upsertTileIcon(write({ tileId: "tv-on" })))).toMatchObject({ boardId: null, words: null });
+
+    await expect(tiles.upsertTileIcon(write({ tileId: "tv-off", boardId: "daily-activities", words: "Cartoons" }))).rejects.toThrow();
+    await expect(tiles.upsertTileIcon(write({ tileId: `custom-${"1".repeat(32)}` }))).rejects.toThrow();
+    await expect(tiles.upsertTileIcon(write({ tileId: `custom-${"2".repeat(32)}`, boardId: "daily-activities", words: "a".repeat(61) }))).rejects.toThrow();
+    await expect(tiles.upsertTileIcon(write({ tileId: `custom-${"3".repeat(32)}`, boardId: "daily-activities", words: "" }))).rejects.toThrow();
+    await tiles.deleteTileIcon(childId, typed);
+    await tiles.deleteTileIcon(childId, "tv-on");
+  });
+
   it("deleting the child deletes its pictures", async () => {
     await tiles.upsertTileIcon(write({ tileId: "tv-off" }));
     await db!.execute(sql`DELETE FROM child_profiles WHERE id = ${childId}`);

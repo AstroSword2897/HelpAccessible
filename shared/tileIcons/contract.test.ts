@@ -6,6 +6,7 @@ import {
   TILE_ICON_MAX_DIMENSION,
   TILE_ICON_TARGET_SIZE,
   isTileIconEligible,
+  tileIconSummarySchema,
   tileIconUploadSchema,
 } from "./contract";
 
@@ -39,5 +40,21 @@ describe("V1-9 tile icon contract", () => {
     expect(tileIconUploadSchema.safeParse({ childId: 0, imageBase64: "/9j/4AAQ" }).success).toBe(false);
     // Base64 of more than the byte limit is refused by length before decoding.
     expect(tileIconUploadSchema.safeParse({ childId: 1, imageBase64: "A".repeat(Math.ceil((TILE_ICON_MAX_BYTES + 3) / 3) * 4) }).success).toBe(false);
+  });
+
+  // V1-15 (docs/backlog/V1-15-typed-tiles.md)
+  it("an upload may carry a typed tile's board and words; the words are cleaned up and checked", () => {
+    const parsed = tileIconUploadSchema.parse({ childId: 1, imageBase64: "/9j/4AAQ", boardId: "daily-activities", words: "  Grandma's   house " });
+    expect(parsed).toMatchObject({ boardId: "daily-activities", words: "Grandma's house" });
+    const long = tileIconUploadSchema.safeParse({ childId: 1, imageBase64: "/9j/4AAQ", boardId: "daily-activities", words: "a".repeat(61) });
+    expect(long.success).toBe(false);
+    expect(long.error?.issues[0]?.message).toBe("Use up to 60 characters for the tile's words.");
+    expect(tileIconUploadSchema.safeParse({ childId: 1, imageBase64: "/9j/4AAQ", words: "   " }).success).toBe(false);
+    expect(tileIconUploadSchema.parse({ childId: 1, imageBase64: "/9j/4AAQ" })).not.toHaveProperty("words");
+  });
+
+  it("a listed typed tile carries its board and words", () => {
+    const row = { tileId: `custom-${"a".repeat(32)}`, version: "c".repeat(64), updatedAt: "now", boardId: "daily-activities", words: "Grandma's house" };
+    expect(tileIconSummarySchema.parse(row)).toEqual(row);
   });
 });

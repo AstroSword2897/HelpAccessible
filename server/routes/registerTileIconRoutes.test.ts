@@ -175,3 +175,64 @@ describe("V1-9 tile icon routes", () => {
     expect(matchesAllowedRoute("DELETE", "/api/tile-icons/tv-on")).toBe(false);
   });
 });
+
+// V1-15 (docs/backlog/V1-15-typed-tiles.md): a tile the caregiver adds by typing its words.
+describe("V1-15 typed tiles", () => {
+  const TYPED = `custom-${"0123456789abcdef".repeat(2)}`;
+  const list = async (req: (m: string, p: string, b?: unknown) => Promise<Raw>, childId: number) =>
+    (await req("GET", `/api/tile-icons?childId=${childId}`)).json as unknown as Array<Record<string, unknown>>;
+
+  it("saves, lists and replaces a typed tile with its board and cleaned-up words", async () => {
+    const { caregiver, childId } = await seedFamily("typed");
+    await withApp(caregiver, async (req) => {
+      const saved = await req("PUT", `/api/tile-icons/${TYPED}`, { childId, imageBase64: B64, boardId: "daily-activities", words: "  Grandma's   house " });
+      expect(saved.status).toBe(200);
+      expect(saved.json).toMatchObject({ tileId: TYPED, boardId: "daily-activities", words: "Grandma's house" });
+      expect(await list(req, childId)).toEqual([expect.objectContaining({ tileId: TYPED, boardId: "daily-activities", words: "Grandma's house" })]);
+
+      const again = await req("PUT", `/api/tile-icons/${TYPED}`, { childId, imageBase64: OTHER_B64, boardId: "daily-activities", words: "Grandma's home" });
+      expect(again.status).toBe(200);
+      expect(again.json.version).not.toBe(saved.json.version);
+      expect(await list(req, childId)).toEqual([expect.objectContaining({ tileId: TYPED, words: "Grandma's home" })]);
+
+      // A built-in tile's row carries neither.
+      expect((await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: B64 })).status).toBe(200);
+      const builtIn = (await list(req, childId)).find((row) => row.tileId === "tv-on")!;
+      expect(builtIn).not.toHaveProperty("words");
+      expect(builtIn).not.toHaveProperty("boardId");
+    });
+  });
+
+  it("refuses a typed tile without words or a board, on a board not drawn as tiles, with bad words or a bad id", async () => {
+    const { caregiver, childId } = await seedFamily("typed-bad");
+    await withApp(caregiver, async (req) => {
+      const cases: Array<{ path: string; body: Record<string, unknown>; message?: string }> = [
+        { path: TYPED, body: { boardId: "daily-activities" }, message: "A typed tile needs its words and a board drawn as tiles." },
+        { path: TYPED, body: { words: "Grandma's house" }, message: "A typed tile needs its words and a board drawn as tiles." },
+        { path: TYPED, body: { boardId: "alphabet", words: "Grandma's house" } },
+        { path: TYPED, body: { boardId: "pain-scale", words: "Grandma's house" } },
+        { path: TYPED, body: { boardId: "no-such-board", words: "Grandma's house" } },
+        { path: TYPED, body: { boardId: "daily-activities", words: "a".repeat(61) }, message: "Use up to 60 characters for the tile's words." },
+        { path: TYPED, body: { boardId: "daily-activities", words: "Hi\u0007there" } },
+        { path: "custom-xyz", body: { boardId: "daily-activities", words: "Grandma's house" } },
+      ];
+      for (const { path: tileId, body, message } of cases) {
+        const res = await req("PUT", `/api/tile-icons/${tileId}`, { childId, imageBase64: B64, ...body });
+        expect(res.status, JSON.stringify(body)).toBe(400);
+        if (message) expect(res.json.message).toBe(message);
+      }
+      expect(await list(req, childId)).toEqual([]);
+    });
+  });
+
+  it("refuses words or a board on a built-in tile, so a built-in tile can't be renamed", async () => {
+    const { caregiver, childId } = await seedFamily("typed-builtin");
+    await withApp(caregiver, async (req) => {
+      const words = await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: B64, boardId: "daily-activities", words: "Cartoons" });
+      expect(words.status).toBe(400);
+      expect(words.json.message).toBe("Only a typed tile can have its own words.");
+      expect((await req("PUT", "/api/tile-icons/tv-on", { childId, imageBase64: B64, boardId: "daily-activities" })).status).toBe(400);
+      expect(await list(req, childId)).toEqual([]);
+    });
+  });
+});
