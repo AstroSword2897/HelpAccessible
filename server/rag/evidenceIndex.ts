@@ -226,6 +226,14 @@ export class PostgresEvidenceIndex implements EvidenceIndex {
       JOIN rag_sources s ON s.source_id = c.source_id
       JOIN rag_chunk_tags t ON t.chunk_id = c.id AND t.status = 'approved'
       WHERE s.permission_status = 'granted' AND s.review_due >= ${q.today}::date
+        -- F-13: narrow to chunks with a matching tag first (uses rag_chunk_tags_lookup). A semi-join, so every
+        -- approved tag of a surviving chunk still reaches the aggregates (topic, caution); HAVING states the rule.
+        AND c.id IN (
+          SELECT ft.chunk_id FROM rag_chunk_tags ft
+          WHERE ft.status = 'approved'
+            AND ((${inList(sql`ft.kind`, primary)} AND ft.value = ${q.interventionId})
+              OR (ft.kind = 'pattern' AND ${inList(sql`ft.value`, patterns)}))
+        )
       GROUP BY c.id, s.source_id
       HAVING ${tagRank} > 0
       ORDER BY tag_rank DESC, text_rank DESC, c.evidence_id ASC

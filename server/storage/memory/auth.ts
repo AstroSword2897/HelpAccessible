@@ -161,6 +161,29 @@ export async function getPasswordResetOtpForUser(store: MemoryStorage,
   return store.passwordResetOtpsByUser.get(userId);
 }
 
+/** F-21: check and increment happen in one synchronous step, as the single Postgres statement does. */
+export async function claimPasswordResetOtpAttempt(store: MemoryStorage, id: number, maxAttempts: number): Promise<boolean> {
+  for (const row of store.passwordResetOtpsByUser.values()) {
+    if (row.id !== id) continue;
+    if (row.attempts >= maxAttempts) return false;
+    row.attempts += 1;
+    return true;
+  }
+  return false;
+}
+
+/** F-22: find, check and delete in one synchronous step. */
+export async function consumePasswordResetToken(
+  store: MemoryStorage,
+  tokenHash: string,
+  now: Date,
+): Promise<{ userId: number } | undefined> {
+  const row = store.passwordResets.get(tokenHash);
+  if (!row || row.expiresAt <= now) return undefined;
+  store.passwordResets.delete(tokenHash);
+  return { userId: row.userId };
+}
+
 export async function incrementPasswordResetOtpAttempts(store: MemoryStorage, id: number): Promise<void> {
   for (const [uid, row] of Array.from(store.passwordResetOtpsByUser.entries())) {
     if (row.id === id) {

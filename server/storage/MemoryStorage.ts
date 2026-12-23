@@ -460,6 +460,14 @@ export class MemoryStorage implements IStorage {
     return auth.incrementPasswordResetOtpAttempts(this, id);
   }
 
+  async claimPasswordResetOtpAttempt(id: number, maxAttempts: number): Promise<boolean> {
+    return auth.claimPasswordResetOtpAttempt(this, id, maxAttempts);
+  }
+
+  async consumePasswordResetToken(tokenHash: string, now: Date): Promise<{ userId: number } | undefined> {
+    return auth.consumePasswordResetToken(this, tokenHash, now);
+  }
+
   async createEmailDelivery(delivery: InsertEmailDelivery): Promise<EmailDelivery> {
     return mail.createEmailDelivery(this, delivery);
   }
@@ -904,6 +912,10 @@ export class MemoryStorage implements IStorage {
 
   async listCaregiverOutcomeReports(childId: number, since: Date) {
     return outcomeReportsMem.listCaregiverOutcomeReports(this, childId, since);
+  }
+
+  async listCarePlanReplaceAudits(childId: number, ids: readonly number[]) {
+    return outcomeReportsMem.listCarePlanReplaceAudits(this, childId, ids);
   }
 
   async listLatestCaregiverOutcomeReports(childId: number) {

@@ -152,11 +152,11 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
             });
           }
         } catch (e) {
-          console.error("[behavior-events] adaptive update failed (non-fatal)", e);
+          logger.error({ err: e }, "[behavior-events] adaptive update failed (non-fatal)");
         }
 
         runCrisisEvaluationForChildWithDelivery(storage, childId, "abc_ingest").catch((e) =>
-          console.error("[behavior-events] crisis evaluation failed (non-fatal)", e),
+          logger.error({ err: e }, "[behavior-events] crisis evaluation failed (non-fatal)"),
         );
       }
 
@@ -167,7 +167,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[behavior-events]", err);
+      logger.error({ err }, "[behavior-events]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -197,7 +197,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       });
       res.json(summary);
     } catch (err) {
-      console.error("[behavior-events/patterns]", err);
+      logger.error({ err }, "[behavior-events/patterns]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -234,7 +234,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         outcomeSnapshots: snapshots,
       });
     } catch (err) {
-      console.error("[behavior/export]", err);
+      logger.error({ err }, "[behavior/export]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -265,7 +265,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         : null;
       res.json(evidence ? { ...recommendations, evidence } : recommendations);
     } catch (err) {
-      console.error("[behavior/recommendations]", err);
+      logger.error({ err }, "[behavior/recommendations]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -293,7 +293,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       // Package 3 (P0-7): progress and milestones only; no next steps, function hypotheses or inferences.
       res.json(caregiverJourneyView(result));
     } catch (err) {
-      console.error("[behavior/journey]", err);
+      logger.error({ err }, "[behavior/journey]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -313,7 +313,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       const row = await storage.getLearnerProfile(childId);
       res.json(row ?? null);
     } catch (err) {
-      console.error("[behavior/learner-profile]", err);
+      logger.error({ err }, "[behavior/learner-profile]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -334,7 +334,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       try {
         await reconcileAdaptiveBaseline(storage, childId, "caregiver");
       } catch (e) {
-        console.error("[behavior/learner-profile] adaptive reconcile failed (non-fatal)", e);
+        logger.error({ err: e }, "[behavior/learner-profile] adaptive reconcile failed (non-fatal)");
       }
 
       await invalidatePipelineCache(childId).catch(() => undefined);
@@ -344,7 +344,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[behavior/learner-profile]", err);
+      logger.error({ err }, "[behavior/learner-profile]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -492,7 +492,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         }),
       );
     } catch (err) {
-      console.error("[care-plan/apply-recommendations]", err);
+      logger.error({ err }, "[care-plan/apply-recommendations]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -557,7 +557,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
             applyAdaptiveEvent,
           });
         } catch (e) {
-          console.error("[behavior/interventions/complete] adaptive bridge failed (non-fatal)", e);
+          logger.error({ err: e }, "[behavior/interventions/complete] adaptive bridge failed (non-fatal)");
         }
         await invalidatePipelineCache(childId).catch(() => undefined);
       }
@@ -582,7 +582,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         }),
       );
     } catch (err) {
-      console.error("[behavior/interventions/complete]", err);
+      logger.error({ err }, "[behavior/interventions/complete]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -684,7 +684,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         }),
       );
     } catch (err) {
-      console.error("[behavior/outcomes]", err);
+      logger.error({ err }, "[behavior/outcomes]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -727,7 +727,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[care-plan-items]", err);
+      logger.error({ err }, "[care-plan-items]");
       // SEC-09: never return internal error text on a 5xx.
       res.status(500).json({ message: clientErrorMessage(500, err instanceof Error ? err : undefined) });
     }

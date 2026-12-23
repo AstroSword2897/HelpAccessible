@@ -26,6 +26,11 @@ import {
 } from "./warningCodes";
 import { computeClinicianReviewRequired } from "./clinicianReview";
 import { evaluateMeasurementQuality } from "./measurementQuality";
+import {
+  summarizeInferenceValidation,
+  validateInferences,
+  type InferenceValidation,
+} from "./inferenceValidation";
 
 const SEVERITY_RANK: Record<ScoredPattern["severity"], number> = {
   action: 3,
@@ -52,6 +57,7 @@ function buildHumanSummary(input: {
   scoredPatterns: ScoredPattern[];
   recommendations: PipelineResult["recommendations"];
   inferences: Inference[];
+  inferenceValidation: InferenceValidation[];
   clinicianReviewRequired: boolean;
   measurementStatus: "sufficient" | "abstained";
   abstentionReasons: string[];
@@ -66,7 +72,15 @@ function buildHumanSummary(input: {
 
   const urgent = input.inferences.filter((i) => i.priority === 0);
   if (urgent.length > 0) {
-    parts.push(`Clinical review suggested: ${urgent[0].summary}`);
+    // B5: a safety hold on qualified evidence still asks for review, and says why the evidence is qualified.
+    const held = input.inferenceValidation.find(
+      (v) => v.downstream === "safety_hold_only" && v.ruleId === (urgent[0].ruleId ?? null),
+    );
+    parts.push(
+      held
+        ? `Clinical review suggested (evidence qualified: ${held.reasonCodes.join(", ")}): ${urgent[0].summary}`
+        : `Clinical review suggested: ${urgent[0].summary}`,
+    );
   }
 
   // Bulk list: first three in scored pipeline order (not re-sorted by severity).
@@ -94,6 +108,8 @@ function buildHumanSummary(input: {
     parts.push("Clinician review required before acting on high-priority items.");
   }
 
+  parts.push(...summarizeInferenceValidation(input.inferenceValidation));
+
   const seen = new Set<string>();
   return parts
     .filter((part) => {
@@ -111,6 +127,7 @@ function buildEngineTrace(input: {
   warningCodes: string[];
   outcomeImpacts: BehaviorEngineTrace["outcomeImpacts"];
   inferences: Inference[];
+  inferenceValidation: InferenceValidation[];
   possibleAdverse: boolean;
   clinicianReviewRequired: boolean;
   measurementQuality: PipelineResult["measurementQuality"];
@@ -149,6 +166,7 @@ function buildEngineTrace(input: {
       scoredPatterns: input.scoredPatterns,
       recommendations: input.recommendations,
       inferences: input.inferences,
+      inferenceValidation: input.inferenceValidation,
       clinicianReviewRequired: input.clinicianReviewRequired,
       measurementStatus: input.measurementQuality.status,
       abstentionReasons: input.measurementQuality.abstentionReasons,
@@ -158,6 +176,7 @@ function buildEngineTrace(input: {
     clinicianReviewRequired: input.clinicianReviewRequired,
     possibleAdverse: input.possibleAdverse || undefined,
     measurementQuality: input.measurementQuality,
+    inferenceValidation: input.inferenceValidation,
   };
 }
 
@@ -239,18 +258,29 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     ? enableInferenceRulesPhase4b(INFERENCE_RULES)
     : undefined;
 
+  const learnerProfile = input.learnerProfile ?? null;
+  const skillState = input.skillState ?? new Map();
   const generatedInferences = generateInferences(
-    {
-      insights: patternsForRecs,
-      metrics,
-      config,
-      learnerProfile: input.learnerProfile ?? null,
-      skillState: input.skillState ?? new Map(),
-      promptLevelDistribution,
-    },
+    { insights: patternsForRecs, metrics, config, learnerProfile, skillState, promptLevelDistribution },
     rules,
   );
-  const inferences = shouldAbstain ? [] : generatedInferences;
+  // B5: every generated inference is checked against current state; only permitted ones reach any consumer.
+  // Abstention withholds them all, as before, but they are now recorded with the reason (ADR-020).
+  const inferenceValidation = validateInferences(generatedInferences, {
+    insights: patternsForRecs,
+    metrics,
+    config,
+    learnerProfile,
+    skillState,
+    promptLevelDistribution,
+    measurementQuality,
+    measurementAbstained: shouldAbstain,
+    loadMeta: input.loadMeta,
+    window: { windowStartMs, windowEndMs: nowMs },
+    now,
+    rules: rules ?? INFERENCE_RULES,
+  });
+  const inferences = generatedInferences.filter((_, i) => inferenceValidation[i]?.permittedDownstream === true);
   const t5 = performance.now();
 
   const recommendationResult = evaluateInterventionRecommendations({
@@ -310,6 +340,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     warningCodes,
     outcomeImpacts,
     inferences,
+    inferenceValidation,
     possibleAdverse,
     clinicianReviewRequired,
     measurementQuality,
@@ -319,6 +350,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     childId: input.childId,
     insights: patternsForRecs,
     inferences,
+    inferenceValidation,
     skippedEvents: metrics.skippedEvents,
     meta: {
       windowDays: config.windowDays,
@@ -353,6 +385,7 @@ export function runBehaviorPipeline(input: PipelineInput): PipelineResult {
     engineTrace,
     clinicianReviewRequired,
     measurementQuality,
+    inferenceValidation,
     metricsDigest: {
       abcEventCount: metrics.abcEventCount,
       tabletEventCount: metrics.tabletEventCountInWindow,

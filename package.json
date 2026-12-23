@@ -31,6 +31,8 @@
     "release:manifest": "tsx scripts/release-manifest.ts",
     "check:evidence-ledger": "tsx scripts/release-control.ts",
     "render:release-control": "tsx scripts/release-control.ts --render",
+    "check:v1-registry": "tsx scripts/v1-registry.ts",
+    "render:v1-registry": "tsx scripts/v1-registry.ts --render",
     "bench:engines": "bash scripts/bench-engines.sh",
     "contracts:check": "vitest run contracts/contracts.drift.test.ts",
     "check:blm-evidence": "tsx scripts/check-blm-evidence.ts",

@@ -11,13 +11,14 @@
  * - stalled    in the care plan, its review date has passed, and it has not been tried since it was added.
  *
  * Placement follows what a BCBA does when a plan is not being carried out: look at what is getting in the
- * way, train, adapt (docs/backlog/C-2-blm-decisions.md §2). So a stalled intervention steps back (+25
- * priority, ranked lower) and carries a "barriers" prompt; it is never repeated more loudly.
+ * way, train, adapt (docs/backlog/C-2-blm-decisions.md §2). So a stalled intervention steps back and carries a
+ * "barriers" prompt; it is never repeated more loudly. Since blm-ruleset-10 the step-back is an ordering tie-break
+ * after toolkit priority, urgency and confidence (docs/behavior/TOOLKIT_PRIORITY.md): it never changes importance.
  */
 
 export const OutcomeCalibration = {
   practisingWindowDays: 7,
-  /** Added to effectivePriority (lower ranks first), so a stalled intervention steps back. */
+  /** Ordering weight (lower first) used only to break ties between equal toolkit priorities; never added to importance. */
   stalledStepBack: 25,
 
   /** Flag possible adverse outcome when high-severity count rises post-intervention */

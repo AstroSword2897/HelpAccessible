@@ -42,6 +42,7 @@ import RoutineEditorPage from "./pages/dashboard/RoutineEditorPage";
 import { LearnAndPlayUnavailable } from "./pages/learn-and-play/LearnAndPlayUnavailable";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 import { LearnAndPlayOutboxReplay } from "@/lib/learn-and-play/useTrialOutboxReplay";
+import { MotionTierRoot } from "@/lib/motion/MotionTierRoot";
 
 function LearnAndPlayGate({
   children,
@@ -220,13 +221,15 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <TooltipProvider>
-        <ThemeSync />
-        <VoiceTelemetryOwnerSync />
-        <LearnAndPlayOutboxReplay />
-        <Toaster />
-        <PolkaBackground scrollEffect variant="dots">
-          <Router />
-        </PolkaBackground>
+        <MotionTierRoot>
+          <ThemeSync />
+          <VoiceTelemetryOwnerSync />
+          <LearnAndPlayOutboxReplay />
+          <Toaster />
+          <PolkaBackground scrollEffect variant="dots">
+            <Router />
+          </PolkaBackground>
+        </MotionTierRoot>
       </TooltipProvider>
     </QueryClientProvider>
   );

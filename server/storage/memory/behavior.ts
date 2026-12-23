@@ -114,12 +114,20 @@ export async function replaceCarePlanItems(
   const snapshot = {
     items: [...store.carePlanItems],
     audit: [...store.carePlanReplaceAuditList],
+    reports: store.caregiverOutcomeReportsList,
     nextItemId: store.nextCarePlanItemId,
     nextAuditId: store.nextCarePlanReplaceAuditId,
     revision: store.childProfiles.get(childId)?.behaviorDataRevision,
   };
   try {
     const prior = store.carePlanItems.filter((i) => i.childId === childId);
+    const priorIds = new Set(prior.map((i) => i.id));
+    // D1: before the items go, each report keeps the item it was about (matches Postgres).
+    store.caregiverOutcomeReportsList = store.caregiverOutcomeReportsList.map((r) =>
+      r.childId === childId && r.carePlanItemId != null && priorIds.has(r.carePlanItemId)
+        ? { ...r, previousPlanItemId: r.carePlanItemId, carePlanItemId: null }
+        : r,
+    );
     store.carePlanItems = store.carePlanItems.filter((i) => i.childId !== childId);
 
     const now = new Date();
@@ -145,8 +153,9 @@ export async function replaceCarePlanItems(
       if (!Number.isInteger(audit.actorUserId) || audit.actorUserId < 1) {
         throw new Error("care_plan_replace_audit_actor_required");
       }
+      const recordId = store.nextCarePlanReplaceAuditId++;
       store.carePlanReplaceAuditList.push({
-        id: store.nextCarePlanReplaceAuditId++,
+        id: recordId,
         childId,
         actorUserId: audit.actorUserId,
         replacedAt: now,
@@ -155,12 +164,19 @@ export async function replaceCarePlanItems(
         priorItemsJson: carePlanAuditSnapshot(prior),
         newItemsJson: carePlanAuditSnapshot(inserted),
       });
+      // D1: the reports stamped above name this replace.
+      store.caregiverOutcomeReportsList = store.caregiverOutcomeReportsList.map((r) =>
+        r.childId === childId && r.previousPlanReplaceId == null && r.previousPlanItemId != null && priorIds.has(r.previousPlanItemId)
+          ? { ...r, previousPlanReplaceId: recordId }
+          : r,
+      );
     }
     bumpMemoryBehaviorDataRevision(store, childId);
     return inserted;
   } catch (err) {
     store.carePlanItems = snapshot.items;
     store.carePlanReplaceAuditList = snapshot.audit;
+    store.caregiverOutcomeReportsList = snapshot.reports;
     store.nextCarePlanItemId = snapshot.nextItemId;
     store.nextCarePlanReplaceAuditId = snapshot.nextAuditId;
     const child = store.childProfiles.get(childId);
@@ -690,7 +706,18 @@ export async function insertCrisisSignalSnapshot(store: MemoryStorage, snapshot:
   return row;
 }
 
+/** Mirrors idx_ce_one_open_per_trigger (migrations/018): one open or acknowledged event per child and trigger. */
+const CRISIS_UNIQUE_OPEN_STATUSES = new Set(["open", "acknowledged"]);
+
 export async function insertCrisisEvent(store: MemoryStorage, event: InsertCrisisEvent): Promise<CrisisEvent> {
+  const clash = store.crisisEventsList.some(
+    (e) => e.childId === event.childId && e.triggerType === event.triggerType && CRISIS_UNIQUE_OPEN_STATUSES.has(e.status),
+  );
+  if (clash) {
+    throw Object.assign(new Error('duplicate key value violates unique constraint "idx_ce_one_open_per_trigger"'), {
+      code: "23505",
+    });
+  }
   const snapshot = {
     crisis: [...store.crisisEventsList],
     outbox: [...store.outboxEventsList],

@@ -21,6 +21,7 @@ import type { ReactNode } from "react";
 import type { CaregiverReviewDecision, TherapistReview } from "@shared/behavior/therapistReviewContract";
 import { ReviewCard } from "@/components/review/ReviewCard";
 import { ConfirmDoneButton } from "./ConfirmDoneButton";
+import { PreviousPlanNote } from "./PreviousPlanNote";
 
 export type PlanItemActions = {
   onDone: (item: GuidancePlanItem) => void;
@@ -121,6 +122,7 @@ function PlanItemCard({ item, onDone, onReport, pending, detailsFor, footer }: {
           </div>
           {item.reviewReason === "stalled" ? <BarriersPrompt /> : null}
           {details ? <ItemDetails details={details} /> : null}
+          {item.previousPlanSuggestion ? <PreviousPlanNote report={item.previousPlanSuggestion} /> : null}
           {item.interventionId ? <OutcomeReportControl item={item} onReport={onReport} pending={pending} /> : null}
           {footer}
         </div>

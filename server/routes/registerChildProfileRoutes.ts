@@ -11,6 +11,7 @@ import {
   requireAuth,
   resolveRequestedChildId,
 } from "./httpContext";
+import { logger } from "../log";
 
 /**
  * AU-PLAY-01: the only self-service profile mutation the child tablet performs today is
@@ -73,7 +74,7 @@ export function registerChildProfileRoutes(app: Express): void {
       try {
         await reconcileAdaptiveBaseline(storage, childId, "caregiver");
       } catch (e) {
-        console.error("[child-profile] adaptive reconcile failed (non-fatal)", e);
+        logger.error({ err: e }, "[child-profile] adaptive reconcile failed (non-fatal)");
       }
 
       res.json(profile);

@@ -237,6 +237,10 @@ export interface IStorage {
     tokenHash: string,
   ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
   deletePasswordResetToken(id: number): Promise<void>;
+  /** Atomically takes one attempt on a reset code if fewer than `maxAttempts` were taken (F-21). */
+  claimPasswordResetOtpAttempt(id: number, maxAttempts: number): Promise<boolean>;
+  /** Atomically deletes an unexpired reset token and returns its user, once (F-22). */
+  consumePasswordResetToken(tokenHash: string, now: Date): Promise<{ userId: number } | undefined>;
 
   deletePasswordResetOtpsForUser(userId: number): Promise<void>;
   createPasswordResetOtp(args: {
@@ -510,6 +514,8 @@ export interface IStorage {
   listCaregiverOutcomeReports(childId: number, since: Date): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
   /** The newest report for each (idea, plan item) pair, at any age: what the plan shows, so a review report never quietly expires. */
   listLatestCaregiverOutcomeReports(childId: number): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** D1: the plan replace records with these ids, for this child only. */
+  listCarePlanReplaceAudits(childId: number, ids: readonly number[]): Promise<import("@shared/schema").CarePlanReplaceAuditRow[]>;
   /** Package 5: the therapist review channel (never read by the BLM, crisis or rule monitoring). */
   insertTherapistReview(row: import("@shared/schema").InsertTherapistReview): Promise<import("@shared/schema").TherapistReviewRow>;
   getTherapistReview(id: number): Promise<import("@shared/schema").TherapistReviewRow | undefined>;

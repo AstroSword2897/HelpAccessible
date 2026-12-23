@@ -4,8 +4,17 @@
  * - An active plan item sits in "In your plan", or in "Needs review" when the BLM marks it stalled or the caregiver's
  *   latest report is "Didn't help", "Not a fit" or "Needs support".
  * - "What to do next" shows only ideas not already in the plan, so each idea appears once.
+ * - D1 (docs/backlog/D1-previous-plan-report-suggestions.md): a report about an item that a plan replace removed is
+ *   never the new item's report. It is held as a suggestion on the same idea, saying which plan it came from.
  */
-import type { CaregiverOutcomeReport, InterventionFeedback } from "@shared/behavior/feedbackContract";
+import { format, parseISO } from "date-fns";
+import {
+  CAREGIVER_OUTCOME_REPORT_LABELS,
+  type CaregiverOutcomeReport,
+  type InterventionFeedback,
+} from "@shared/behavior/feedbackContract";
+import { currentGoalText } from "@shared/behavior/carePlanPatch";
+import type { PreviousPlan } from "@shared/behavior/outcomeReportSchemas";
 
 export type PlanItemInput = {
   id: number;
@@ -20,6 +29,8 @@ export type GuidanceReport = {
   carePlanItemId: number | null;
   report: CaregiverOutcomeReport;
   reportedAt: string;
+  /** D1: set when a plan replace removed the item this report was about. */
+  previousPlan?: PreviousPlan | null;
 };
 
 export type ReviewReason = "stalled" | "reported";
@@ -32,6 +43,8 @@ export type GuidancePlanItem = {
   lastCompletedAt: string | null;
   latestReport: GuidanceReport | null;
   reviewReason: ReviewReason | null;
+  /** D1: the newest report about this idea from a previous plan, shown as a suggestion only. */
+  previousPlanSuggestion: GuidanceReport | null;
 };
 
 /** Reports that ask for another look at the idea. "Tried it" and "Helped" keep it in the plan. */
@@ -61,9 +74,45 @@ function newest<T>(values: readonly T[], at: (v: T) => string): T | null {
 export function latestReportForItem(item: Pick<PlanItemInput, "id" | "interventionId">, reports: readonly GuidanceReport[]): GuidanceReport | null {
   if (!item.interventionId) return null;
   const mine = reports.filter(
-    (r) => r.carePlanItemId === item.id || (r.carePlanItemId === null && r.interventionId === item.interventionId),
+    (r) =>
+      r.carePlanItemId === item.id ||
+      (r.carePlanItemId === null && !r.previousPlan && r.interventionId === item.interventionId),
   );
   return newest(mine, (r) => r.reportedAt);
+}
+
+/** D1: the newest report about this idea that came from a previous plan, or null. A suggestion, never a report here. */
+export function previousPlanSuggestionFor(interventionId: string | null, reports: readonly GuidanceReport[]): GuidanceReport | null {
+  if (!interventionId) return null;
+  return newest(
+    reports.filter((r) => r.previousPlan && r.interventionId === interventionId),
+    (r) => r.reportedAt,
+  );
+}
+
+/** Goals of a previous plan listed by name before "and N more". */
+export const PREVIOUS_PLAN_GOALS_SHOWN = 5;
+
+function shortDate(iso: string | null): string | null {
+  if (!iso) return null;
+  const date = parseISO(iso);
+  return Number.isNaN(date.getTime()) ? null : format(date, "EEE, MMM d");
+}
+
+/**
+ * D1: the words for a report from a previous plan. It says so, and names that plan by its goals (a plan has no name of
+ * its own). With no replace record left, `plan` is null.
+ */
+export function previousPlanCopy(report: GuidanceReport): { heading: string; said: string; plan: string | null } {
+  const when = shortDate(report.reportedAt);
+  const said = `You said: ${CAREGIVER_OUTCOME_REPORT_LABELS[report.report]}${when ? ` (${when})` : ""}`;
+  const replacedOn = shortDate(report.previousPlan?.replacedAt ?? null);
+  const goals = (report.previousPlan?.goals ?? []).map(currentGoalText);
+  if (!replacedOn || goals.length === 0) return { heading: "From a previous plan", said, plan: null };
+  const listed = goals.slice(0, PREVIOUS_PLAN_GOALS_SHOWN);
+  const more = goals.length - listed.length;
+  const had = more > 0 ? `${listed.join("; ")}; and ${more} more` : listed.join("; ");
+  return { heading: "From a previous plan", said, plan: `That plan was replaced on ${replacedOn}. It had: ${had}.` };
 }
 
 /** The latest completion time per idea across several sources (each may be partial), as ISO strings. */
@@ -103,6 +152,7 @@ export function placePlanItems(input: {
       lastCompletedAt: id ? input.lastCompletedByIntervention[id] ?? null : null,
       latestReport,
       reviewReason: id ? reviewReasonFor(input.feedbackByIntervention[id], latestReport) : null,
+      previousPlanSuggestion: previousPlanSuggestionFor(id, input.reports),
     };
   });
   return {
