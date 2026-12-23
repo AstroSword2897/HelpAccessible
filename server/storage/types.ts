@@ -109,6 +109,9 @@ export type TileIconWrite = {
   width: number;
   height: number;
   sha256: string;
+  /** V1-15: only for a typed tile (`custom-…` id), both or neither. */
+  boardId?: string | null;
+  words?: string | null;
 };
 
 export type TherapistReviewPatch = Partial<

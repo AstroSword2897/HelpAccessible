@@ -496,6 +496,9 @@ export const childTileIcons = pgTable(
     width: integer("width").notNull(),
     height: integer("height").notNull(),
     sha256: text("sha256").notNull(),
+    /** V1-15 (docs/backlog/V1-15-typed-tiles.md): set only for a typed tile (`custom-…` id), both or neither. */
+    boardId: text("board_id"),
+    words: text("words"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

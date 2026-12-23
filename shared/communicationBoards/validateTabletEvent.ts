@@ -1,4 +1,5 @@
 import { getAacBoard, getAacHotspot } from "./registry";
+import { isTypedTileBoard, isTypedTileId, normalizeTileWords, tileWordsProblem } from "./typedTiles";
 import { communicationTapPayloadSchema } from "./types";
 
 const SPELLED_MESSAGE_TILE_ID = "spelled-message";
@@ -54,6 +55,15 @@ export function validateTabletEventPayload(event: TabletEventIngestRow): { ok: t
       return { ok: true };
     }
     return { ok: false, message: `Unknown board tile: ${boardId}/${tileId}` };
+  }
+
+  // V1-15: a typed tile's words aren't in the catalog (like a spelled message), so the tap is checked against the
+  // typed-tile rules instead: an ordinary phrase on a board drawn as tiles, never a safety tile.
+  if (isTypedTileId(tileId)) {
+    const wordsOk = text === normalizeTileWords(text) && tileWordsProblem(text) === null;
+    return kind === "phrase" && isTypedTileBoard(boardId) && wordsOk
+      ? { ok: true }
+      : { ok: false, message: `Unknown board tile: ${boardId}/${tileId}` };
   }
 
   const hotspot = getAacHotspot(boardId, tileId, page);

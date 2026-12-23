@@ -24,12 +24,13 @@ export async function countTileIcons(childId: number): Promise<number> {
 
 export async function upsertTileIcon(write: TileIconWrite): Promise<ChildTileIconRow> {
   const now = new Date();
+  const typed = { boardId: write.boardId ?? null, words: write.words ?? null };
   const [row] = await requireDatabase()
     .insert(childTileIcons)
-    .values({ ...write, mime: "image/jpeg", createdAt: now, updatedAt: now })
+    .values({ ...write, ...typed, mime: "image/jpeg", createdAt: now, updatedAt: now })
     .onConflictDoUpdate({
       target: [childTileIcons.childId, childTileIcons.tileId],
-      set: { image: write.image, width: write.width, height: write.height, sha256: write.sha256, updatedAt: sql`NOW()` },
+      set: { image: write.image, width: write.width, height: write.height, sha256: write.sha256, ...typed, updatedAt: sql`NOW()` },
     })
     .returning();
   return row;

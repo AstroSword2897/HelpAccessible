@@ -3,7 +3,7 @@
  * the app light: one picture is at most 50 KB, and a child has at most 100.
  */
 import { z } from "zod";
-import { AAC_BOARD_CATALOG } from "@shared/communicationBoards";
+import { AAC_BOARD_CATALOG, normalizeTileWords, tileWordsProblem } from "@shared/communicationBoards";
 
 export const TILE_ICON_MAX_BYTES = 51_200;
 export const TILE_ICON_MAX_DIMENSION = 512;
@@ -31,9 +31,21 @@ export function isTileIconEligible(tileId: string): boolean {
   return ELIGIBLE_TILE_IDS.has(tileId);
 }
 
+/** V1-15: a typed tile's words, cleaned up (trimmed, single spaces) and checked. */
+const tileWordsSchema = z
+  .string()
+  .transform(normalizeTileWords)
+  .superRefine((words, ctx) => {
+    const problem = tileWordsProblem(words);
+    if (problem) ctx.addIssue({ code: "custom", message: problem });
+  });
+
 export const tileIconUploadSchema = z.object({
   childId: z.number().int().positive(),
   imageBase64: z.string().min(4).max(MAX_BASE64_LENGTH).regex(STRICT_BASE64, "Picture must be base64"),
+  /** V1-15: only for a typed tile (docs/backlog/V1-15-typed-tiles.md), together with its words. */
+  boardId: z.string().min(1).max(40).optional(),
+  words: tileWordsSchema.optional(),
 });
 
 export const tileIconSummarySchema = z.object({
@@ -41,6 +53,9 @@ export const tileIconSummarySchema = z.object({
   /** sha256 of the stored picture; it changes when the picture does. */
   version: z.string().regex(/^[0-9a-f]{64}$/),
   updatedAt: z.string(),
+  /** V1-15: present only for a typed tile. */
+  boardId: z.string().optional(),
+  words: z.string().optional(),
 });
 export type TileIconSummary = z.infer<typeof tileIconSummarySchema>;
 

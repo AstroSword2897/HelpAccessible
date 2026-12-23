@@ -4,6 +4,8 @@
  * - GET    /api/tile-icons?childId=              the child's pictures: [{ tileId, version, updatedAt }]
  * - GET    /api/tile-icons/:tileId/image?childId= the JPEG (cached; the URL carries the version)
  * - PUT    /api/tile-icons/:tileId                { childId, imageBase64 } saves or replaces a picture
+ *   V1-15 (docs/backlog/V1-15-typed-tiles.md): a typed tile (`custom-…` id) also sends { boardId, words }, and the
+ *   list returns them. A built-in tile can't take words, so it can't be renamed.
  * - DELETE /api/tile-icons/:tileId?childId=       removes it; the tile shows its standard icon again
  *
  * Only the caregiver who owns the child may use these. In Child Mode the tablet may read its own child's pictures
@@ -20,6 +22,7 @@ import {
   tileIconUploadSchema,
   type TileIconSummary,
 } from "@shared/tileIcons/contract";
+import { isTypedTileBoard, isTypedTileId } from "@shared/communicationBoards";
 import type { ChildTileIconRow } from "@shared/schema";
 import { storage as defaultStorage } from "../storage";
 import type { IStorage } from "../storage/types";
@@ -30,7 +33,23 @@ import { sanitizeTileIconJpeg } from "../tileIcons/sanitizeJpeg";
 import { requireAuth } from "./httpContext";
 
 const toSummary = (row: ChildTileIconRow): TileIconSummary =>
-  tileIconSummarySchema.parse({ tileId: row.tileId, version: row.sha256, updatedAt: row.updatedAt.toISOString() });
+  tileIconSummarySchema.parse({
+    tileId: row.tileId,
+    version: row.sha256,
+    updatedAt: row.updatedAt.toISOString(),
+    ...(row.words != null && row.boardId != null ? { boardId: row.boardId, words: row.words } : {}),
+  });
+
+/** V1-15: why this tile can't take this upload, or null. A typed tile needs its words and board; a built-in can't. */
+function tileProblem(tileId: string, boardId: string | undefined, words: string | undefined): string | null {
+  if (isTypedTileId(tileId)) {
+    return words !== undefined && boardId !== undefined && isTypedTileBoard(boardId)
+      ? null
+      : "A typed tile needs its words and a board drawn as tiles.";
+  }
+  if (!isTileIconEligible(tileId)) return "This tile can't have a picture.";
+  return words === undefined && boardId === undefined ? null : "Only a typed tile can have its own words.";
+}
 
 /** Auth, ownership and (in Child Mode) the pinned child. Answers the error itself and returns false. */
 async function authorise(storage: IStorage, req: Request, res: Response, childId: number): Promise<boolean> {
@@ -110,9 +129,10 @@ export function registerTileIconRoutes(app: Express, storage: IStorage = default
     if (!assertNotChildMode(req, res)) return;
     const parsed = tileIconUploadSchema.safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid input" });
-    const { childId, imageBase64 } = parsed.data;
+    const { childId, imageBase64, boardId, words } = parsed.data;
     const tileId = tileIdParam(req);
-    if (!isTileIconEligible(tileId)) return res.status(400).json({ message: "This tile can't have a picture." });
+    const problem = tileProblem(tileId, boardId, words);
+    if (problem) return res.status(400).json({ message: problem });
     if (!(await authorise(storage, req, res, childId))) return;
 
     const result = sanitizeTileIconJpeg(new Uint8Array(Buffer.from(imageBase64, "base64")));
@@ -129,6 +149,8 @@ export function registerTileIconRoutes(app: Express, storage: IStorage = default
       width: result.width,
       height: result.height,
       sha256: result.sha256,
+      boardId: boardId ?? null,
+      words: words ?? null,
     });
     res.json(toSummary(row));
   }));

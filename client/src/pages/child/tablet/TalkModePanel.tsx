@@ -5,7 +5,7 @@ import { BoardPicker } from "@/components/child/BoardPicker";
 import { MessageBar } from "@/components/child/MessageBar";
 import { PronunciationFeedback } from "@/components/child/PronunciationFeedback";
 import { PainScaleComposer } from "@/components/child/PainScaleComposer";
-import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
+import { withTypedTiles, type AacBoard, type AacHotspot } from "@shared/communicationBoards";
 import type { TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
 import {
   supportLevelUi,
@@ -68,7 +68,7 @@ export function TalkModePanel({
   onPronunciationSaved,
 }: Props) {
   const adaptiveUi = assistanceUi ?? supportLevelUi(supportLevel, adaptiveRuntime);
-  const tilePictures = useTileIcons(childId);
+  const { pictures: tilePictures, typedTiles } = useTileIcons(childId);
   return (
     <motion.div
       key="communicate"
@@ -131,7 +131,7 @@ export function TalkModePanel({
           // the rest, the panel scrolls instead of squeezing the tiles to nothing.
           <div className="flex-1 min-h-48">
             <BoardTileGrid
-              board={activeBoard}
+              board={withTypedTiles(activeBoard, typedTiles)}
               pageIndex={boardPageIndex}
               disabled={isBusy}
               supportLevel={adaptiveUi.level}

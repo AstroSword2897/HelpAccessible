@@ -17,14 +17,16 @@ export async function countTileIcons(store: MemoryStorage, childId: number): Pro
 
 export async function upsertTileIcon(store: MemoryStorage, write: TileIconWrite): Promise<ChildTileIconRow> {
   const now = new Date();
+  const typed = { boardId: write.boardId ?? null, words: write.words ?? null };
   const existing = store.tileIconsList.find((r) => r.childId === write.childId && r.tileId === write.tileId);
   if (existing) {
-    const updated: ChildTileIconRow = { ...existing, ...write, image: new Uint8Array(write.image), updatedAt: now };
+    const updated: ChildTileIconRow = { ...existing, ...write, ...typed, image: new Uint8Array(write.image), updatedAt: now };
     store.tileIconsList = store.tileIconsList.map((r) => (r.id === existing.id ? updated : r));
     return updated;
   }
   const inserted: ChildTileIconRow = {
     ...write,
+    ...typed,
     image: new Uint8Array(write.image),
     id: store.nextTileIconId,
     mime: "image/jpeg",

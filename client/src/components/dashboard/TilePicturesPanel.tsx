@@ -1,10 +1,19 @@
 /**
  * V1-9 (docs/backlog/V1-9-tile-photo-icons.md): the caregiver picks a tile, chooses a photo or picture, previews it
  * and saves it. The tablet then shows it in place of that tile's standard icon. Remove brings the icon back.
+ * V1-15 (docs/backlog/V1-15-typed-tiles.md): the tile is chosen by typing its words. Words that match a tile on the
+ * board use that tile; new words add a typed tile that says them. Removing a typed tile removes the tile.
  */
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { z } from "zod";
-import { AAC_BOARD_CATALOG, type AacHotspot } from "@shared/communicationBoards";
+import {
+  AAC_BOARD_CATALOG,
+  TYPED_TILE_MAX_LENGTH,
+  newTypedTileId,
+  normalizeTileWords,
+  tileWordsProblem,
+  type AacHotspot,
+} from "@shared/communicationBoards";
 import {
   TILE_ICON_PATHS,
   isTileIconEligible,
@@ -18,7 +27,9 @@ import { prepareTileIcon } from "@/lib/tileIconImage";
 import { CameraCaptureDialog } from "./CameraCaptureDialog";
 
 type Props = { childId: number };
-type Prepared = { tileId: string; base64: string };
+/** Where a picture goes. `typed` is set for a typed tile: its board and words are saved with the picture. */
+type Target = { tileId: string; label: string; typed?: { boardId: string; words: string } };
+type Prepared = Target & { base64: string };
 
 const listSchema = z.array(tileIconSummarySchema);
 
@@ -46,6 +57,8 @@ const LABEL_BY_TILE: ReadonlyMap<string, string> = new Map(
   [...BOARD_CHOICES].reverse().flatMap((board) => board.tiles.map((tile) => [tile.tileId, tile.label] as const)),
 );
 
+const BOARD_NAME: ReadonlyMap<string, string> = new Map(BOARD_CHOICES.map((board) => [board.id, board.name]));
+
 /** The board (or boards) each tile is on, for the list of saved icons. */
 const BOARDS_BY_TILE: ReadonlyMap<string, string> = new Map(
   [...LABEL_BY_TILE.keys()].map((tileId) => [
@@ -55,6 +68,16 @@ const BOARDS_BY_TILE: ReadonlyMap<string, string> = new Map(
       .join(", "),
   ]),
 );
+
+/** The tile the typed words mean on this board: a tile already there (ignoring case), or a new typed tile. */
+function targetFor(board: BoardChoice, words: string, saved: readonly TileIconSummary[]): Target {
+  const key = words.toLowerCase();
+  const builtIn = board.tiles.find((tile) => normalizeTileWords(tile.label).toLowerCase() === key);
+  if (builtIn) return { tileId: builtIn.tileId, label: builtIn.label };
+  const typed = saved.find((row) => row.boardId === board.id && row.words?.toLowerCase() === key);
+  if (typed?.words) return { tileId: typed.tileId, label: typed.words, typed: { boardId: board.id, words: typed.words } };
+  return { tileId: newTypedTileId(), label: words, typed: { boardId: board.id, words } };
+}
 
 /** The request never reached AuXel (no connection, server down): the browser's fetch rejected. */
 class ConnectionError extends Error {}
@@ -133,7 +156,8 @@ export function TilePicturesPanel({ childId }: Props) {
   const ids = useId();
   const [boardId, setBoardId] = useState(BOARD_CHOICES[0]?.id ?? "");
   const board = BOARD_CHOICES.find((choice) => choice.id === boardId) ?? BOARD_CHOICES[0];
-  const [tileId, setTileId] = useState(board?.tiles[0]?.tileId ?? "");
+  const [words, setWords] = useState("");
+  const hasWords = normalizeTileWords(words) !== "";
   const [saved, setSaved] = useState<TileIconSummary[]>([]);
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [busy, setBusy] = useState(false);
@@ -158,25 +182,30 @@ export function TilePicturesPanel({ childId }: Props) {
   }, [refresh]);
 
   const selectBoard = (nextId: string) => {
-    const next = BOARD_CHOICES.find((choice) => choice.id === nextId);
     setBoardId(nextId);
-    setTileId(next?.tiles[0]?.tileId ?? "");
     setPrepared(null);
   };
 
-  const selectTile = (nextId: string) => {
-    setTileId(nextId);
+  const typeWords = (next: string) => {
+    setWords(next);
     setPrepared(null);
   };
 
   const choosePicture = async (file: File | undefined) => {
     setError(null);
     setPrepared(null);
-    if (!file || !tileId) return;
+    const cleaned = normalizeTileWords(words);
+    if (!file || !board || !cleaned) return;
+    const problem = tileWordsProblem(cleaned);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const target = targetFor(board, cleaned, saved);
     setBusy(true);
     try {
       const result = await prepareTileIcon(file);
-      if (result.ok) setPrepared({ tileId, base64: result.base64 });
+      if (result.ok) setPrepared({ ...target, base64: result.base64 });
       else setError(PREPARE_MESSAGES[result.reason]);
     } finally {
       setBusy(false);
@@ -191,7 +220,7 @@ export function TilePicturesPanel({ childId }: Props) {
       const res = await request(TILE_ICON_PATHS.item.replace(":tileId", encodeURIComponent(prepared.tileId)), {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ childId, imageBase64: prepared.base64 }),
+        body: JSON.stringify({ childId, imageBase64: prepared.base64, ...prepared.typed }),
       });
       if (!res.ok) throw new Error(await messageFrom(res, "The picture could not be saved."));
       setPrepared(null);
@@ -222,8 +251,9 @@ export function TilePicturesPanel({ childId }: Props) {
     <div className="rounded-xl border border-border bg-background/80 p-4 space-y-3">
       <div>
         <p className="max-w-prose type-support">
-          Use your own photo or picture on a tile. It shows on the tablet in place of the tile&apos;s icon, and the
-          tile still says the same words. Pictures are shrunk to a small square before they are saved.
+          Use your own photo or picture on a tile. Type the tile&apos;s words: pick a suggestion to put the picture on
+          a tile that&apos;s already there, or type new words to add a tile that says them. Pictures are shrunk to a
+          small square before they are saved.
         </p>
       </div>
 
@@ -242,23 +272,28 @@ export function TilePicturesPanel({ childId }: Props) {
           </select>
         </div>
         <div className="flex flex-col gap-1 min-w-[10rem] flex-1">
-          <label htmlFor={`${ids}-tile`} className="type-detail">Tile</label>
-          <select
-            id={`${ids}-tile`}
+          <label htmlFor={`${ids}-words`} className="type-detail">Words on the tile</label>
+          <input
+            id={`${ids}-words`}
+            type="text"
+            list={`${ids}-suggestions`}
+            maxLength={TYPED_TILE_MAX_LENGTH}
+            autoComplete="off"
             className="rounded-xl border px-3 py-2 text-sm"
-            value={tileId}
-            onChange={(e) => selectTile(e.target.value)}
-          >
+            value={words}
+            onChange={(e) => typeWords(e.target.value)}
+          />
+          <datalist id={`${ids}-suggestions`}>
             {(board?.tiles ?? []).map((tile) => (
-              <option key={tile.tileId} value={tile.tileId}>{tile.label}</option>
+              <option key={tile.tileId} value={tile.label} />
             ))}
-          </select>
+          </datalist>
         </div>
         <div className="flex flex-wrap gap-2">
           <PictureButton
             label="Upload a photo or picture"
             icon={<Upload className="h-4 w-4" aria-hidden />}
-            disabled={busy || !tileId}
+            disabled={busy || !hasWords}
             onFile={(file) => void choosePicture(file)}
           />
           {nativeCamera ? (
@@ -266,7 +301,7 @@ export function TilePicturesPanel({ childId }: Props) {
               label="Take a photo"
               icon={<Camera className="h-4 w-4" aria-hidden />}
               capture="environment"
-              disabled={busy || !tileId}
+              disabled={busy || !hasWords}
               onFile={(file) => void choosePicture(file)}
             />
           ) : (
@@ -274,7 +309,7 @@ export function TilePicturesPanel({ childId }: Props) {
               type="button"
               variant="outline"
               className="h-auto gap-2 rounded-xl px-4 py-2"
-              disabled={busy || !tileId}
+              disabled={busy || !hasWords}
               onClick={() => setCameraOpen(true)}
             >
               <Camera className="h-4 w-4" aria-hidden />
@@ -307,7 +342,7 @@ export function TilePicturesPanel({ childId }: Props) {
         <div className="flex items-center gap-3">
           <img
             src={`data:image/jpeg;base64,${prepared.base64}`}
-            alt={`Preview of the picture for ${LABEL_BY_TILE.get(prepared.tileId) ?? prepared.tileId}`}
+            alt={`Preview of the picture for ${prepared.label}`}
             className="h-16 w-16 rounded-xl object-cover border"
           />
           <Button type="button" size="sm" className="rounded-xl" disabled={busy} onClick={() => void save()}>
@@ -328,8 +363,8 @@ export function TilePicturesPanel({ childId }: Props) {
       {saved.length > 0 ? (
         <ul className="space-y-1.5 max-h-56 overflow-y-auto" aria-labelledby={`${ids}-saved`}>
           {saved.map((row) => {
-            const label = LABEL_BY_TILE.get(row.tileId) ?? row.tileId;
-            const boards = BOARDS_BY_TILE.get(row.tileId);
+            const label = row.words ?? LABEL_BY_TILE.get(row.tileId) ?? row.tileId;
+            const boards = row.boardId ? BOARD_NAME.get(row.boardId) ?? row.boardId : BOARDS_BY_TILE.get(row.tileId);
             return (
               <li key={row.tileId} className="flex items-center gap-3 text-sm rounded-lg border border-border px-3 py-1.5">
                 <img
@@ -348,7 +383,7 @@ export function TilePicturesPanel({ childId }: Props) {
                   variant="outline"
                   className="rounded-xl"
                   disabled={busy}
-                  aria-label={`Remove the picture for ${label}`}
+                  aria-label={row.words ? `Remove the tile ${label}` : `Remove the picture for ${label}`}
                   onClick={() => void remove(row.tileId)}
                 >
                   Remove
