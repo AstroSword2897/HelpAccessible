@@ -77,7 +77,9 @@
         "§4/Structural safety gate",
         "§4/UI contract"
       ],
-      "amendments": [],
+      "amendments": [
+        "A-20"
+      ],
       "flags": [],
       "implementation": [
         "server/adaptiveEngine.ts"
@@ -591,7 +593,9 @@
       "specRefs": [
         "§9/Required operational logs and error monitoring"
       ],
-      "amendments": [],
+      "amendments": [
+        "A-20"
+      ],
       "flags": [],
       "implementation": [
         "server/log.ts",
@@ -662,7 +666,8 @@
       "amendments": [
         "A-2",
         "A-3",
-        "A-13"
+        "A-13",
+        "A-28"
       ],
       "flags": [
         "learnAndPlay",
@@ -1020,8 +1025,7 @@
     "§18": "Amendments; each amendment is checked by id"
   },
   "amendmentsWithoutEntry": {
-    "A-20": "Waiting on the owner: the registry still records playtime-learn as excluded and has no NLU entry; how to record the A-20 scope is an open owner question (CI-1)",
-    "A-22": "NLU has no entry yet; it comes with the owner's A-20 decision",
+    "A-22": "NLU is in V1 (A-20, A-22; owner answer 2026-12-23, A-28) but not built: no NLU code exists yet (F-16, SP-6, AUX-040 to AUX-045). Its entry and release flag come with the first NLU code, because every release flag must be read by app code (featureRegistry.wiring.test.ts)",
     "A-24": "Architecture rule for every module (own state, persistence and failure boundary); no feature of its own",
     "A-26": "Precedence between the specification and the backlog; no feature of its own",
     "A-27": "Branch and merge process; not a feature"
