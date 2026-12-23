@@ -112,14 +112,14 @@ export function registerSessionTabletRoutes(app: Express): void {
       const result = await storage.ingestTabletEvents(childId, events);
       await invalidatePipelineCache(childId).catch(() => undefined);
       runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
-        console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),
+        logger.error({ err: e }, "[tablet/events] crisis evaluation failed (non-fatal)"),
       );
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[tablet/events]", err);
+      logger.error({ err }, "[tablet/events]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });

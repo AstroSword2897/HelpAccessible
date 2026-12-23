@@ -31,6 +31,7 @@ import { assertOwnsChild } from "../security/authMiddleware";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { requireAuth } from "./httpContext";
 import { planItemRefusal } from "./planItemCheck";
+import { logger } from "../log";
 
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
@@ -70,7 +71,7 @@ function guarded(label: string, handler: (req: Request, res: Response) => Promis
     try {
       await handler(req, res);
     } catch (err) {
-      console.error(`[reviews] ${label} failed`, err);
+      logger.error({ err, label }, "[reviews] request failed");
       if (!res.headersSent) res.status(500).json({ message: "Internal Server Error" });
     }
   };

@@ -25,6 +25,7 @@ import { assertOwnsChild } from "../security/authMiddleware";
 import { behaviorAbcWriteLimit, behaviorReadRateLimit } from "../security/rateLimit";
 import { requireAuth } from "./httpContext";
 import { planItemRefusal } from "./planItemCheck";
+import { logger } from "../log";
 
 export const OUTCOME_REPORTS_PATH = api.behaviorOutcomeReports.create.path;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -62,7 +63,7 @@ export function registerOutcomeReportRoutes(app: Express, storage: IStorage = de
       });
       return res.status(201).json(toWire(row));
     } catch (err) {
-      console.error("[behavior/outcome-reports] record failed", err);
+      logger.error({ err }, "[behavior/outcome-reports] record failed");
       return res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -89,7 +90,7 @@ export function registerOutcomeReportRoutes(app: Express, storage: IStorage = de
         }),
       );
     } catch (err) {
-      console.error("[behavior/outcome-reports] list failed", err);
+      logger.error({ err }, "[behavior/outcome-reports] list failed");
       return res.status(500).json({ message: "Internal Server Error" });
     }
   });
