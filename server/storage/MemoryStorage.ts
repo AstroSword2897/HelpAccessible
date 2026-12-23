@@ -1173,6 +1173,22 @@ export class MemoryStorage implements IStorage {
     return parentalControlsMem.recordParentalPinSuccess(this, userId);
   }
 
+  async setParentalPinResetCode(userId: number, codeHash: string, expiresAt: Date) {
+    return parentalControlsMem.setParentalPinResetCode(this, userId, codeHash, expiresAt);
+  }
+
+  async incrementParentalPinResetAttempts(userId: number) {
+    return parentalControlsMem.incrementParentalPinResetAttempts(this, userId);
+  }
+
+  async clearParentalPinResetCode(userId: number) {
+    return parentalControlsMem.clearParentalPinResetCode(this, userId);
+  }
+
+  async resetParentalPinWithCode(userId: number, codeHash: string, newPinHash: string, now: Date) {
+    return parentalControlsMem.resetParentalPinWithCode(this, userId, codeHash, newPinHash, now);
+  }
+
   async getChildScreenTimeUsage(childId: number, usageDate: string) {
     return parentalControlsMem.getChildScreenTimeUsage(this, childId, usageDate);
   }

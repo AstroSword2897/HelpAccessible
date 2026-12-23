@@ -739,6 +739,26 @@ export interface IStorage {
   recordParentalPinSuccess(
     userId: number,
   ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  /** PIN-1: store a new emailed reset code (hash only), replacing any earlier one; attempts restart at 0. */
+  setParentalPinResetCode(
+    userId: number,
+    codeHash: string,
+    expiresAt: Date,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  incrementParentalPinResetAttempts(
+    userId: number,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  clearParentalPinResetCode(userId: number): Promise<void>;
+  /**
+   * PIN-1: single-use swap. Sets the new PIN, clears the code, failed attempts and lockout — only while this exact
+   * code hash is still stored, unexpired at `now`, and under the attempt limit. Returns null when it no longer is.
+   */
+  resetParentalPinWithCode(
+    userId: number,
+    codeHash: string,
+    newPinHash: string,
+    now: Date,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
 
   getChildScreenTimeUsage(
     childId: number,
