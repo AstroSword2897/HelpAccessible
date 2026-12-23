@@ -8,7 +8,7 @@ import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profil
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
-import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
+import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
@@ -32,7 +32,6 @@ import {
 } from "@shared/communicationBoards";
 import { api } from "@shared/routes";
 import type {
-  AssessmentDomainScores,
   CommunicationBoardSettings,
   VoiceCloneTtsMode,
   ScreenTimeSettings,
@@ -40,26 +39,6 @@ import type {
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
 import { describeAllowedWindow, isValidHHMM } from "@shared/parentalControls";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
-import { supportLevelLabel } from "@/lib/supportLevelCopy";
-
-const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
-  "communication",
-  "social",
-  "adaptive",
-  "play",
-  "physical",
-  "advanced",
-];
-
-const DOMAIN_LABELS: Record<string, string> = {
-  communication: "Communication",
-  social: "Social",
-  adaptive: "Adaptive / self-help",
-  play: "Play",
-  physical: "Physical & sensory-motor",
-  advanced: "Advanced (executive function)",
-};
-
 export default function Configuration() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { data: profile, isLoading } = useChildProfile(activeChildId);
@@ -75,7 +54,6 @@ export default function Configuration() {
   const [pinConfirmInput, setPinConfirmInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
-  const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
   const [showEnrollWizard, setShowEnrollWizard] = useState(false);
@@ -103,16 +81,6 @@ export default function Configuration() {
     instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
     instructionalPilotOptIn: false,
     screenTimeSettings: DEFAULT_SCREEN_TIME_SETTINGS as ScreenTimeSettings,
-  });
-
-  const [assessmentForm, setAssessmentForm] = useState<{
-    domainScores: AssessmentDomainScores;
-    supportLevel: number;
-    recommendedComplexity: number;
-  }>({
-    domainScores: { communication: 1, social: 1, adaptive: 1, play: 1 },
-    supportLevel: 2,
-    recommendedComplexity: 2,
   });
 
   useEffect(() => {
@@ -153,16 +121,6 @@ export default function Configuration() {
       root.dataset.visualTheme = saved;
     };
   }, [formData.theme, profile?.theme]);
-
-  useEffect(() => {
-    if (latestAssessment) {
-      setAssessmentForm({
-        domainScores: latestAssessment.domainScores,
-        supportLevel: latestAssessment.supportLevel,
-        recommendedComplexity: latestAssessment.recommendedComplexity,
-      });
-    }
-  }, [latestAssessment]);
 
   useEffect(() => {
     let cancelled = false;
@@ -314,41 +272,6 @@ export default function Configuration() {
       },
     });
   }
-
-  const handleSaveAssessment = async () => {
-    if (!profile?.id) {
-      toast({ title: "No profile", description: "Load configuration with an active child profile.", variant: "destructive" });
-      return;
-    }
-    try {
-      await submitAssessment({
-        childId: profile.id,
-        domainScores: assessmentForm.domainScores,
-        supportLevel: assessmentForm.supportLevel,
-        recommendedComplexity: assessmentForm.recommendedComplexity,
-      });
-      updateProfile(
-        { complexityLevel: assessmentForm.recommendedComplexity, childId: profile.id },
-        {
-          onSuccess: () => {
-            toast({
-              title: "Skill assessment updated",
-              description: "Your skill check results and tablet level are saved.",
-            });
-          },
-          onError: (e) => {
-            toast({ title: "Error", description: e.message, variant: "destructive" });
-          },
-        },
-      );
-    } catch (e) {
-      toast({
-        title: "Error",
-        description: e instanceof Error ? e.message : "Could not save assessment.",
-        variant: "destructive",
-      });
-    }
-  };
 
   function handleWizardClose(chosenTone: VoiceTone) {
     setShowEnrollWizard(false);
@@ -1146,124 +1069,57 @@ export default function Configuration() {
             </div>
           </div>
 
-          {/* Skill check results */}
+          {/* Caregiver-reported setup questionnaire */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <FileCheck className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="type-section-title">Skill check results</h2>
+              <h2 className="type-section-title">Setup questionnaire summary</h2>
             </div>
             <div className="p-6 space-y-6">
               <p className="type-support max-w-prose">
-                These come from your answers in the skill check. You can adjust them here. The tablet uses the recommended level for lessons and games.
+                This reflects what a caregiver reported at the time. It is not a diagnosis, direct observation, or professional assessment. The questionnaire only suggests an initial app assistance setting; you can change the current setting under Learning Complexity above.
               </p>
 
               {assessmentLoading ? (
-                <div className="py-4 text-center type-support">Loading assessment…</div>
+                <div className="py-4 text-center type-support">Loading questionnaire…</div>
               ) : !latestAssessment ? (
                 <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center">
-                  <p className="text-muted-foreground mb-4">No assessment saved yet.</p>
+                  <p className="text-muted-foreground mb-4">No setup questionnaire has been saved yet.</p>
                   <Link href="/assessment">
                     <button type="button" className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-medium flex items-center gap-2 mx-auto">
-                      Run Skill Assessment <ArrowRight className="w-4 h-4" />
+                      Start setup questionnaire <ArrowRight className="w-4 h-4" />
                     </button>
                   </Link>
                 </div>
               ) : (
-                <>
-                  <div>
-                    <label className="block type-label mb-3">Domain scores (1 = limited, 3 = strong)</label>
-                    <div className="grid grid-cols-2 gap-4">
-                      {ASSESSMENT_DOMAIN_KEYS.map((key) => (
-                        <div key={key} className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3">
-                          <span className="text-sm font-medium">{DOMAIN_LABELS[key]}</span>
-                          <select
-                            value={assessmentForm.domainScores[key]}
-                            onChange={(e) =>
-                              setAssessmentForm((prev) => ({
-                                ...prev,
-                                domainScores: {
-                                  ...prev.domainScores,
-                                  [key]: Number(e.target.value) as 1 | 2 | 3,
-                                },
-                              }))
-                            }
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20"
-                          >
-                            <option value={1}>1</option>
-                            <option value={2}>2</option>
-                            <option value={3}>3</option>
-                          </select>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block type-label mb-2">Support level</label>
-                    <select
-                      value={assessmentForm.supportLevel}
-                      onChange={(e) =>
-                        setAssessmentForm((prev) => ({
-                          ...prev,
-                          supportLevel: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full rounded-xl border bg-background px-4 py-3 text-foreground focus:ring-2 focus:ring-primary/20"
-                    >
-                      {[1, 2, 3].map((n) => (
-                        <option key={n} value={n}>
-                          {supportLevelLabel(n)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block type-label mb-2">Recommended tablet complexity</label>
-                    <input
-                      type="range"
-                      min={1}
-                      max={3}
-                      step={1}
-                      value={assessmentForm.recommendedComplexity}
-                      onChange={(e) =>
-                        setAssessmentForm((prev) => ({
-                          ...prev,
-                          recommendedComplexity: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full accent-primary"
-                    />
-                    {/* Package 5 (F-06): the recommendation is not the applied setting; status below says which. */}
-                    <p className="mt-1 type-support">Level {assessmentForm.recommendedComplexity}</p>
-                  </div>
-                  {latestAssessment ? (
-                    <AppliedSetting
-                      recommended={latestAssessment.recommendedComplexity}
-                      applied={profile?.complexityLevel}
-                      applying={applyingComplexity && isPending}
-                      onApply={() => {
-                        if (profile?.id == null) return;
-                        setApplyingComplexity(true);
-                        updateProfile(
-                          { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
-                          {
-                            onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }),
-                            onSettled: () => setApplyingComplexity(false),
-                          },
-                        );
-                      }}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={handleSaveAssessment}
-                    disabled={assessmentSaving}
-                    className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-medium flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {assessmentSaving ? "Saving…" : "Save assessment & apply to profile"}
-                  </button>
-                </>
+                <div className="rounded-xl border border-border bg-background p-4 space-y-3">
+                  <AppliedSetting
+                    recommended={latestAssessment.recommendedComplexity}
+                    applied={profile?.complexityLevel}
+                    applying={applyingComplexity && isPending}
+                    onApply={() => {
+                      if (profile?.id == null) return;
+                      setApplyingComplexity(true);
+                      updateProfile(
+                        { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
+                        {
+                          onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }),
+                          onSettled: () => setApplyingComplexity(false),
+                        },
+                      );
+                    }}
+                  />
+                  <p className="type-support max-w-prose">
+                    The saved answers cannot be edited as summary scores. Retake the questionnaire to correct them so every item is recalculated together.
+                  </p>
+                  <Link href="/assessment">
+                    <button type="button" className="px-4 py-2 rounded-xl border border-primary text-primary font-medium flex items-center gap-2">
+                      Correct or retake answers <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </Link>
+                </div>
               )}
             </div>
           </div>
@@ -1297,7 +1153,7 @@ export default function Configuration() {
             <div className="p-6 space-y-5">
               <div>
                 <p className="type-support max-w-prose">
-                  The tablet starts from your settings above: theme, sensory preferences, interface and skill check.
+                  The tablet starts from your settings above: theme, sensory preferences, interface and setup questionnaire.
                 </p>
                 <ShowMore className="mt-2" moreLabel="What happens when I save?" lessLabel="Hide">
                   <p className="type-support max-w-prose">
@@ -1309,7 +1165,7 @@ export default function Configuration() {
 
               {!adaptiveState ? (
                 <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 type-support">
-                  Save a profile and a skill check to see how the tablet will adapt.
+                  Save a profile and complete the setup questionnaire to see how the tablet will adapt.
                 </div>
               ) : (
                 <>

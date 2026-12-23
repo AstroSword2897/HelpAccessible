@@ -10,6 +10,7 @@ import {
   evaluateCompiledPolicies,
 } from "@shared/adaptive/policies";
 import { type AdaptiveBaselineInput } from "@shared/adaptive/model";
+import { scoredDomainScores } from "@shared/assessment/deterministicScoring";
 import {
   adaptiveEventEnvelopeSchema,
   type AdaptiveEventEnvelope,
@@ -51,7 +52,8 @@ function buildAdaptiveBaselineInput(args: {
     complexityLevel: args.childProfile.complexityLevel ?? 1,
     recommendedComplexity: args.assessment?.recommendedComplexity,
     assessmentSupportLevel: args.assessment?.supportLevel,
-    domainScores: args.assessment?.domainScores,
+    // Only scored areas (1–3): a null area is unknown, not "most support" (skill check v2).
+    domainScores: args.assessment ? scoredDomainScores(args.assessment.domainScores) : undefined,
   };
 }
 
