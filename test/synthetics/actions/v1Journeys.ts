@@ -260,23 +260,29 @@ export async function voice_enrollment(ctx: ActionContext): Promise<void> {
 
 // ── assessment (assessment_submit.yaml) ─────────────────────────────────────────────────────────
 
-/** Six domains, every question answered "Sometimes / emerging", then See results; ends on the saved-questionnaire screen. */
+/**
+ * Skill check v2 (docs/assessment/SKILL_CHECK_V2.md "Flow"): start each area, answer every question "With help"
+ * (one per screen), continue past each area's notes, then See results; ends on the saved-questionnaire screen.
+ */
 export async function submit_assessment(ctx: ActionContext): Promise<void> {
-  await ctx.page.goto("/assessment");
-  await ctx.page.getByRole("button", { name: /Start questionnaire/i }).click();
-  for (let domain = 0; domain < 6; domain++) {
-    const next = ctx.page.getByRole("button", { name: /^(Next domain|See results)$/ });
-    await expect(next).toBeVisible({ timeout: UI_MS });
-    const answers = ctx.page.locator('label[data-scale-option="true"][data-value="2"]');
-    const n = await answers.count();
-    expect(n, `answers in domain ${domain + 1}`).toBeGreaterThan(0);
-    for (let i = 0; i < n; i++) await answers.nth(i).click();
-    const label = (await next.textContent())?.trim();
-    await next.click();
-    if (label === "See results") break;
-    await ctx.page.getByRole("button", { name: /^Continue to / }).click();
+  const page = ctx.page;
+  await page.goto("/assessment");
+  const startButton = page.getByRole("button", { name: /Start questionnaire/i });
+  await expect(startButton).toBeEnabled({ timeout: UI_MS });
+  await startButton.click();
+  const done = page.getByRole("heading", { name: "Setup questionnaire saved" });
+  const startArea = page.getByRole("button", { name: /^Start this area/ });
+  const withHelp = page.getByRole("button", { name: /^With help/ });
+  const proceed = page.getByRole("button", { name: /^(Continue|See results)/ });
+  // 6 areas × (intro + up to 12 questions + notes) = at most 84 screens.
+  for (let screen = 0; screen < 90; screen++) {
+    await expect(done.or(startArea).or(withHelp).or(proceed).first()).toBeVisible({ timeout: UI_MS });
+    if (await done.isVisible()) return;
+    if (await startArea.isVisible()) await startArea.click();
+    else if (await withHelp.isVisible()) await withHelp.click();
+    else await proceed.click();
   }
-  await expect(ctx.page.getByRole("heading", { name: "Setup questionnaire saved" })).toBeVisible({ timeout: UI_MS });
+  await expect(done).toBeVisible({ timeout: UI_MS });
 }
 
 // ── the vertical slice (vertical_slice.yaml) ───────────────────────────────────────────────────
