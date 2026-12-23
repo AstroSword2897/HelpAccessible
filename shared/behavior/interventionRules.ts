@@ -5,12 +5,12 @@ import type { DetectedPattern } from "./patternTaxonomy";
 import { defaultInstructionalSafetyFlags, evaluate } from "@shared/instructional-safety/evaluate";
 import { INTERVENTION_STRATEGY_MAP } from "@shared/instructional-safety/strategyMaps";
 import { interventionFeedback, type CarePlanEntry } from "./engine/outcomeCalibration";
+import { toolkitPriorityOf, toolkitPriorityStatusOf, toolkitPriorityStatusSchema } from "./engine/toolkitPriority";
 import { GOAL_TEXT_TEMPLATES } from "./carePlanPatch";
+import { behaviorPatternSeveritySchema, type BehaviorPatternSeverity } from "./patternTaxonomy";
 
 export const interventionRuleSchema = z.object({
   interventionId: interventionIdSchema,
-  /** Lower number = higher priority when merging duplicates. */
-  basePriority: z.number().int().min(0).max(1000),
   cooldownHours: z.number().int().min(0).max(24 * 30),
   contraindications: z.array(interventionIdSchema).default([]),
   /** Pattern IDs that must not be active for this rule to fire (optional guard). */
@@ -19,18 +19,20 @@ export const interventionRuleSchema = z.object({
 
 export type InterventionRule = z.infer<typeof interventionRuleSchema>;
 
-/** Deterministic pattern → intervention mapping. */
+/**
+ * Deterministic pattern → intervention mapping: which interventions a pattern makes eligible, with each rule's
+ * cooldown, contraindications and guards. Importance is not here: it is the intervention's toolkit priority
+ * (engine/toolkitPriority.ts, blm-ruleset-10), the same whichever pattern fired.
+ */
 export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRule[]> = {
   A_B_HIGH_CORRELATION: [
     {
       interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
-      basePriority: 100,
       cooldownHours: 24,
       contraindications: [],
     },
     {
       interventionId: "PAIR_ESCAPE_LOOP_WITH_REQUESTING",
-      basePriority: 120,
       cooldownHours: 12,
       contraindications: [],
     },
@@ -38,19 +40,16 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   A_B_HIGH_CORRELATION_ESCALATING: [
     {
       interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE",
-      basePriority: 50,
       cooldownHours: 12,
       contraindications: [],
     },
     {
       interventionId: "PREPARE_QUIET_SPACE",
-      basePriority: 60,
       cooldownHours: 12,
       contraindications: [],
     },
     {
       interventionId: "PAIR_ESCAPE_LOOP_WITH_REQUESTING",
-      basePriority: 70,
       cooldownHours: 12,
       contraindications: [],
     },
@@ -58,19 +57,16 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   SEVERITY_RISING: [
     {
       interventionId: "REDUCE_TABLET_COMPLEXITY",
-      basePriority: 40,
       cooldownHours: 24,
       contraindications: ["START_SHORT_LEARN_LESSON"],
     },
     {
       interventionId: "ENABLE_REGULATION_MODE",
-      basePriority: 50,
       cooldownHours: 12,
       contraindications: [],
     },
     {
       interventionId: "LOG_ABC_WITH_CONTEXT_TAGS",
-      basePriority: 80,
       cooldownHours: 6,
       contraindications: [],
     },
@@ -78,7 +74,6 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   SEVERITY_EASING: [
     {
       interventionId: "CELEBRATE_STEADY_COMMUNICATION",
-      basePriority: 200,
       cooldownHours: 48,
       contraindications: [],
     },
@@ -86,13 +81,11 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   HIGH_CONTEXT_TAG_LOAD: [
     {
       interventionId: "REVIEW_SENSORY_ENVIRONMENT",
-      basePriority: 90,
       cooldownHours: 24,
       contraindications: [],
     },
     {
       interventionId: "LOG_ABC_WITH_CONTEXT_TAGS",
-      basePriority: 100,
       cooldownHours: 12,
       contraindications: [],
     },
@@ -100,19 +93,16 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   LOW_RECOVERY_RATE: [
     {
       interventionId: "PREPARE_QUIET_SPACE",
-      basePriority: 55,
       cooldownHours: 24,
       contraindications: [],
     },
     {
       interventionId: "ENABLE_REGULATION_MODE",
-      basePriority: 65,
       cooldownHours: 12,
       contraindications: [],
     },
     {
       interventionId: "PRACTICE_COMMUNICATION_PHRASES",
-      basePriority: 110,
       cooldownHours: 12,
       contraindications: [],
     },
@@ -120,14 +110,12 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   HIGH_PROMPT_DEPENDENCY: [
     {
       interventionId: "START_SHORT_LEARN_LESSON",
-      basePriority: 85,
       cooldownHours: 24,
       contraindications: ["REDUCE_TABLET_COMPLEXITY"],
       blockedWhenPatterns: ["SEVERITY_RISING"],
     },
     {
       interventionId: "REDUCE_TABLET_COMPLEXITY",
-      basePriority: 95,
       cooldownHours: 24,
       contraindications: [],
       blockedWhenPatterns: [],
@@ -138,7 +126,6 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   ENGAGEMENT_STEADY: [
     {
       interventionId: "CELEBRATE_STEADY_COMMUNICATION",
-      basePriority: 220,
       cooldownHours: 48,
       contraindications: [],
     },
@@ -146,13 +133,11 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
   REGULATION_REQUESTS_FREQUENT: [
     {
       interventionId: "ENABLE_REGULATION_MODE",
-      basePriority: 130,
       cooldownHours: 24,
       contraindications: [],
     },
     {
       interventionId: "REVIEW_SENSORY_ENVIRONMENT",
-      basePriority: 140,
       cooldownHours: 24,
       contraindications: [],
     },
@@ -173,7 +158,18 @@ import { interventionFeedbackSchema } from "./feedbackContract";
 export const rankedInterventionSchema = z.object({
   interventionId: interventionIdSchema,
   rank: z.number().int().positive(),
+  /** Since blm-ruleset-10: equals toolkitPriority. Never includes urgency, confidence or outcome feedback. */
   effectivePriority: z.number(),
+  /** The intervention's canonical importance (lower is more important); see engine/toolkitPriority.ts. */
+  toolkitPriority: z.number().optional(),
+  /** "unconfirmed" values are provisional implementation defaults, not clinically validated. */
+  toolkitPriorityStatus: toolkitPriorityStatusSchema.optional(),
+  /** Most urgent severity among the triggering patterns. Tie-break only. */
+  urgency: behaviorPatternSeveritySchema.optional(),
+  /** Highest confidence among the triggering patterns (evidence quality). Tie-break only. */
+  confidence: z.number().min(0).max(1).optional(),
+  /** Outcome-feedback ordering weight (stalled +25, else 0; 0 with feedback off). Tie-break only. */
+  feedbackAdjustment: z.number().optional(),
   title: z.string(),
   caregiverAction: z.string(),
   href: z.string(),
@@ -226,6 +222,36 @@ function feedbackFor(interventionId: InterventionId, context: RecommendationEngi
   });
 }
 
+type Candidate = {
+  interventionId: InterventionId;
+  toolkitPriority: number;
+  urgency: BehaviorPatternSeverity;
+  confidence: number;
+  feedbackAdjustment: number;
+  triggeredByPatterns: Set<string>;
+  trace: RecommendationTraceStep[];
+};
+
+/** Most urgent first. Urgency is a tie-break, never part of importance (docs/behavior/TOOLKIT_PRIORITY.md). */
+const URGENCY_RANK: Readonly<Record<BehaviorPatternSeverity, number>> = { action: 0, watch: 1, info: 2 };
+
+/**
+ * blm-ruleset-10 order: toolkit priority (importance) first; urgency, confidence, outcome feedback and id only break
+ * ties, so a change in any of them can never move an intervention above a more important one.
+ */
+export function compareCandidates(
+  a: Pick<Candidate, "interventionId" | "toolkitPriority" | "urgency" | "confidence" | "feedbackAdjustment">,
+  b: Pick<Candidate, "interventionId" | "toolkitPriority" | "urgency" | "confidence" | "feedbackAdjustment">,
+): number {
+  return (
+    a.toolkitPriority - b.toolkitPriority ||
+    URGENCY_RANK[a.urgency] - URGENCY_RANK[b.urgency] ||
+    b.confidence - a.confidence ||
+    a.feedbackAdjustment - b.feedbackAdjustment ||
+    a.interventionId.localeCompare(b.interventionId)
+  );
+}
+
 function hoursSince(iso: string | undefined, nowMs: number): number | null {
   if (!iso) return null;
   const ms = new Date(iso).getTime();
@@ -249,15 +275,7 @@ export function evaluateInterventionRecommendations(input: {
   const activePatternIds = new Set(input.patterns.map((p) => p.patternId));
   const max = input.maxRecommendations ?? 6;
 
-  const candidateMap = new Map<
-    InterventionId,
-    {
-      interventionId: InterventionId;
-      effectivePriority: number;
-      triggeredByPatterns: Set<string>;
-      trace: RecommendationTraceStep[];
-    }
-  >();
+  const candidateMap = new Map<InterventionId, Candidate>();
   const suppressed: SuppressionEntry[] = [];
   const globalTrace: RecommendationTraceStep[] = [];
 
@@ -300,22 +318,20 @@ export function evaluateInterventionRecommendations(input: {
         continue;
       }
 
-      const severityBoost =
-        pattern.severity === "action" ? 0 : pattern.severity === "watch" ? 15 : 30;
-      const confidenceBoost = Math.round((1 - pattern.confidence) * 10);
+      // Toolkit priority is the importance; urgency, confidence and feedback are separate attributes (tie-breaks).
+      const toolkitPriority = toolkitPriorityOf(rule.interventionId);
       const feedback = input.applyOutcomeFeedback ? feedbackFor(rule.interventionId, input.context, now) : undefined;
-      const effectivePriority =
-        rule.basePriority + severityBoost + confidenceBoost + (feedback?.priorityAdjustment ?? 0);
+      const feedbackAdjustment = feedback?.priorityAdjustment ?? 0;
 
       const stalledNote =
         feedback?.feedback.status === "stalled"
-          ? ` (stalled: review date ${feedback.feedback.nextReviewAt} passed with no completion since it was added; stepped back +${feedback.priorityAdjustment} to review what is in the way)`
+          ? ` (stalled: review date ${feedback.feedback.nextReviewAt} passed with no completion since it was added; placed after equal-priority interventions to review what is in the way)`
           : "";
       const step: RecommendationTraceStep = {
         ruleId,
         patternId: pattern.patternId,
         interventionId: rule.interventionId,
-        message: `Matched pattern ${pattern.patternId} (severity=${pattern.severity}, confidence=${pattern.confidence.toFixed(2)}) → priority ${effectivePriority}${stalledNote}`,
+        message: `Matched pattern ${pattern.patternId} (severity=${pattern.severity}, confidence=${pattern.confidence.toFixed(2)}) → toolkit priority ${toolkitPriority} (${toolkitPriorityStatusOf(rule.interventionId)})${stalledNote}`,
       };
       globalTrace.push(step);
 
@@ -323,11 +339,15 @@ export function evaluateInterventionRecommendations(input: {
       if (existing) {
         existing.triggeredByPatterns.add(pattern.patternId);
         existing.trace.push(step);
-        existing.effectivePriority = Math.min(existing.effectivePriority, effectivePriority);
+        if (URGENCY_RANK[pattern.severity] < URGENCY_RANK[existing.urgency]) existing.urgency = pattern.severity;
+        existing.confidence = Math.max(existing.confidence, pattern.confidence);
       } else {
         candidateMap.set(rule.interventionId, {
           interventionId: rule.interventionId,
-          effectivePriority,
+          toolkitPriority,
+          urgency: pattern.severity,
+          confidence: pattern.confidence,
+          feedbackAdjustment,
           triggeredByPatterns: new Set([pattern.patternId]),
           trace: [step],
         });
@@ -339,7 +359,7 @@ export function evaluateInterventionRecommendations(input: {
   const selectedIds = new Set<InterventionId>();
 
   const recommendations: RankedIntervention[] = [];
-  const sorted = candidates.sort((a, b) => a.effectivePriority - b.effectivePriority);
+  const sorted = candidates.sort(compareCandidates);
 
   for (const candidate of sorted) {
     if (recommendations.length >= max) break;
@@ -389,7 +409,12 @@ export function evaluateInterventionRecommendations(input: {
     recommendations.push({
       interventionId: candidate.interventionId,
       rank: recommendations.length + 1,
-      effectivePriority: candidate.effectivePriority,
+      effectivePriority: candidate.toolkitPriority,
+      toolkitPriority: candidate.toolkitPriority,
+      toolkitPriorityStatus: toolkitPriorityStatusOf(candidate.interventionId),
+      urgency: candidate.urgency,
+      confidence: candidate.confidence,
+      feedbackAdjustment: candidate.feedbackAdjustment,
       title: catalog.title,
       caregiverAction: catalog.caregiverAction,
       href: catalog.href,

@@ -15,7 +15,11 @@ function rawJourney(): LearnerJourneyResult {
     priority: 1,
   };
   return {
-    analysis: { inferences: [{ ruleId: "R5", priority: 1, summary: "Possible reinforcer satiation" }], patterns: [{ patternId: "P" }] },
+    analysis: {
+      inferences: [{ ruleId: "R5", priority: 1, summary: "Possible reinforcer satiation" }],
+      inferenceValidation: [{ inferenceId: "R5:0", ruleId: "R5", status: "uncertain", reasonCodes: ["TABLET_EVENTS_TRUNCATED"] }],
+      patterns: [{ patternId: "P" }],
+    },
     skillStateMap: new Map(),
     gates: [],
     learnerProfile: null,
@@ -42,6 +46,9 @@ describe("caregiverJourneyView", () => {
     expect(view.feedback.behaviorFeedback).toEqual([]);
     expect(view.feedback.skillFeedback[0].nextStep).toBeNull();
     expect((view.analysis as unknown as { inferences: unknown[] }).inferences).toEqual([]);
+    // B5 results describe the inferences, so they stay behind the same boundary.
+    expect((view.analysis as unknown as { inferenceValidation: unknown[] }).inferenceValidation).toEqual([]);
+    expect(JSON.stringify(view)).not.toMatch(/TABLET_EVENTS_TRUNCATED|R5:0/);
     expect(JSON.stringify(view)).not.toMatch(/escape|prompt_fading|reinforcer/i);
   });
 

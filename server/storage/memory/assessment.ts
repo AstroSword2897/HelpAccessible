@@ -6,7 +6,7 @@ import type {
   ShadowScoreRow,
   ItemBankRow,
 } from "@shared/schema";
-import { FIXED_FORM_ITEMS } from "@shared/assessment/fixedForm";
+import { FIXED_FORM_ITEMS, FIXED_FORM_VERSION } from "@shared/assessment/fixedForm";
 import type { MemoryStorage } from "../MemoryStorage";
 import { isAssessmentItemCaptureEnabled } from "../../assessment/flags";
 
@@ -25,7 +25,7 @@ function ensureItemBank(store: MemoryStorage): void {
       const id = bag.nextItemBankId!++;
       return {
         id,
-        itemKey: `${it.itemCode.replace(/\./g, "_")}_v1`,
+        itemKey: `${it.itemCode.replace(/\./g, "_")}_v${FIXED_FORM_VERSION}`,
         itemText: it.text,
         domain: it.domain,
         discriminationA: "1.0000",
@@ -34,7 +34,7 @@ function ensureItemBank(store: MemoryStorage): void {
         status: "provisional" as const,
         calibrationRef: "uninformative-prior",
         itemCode: it.itemCode,
-        version: 1,
+        version: FIXED_FORM_VERSION,
         subdomain: null,
         contentVersion: null,
         model: "rasch_pcm",
@@ -99,6 +99,7 @@ export async function createSkillAssessment(
     supportLevel: row.supportLevel,
     recommendedComplexity: row.recommendedComplexity ?? 1,
     freeResponseData: row.freeResponseData ?? null,
+    ageMonths: row.ageMonths ?? null,
     aiSummary: row.aiSummary ?? null,
     completedAt: new Date(),
   };

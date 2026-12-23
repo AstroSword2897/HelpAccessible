@@ -163,6 +163,15 @@ export function pipelineResultToRecommendations(
     metricsDigest: result.metricsDigest,
     clinicianReviewRequired: result.clinicianReviewRequired,
     measurementQuality: result.measurementQuality,
-    ...(includeEngineTrace ? { engineTrace: result.engineTrace } : {}),
+    ...(includeEngineTrace ? { engineTrace: withoutInferenceValidation(result.engineTrace) } : {}),
   };
+}
+
+/**
+ * B5 results describe inferences, which never reach caregivers (P0-7, ADR-019). They stay in the pipeline result
+ * for internal audit and are left out of the recommendations response, which any reader of the child can request.
+ */
+function withoutInferenceValidation(trace: PipelineResult["engineTrace"]): PipelineResult["engineTrace"] {
+  const { inferenceValidation: _omitted, ...rest } = trace;
+  return rest;
 }

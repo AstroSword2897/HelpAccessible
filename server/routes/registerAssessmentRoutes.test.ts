@@ -13,6 +13,7 @@ import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { registerAssessmentRoutes } from "./registerAssessmentRoutes";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
 import { computeSupportLevel } from "@shared/assessment/deterministicScoring";
+import { FIXED_FORM_ITEMS } from "@shared/assessment/fixedForm";
 
 vi.mock("../adaptiveEngine", () => ({
   reconcileAdaptiveBaseline: vi.fn().mockResolvedValue(undefined),
@@ -137,7 +138,6 @@ beforeAll(() => {
   delete process.env.OPENAI_API_KEY;
   mswServer.close();
 });
-
 afterAll(() => {
   mswServer.listen({ onUnhandledRequest: "error" });
 });
@@ -250,6 +250,10 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
             domainScores,
             supportLevel: 1,
             recommendedComplexity: 3,
+            itemResponses: FIXED_FORM_ITEMS.map((item) => ({
+              itemCode: item.itemCode,
+              response: 1,
+            })),
           },
         });
         expect(res.status).toBe(201);
@@ -277,6 +281,35 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
     assertNoShadowLeakage(completed[0]?.payload);
   });
 
+  // Skill check v2 merged with #317 (docs/assessment/SKILL_CHECK_V2.md): missing items are allowed (age-skipped,
+  // "Not sure"), but an unknown or repeated item code is refused before anything is stored.
+  const twelveAnswers = () => FIXED_FORM_ITEMS.slice(0, 12).map((item) => ({ itemCode: item.itemCode, response: 2 }));
+  it.each([
+    ["an unknown item code", () => [...twelveAnswers(), { itemCode: "invented.01", response: 2 }]],
+    ["a repeated item code", () => [...twelveAnswers(), { itemCode: FIXED_FORM_ITEMS[0].itemCode, response: 3 }]],
+    ["no item answers", () => []],
+  ])("rejects %s before storage", async (_label, itemResponses) => {
+    const { caregiver, child } = await seedCaregiverChildTherapist();
+    await withAssessmentApp(
+      { id: caregiver.id, email: caregiver.email, name: caregiver.name, role: "caregiver" },
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+            supportLevel: 2,
+            itemResponses: itemResponses(),
+          },
+        });
+        expect(res.status).toBe(400);
+      },
+      { defaultChildId: child.id },
+    );
+    expect(await storage.getLatestSkillAssessment(child.id)).toBeUndefined();
+  });
+
   it("strips IRT params from GET /api/assessment/item-bank", async () => {
     const { caregiver } = await seedCaregiverChildTherapist();
     await withAssessmentApp(
@@ -297,6 +330,170 @@ describe("registerAssessmentRoutes AuthZ + integrity", () => {
           expect(row).toHaveProperty("itemText");
         }
       },
+    );
+  });
+});
+
+// docs/assessment/SKILL_CHECK_V2.md: server-derived age, minimum answers, null for unscored areas, bounded notes.
+describe("skill check v2 submit", () => {
+  function itemsFor(domain: string, response: number, count = 12) {
+    return Array.from({ length: count }, (_, i) => ({
+      itemCode: `${domain}.${String(i + 1).padStart(2, "0")}`,
+      response,
+    }));
+  }
+
+  async function seedWithBirthDate(dateOfBirth: string | null) {
+    const { caregiver, child } = await seedCaregiverChildTherapist();
+    const mem = storage as MemoryStorage;
+    await mem.updateChildProfile(child.id, { dateOfBirth } as Parameters<MemoryStorage["updateChildProfile"]>[1]);
+    return { caregiver, child };
+  }
+
+  const asCaregiver = (c: { id: number; email: string; name: string }) => ({
+    id: c.id,
+    email: c.email,
+    name: c.name,
+    role: "caregiver",
+  });
+
+  it("saves the age the server works out from the birth date, never the client's", async () => {
+    const { caregiver, child } = await seedWithBirthDate("2022-01-15");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-08T12:00:00Z"));
+    try {
+      await withAssessmentApp(
+        asCaregiver(caregiver),
+        async (request) => {
+          const res = await request({
+            method: "POST",
+            path: "/api/skill-assessment",
+            body: {
+              childId: child.id,
+              domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+              supportLevel: 2,
+              recommendedComplexity: 2,
+              ageMonths: 3,
+              itemResponses: itemsFor("communication", 2),
+            },
+          });
+          expect(res.status).toBe(201);
+          expect((res.json as Record<string, unknown>).ageMonths).toBe(58);
+        },
+        { defaultChildId: child.id },
+      );
+    } finally {
+      vi.useRealTimers();
+    }
+    expect((await storage.getLatestSkillAssessment(child.id))?.ageMonths).toBe(58);
+  });
+
+  it("saves unscored areas as null and puts null in the completed event, which still validates", async () => {
+    const { caregiver, child } = await seedWithBirthDate(null);
+    await withAssessmentApp(
+      asCaregiver(caregiver),
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 1, social: 1, adaptive: 1, play: 1 },
+            supportLevel: 3,
+            recommendedComplexity: 1,
+            itemResponses: [...itemsFor("play", 3), ...itemsFor("social", 1, 4)],
+          },
+        });
+        expect(res.status).toBe(201);
+        const body = res.json as Record<string, unknown>;
+        expect(body.domainScores).toEqual({ communication: null, social: null, adaptive: null, play: 3 });
+        expect(body.supportLevel).toBe(1);
+        expect(body.ageMonths).toBeNull();
+      },
+      { defaultChildId: child.id },
+    );
+    const mem = storage as MemoryStorage;
+    const completed = mem.outboxEventsList.filter((e) => e.eventType === "assessment.completed.v1");
+    expect(completed).toHaveLength(1);
+    expect((completed[0]?.payload as { payload: { domainScores: unknown } }).payload.domainScores).toEqual({
+      communication: null,
+      social: null,
+      adaptive: null,
+      play: 3,
+    });
+  });
+
+  it("refuses answers that cannot score any area (400) and saves nothing", async () => {
+    const { caregiver, child } = await seedWithBirthDate(null);
+    await withAssessmentApp(
+      asCaregiver(caregiver),
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+            supportLevel: 2,
+            recommendedComplexity: 2,
+            itemResponses: itemsFor("communication", 2, 2),
+          },
+        });
+        expect(res.status).toBe(400);
+        expect((res.json as { message: string }).message).toMatch(/Not enough answers to score any area/);
+      },
+      { defaultChildId: child.id },
+    );
+    expect(await storage.getLatestSkillAssessment(child.id)).toBeUndefined();
+  });
+
+  it.each([
+    ["a note over 500 characters", { "communication-performance": "x".repeat(501) }],
+    ["a note under an unknown key", { "favourite-colour": "blue" }],
+  ])("refuses %s (400) and saves nothing", async (_label, freeResponseData) => {
+    const { caregiver, child } = await seedWithBirthDate(null);
+    await withAssessmentApp(
+      asCaregiver(caregiver),
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+            supportLevel: 2,
+            recommendedComplexity: 2,
+            itemResponses: itemsFor("communication", 2),
+            freeResponseData,
+          },
+        });
+        expect(res.status).toBe(400);
+      },
+      { defaultChildId: child.id },
+    );
+    expect(await storage.getLatestSkillAssessment(child.id)).toBeUndefined();
+  });
+
+  it("accepts a 500-character note under an area key", async () => {
+    const { caregiver, child } = await seedWithBirthDate(null);
+    await withAssessmentApp(
+      asCaregiver(caregiver),
+      async (request) => {
+        const res = await request({
+          method: "POST",
+          path: "/api/skill-assessment",
+          body: {
+            childId: child.id,
+            domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+            supportLevel: 2,
+            recommendedComplexity: 2,
+            itemResponses: itemsFor("communication", 2),
+            freeResponseData: { "advanced-performance": "y".repeat(500) },
+          },
+        });
+        expect(res.status).toBe(201);
+      },
+      { defaultChildId: child.id },
     );
   });
 });

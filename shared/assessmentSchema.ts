@@ -10,21 +10,24 @@ import {
   numeric,
   pgSchema,
   serial,
+  smallint,
   text,
   timestamp,
 } from "drizzle-orm/pg-core";
 import { createInsertSchema } from "drizzle-zod";
 import { z } from "zod";
+import { answeredAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
 export const assessmentPgSchema = pgSchema("assessment");
 
+/** 1–3 per area; null = not scored (too few answers, skill check v2). Never read null or 0 as "lowest". */
 export type AssessmentDomainScores = {
-  communication: number;
-  social: number;
-  adaptive: number;
-  play: number;
-  physical?: number;
-  advanced?: number;
+  communication: number | null;
+  social: number | null;
+  adaptive: number | null;
+  play: number | null;
+  physical?: number | null;
+  advanced?: number | null;
 };
 
 export const skillDomainSchema = z.enum([
@@ -101,6 +104,8 @@ export const skillAssessments = assessmentPgSchema.table(
     supportLevel: integer("support_level").notNull(),
     recommendedComplexity: integer("recommended_complexity").notNull().default(1),
     freeResponseData: jsonb("free_response_data").$type<Record<string, string>>(),
+    /** Derived by the server from the child's date of birth when saved (migration 089); never client-supplied. */
+    ageMonths: smallint("age_months"),
     aiSummary: text("ai_summary"),
     completedAt: timestamp("completed_at").defaultNow(),
   },
@@ -116,14 +121,34 @@ export const insertSkillAssessmentSchema = createInsertSchema(skillAssessments).
 });
 
 /** Optional item-level capture payload (Invariant B: itemCode + response only). */
-export const assessmentItemResponseInputSchema = z.object({
-  itemCode: z.string().min(3).max(40),
-  response: z.number().int().min(1).max(3),
-});
+// Defined in a database-free module so the assessment-service image can validate submissions without drizzle-orm.
+export { assessmentItemResponseInputSchema, answeredAssessmentItemResponsesSchema } from "./assessment/itemResponses";
 
-export const submitSkillAssessmentInputSchema = insertSkillAssessmentSchema.extend({
-  itemResponses: z.array(assessmentItemResponseInputSchema).max(72).optional(),
-});
+/** Skill check notes: one per area, `<area>-performance`, at most 500 characters (docs/assessment/SKILL_CHECK_V2.md). */
+export const SKILL_CHECK_NOTE_MAX_CHARS = 500;
+const SKILL_CHECK_NOTE_KEYS: ReadonlySet<string> = new Set([
+  "communication-performance",
+  "social-performance",
+  "adaptive-performance",
+  "play-performance",
+  "physical-performance",
+  "advanced-performance",
+]);
+
+export const submitSkillAssessmentInputSchema = insertSkillAssessmentSchema
+  .omit({ ageMonths: true })
+  .extend({
+    // Answered items only (age-skipped and "Not sure" left out); unknown or repeated codes refused.
+    itemResponses: answeredAssessmentItemResponsesSchema,
+    freeResponseData: z
+      // Key check by refine, not an enum key schema: zod 4 makes enum-keyed records exhaustive.
+      .record(z.string(), z.string().max(SKILL_CHECK_NOTE_MAX_CHARS))
+      .refine((notes) => Object.keys(notes).every((key) => SKILL_CHECK_NOTE_KEYS.has(key)), {
+        message: "Notes are allowed only per area",
+      })
+      .nullable()
+      .optional(),
+  });
 
 export type SkillAssessment = typeof skillAssessments.$inferSelect;
 export type InsertSkillAssessment = z.infer<typeof insertSkillAssessmentSchema>;
