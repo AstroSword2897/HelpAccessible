@@ -2,6 +2,7 @@ import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
 import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
 import type { CSSProperties, ReactNode } from "react";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
+import { skipsTapGap } from "@/pages/child/tablet/talkTapGap";
 
 type BoardTileGridProps = {
   board: AacBoard;
@@ -93,7 +94,7 @@ export function BoardTileGrid({ board, pageIndex, disabled, paused, supportLevel
             cols={cols}
             minHeightRem={adaptiveUi.tileMinHeightRem}
             disabled={disabled}
-            paused={paused === true && !isCrisisTile(tile)}
+            paused={paused === true && !isCrisisTile(tile) && !skipsTapGap(tile.tileId)}
             onTileTap={onTileTap}
           />
         ))}

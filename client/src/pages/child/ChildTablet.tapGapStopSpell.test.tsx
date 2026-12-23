@@ -227,6 +227,32 @@ describe("V1-6 Talk tap gap, Stop choices, spelling", () => {
       expect(tapsOf("I'm hungry")).toBe(0);
     });
 
+    it("the Simple board's own Help tile skips the gap too, and never looks paused", async () => {
+      localStorage.setItem(activeBoardStorageKey(1), "simple");
+      const row = await renderTalk();
+      fireEvent.click(await screen.findByRole("button", { name: "Go" }));
+      await waitFor(() => expect(spoken()).toContain("Go"));
+      const boardHelp = screen.getAllByRole("button", { name: "Help" }).find((b) => !row.contains(b));
+      if (!boardHelp) throw new Error("fixture: the Simple board has a Help tile");
+      await advance(100);
+      expect(boardHelp.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(boardHelp);
+      await waitFor(() => expect(helpSaid()).toBe(1));
+      expect(tapsOf("Help")).toBe(1);
+    });
+
+    it("the header Stop goes through right after another press and never looks paused", async () => {
+      flags.lapEnabled = true;
+      render(<ChildTablet />, { wrapper: createWrapper() });
+      fireEvent.click(await screen.findByTestId("learner-break"));
+      await waitFor(() => expect(spoken()).toContain("Break"));
+      await advance(100);
+      const stop = screen.getByTestId("learner-stop");
+      expect(stop.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(stop);
+      await waitFor(() => expect(spoken()).toContain("Stop"));
+    });
+
     it("during the gap Help and Stop never look paused; No does", async () => {
       const row = await renderTalk();
       fireEvent.click(await screen.findByRole("button", { name: "I'm hungry" }));

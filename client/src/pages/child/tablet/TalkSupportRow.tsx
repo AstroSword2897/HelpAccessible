@@ -1,5 +1,9 @@
-import { talkSupportWords, type TalkSupportWord } from "@shared/communicationBoards/talkSupportWords";
+import {
+  talkSupportWords,
+  type TalkSupportWord,
+} from "@shared/communicationBoards/talkSupportWords";
 import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
+import { skipsTapGap } from "./talkTapGap";
 
 const WORDS = talkSupportWords();
 
@@ -8,8 +12,10 @@ const TONE: Record<TalkSupportWord["id"], string> = {
   break: "bg-sky-100 text-sky-950 border-sky-200 hover:bg-sky-200",
   stop: "bg-rose-100 text-rose-950 border-rose-200 hover:bg-rose-200",
   no: "bg-slate-100 text-slate-900 border-slate-200 hover:bg-slate-200",
-  more_time: "bg-violet-100 text-violet-950 border-violet-200 hover:bg-violet-200",
-  all_done: "bg-emerald-100 text-emerald-950 border-emerald-200 hover:bg-emerald-200",
+  more_time:
+    "bg-violet-100 text-violet-950 border-violet-200 hover:bg-violet-200",
+  all_done:
+    "bg-emerald-100 text-emerald-950 border-emerald-200 hover:bg-emerald-200",
 };
 
 type Props = {
@@ -26,7 +32,13 @@ type Props = {
  * The six core support words, always on Talk (V1-3). Reports the chosen word only; speaking and
  * logging belong to the tablet, so these taps follow the same rules as board tiles.
  */
-export function TalkSupportRow({ disabled, paused, supportLevel, onSelect, only }: Props) {
+export function TalkSupportRow({
+  disabled,
+  paused,
+  supportLevel,
+  onSelect,
+  only,
+}: Props) {
   const adaptiveUi = supportLevelUi(supportLevel);
   const words = only ? WORDS.filter((word) => only.includes(word.id)) : WORDS;
   return (
@@ -37,21 +49,28 @@ export function TalkSupportRow({ disabled, paused, supportLevel, onSelect, only 
       data-adaptive-support-level={adaptiveUi.level}
       data-testid="talk-support-row"
     >
-      {words.map((word) => (
-        <button
-          key={word.id}
-          type="button"
-          data-testid={`talk-support-${word.id}`}
-          disabled={disabled}
-          aria-disabled={paused ? true : undefined}
-          onClick={() => onSelect(word)}
-          // Fast Support size (72px), above the 64px child minimum.
-          style={{ minHeight: adaptiveUi.supportWordMinSizePx, minWidth: adaptiveUi.supportWordMinSizePx }}
-          className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${paused ? "opacity-50" : ""} ${TONE[word.id]}`}
-        >
-          {word.label}
-        </button>
-      ))}
+      {words.map((word) => {
+        // V1-16: Help and Stop skip the gap, so they never look paused.
+        const looksPaused = paused === true && !skipsTapGap(word.id);
+        return (
+          <button
+            key={word.id}
+            type="button"
+            data-testid={`talk-support-${word.id}`}
+            disabled={disabled}
+            aria-disabled={looksPaused ? true : undefined}
+            onClick={() => onSelect(word)}
+            // Fast Support size (72px), above the 64px child minimum.
+            style={{
+              minHeight: adaptiveUi.supportWordMinSizePx,
+              minWidth: adaptiveUi.supportWordMinSizePx,
+            }}
+            className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${looksPaused ? "opacity-50" : ""} ${TONE[word.id]}`}
+          >
+            {word.label}
+          </button>
+        );
+      })}
     </div>
   );
 }
