@@ -15,6 +15,13 @@ export const interventionIdSchema = z.enum([
 
 export type InterventionId = z.infer<typeof interventionIdSchema>;
 
+/**
+ * Caregiver-facing text for each intervention. The same ids key the other canonical definitions:
+ * - importance: `TOOLKIT_PRIORITY` in `./engine/toolkitPriority.ts` (one priority per intervention, blm-ruleset-10);
+ * - instructional strategy: `INTERVENTION_STRATEGY_MAP` in `../instructional-safety/strategyMaps.ts`, reviewed in
+ *   `STRATEGY_REGISTRY` (`sourceIds`).
+ * `./interventionToolkit.test.ts` checks that all four cover the same interventions.
+ */
 export const INTERVENTION_CATALOG: Record<
   InterventionId,
   {

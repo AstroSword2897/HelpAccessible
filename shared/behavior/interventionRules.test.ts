@@ -36,9 +36,11 @@ describe("evaluateInterventionRecommendations blockedWhenPatterns", () => {
   });
 
   it("allows START_SHORT_LEARN_LESSON when SEVERITY_RISING is absent", () => {
+    // blm-ruleset-10: REDUCE_TABLET_COMPLEXITY (toolkit priority 40) outranks START_SHORT (85) and contraindicates
+    // it, so REDUCE is put on cooldown here to test the guard on its own (docs/behavior/TOOLKIT_PRIORITY.md).
     const { recommendations, suppressed } = evaluateInterventionRecommendations({
       patterns: [pattern("HIGH_PROMPT_DEPENDENCY")],
-      context: { now: NOW },
+      context: { now: NOW, lastCompletedAtByIntervention: { REDUCE_TABLET_COMPLEXITY: new Date(NOW.getTime() - 60 * 60 * 1000).toISOString() } },
     });
 
     expect(recommendations.some((r) => r.interventionId === "START_SHORT_LEARN_LESSON")).toBe(true);
@@ -51,19 +53,20 @@ describe("evaluateInterventionRecommendations blockedWhenPatterns", () => {
 });
 
 describe("evaluateInterventionRecommendations contraindications", () => {
-  it("suppresses REDUCE_TABLET_COMPLEXITY when START_SHORT_LEARN_LESSON is already selected", () => {
-    // HIGH_PROMPT_DEPENDENCY maps START_SHORT (base 85, contraindicates REDUCE) and REDUCE (base 95).
-    // Lower effectivePriority wins, so START_SHORT is selected first and REDUCE is contraindicated.
+  it("suppresses START_SHORT_LEARN_LESSON when the more important REDUCE_TABLET_COMPLEXITY is already selected", () => {
+    // HIGH_PROMPT_DEPENDENCY maps START_SHORT (toolkit priority 85, contraindicates REDUCE) and REDUCE (40).
+    // blm-ruleset-10: the more important intervention is selected first, so REDUCE is kept and START_SHORT is
+    // contraindicated. Under blm-ruleset-9 the pattern-level priorities (START_SHORT 85, REDUCE 95) kept START_SHORT.
     const { recommendations, suppressed } = evaluateInterventionRecommendations({
       patterns: [pattern("HIGH_PROMPT_DEPENDENCY")],
       context: { now: NOW },
     });
 
-    expect(recommendations.some((r) => r.interventionId === "START_SHORT_LEARN_LESSON")).toBe(true);
-    expect(recommendations.some((r) => r.interventionId === "REDUCE_TABLET_COMPLEXITY")).toBe(false);
+    expect(recommendations.some((r) => r.interventionId === "REDUCE_TABLET_COMPLEXITY")).toBe(true);
+    expect(recommendations.some((r) => r.interventionId === "START_SHORT_LEARN_LESSON")).toBe(false);
     expect(
       suppressed.some(
-        (s) => s.interventionId === "REDUCE_TABLET_COMPLEXITY" && s.reason === "contraindication",
+        (s) => s.interventionId === "START_SHORT_LEARN_LESSON" && s.reason === "contraindication",
       ),
     ).toBe(true);
   });
