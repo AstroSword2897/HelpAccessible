@@ -914,6 +914,10 @@ export class MemoryStorage implements IStorage {
     return outcomeReportsMem.listCaregiverOutcomeReports(this, childId, since);
   }
 
+  async listCarePlanReplaceAudits(childId: number, ids: readonly number[]) {
+    return outcomeReportsMem.listCarePlanReplaceAudits(this, childId, ids);
+  }
+
   async listLatestCaregiverOutcomeReports(childId: number) {
     return outcomeReportsMem.listLatestCaregiverOutcomeReports(this, childId);
   }

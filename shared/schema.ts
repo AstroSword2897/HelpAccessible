@@ -16,6 +16,7 @@ import {
   uuid,
   customType,
   doublePrecision,
+  foreignKey,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -1426,11 +1427,22 @@ export const caregiverOutcomeReports = pgTable(
     childId: integer("child_id").notNull(),
     interventionId: text("intervention_id").notNull(),
     carePlanItemId: integer("care_plan_item_id"),
+    /** D1 (migration 091): the plan item this report was about, when a plan replace removed it. No key: it is gone. */
+    previousPlanItemId: integer("previous_plan_item_id"),
+    /** D1 (migration 091): the plan replace that removed that item; names the previous plan by its goals. */
+    previousPlanReplaceId: integer("previous_plan_replace_id"),
     report: text("report").$type<import("./behavior/feedbackContract").CaregiverOutcomeReport>().notNull(),
     reportedAt: timestamp("reported_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   },
   (t) => ({
     caregiverOutcomeReportsChildIdx: index("idx_cor_child_reported_at").on(t.childId, t.reportedAt),
+    // Matches migration 091 by name, so db:push creates it too. SET NULL: account deletion removes the replace record
+    // first (server/accountDeletion/childDataTables.ts).
+    caregiverOutcomeReportsPreviousPlanReplace: foreignKey({
+      name: "caregiver_outcome_reports_previous_plan_replace_id_fkey",
+      columns: [t.previousPlanReplaceId],
+      foreignColumns: [carePlanReplaceAudit.id],
+    }).onDelete("set null"),
     // Matches migration 087, so a db:push database refuses an unapproved report too.
     caregiverOutcomeReportsReportKnown: check(
       "caregiver_outcome_reports_report_known",

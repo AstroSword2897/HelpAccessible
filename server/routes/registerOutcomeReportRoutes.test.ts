@@ -211,3 +211,57 @@ describe("GET /api/behavior/outcome-reports", () => {
     await withApp(b.caregiver, async (req) => expect((await req("GET", `${PATH}?childId=${a.childId}`)).status).toBe(403));
   });
 });
+
+// D1 (docs/backlog/D1-previous-plan-report-suggestions.md): after a plan replace, a report about a removed item keeps
+// where it came from. It no longer names an item, it is kept apart from reports that never named one, and the list
+// says which plan it came from, by that plan's goals.
+describe("GET after a plan replace (D1)", () => {
+  type Wire = { interventionId: string; carePlanItemId: number | null; report: string; previousPlan: unknown };
+  const DAY = 86_400_000;
+
+  async function replacedFamily(label: string) {
+    const f = await family(label);
+    await mem().recordCaregiverOutcomeReport({ childId: f.childId, interventionId: "ENABLE_REGULATION_MODE", carePlanItemId: null, report: "tried", reportedAt: new Date(Date.now() - 3 * DAY) });
+    await mem().recordCaregiverOutcomeReport({ childId: f.childId, interventionId: "ENABLE_REGULATION_MODE", carePlanItemId: f.planItem.id, report: "helped", reportedAt: new Date(Date.now() - 2 * DAY) });
+    await mem().replaceCarePlanItems(f.childId, [{ childId: f.childId, goalText: `${label} new goal`, reviewDate: new Date(Date.now() + 7 * DAY) }], { actorUserId: f.caregiver.id });
+    // The same idea comes back later through "Add to care plan".
+    const [again] = await mem().appendCarePlanItems(f.childId, [
+      { goalText: `${label} again`, interventionId: "ENABLE_REGULATION_MODE", sourcePatternId: null, sourceRuleId: null, reviewDate: new Date(Date.now() + 7 * DAY), status: "active", source: "rule_engine" } as Parameters<MemoryStorage["appendCarePlanItems"]>[1][number],
+    ]);
+    return { ...f, again };
+  }
+
+  it("marks the report as from the previous plan, names that plan, and keeps it apart from a report that never named an item", async () => {
+    const { caregiver, childId, planItem } = await replacedFamily("d1-replace");
+    await withApp(caregiver, async (req) => {
+      const body = (await req("GET", `${PATH}?childId=${childId}`)).json as { schemaVersion: string; latest: Wire[]; reports: Wire[] };
+      expect(body.schemaVersion).toBe("1.1.0");
+      const latest = body.latest.filter((r) => r.interventionId === "ENABLE_REGULATION_MODE");
+      expect(latest).toHaveLength(2);
+      const old = latest.find((r) => r.report === "helped");
+      expect(old).toMatchObject({
+        carePlanItemId: null,
+        previousPlan: { planItemId: planItem.id, itemGoal: "d1-replace goal", goals: ["d1-replace goal"], replacedAt: expect.any(String) },
+      });
+      expect(latest.find((r) => r.report === "tried")).toMatchObject({ carePlanItemId: null, previousPlan: null });
+      expect(body.reports.find((r) => r.report === "helped")?.previousPlan).toEqual(old?.previousPlan);
+    });
+    const stored = (await reportsOf(childId)).find((r) => r.report === "helped");
+    expect(stored).toMatchObject({ carePlanItemId: null, previousPlanItemId: planItem.id, previousPlanReplaceId: expect.any(Number) });
+  });
+
+  it("never shows another family's replaced plan, even if a report points at it", async () => {
+    const a = await replacedFamily("d1-family-a");
+    const b = await family("d1-family-b");
+    const aAudit = (await reportsOf(a.childId)).find((r) => r.report === "helped")!.previousPlanReplaceId;
+    mem().caregiverOutcomeReportsList.push({
+      id: mem().nextCaregiverOutcomeReportId++, childId: b.childId, interventionId: "ENABLE_REGULATION_MODE",
+      carePlanItemId: null, previousPlanItemId: 999_999, previousPlanReplaceId: aAudit, report: "helped", reportedAt: new Date(),
+    });
+    await withApp(b.caregiver, async (req) => {
+      const body = (await req("GET", `${PATH}?childId=${b.childId}`)).json as { latest: Wire[] };
+      expect(body.latest.find((r) => r.report === "helped")?.previousPlan).toEqual({ planItemId: 999_999, itemGoal: null, replacedAt: null, goals: [] });
+      expect(JSON.stringify(body)).not.toContain("d1-family-a");
+    });
+  });
+});
