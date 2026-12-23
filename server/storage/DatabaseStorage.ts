@@ -73,6 +73,8 @@ export class DatabaseStorage implements IStorage {
   createPasswordResetOtp = auth.createPasswordResetOtp;
   getPasswordResetOtpForUser = auth.getPasswordResetOtpForUser;
   incrementPasswordResetOtpAttempts = auth.incrementPasswordResetOtpAttempts;
+  claimPasswordResetOtpAttempt = auth.claimPasswordResetOtpAttempt;
+  consumePasswordResetToken = auth.consumePasswordResetToken;
   createEmailDelivery = mail.createEmailDelivery;
   updateEmailDelivery = mail.updateEmailDelivery;
   getEmailDeliveryByProviderMessageId = mail.getEmailDeliveryByProviderMessageId;

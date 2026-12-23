@@ -113,18 +113,6 @@
         "shared/behavior/engine/toolkitPriority.ts",
         "shared/behavior/interventionRules.ts"
       ]
-    },
-    {
-      "ticket": "Inference state validation B5 (docs/behavior/INFERENCE_STATE_VALIDATION.md, ADR-020)",
-      "rulesetVersion": "blm-ruleset-10",
-      "approvedBy": "",
-      "paths": [
-        "shared/behavior/engine/inferenceValidation.test.ts",
-        "shared/behavior/engine/inferenceValidation.ts",
-        "shared/behavior/engine/pipeline.ts",
-        "shared/behavior/engine/pipelineCacheEnvelope.ts",
-        "shared/behavior/engine/types.ts"
-      ]
     }
   ]
 }

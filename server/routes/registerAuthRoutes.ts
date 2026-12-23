@@ -367,7 +367,10 @@ export function registerAuthRoutes(app: Express): void {
       if (!row || new Date(row.expiresAt) < new Date()) {
         return res.status(400).json({ message: "Invalid or expired verification code." });
       }
-      if (row.attempts >= OTP_MAX_ATTEMPTS) {
+      // F-21: the attempt is taken atomically before the code is compared, so parallel guesses can't all pass
+      // the limit. A correct guess also uses an attempt; the code is deleted on success anyway.
+      const attemptTaken = await storage.claimPasswordResetOtpAttempt(row.id, OTP_MAX_ATTEMPTS);
+      if (!attemptTaken) {
         return res.status(400).json({
           message:
             "Too many incorrect attempts. Go back and request a new code from the forgot password page.",
@@ -375,7 +378,6 @@ export function registerAuthRoutes(app: Express): void {
       }
       const candidateHash = hashToken(otp);
       if (!hashDigestsEqual(row.otpHash, candidateHash)) {
-        await storage.incrementPasswordResetOtpAttempts(row.id);
         return res.status(400).json({ message: "Invalid or expired verification code." });
       }
       await storage.deletePasswordResetOtpsForUser(user.id);
@@ -397,15 +399,16 @@ export function registerAuthRoutes(app: Express): void {
   app.post(authApi.resetPassword.path, authRateLimit, async (req, res) => {
     try {
       const { token, newPassword } = authApi.resetPassword.input.parse(req.body);
-      const row = await storage.getPasswordResetByTokenHash(hashToken(token));
-      if (!row || new Date(row.expiresAt) < new Date()) {
+      // F-22: the token is consumed before the password changes, so two requests with one token can't both win.
+      // If the change then fails, the token is already spent and the person asks for a new link (fails closed).
+      const consumed = await storage.consumePasswordResetToken(hashToken(token), new Date());
+      if (!consumed) {
         return res.status(400).json({
           message: "This reset link is invalid or has expired. Request a new one.",
         });
       }
-      await storage.updateUser(row.userId, { passwordHash: await hashPassword(newPassword) });
-      await storage.deletePasswordResetToken(row.id);
-      await sessionStore.deleteSessionsForUser(row.userId);
+      await storage.updateUser(consumed.userId, { passwordHash: await hashPassword(newPassword) });
+      await sessionStore.deleteSessionsForUser(consumed.userId);
       res.json({ ok: true });
     } catch (err) {
       if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });

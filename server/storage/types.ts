@@ -237,6 +237,10 @@ export interface IStorage {
     tokenHash: string,
   ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
   deletePasswordResetToken(id: number): Promise<void>;
+  /** Atomically takes one attempt on a reset code if fewer than `maxAttempts` were taken (F-21). */
+  claimPasswordResetOtpAttempt(id: number, maxAttempts: number): Promise<boolean>;
+  /** Atomically deletes an unexpired reset token and returns its user, once (F-22). */
+  consumePasswordResetToken(tokenHash: string, now: Date): Promise<{ userId: number } | undefined>;
 
   deletePasswordResetOtpsForUser(userId: number): Promise<void>;
   createPasswordResetOtp(args: {
