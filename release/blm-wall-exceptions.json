@@ -104,11 +104,14 @@
       ]
     },
     {
-      "ticket": "Skill check v2: the adaptive baseline gets only scored areas, an unscored area is neutral (docs/assessment/SKILL_CHECK_V2.md, Consumers item 7; PR #318)",
-      "rulesetVersion": "blm-ruleset-9",
+      "ticket": "Toolkit priority as canonical intervention importance (docs/behavior/TOOLKIT_PRIORITY.md)",
+      "rulesetVersion": "blm-ruleset-10",
       "approvedBy": "",
       "paths": [
-        "server/adaptiveEngine.ts"
+        "shared/behavior/engine/outcomeCalibration.ts",
+        "shared/behavior/engine/toolkitPriority.test.ts",
+        "shared/behavior/engine/toolkitPriority.ts",
+        "shared/behavior/interventionRules.ts"
       ]
     }
   ]
