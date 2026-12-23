@@ -1,0 +1,175 @@
+# promtool test rules deploy/observability/tests/crisis-jobs-rules.test.yml
+# D-19 (docs/backlog/D19-crisis-delivery-remainder.md §2.3): page when a crisis job throws (including the first
+# error ever), when the email retry job stops running while the API serves traffic, and when a crisis delivery
+# record could not be written. The job is in the `crisis_job` label: `job` is Prometheus' own scrape label.
+rule_files:
+  - ../prometheus-rules.yml
+
+evaluation_interval: 1m
+
+tests:
+  - name: a crisis job error fires
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="reminder",outcome="error"}'
+        values: '0x10 1x10'
+      - series: 'auxel_crisis_job_runs_total{crisis_job="reminder",outcome="ok"}'
+        values: '0+1x20'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: CrisisJobFailing
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: CrisisJobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisjobfailing
+              summary: A crisis background job is failing
+              description: "A crisis job (sweep, email retry, reminder or delivery repair) threw, so alerts or their emails may not go out. Check the crisis_job_failed log lines for the job and the error."
+
+  - name: the first crisis job error ever fires (new series, no earlier sample)
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="sweep",outcome="error"}'
+        values: '_x10 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrisisJobFailing
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisjobfailing
+              summary: A crisis background job is failing
+              description: "A crisis job (sweep, email retry, reminder or delivery repair) threw, so alerts or their emails may not go out. Check the crisis_job_failed log lines for the job and the error."
+
+  - name: jobs that only succeed do not fire, and an old error stops firing
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="email_retry",outcome="ok"}'
+        values: '0+1x60'
+      - series: 'auxel_crisis_job_runs_total{crisis_job="reminder",outcome="error"}'
+        values: '1x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: CrisisJobFailing
+        exp_alerts: []
+
+  - name: the email retry job stopping while the API serves traffic fires
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="email_retry",outcome="ok"}'
+        values: '0+1x6 7x12'
+      - series: 'auxel_crisis_job_runs_total{crisis_job="reminder",outcome="ok"}'
+        values: '0+1x18'
+      - series: 'auxel_http_server_request_duration_seconds_count'
+        values: '0+100x18'
+    alert_rule_test:
+      - eval_time: 40m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts: []
+      - eval_time: 85m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisemailretrysilent
+              summary: The crisis email retry job has stopped
+              description: "The crisis email retry job (every 5 minutes) has not run for 30 minutes while the API served requests, so failed crisis emails and reminders are not being retried and missing delivery records are not being repaired. Check the server process and the crisis_job_failed logs."
+
+  - name: the email retry counter never created while the API serves traffic fires
+    interval: 5m
+    input_series:
+      - series: 'auxel_http_server_request_duration_seconds_count'
+        values: '0+100x18'
+    alert_rule_test:
+      - eval_time: 60m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisemailretrysilent
+              summary: The crisis email retry job has stopped
+              description: "The crisis email retry job (every 5 minutes) has not run for 30 minutes while the API served requests, so failed crisis emails and reminders are not being retried and missing delivery records are not being repaired. Check the server process and the crisis_job_failed logs."
+
+  - name: quiet while the email retry job keeps running, and quiet with no API traffic
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="email_retry",outcome="ok"}'
+        values: '0+1x18'
+      - series: 'auxel_http_server_request_duration_seconds_count'
+        values: '0+100x18'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts: []
+
+  - name: quiet when the API served no requests either
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="email_retry",outcome="ok"}'
+        values: '5x18'
+      - series: 'auxel_http_server_request_duration_seconds_count'
+        values: '500x18'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts: []
+
+  - name: an error run still counts as the job running (CrisisJobFailing covers errors)
+    interval: 5m
+    input_series:
+      - series: 'auxel_crisis_job_runs_total{crisis_job="email_retry",outcome="error"}'
+        values: '0+1x18'
+      - series: 'auxel_http_server_request_duration_seconds_count'
+        values: '0+100x18'
+    alert_rule_test:
+      - eval_time: 80m
+        alertname: CrisisEmailRetrySilent
+        exp_alerts: []
+
+  - name: a delivery record that could not be written fires
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_delivery_row_failed_total'
+        values: '0x10 1x10'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: CrisisDeliveryRowFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisdeliveryrowfailed
+              summary: A crisis delivery record could not be written
+              description: "A crisis alert's delivery record could not be written for a recipient. The repair pass recreates it within 5 minutes; if this keeps firing, check the database and the crisis_delivery_row_failed log lines."
+
+  - name: the first delivery record failure ever fires
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_delivery_row_failed_total'
+        values: '_x10 1x10'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: CrisisDeliveryRowFailed
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisdeliveryrowfailed
+              summary: A crisis delivery record could not be written
+              description: "A crisis alert's delivery record could not be written for a recipient. The repair pass recreates it within 5 minutes; if this keeps firing, check the database and the crisis_delivery_row_failed log lines."
+
+  - name: no new record failures, no alert
+    interval: 1m
+    input_series:
+      - series: 'auxel_crisis_delivery_row_failed_total'
+        values: '2x60'
+    alert_rule_test:
+      - eval_time: 45m
+        alertname: CrisisDeliveryRowFailed
+        exp_alerts: []
