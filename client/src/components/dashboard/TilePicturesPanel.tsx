@@ -15,6 +15,7 @@ import {
 import { Camera, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { prepareTileIcon } from "@/lib/tileIconImage";
+import { CameraCaptureDialog } from "./CameraCaptureDialog";
 
 type Props = { childId: number };
 type Prepared = { tileId: string; base64: string };
@@ -44,6 +45,43 @@ const BOARD_CHOICES: BoardChoice[] = AAC_BOARD_CATALOG.filter((board) => board.l
 const LABEL_BY_TILE: ReadonlyMap<string, string> = new Map(
   [...BOARD_CHOICES].reverse().flatMap((board) => board.tiles.map((tile) => [tile.tileId, tile.label] as const)),
 );
+
+/** The board (or boards) each tile is on, for the list of saved icons. */
+const BOARDS_BY_TILE: ReadonlyMap<string, string> = new Map(
+  [...LABEL_BY_TILE.keys()].map((tileId) => [
+    tileId,
+    BOARD_CHOICES.filter((board) => board.tiles.some((tile) => tile.tileId === tileId))
+      .map((board) => board.name)
+      .join(", "),
+  ]),
+);
+
+/** The request never reached AuXel (no connection, server down): the browser's fetch rejected. */
+class ConnectionError extends Error {}
+
+async function request(url: string, init: RequestInit = {}): Promise<Response> {
+  try {
+    return await fetch(url, { credentials: "include", ...init });
+  } catch {
+    throw new ConnectionError();
+  }
+}
+
+const UNREACHABLE = {
+  load: "Couldn't reach AuXel to load your icons. Check the connection, then reload the page.",
+  save: "Couldn't reach AuXel, so the picture wasn't saved. Check the connection, then press Save picture again.",
+  remove: "Couldn't reach AuXel, so the picture wasn't removed. Check the connection, then try again.",
+} as const;
+
+function failureText(err: unknown, fallback: string, unreachable: string): string {
+  if (err instanceof ConnectionError) return unreachable;
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
+/** Phones and tablets (a finger is the main pointer) open their own camera from a file input; computers ignore that. */
+function prefersNativeCamera(): boolean {
+  return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
 
 async function messageFrom(res: Response, fallback: string): Promise<string> {
   const body = (await res.json().catch(() => ({}))) as { message?: unknown };
@@ -100,16 +138,18 @@ export function TilePicturesPanel({ childId }: Props) {
   const [prepared, setPrepared] = useState<Prepared | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [nativeCamera] = useState(prefersNativeCamera);
+  const [cameraOpen, setCameraOpen] = useState(false);
 
   const refresh = useCallback(async () => {
     try {
-      const res = await fetch(`${TILE_ICON_PATHS.list}?childId=${childId}`, { credentials: "include" });
+      const res = await request(`${TILE_ICON_PATHS.list}?childId=${childId}`);
       if (!res.ok) throw new Error(await messageFrom(res, "Could not load tile pictures"));
       const parsed = listSchema.safeParse(await res.json());
       if (!parsed.success) throw new Error("Could not load tile pictures");
       setSaved(parsed.data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not load tile pictures");
+      setError(failureText(err, "Could not load tile pictures", UNREACHABLE.load));
     }
   }, [childId]);
 
@@ -148,9 +188,8 @@ export function TilePicturesPanel({ childId }: Props) {
     setBusy(true);
     setError(null);
     try {
-      const res = await fetch(TILE_ICON_PATHS.item.replace(":tileId", encodeURIComponent(prepared.tileId)), {
+      const res = await request(TILE_ICON_PATHS.item.replace(":tileId", encodeURIComponent(prepared.tileId)), {
         method: "PUT",
-        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ childId, imageBase64: prepared.base64 }),
       });
@@ -158,7 +197,7 @@ export function TilePicturesPanel({ childId }: Props) {
       setPrepared(null);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The picture could not be saved.");
+      setError(failureText(err, "The picture could not be saved.", UNREACHABLE.save));
     } finally {
       setBusy(false);
     }
@@ -169,11 +208,11 @@ export function TilePicturesPanel({ childId }: Props) {
     setError(null);
     try {
       const path = TILE_ICON_PATHS.item.replace(":tileId", encodeURIComponent(removeId));
-      const res = await fetch(`${path}?childId=${childId}`, { method: "DELETE", credentials: "include" });
+      const res = await request(`${path}?childId=${childId}`, { method: "DELETE" });
       if (!res.ok) throw new Error(await messageFrom(res, "The picture could not be removed."));
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "The picture could not be removed.");
+      setError(failureText(err, "The picture could not be removed.", UNREACHABLE.remove));
     } finally {
       setBusy(false);
     }
@@ -222,15 +261,47 @@ export function TilePicturesPanel({ childId }: Props) {
             disabled={busy || !tileId}
             onFile={(file) => void choosePicture(file)}
           />
-          <PictureButton
-            label="Take a photo"
-            icon={<Camera className="h-4 w-4" aria-hidden />}
-            capture="environment"
-            disabled={busy || !tileId}
-            onFile={(file) => void choosePicture(file)}
-          />
+          {nativeCamera ? (
+            <PictureButton
+              label="Take a photo"
+              icon={<Camera className="h-4 w-4" aria-hidden />}
+              capture="environment"
+              disabled={busy || !tileId}
+              onFile={(file) => void choosePicture(file)}
+            />
+          ) : (
+            <Button
+              type="button"
+              variant="outline"
+              className="h-auto gap-2 rounded-xl px-4 py-2"
+              disabled={busy || !tileId}
+              onClick={() => setCameraOpen(true)}
+            >
+              <Camera className="h-4 w-4" aria-hidden />
+              Take a photo
+            </Button>
+          )}
         </div>
       </div>
+
+      {nativeCamera ? null : (
+        <CameraCaptureDialog
+          open={cameraOpen}
+          onOpenChange={setCameraOpen}
+          onPhoto={(file) => void choosePicture(file)}
+          uploadFallback={
+            <PictureButton
+              label="Upload a photo instead"
+              icon={<Upload className="h-4 w-4" aria-hidden />}
+              disabled={busy}
+              onFile={(file) => {
+                setCameraOpen(false);
+                void choosePicture(file);
+              }}
+            />
+          }
+        />
+      )}
 
       {prepared ? (
         <div className="flex items-center gap-3">
@@ -251,10 +322,14 @@ export function TilePicturesPanel({ childId }: Props) {
       {error ? <p role="alert" className="type-support text-destructive">{error}</p> : null}
       {busy ? <p className="type-support">Working…</p> : null}
 
+      <h3 id={`${ids}-saved`} className="type-body font-semibold">
+        Your icons ({saved.length})
+      </h3>
       {saved.length > 0 ? (
-        <ul className="space-y-1.5 max-h-56 overflow-y-auto" aria-label="Saved tile pictures">
+        <ul className="space-y-1.5 max-h-56 overflow-y-auto" aria-labelledby={`${ids}-saved`}>
           {saved.map((row) => {
             const label = LABEL_BY_TILE.get(row.tileId) ?? row.tileId;
+            const boards = BOARDS_BY_TILE.get(row.tileId);
             return (
               <li key={row.tileId} className="flex items-center gap-3 text-sm rounded-lg border border-border px-3 py-1.5">
                 <img
@@ -263,7 +338,10 @@ export function TilePicturesPanel({ childId }: Props) {
                   loading="lazy"
                   className="h-10 w-10 rounded-lg object-cover border"
                 />
-                <span className="flex-1 font-medium">{label}</span>
+                <span className="flex-1 min-w-0">
+                  <span className="block font-medium">{label}</span>
+                  {boards ? <span className="block type-detail">{boards}</span> : null}
+                </span>
                 <Button
                   type="button"
                   size="sm"

@@ -108,7 +108,8 @@ describe("Configuration offers Playtime settings only when Learn & Play is on (3
     renderPage();
     const section = await screen.findByRole("region", { name: "Make your own icons" });
     expect(within(section).getByLabelText("Upload a photo or picture")).toBeInTheDocument();
-    expect(within(section).getByLabelText("Take a photo")).toBeInTheDocument();
+    // On a computer, Take a photo opens the camera window, so it's a button rather than a file input.
+    expect(within(section).getByRole("button", { name: "Take a photo" })).toBeInTheDocument();
     const boards = screen.getByRole("region", { name: "Child tablet — communication boards" });
     expect(within(boards).queryByLabelText("Upload a photo or picture")).not.toBeInTheDocument();
     // Straight after the board settings.
