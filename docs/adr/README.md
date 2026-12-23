@@ -18,7 +18,7 @@ Master audit OPS-03 (2026-11). Two numbers are used twice and 013 is missing fro
 | 010 | [010-assessment-psychometrics-shadow.md](010-assessment-psychometrics-shadow.md) | Assessment psychometrics shadow scoring | Accepted |
 | 011 | [011-multimodal-foundation-rfc.md](011-multimodal-foundation-rfc.md) | Multimodal foundation (AUX-127), RFC only | Proposed |
 | 012 | [012-metric-instance-identity.md](012-metric-instance-identity.md) | Metric instance identity | Proposed |
-| 013 | (not in this folder) | Native iOS delivery: drafted on branch `docs/adr-013-native-ios-delivery` (`docs/V1_REMAINING_WORK.md`) | Draft |
+| 013 | [013-native-ios-delivery.md](013-native-ios-delivery.md) | Native iOS delivery: native shell or browser (SP-12a; supersedes the 2026-10-10 draft branch) | Proposed |
 | 014 | [014-release-branches-and-promotion.md](014-release-branches-and-promotion.md) | Release branches and promotion. **Conflicts with practice:** PRs go to `main`, not `dev` (OPS-03) | Accepted |
 | 015 | [015-rag-evidence-annotation.md](015-rag-evidence-annotation.md) | RAG evidence annotates; the BLM heuristic decides | Accepted |
 | 016 | [016-heuristic-support-model.md](016-heuristic-support-model.md) | The heuristic support model in V1 | Proposed |
