@@ -9,6 +9,7 @@ import { withApp } from "./parentalControlsTestHarness";
 import { hashPassword } from "../security/password";
 import { resetOtpSendRateLimitForTests } from "../security/otpSendRateLimit";
 import { resetRateLimitStateForTests } from "../security/rateLimit";
+import { logger } from "../log";
 
 const sent = vi.hoisted(() => ({
   calls: [] as Array<{ to: string; code: string }>,
@@ -180,6 +181,20 @@ describe("PIN-1 forgot PIN: request a code", () => {
     const row = await storage.getParentalControls(user.id);
     expect(row?.pinResetCodeHash).toBeNull();
     expect(row?.pinResetExpiresAt).toBeNull();
+  });
+
+  it("mail fails → logged through the structured logger with its reason and no email address (F-5, CI-1)", async () => {
+    sent.fail = true;
+    const warn = vi.spyOn(logger, "warn");
+    const user = await makeCaregiver({ failures: 3 });
+    await withApp(sessionFor(user), async (request) => {
+      expect((await request("POST", FORGOT)).status).toBe(502);
+    });
+    const logged = warn.mock.calls.filter(([o]) => (o as { event_type?: string }).event_type === "parental_pin_reset_mail_failed");
+    warn.mockRestore();
+    expect(logged).toHaveLength(1);
+    expect(logged[0][0]).toMatchObject({ userId: user.id, failureReason: "send_failed" });
+    expect(JSON.stringify(logged[0])).not.toContain("@");
   });
 });
 
