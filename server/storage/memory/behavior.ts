@@ -588,6 +588,20 @@ export async function updateTherapistInvite(store: MemoryStorage, id: number, up
 }
 
 export async function createTherapistChildLink(store: MemoryStorage, row: Parameters<IStorage["createTherapistChildLink"]>[0]) {
+  // F-24 D2: one link per therapist and child; a re-invite re-activates it (as Postgres does).
+  const existing = await getTherapistChildLink(store, row.therapistId, row.childId);
+  if (existing) {
+    Object.assign(existing, {
+      caregiverId: row.caregiverId,
+      inviteId: row.inviteId,
+      status: "active",
+      grantedAt: new Date(),
+      revokedAt: null,
+      revokedBy: null,
+      expiresAt: row.expiresAt ?? null,
+    });
+    return existing;
+  }
   const link: TherapistChildLink = {
     id: store.nextTherapistChildLinkId++,
     therapistId: row.therapistId,
@@ -605,7 +619,9 @@ export async function createTherapistChildLink(store: MemoryStorage, row: Parame
 }
 
 export async function getTherapistChildLink(store: MemoryStorage, therapistId: number, childId: number) {
-  return store.therapistChildLinksList.find((l) => l.therapistId === therapistId && l.childId === childId);
+  // Active first, then newest: legacy duplicate rows resolve to the link that grants access (as Postgres does).
+  const pair = store.therapistChildLinksList.filter((l) => l.therapistId === therapistId && l.childId === childId);
+  return pair.sort((a, b) => Number(b.status === "active") - Number(a.status === "active") || b.id - a.id)[0];
 }
 
 export async function revokeTherapistLink(store: MemoryStorage, linkId: number, revokedBy: number) {
