@@ -33,6 +33,10 @@ server/behavior/signedPairs.ts @AstroSword2897
 
 # BLM-wall exceptions (plan 0.1): only the owner may let a walled path change, and the reader that decides it.
 release/blm-wall-exceptions.json @AstroSword2897
+
+# AVAS-1: the V1 validation registry and its check. Marking a scope item "without entry" is a scope decision.
+release/v1-validation-registry.json @AstroSword2897
+scripts/v1-registry.ts @AstroSword2897
 scripts/blm-wall-exceptions.mjs @AstroSword2897
 scripts/ci-playtime-blm-untouched.sh @AstroSword2897
 scripts/ci-assessment-blm-untouched.sh @AstroSword2897
