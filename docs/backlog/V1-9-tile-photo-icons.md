@@ -10,8 +10,8 @@ chose **"Own photo or picture"**: upload a photo, shrunk to about 256 px and und
 availability as well"; chose **"Easy-to-find upload"**. The section is its own card, straight after "Child tablet —
 communication boards". It is no longer at the bottom of the voice settings. It has two buttons:
 - **Upload a photo or picture:** any picture file on the device.
-- **Take a photo:** opens the camera on an iPad or phone (`capture="environment"`). On a computer it opens the file
-  picker.
+- **Take a photo:** opens the camera on an iPad or phone (`capture="environment"`). On a computer it opens a live
+  camera view in the page (see "Follow-ups" below).
 
 1. **Pick a tile:** a board, then one of its tiles.
 2. **Choose a photo or picture** from the device.
@@ -125,3 +125,70 @@ child were used; no app `.env`.
 | Child Mode | writes refused (`CHILD_MODE_LOCKED`); reads are pinned to the tablet's child |
 | Remove | list empty; image 404 |
 | Found and fixed | an image URL without `v=` was cached for a year, so a removed picture could still load from the browser cache. Only the versioned URL is now cached for good |
+
+## Follow-ups (owner, 2026-12-22)
+The owner reported three problems with "Make your own icons" and approved these fixes. A free-text tile (any words,
+spoken by Talk) is a separate design, V1-15, and nothing here changes what the child's board shows or says.
+
+### What was found
+- **"Failed to fetch" on Save picture.** The save went to the :3106 test copy after it had been stopped. :3000 never
+  received a save (no tile-icon request in its log, no saved rows). The real defect: the panel showed the browser's
+  raw error text instead of a plain message.
+- **"Take a photo" did the same as upload on a computer.** Both buttons are file pickers. Phone and tablet browsers
+  honour `capture="environment"` and open the camera; computer browsers ignore it and show the file picker.
+- **The list of icons.** It already listed every saved icon for the child, across all boards, but had no heading and
+  didn't say which board each tile is on.
+
+### Intended behaviour
+1. **Plain message when AuXel can't be reached.** Only when the request itself fails (no connection, server down),
+   the panel says, in place of the browser's text:
+   - loading: "Couldn't reach AuXel to load your icons. Check the connection, then reload the page."
+   - saving: "Couldn't reach AuXel, so the picture wasn't saved. Check the connection, then press Save picture
+     again." The prepared picture stays, so Save can be pressed again.
+   - removing: "Couldn't reach AuXel, so the picture wasn't removed. Check the connection, then try again."
+
+   A refusal from the server still shows the server's own message, as before.
+2. **The list.** "Make your own icons" stays at the top. Below it, a heading "Your icons (N)" names the list, and each
+   row shows the tile's words and the board (or boards) it is on.
+3. **Camera on a computer.** Phones and tablets (a coarse pointer) keep the native camera. On a computer, "Take a
+   photo" opens a "Take a photo" window:
+   - it asks the browser for the camera and shows the live picture;
+   - **Capture** shows the still photo with **Retake** and **Use photo**;
+   - **Use photo** sends the photo through the same preparation as an upload (256 px square, at most 50 KB), then the
+     usual preview and **Save picture**;
+   - the camera is switched off whenever the window closes (any way) and after Use photo.
+
+   If the camera can't start, the window says why and offers **Upload a photo instead** (the file picker):
+   - permission refused: "The camera is blocked for this site. Allow it in the browser's address bar and press Try
+     again, or upload a photo instead."
+   - no camera: "No camera was found. Upload a photo instead."
+   - camera in use: "The camera is being used by another app. Close that app and press Try again, or upload a photo
+     instead."
+   - not available on this page or browser (for example a page that isn't https or localhost): "This browser can't
+     open the camera on this page. Upload a photo instead."
+   - anything else: "The camera couldn't start. Press Try again, or upload a photo instead."
+
+   **Try again** is offered except when the camera isn't available at all.
+
+### Privacy
+The live picture stays in the browser. Nothing is recorded or sent; only the prepared photo is sent, and only when
+the caregiver presses Save picture.
+
+### Responsibilities
+- `TilePicturesPanel.tsx`: the plain messages (one helper that marks a failed request), the heading and board names,
+  and choosing the native camera (phone, tablet) or the camera window (computer).
+- `CameraCaptureDialog.tsx` (new): the camera window: start, show, capture, retake, use, stop, and the reasons it
+  can't start. It hands back a picture file and knows nothing about tiles or saving.
+
+### Tests (written first)
+- A save, load or remove whose request fails shows the plain message, never "Failed to fetch"; after a failed save
+  the preview stays.
+- A server refusal still shows the server's message.
+- The heading counts the icons; each row names its board.
+- Computer: Take a photo opens the window; Capture shows Retake and Use photo; Retake goes back to the live picture;
+  Use photo prepares the photo and shows the usual preview; the camera is stopped on close and after Use photo.
+- Permission refused, no camera, camera in use, and no camera support each show their message and the upload
+  fallback; Try again is offered except when there is no camera support.
+- Phone or tablet: Take a photo is still the native camera input.
+- **Mutation checks:** treat every failure as a lost connection; never stop the camera; send Retake to the still
+  photo; always use the native camera; show the generic message for a refused permission; drop the board names.
