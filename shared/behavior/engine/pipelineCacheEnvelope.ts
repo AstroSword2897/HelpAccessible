@@ -1,8 +1,9 @@
 import { z } from "zod";
 import type { PipelineResult } from "./types";
 
-export const CURRENT_CACHE_SCHEMA_VERSION = 3;
-export const PIPELINE_OUTPUT_VERSION = "2026-11-15";
+// 4: results carry inferenceValidation (B5, 2026-12-12); older payloads lack it and are not served.
+export const CURRENT_CACHE_SCHEMA_VERSION = 4;
+export const PIPELINE_OUTPUT_VERSION = "2026-12-12";
 
 export const cachedPipelineResultSchema = z.object({
   cacheSchemaVersion: z.number().int(),

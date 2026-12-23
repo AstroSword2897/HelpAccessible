@@ -10,6 +10,7 @@ import type { LearnerProfile } from "../journey/types";
 import type { SkillStateMap } from "../journey/skillState";
 import { PATTERN_EVIDENCE_META, INTERVENTION_EVIDENCE_META } from "./evidenceMeta";
 import type { InterventionId } from "../interventionCatalog";
+import { inferenceValidationSchema, type InferenceValidation } from "./inferenceValidation";
 import {
   measurementQualitySchema,
   type MeasurementQuality,
@@ -100,6 +101,8 @@ export const behaviorEngineTraceSchema = z.object({
   clinicianReviewRequired: z.boolean(),
   possibleAdverse: z.boolean().optional(),
   measurementQuality: measurementQualitySchema,
+  /** B5: one result per generated inference (docs/behavior/INFERENCE_STATE_VALIDATION.md). */
+  inferenceValidation: z.array(inferenceValidationSchema).optional(),
 });
 
 export type BehaviorEngineTrace = z.infer<typeof behaviorEngineTraceSchema>;
@@ -174,6 +177,8 @@ export type PipelineResult = {
   engineTrace: BehaviorEngineTrace;
   clinicianReviewRequired: boolean;
   measurementQuality: MeasurementQuality;
+  /** B5: every generated inference with its validation; only permitted ones are in analysis.inferences. */
+  inferenceValidation: InferenceValidation[];
   metricsDigest: {
     abcEventCount: number;
     tabletEventCount: number;
