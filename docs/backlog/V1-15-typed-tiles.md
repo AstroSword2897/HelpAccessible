@@ -153,3 +153,22 @@ picker and is left for the owner to schedule.
   - ignore letter case wrongly when matching (always make a new tile);
   - never use the device copy;
   - share the device copy between children.
+
+## Checks (2026-12-22)
+- **Isolated full run.** The run used a fresh CI-built database on port 55432, the services, and `env -i`:
+  - unit tests: 6328 of 6328 passed, none skipped;
+  - system tests: 101 passed;
+  - the 7 database TLS tests are skipped in that run and pass in `scripts/drill-db-tls.sh` (7 of 7).
+- **Mutation checks: 15 of 16 caught.**
+  - The one that survived is "replacing forgets the new words" in memory storage. It is equivalent: the route always
+    passes both fields.
+  - The database check without its `IS NOT NULL` tests was caught by the Postgres system test.
+- **Browser, :3106 test copy** (migration 093 re-run, unchanged on a second run):
+  - "Grandma's house" on Daily Activities was saved to a typed id and listed as "Grandma's house · Daily Activities".
+    Its Remove button is named "Remove the tile Grandma's house".
+  - "  turn on the   tv please " put the picture on the built-in `tv-on` tile.
+  - On the tablet, the typed tile is the last tile (37 of 37) of Daily Activities and shows its picture.
+  - A tap said the words, showed "Message sent", and was stored as a `communication_tap` with kind `phrase`, page 0
+    and the words.
+  - The device copy `auxel.tileIcons.<child>` was written.
+- **The owner checked the computer camera window with a real camera** on the same copy.
