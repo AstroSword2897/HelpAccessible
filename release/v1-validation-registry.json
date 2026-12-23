@@ -106,7 +106,9 @@
       "specRefs": [
         "§10/Advanced data pipeline"
       ],
-      "amendments": [],
+      "amendments": [
+        "A-21"
+      ],
       "flags": [],
       "implementation": [],
       "notBuiltReason": null,
@@ -789,7 +791,8 @@
       ],
       "amendments": [
         "A-6",
-        "A-9"
+        "A-9",
+        "A-25"
       ],
       "flags": [],
       "implementation": [
@@ -877,7 +880,9 @@
         "§4/Dependencies on Sequential RL",
         "§10/Sequential RL"
       ],
-      "amendments": [],
+      "amendments": [
+        "A-21"
+      ],
       "flags": [],
       "implementation": [],
       "notBuiltReason": null,
@@ -936,7 +941,8 @@
         "§4/Core communication functions"
       ],
       "amendments": [
-        "A-4"
+        "A-4",
+        "A-23"
       ],
       "flags": [],
       "implementation": [
@@ -967,6 +973,42 @@
         "reviewerRole": "slp_aac"
       },
       "owner": "engineering"
+    },
+    {
+      "id": "ui-refresh",
+      "class": "feature",
+      "title": "UI refresh: intensity tiers, tokens and pressable components",
+      "decision": "release_flag",
+      "specRefs": [],
+      "amendments": [
+        "A-15"
+      ],
+      "flags": [
+        "uiRefresh"
+      ],
+      "implementation": [
+        "client/src/lib/uiRefreshFlag.ts",
+        "client/src/lib/motion/MotionTierRoot.tsx",
+        "client/src/hooks/use-motion-tier.ts",
+        "client/src/components/refresh"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/lib/uiRefreshFlag.test.ts",
+        "client/src/lib/motion/MotionTierRoot.test.tsx",
+        "client/src/hooks/use-motion-tier.test.tsx",
+        "client/src/lib/motion/tier.test.ts",
+        "client/src/lib/motion/limits.test.ts",
+        "client/src/styles/tokens.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Visual design only; copy is reviewed under the entries that own it"
+      },
+      "owner": "engineering"
     }
   ],
   "sectionsWithoutEntry": {
@@ -977,7 +1019,13 @@
     "§17": "Immediate next step; process, not a feature",
     "§18": "Amendments; each amendment is checked by id"
   },
-  "amendmentsWithoutEntry": {},
+  "amendmentsWithoutEntry": {
+    "A-20": "Waiting on the owner: the registry still records playtime-learn as excluded and has no NLU entry; how to record the A-20 scope is an open owner question (CI-1)",
+    "A-22": "NLU has no entry yet; it comes with the owner's A-20 decision",
+    "A-24": "Architecture rule for every module (own state, persistence and failure boundary); no feature of its own",
+    "A-26": "Precedence between the specification and the backlog; no feature of its own",
+    "A-27": "Branch and merge process; not a feature"
+  },
   "criteriaWithoutEntry": {},
   "gatesWithoutEntry": {
     "RET-1": "Not required for V1 (v1Required false in release/test-gates.json)"

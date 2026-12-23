@@ -34,6 +34,7 @@ approves a feature. Levels: L0 specified, L1 locally tested, L2 hosted CI, L3 st
 | sequential-rl | feature | excluded | — | V1.deferred-safe none of L2 | 0 (gap) | not required | Sequential RL |
 | skill-baseline | core_capability | always_on | — | V1.no-fabricated-evidence L1 of L2 | 3 | multidisciplinary | Skill baseline (setup questionnaire) |
 | talk | core_capability | always_on | — | V1.talk-independent L1 of L3; V1.talk-offline none of L3 | 5 | slp_aac | Talk AAC board and core communication |
+| ui-refresh | feature | release_flag | uiRefresh: off in V1.0 | — | 6 | not required | UI refresh: intensity tiers, tokens and pressable components |
 
 ## Unvalidated or incomplete
 
@@ -72,3 +73,4 @@ approves a feature. Levels: L0 specified, L1 locally tested, L2 hosted CI, L3 st
 - skill-baseline: clinical review required (multidisciplinary)
 - talk: ledger criteria with no passing evidence (V1.talk-offline)
 - talk: clinical review required (slp_aac)
+- ui-refresh: no ledger criterion

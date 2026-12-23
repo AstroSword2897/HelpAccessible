@@ -21,6 +21,7 @@ import { checkOtpSendRateLimit } from "../security/otpSendRateLimit";
 import { parentalPinResetRateLimit } from "../security/rateLimit";
 import { getParentalPinResetMailStatus, sendParentalPinResetEmail } from "../parentalPinResetEmail";
 import { requireAuth } from "./httpContext";
+import { logger } from "../log";
 
 /** "caregiver@example.com" → "ca…@example.com": enough to recognise the inbox, not enough to learn the address. */
 export function maskEmail(email: string): string {
@@ -96,18 +97,20 @@ export function registerParentalPinResetRoutes(app: Express): void {
       if (!result.ok) {
         // A code nobody received must not stay usable.
         await storage.clearParentalPinResetCode(userId);
-        console.warn("[parental pin reset] email failed", {
-          userId,
-          to: maskEmail(user.email),
-          provider: result.provider,
-          failureReason: result.failureReason,
-        });
+        // F-5: structured, and no email address in the log (the caregiver still sees the masked one).
+        logger.warn(
+          { event_type: "parental_pin_reset_mail_failed", userId, provider: result.provider, failureReason: result.failureReason },
+          "parental PIN reset email failed",
+        );
         return res.status(502).json({ message: "The code couldn't be emailed. Please try again in a moment." });
       }
 
       return res.json({ ok: true, sentTo: maskEmail(user.email), expiresInMinutes: PARENTAL_PIN_RESET_CODE_MINUTES });
     } catch (err) {
-      console.error("[parental pin reset] forgot failed", { userId: req.sessionUser?.id, error: String(err) });
+      logger.error(
+        { event_type: "parental_pin_reset_forgot_failed", userId: req.sessionUser?.id, err: err instanceof Error ? err.message : String(err) },
+        "parental PIN reset request failed",
+      );
       return res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -155,7 +158,10 @@ export function registerParentalPinResetRoutes(app: Express): void {
       if (err instanceof z.ZodError) {
         return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[parental pin reset] reset failed", { userId: req.sessionUser?.id, error: String(err) });
+      logger.error(
+        { event_type: "parental_pin_reset_failed", userId: req.sessionUser?.id, err: err instanceof Error ? err.message : String(err) },
+        "parental PIN reset failed",
+      );
       return res.status(500).json({ message: "Internal Server Error" });
     }
   });
