@@ -5,9 +5,31 @@
 import type { AdaptiveBaselineInput, AdaptiveStateVector } from "@shared/adaptive/model";
 import { refClamp } from "./referenceReducer";
 
-/** (4 − s) / 3: score 1 (most support) → 1, score 3 → 1/3. A missing score counts as 2 (BASE-REQ-05). */
-function invert(score: number | undefined): number {
-  return refClamp((4 - (score ?? 2)) / 3);
+/** ADP-2 §3.2: the value an unanswered domain's field holds, marked unscored. */
+const PLACEHOLDER = 0.5;
+
+type Assessed = "communicationAccess" | "regulationStability" | "executiveFunctionSupportNeed" | "interactionTolerance";
+const ASSESSED_ORDER: readonly Assessed[] = [
+  "communicationAccess",
+  "regulationStability",
+  "executiveFunctionSupportNeed",
+  "interactionTolerance",
+];
+
+/** A support level 1–3 (3 = most support) to readiness: (4 − s) / 3. */
+function invert(score: number): number {
+  return refClamp((4 - score) / 3);
+}
+
+/** ADP-2 §3.1: a skill answer 1–3 (1 = "Limited / rarely") to s / 3. */
+function skill(score: number): number {
+  return refClamp(score / 3);
+}
+
+function withUnscored(state: AdaptiveStateVector, unscored: ReadonlySet<Assessed>): AdaptiveStateVector {
+  const { unscoredFields: _dropped, ...rest } = state;
+  const list = ASSESSED_ORDER.filter((field) => unscored.has(field));
+  return (list.length > 0 ? { ...rest, unscoredFields: list } : rest) as AdaptiveStateVector;
 }
 
 export function referenceBaseline(input: AdaptiveBaselineInput): AdaptiveStateVector {
@@ -17,12 +39,20 @@ export function referenceBaseline(input: AdaptiveBaselineInput): AdaptiveStateVe
   const complexity = input.recommendedComplexity ?? input.complexityLevel ?? 1;
   const supportLevel = input.assessmentSupportLevel ?? 4 - complexity;
   const d = input.domainScores ?? {};
-  return {
+  const unscored = new Set<Assessed>();
+  const domain = (field: Assessed, score: number | undefined, map: (s: number) => number) => {
+    if (score == null) {
+      unscored.add(field);
+      return PLACEHOLDER;
+    }
+    return map(score);
+  };
+  return withUnscored({
     schemaVersion: 2,
-    communicationAccess: invert(d.communication),
-    regulationStability: invert(d.social),
-    executiveFunctionSupportNeed: invert(d.adaptive),
-    interactionTolerance: invert(d.play),
+    communicationAccess: domain("communicationAccess", d.communication, skill),
+    regulationStability: domain("regulationStability", d.social, skill),
+    executiveFunctionSupportNeed: domain("executiveFunctionSupportNeed", d.adaptive, invert),
+    interactionTolerance: domain("interactionTolerance", d.play, skill),
     presentationPacePreset: refClamp(complexity / 3),
     transitionReadiness: invert(supportLevel),
     sessionDemand: 0.2,
@@ -33,17 +63,29 @@ export function referenceBaseline(input: AdaptiveBaselineInput): AdaptiveStateVe
       visualFeedbackEnabled: visual,
       choiceLimitCap: Math.min(4, Math.max(1, 5 - supportLevel)),
     },
-  };
+  }, unscored);
 }
 
 export function referenceReconcile(live: AdaptiveStateVector, input: AdaptiveBaselineInput): AdaptiveStateVector {
   const base = referenceBaseline(input);
-  return {
+  const baseUnscored = new Set(base.unscoredFields ?? []);
+  const liveUnscored = new Set(live.unscoredFields ?? []);
+  const gain = live.aacCommunicationGain ?? 0;
+  const unscored = new Set<Assessed>();
+  // REC-REQ-02 / ADP-2 §3.3: the new baseline plus the Talk gain; unscored only with no score and no gain.
+  if (baseUnscored.has("communicationAccess") && gain === 0) unscored.add("communicationAccess");
+  if (baseUnscored.has("executiveFunctionSupportNeed")) unscored.add("executiveFunctionSupportNeed");
+  // REC-REQ-01 / ADP-2 §3.3: a live value is kept; a placeholder takes the new baseline.
+  const keep = (field: "regulationStability" | "interactionTolerance"): number => {
+    if (!liveUnscored.has(field)) return live[field];
+    if (baseUnscored.has(field)) unscored.add(field);
+    return base[field];
+  };
+  return withUnscored({
     ...live,
-    // REC-REQ-02: from the new baseline.
     presentationPacePreset: base.presentationPacePreset,
     executiveFunctionSupportNeed: base.executiveFunctionSupportNeed,
-    communicationAccess: base.communicationAccess,
+    communicationAccess: refClamp(base.communicationAccess + gain),
     supports: { ...base.supports },
     // REC-REQ-03: never lowers live sensory load.
     sensoryLoad: {
@@ -53,6 +95,8 @@ export function referenceReconcile(live: AdaptiveStateVector, input: AdaptiveBas
     },
     // REC-REQ-04: the average.
     transitionReadiness: refClamp((live.transitionReadiness + base.transitionReadiness) / 2),
-    // REC-REQ-01: sessionDemand, regulationStability, interactionTolerance stay as in `live` (spread above).
-  };
+    regulationStability: keep("regulationStability"),
+    interactionTolerance: keep("interactionTolerance"),
+    // sessionDemand stays as in `live` (spread above).
+  }, unscored);
 }

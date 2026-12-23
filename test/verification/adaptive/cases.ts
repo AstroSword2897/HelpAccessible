@@ -231,6 +231,15 @@ export function differences(actual: AdaptiveStateVector, expected: AdaptiveState
   for (const k of Object.keys(e)) if (!(Math.abs(a[k] - e[k]) <= TOLERANCE)) out.push(`${k}: expected ${e[k]}, got ${a[k]}`);
   if (actual.schemaVersion !== expected.schemaVersion) out.push(`schemaVersion: expected ${expected.schemaVersion}, got ${actual.schemaVersion}`);
   if (JSON.stringify(actual.supports) !== JSON.stringify(expected.supports)) out.push(`supports: expected ${JSON.stringify(expected.supports)}, got ${JSON.stringify(actual.supports)}`);
+  // ADP-2: the unscored list (order included) and the Talk gain.
+  const listA = JSON.stringify(actual.unscoredFields ?? null);
+  const listE = JSON.stringify(expected.unscoredFields ?? null);
+  if (listA !== listE) out.push(`unscoredFields: expected ${listE}, got ${listA}`);
+  const gainA = actual.aacCommunicationGain;
+  const gainE = expected.aacCommunicationGain;
+  if ((gainA == null) !== (gainE == null) || Math.abs((gainA ?? 0) - (gainE ?? 0)) > TOLERANCE) {
+    out.push(`aacCommunicationGain: expected ${gainE}, got ${gainA}`);
+  }
   return out;
 }
 
