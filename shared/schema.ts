@@ -17,6 +17,7 @@ import {
   customType,
   doublePrecision,
   foreignKey,
+  unique,
 } from "drizzle-orm/pg-core";
 import { relations } from "drizzle-orm";
 import { createInsertSchema } from "drizzle-zod";
@@ -476,6 +477,9 @@ export const pronunciationOverrides = pgTable(
   (t) => ({
     pronunciationOverridesChildIdIdx: index("pronunciation_overrides_child_id_idx").on(t.childId),
     pronunciationOverridesCategoryIdx: index("pronunciation_overrides_category_idx").on(t.category),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    pronunciationOverridesCategoryCheck: check("pronunciation_overrides_category_check", sql`${t.category} IN ('medical', 'aac', 'medication', 'name', 'location', 'general')`),
+    pronunciationOverridesSourceCheck: check("pronunciation_overrides_source_check", sql`${t.source} IN ('seed', 'caregiver', 'g2p_cache')`),
   }),
 );
 
@@ -1090,6 +1094,10 @@ export const communicationMessages = pgTable(
       t.sessionId,
       sql`${t.createdAt} DESC`,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    communicationMessagesOutputModeCheck: check("communication_messages_output_mode_check", sql`${t.outputMode} IN ('visual', 'speech_output', 'both', 'none')`),
+    communicationMessagesSegmentsArrayCheck: check("communication_messages_segments_array_check", sql`jsonb_typeof(${t.segments}) = 'array'`),
+    communicationMessagesStatusCheck: check("communication_messages_status_check", sql`${t.status} IN ('draft', 'sent')`),
   }),
 );
 
@@ -1119,6 +1127,10 @@ export const functionalSupportPlans = pgTable(
       t.childId,
       t.context,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    functionalSupportPlansContextCheck: check("functional_support_plans_context_check", sql`${t.context} IN ('transition', 'work_demand', 'waiting', 'sensory_environment', 'peer_interaction', 'hygiene', 'meal', 'community', 'custom')`),
+    functionalSupportPlansResponsesArrayCheck: check("functional_support_plans_responses_array_check", sql`jsonb_typeof(${t.approvedResponses}) = 'array'`),
+    functionalSupportPlansSelectedByCheck: check("functional_support_plans_selected_by_check", sql`${t.selectedBy} IN ('child', 'caregiver', 'teacher', 'partner')`),
   }),
 );
 
@@ -1142,6 +1154,8 @@ export const functionalSupportEvents = pgTable(
       t.childId,
       sql`${t.occurredAt} DESC`,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    functionalSupportEventsInitiatedByCheck: check("functional_support_events_initiated_by_check", sql`${t.initiatedBy} IN ('child', 'partner_assisted')`),
   }),
 );
 
@@ -1162,6 +1176,8 @@ export const partnerResponseEvents = pgTable(
       t.functionalSupportEventId,
       sql`${t.occurredAt} DESC`,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    partnerResponseEventsRecordedByCheck: check("partner_response_events_recorded_by_check", sql`${t.recordedBy} IN ('caregiver', 'teacher', 'clinician')`),
   }),
 );
 
@@ -1365,7 +1381,10 @@ export const carePlanItems = pgTable("care_plan_items", {
   source: text("source").notNull().default("manual"),
   createdAt: timestamp("created_at").defaultNow().notNull(),
   updatedAt: timestamp("updated_at").defaultNow().notNull(),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  carePlanItemsChildIdFkey: foreignKey({ name: "care_plan_items_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+}));
 
 export const interventionCompletions = pgTable(
   "intervention_completions",
@@ -1386,6 +1405,9 @@ export const interventionCompletions = pgTable(
       t.interventionId,
       t.completedAt,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    interventionCompletionsSourceCheck: check("intervention_completions_source_check", sql`${t.source} IN ('manual', 'inferred')`),
+    interventionCompletionsChildIdFkey: foreignKey({ name: "intervention_completions_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1413,6 +1435,8 @@ export const outcomeSnapshots = pgTable(
   },
   (t) => ({
     outcomeSnapshotsChildIdx: index("idx_os_child_snapshot").on(t.childId, t.snapshotAt),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    outcomeSnapshotsChildIdFkey: foreignKey({ name: "outcome_snapshots_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1448,6 +1472,8 @@ export const caregiverOutcomeReports = pgTable(
       "caregiver_outcome_reports_report_known",
       sql`${t.report} IN ('tried', 'helped', 'did_not_help', 'not_a_fit', 'needs_support')`,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    caregiverOutcomeReportsChildIdFkey: foreignKey({ name: "caregiver_outcome_reports_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1484,6 +1510,9 @@ export const therapistReviews = pgTable(
   },
   (t) => ({
     therapistReviewsChildIdx: index("idx_tr_child_created_at").on(t.childId, t.createdAt),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    therapistReviewsChildIdFkey: foreignKey({ name: "therapist_reviews_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+    therapistReviewsTherapistIdFkey: foreignKey({ name: "therapist_reviews_therapist_id_fkey", columns: [t.therapistId], foreignColumns: [users.id] }).onDelete("set null"),
   }),
 );
 
@@ -1601,9 +1630,25 @@ export type CrisisSeverity = z.infer<typeof crisisSeveritySchema>;
 export const crisisStatusSchema = z.enum(["open", "acknowledged", "escalated", "resolved"]);
 export type CrisisStatus = z.infer<typeof crisisStatusSchema>;
 
-export const therapistInvites = pgTable("therapist_invites", buildTherapistInvitesColumns());
+export const therapistInvites = pgTable("therapist_invites", buildTherapistInvitesColumns(), (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  therapistInvitesStatusCheck: check("therapist_invites_status_check", sql`${t.status} IN ('pending', 'accepted', 'revoked', 'expired')`),
+  therapistInvitesCaregiverIdFkey: foreignKey({ name: "therapist_invites_caregiver_id_fkey", columns: [t.caregiverId], foreignColumns: [users.id] }).onDelete("cascade"),
+  therapistInvitesChildIdFkey: foreignKey({ name: "therapist_invites_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+  therapistInvitesRevokedByFkey: foreignKey({ name: "therapist_invites_revoked_by_fkey", columns: [t.revokedBy], foreignColumns: [users.id] }),
+  therapistInvitesTherapistIdFkey: foreignKey({ name: "therapist_invites_therapist_id_fkey", columns: [t.therapistId], foreignColumns: [users.id] }).onDelete("set null"),
+}));
 
-export const therapistChildLinks = pgTable("therapist_child_links", buildTherapistChildLinksColumns());
+export const therapistChildLinks = pgTable("therapist_child_links", buildTherapistChildLinksColumns(), (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  therapistChildLinksStatusCheck: check("therapist_child_links_status_check", sql`${t.status} IN ('active', 'revoked')`),
+  therapistChildLinksCaregiverIdFkey: foreignKey({ name: "therapist_child_links_caregiver_id_fkey", columns: [t.caregiverId], foreignColumns: [users.id] }).onDelete("cascade"),
+  therapistChildLinksChildIdFkey: foreignKey({ name: "therapist_child_links_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+  therapistChildLinksInviteIdFkey: foreignKey({ name: "therapist_child_links_invite_id_fkey", columns: [t.inviteId], foreignColumns: [therapistInvites.id] }),
+  therapistChildLinksRevokedByFkey: foreignKey({ name: "therapist_child_links_revoked_by_fkey", columns: [t.revokedBy], foreignColumns: [users.id] }),
+  therapistChildLinksTherapistIdFkey: foreignKey({ name: "therapist_child_links_therapist_id_fkey", columns: [t.therapistId], foreignColumns: [users.id] }).onDelete("cascade"),
+  therapistChildLinksTherapistIdChildIdKey: unique("therapist_child_links_therapist_id_child_id_key").on(t.therapistId, t.childId),
+}));
 
 export const crisisSignalSnapshots = pgTable(
   "crisis_signal_snapshots",
@@ -1621,6 +1666,9 @@ export const crisisSignalSnapshots = pgTable(
   },
   (t) => ({
     crisisSignalSnapshotsChildIdx: index("idx_css_child_captured").on(t.childId, t.capturedAt),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    crisisSignalSnapshotsSourceCheck: check("crisis_signal_snapshots_source_check", sql`${t.source} IN ('abc_ingest', 'tablet_ingest', 'sweep', 'manual_sos', 'child_safety_signal')`),
+    crisisSignalSnapshotsChildIdFkey: foreignKey({ name: "crisis_signal_snapshots_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1639,7 +1687,16 @@ export const crisisEvents = pgTable("crisis_events", {
   resolvedAt: timestamp("resolved_at", { withTimezone: true, mode: "date" }),
   resolvedBy: integer("resolved_by"),
   resolutionNote: text("resolution_note"),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  crisisEventsSeverityCheck: check("crisis_events_severity_check", sql`${t.severity} IN ('warning', 'urgent', 'critical')`),
+  crisisEventsStatusCheck: check("crisis_events_status_check", sql`${t.status} IN ('open', 'acknowledged', 'escalated', 'resolved')`),
+  crisisEventsTriggerTypeCheck: check("crisis_events_trigger_type_check", sql`${t.triggerType} IN ('pattern_threshold', 'caregiver_sos', 'recommendation_neglect', 'child_safety_signal')`),
+  crisisEventsAcknowledgedByFkey: foreignKey({ name: "crisis_events_acknowledged_by_fkey", columns: [t.acknowledgedBy], foreignColumns: [users.id] }),
+  crisisEventsChildIdFkey: foreignKey({ name: "crisis_events_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+  crisisEventsEscalatedByFkey: foreignKey({ name: "crisis_events_escalated_by_fkey", columns: [t.escalatedBy], foreignColumns: [users.id] }),
+  crisisEventsResolvedByFkey: foreignKey({ name: "crisis_events_resolved_by_fkey", columns: [t.resolvedBy], foreignColumns: [users.id] }),
+}));
 
 export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   id: serial("id").primaryKey(),
@@ -1652,7 +1709,12 @@ export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   attemptCount: integer("attempt_count").notNull().default(0),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  crisisAlertDeliveriesChannelCheck: check("crisis_alert_deliveries_channel_check", sql`${t.channel} IN ('in_app', 'email')`),
+  crisisAlertDeliveriesCrisisEventIdFkey: foreignKey({ name: "crisis_alert_deliveries_crisis_event_id_fkey", columns: [t.crisisEventId], foreignColumns: [crisisEvents.id] }).onDelete("cascade"),
+  crisisAlertDeliveriesRecipientIdFkey: foreignKey({ name: "crisis_alert_deliveries_recipient_id_fkey", columns: [t.recipientId], foreignColumns: [users.id] }),
+}));
 
 export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
   id: serial("id").primaryKey(),
@@ -1661,7 +1723,11 @@ export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
   suppressedUntil: timestamp("suppressed_until", { withTimezone: true, mode: "date" }).notNull(),
   createdByEvent: integer("created_by_event"),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  crisisSuppressionRulesChildIdFkey: foreignKey({ name: "crisis_suppression_rules_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+  crisisSuppressionRulesCreatedByEventFkey: foreignKey({ name: "crisis_suppression_rules_created_by_event_fkey", columns: [t.createdByEvent], foreignColumns: [crisisEvents.id] }),
+}));
 
 export type TherapistInvite = typeof therapistInvites.$inferSelect;
 export type TherapistChildLink = typeof therapistChildLinks.$inferSelect;
@@ -1683,6 +1749,8 @@ export const therapistAccessLog = pgTable(
       t.childId,
       t.occurredAt,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    therapistAccessLogTherapistIdFkey: foreignKey({ name: "therapist_access_log_therapist_id_fkey", columns: [t.therapistId], foreignColumns: [users.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1760,6 +1828,8 @@ export const tabletEvents = pgTable(
     tabletEventsChildIdIdx: index("idx_tablet_events_child_id").on(t.childId),
     tabletEventsOccurredAtIdx: index("idx_tablet_events_occurred_at").on(t.occurredAt),
     tabletEventsClientIdUnique: uniqueIndex("tablet_events_client_event_id_unique").on(t.clientEventId),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    tabletEventsChildIdFkey: foreignKey({ name: "tablet_events_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1808,6 +1878,8 @@ export const behaviorEvents = pgTable(
     behaviorEventsChildIdIdx: index("idx_behavior_events_child_id").on(t.childId),
     behaviorEventsOccurredAtIdx: index("idx_behavior_events_occurred_at").on(t.occurredAt),
     behaviorEventsSeverityIdx: index("idx_behavior_events_severity").on(t.severity),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    behaviorEventsChildIdFkey: foreignKey({ name: "behavior_events_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -1877,7 +1949,10 @@ export const learnerProfiles = pgTable("learner_profile", {
   availableSettings: jsonb("available_settings").$type<string[]>().notNull().default([]),
   highAversionTriggers: jsonb("high_aversion_triggers").$type<string[]>().notNull().default([]),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  learnerProfileChildIdFkey: foreignKey({ name: "learner_profile_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
+}));
 
 export type LearnerProfileRow = typeof learnerProfiles.$inferSelect;
 export type InsertLearnerProfile = typeof learnerProfiles.$inferInsert;
@@ -1931,6 +2006,8 @@ export const lapStarLedger = pgTable(
   },
   (t) => ({
     lapStarLedgerChildIdx: index("idx_lap_star_ledger_child").on(t.childId, t.occurredAt),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    lapStarLedgerChildIdFkey: foreignKey({ name: "lap_star_ledger_child_id_fkey", columns: [t.childId], foreignColumns: [childProfiles.id] }).onDelete("cascade"),
   }),
 );
 
@@ -2135,7 +2212,10 @@ export const lapThemePreference = pgTable("lap_theme_preference", {
   version: integer("version").notNull().default(1),
   updatedAt: timestamp("updated_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
   updatedByUserId: integer("updated_by_user_id").references(() => users.id),
-});
+}, (t) => ({
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  lapThemePreferenceOverrideCheck: check("lap_theme_preference_override_check", sql`${t.override} IN ('auto', 'train_station', 'dino_dig')`),
+}));
 
 export type LapThemePreferenceRow = typeof lapThemePreference.$inferSelect;
 
@@ -2154,6 +2234,8 @@ export const lapThemePrefAudit = pgTable(
   },
   (t) => ({
     lapThemePrefAuditChildIdx: index("idx_lap_theme_pref_audit_child").on(t.childId, t.occurredAt),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    lapThemePrefAuditActorRoleCheck: check("lap_theme_pref_audit_actor_role_check", sql`${t.actorRole} = 'caregiver'`),
   }),
 );
 
@@ -2178,6 +2260,9 @@ export const syntheticAccounts = pgTable(
   (t) => ({
     syntheticAccountsUserUq: uniqueIndex("synthetic_accounts_user_id_unique").on(t.userId),
     syntheticAccountsPersonaIdx: index("idx_synthetic_accounts_persona_status").on(t.persona, t.status),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    syntheticAccountsPublicIdCheck: check("synthetic_accounts_public_id_check", sql`${t.publicId} ~ '^SU-[0-9]{3}$'`),
+    syntheticAccountsStatusCheck: check("synthetic_accounts_status_check", sql`${t.status} IN ('idle', 'leased', 'failed', 'quarantine')`),
   }),
 );
 
@@ -2339,6 +2424,11 @@ export const ragEvidenceClaims = pgTable(
       "rag_evidence_claims_reviewer_role",
       sql`${t.reviewerRole} IS NULL OR ${t.reviewerRole} IN ('behavior_clinical', 'slp_aac', 'multidisciplinary')`,
     ),
+    // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+    ragEvidenceClaimsAgeGroupsArray: check("rag_evidence_claims_age_groups_array", sql`jsonb_typeof(${t.ageGroups}) = 'array'`),
+    ragEvidenceClaimsClaimText: check("rag_evidence_claims_claim_text", sql`length(trim(${t.claimText})) > 0`),
+    ragEvidenceClaimsCommunicationMethodsArray: check("rag_evidence_claims_communication_methods_array", sql`jsonb_typeof(${t.communicationMethods}) = 'array'`),
+    ragEvidenceClaimsSafetyConsiderationsArray: check("rag_evidence_claims_safety_considerations_array", sql`jsonb_typeof(${t.safetyConsiderations}) = 'array'`),
   }),
 );
 export type RagEvidenceClaim = typeof ragEvidenceClaims.$inferSelect;
