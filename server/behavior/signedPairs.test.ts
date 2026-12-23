@@ -38,7 +38,10 @@ describe("signedRuleIds", () => {
 describe("signoffEnforced", () => {
   it.each([
     [{ AUXEL_ENV: "production" }, true],
-    [{ AUXEL_ENV: "staging", NODE_ENV: "production" }, false],
+    // SIGN-2 owner answer 2026-12-23: staging enforces like production.
+    [{ AUXEL_ENV: "staging", NODE_ENV: "production" }, true],
+    [{ AUXEL_ENV: "staging" }, true],
+    [{ AUXEL_ENV: "development", NODE_ENV: "production" }, false],
     [{ NODE_ENV: "production" }, true],
     [{ NODE_ENV: "development" }, false],
     // E2E-010 / AUDIT-003: an unknown AUXEL_ENV fails closed, even when NODE_ENV says otherwise.
@@ -107,11 +110,11 @@ describe("withSignoff", () => {
     expect(withSignoff(decision(), [PAIR], { signed, enforced: true })).toEqual(decision());
   });
 
-  it("staging: an unsigned pair stays eligible and is labelled unsigned_rule", () => {
+  it("not enforced (development, test): an unsigned pair stays eligible and is labelled unsigned_rule", () => {
     expect(withSignoff(decision(), ["X→Y"], { signed, enforced: false })).toMatchObject({ eligible: true, reason: "unsigned_rule" });
   });
 
-  it("staging: a decision the gate already refused keeps the gate's reason", () => {
+  it("not enforced: a decision the gate already refused keeps the gate's reason", () => {
     const refused = decision({ eligible: false, reason: "halt_active" });
     expect(withSignoff(refused, ["X→Y"], { signed, enforced: false })).toEqual(refused);
   });
@@ -141,7 +144,7 @@ describe("withSignoff with every triggering rule of a merged idea (SIGN-2)", () 
     }
   });
 
-  it("staging: one unsigned rule keeps the idea usable, labelled unsigned_rule", () => {
+  it("not enforced (development, test): one unsigned rule keeps the idea usable, labelled unsigned_rule", () => {
     const out = withSignoff(decision(), [PAIR, SECOND], { signed: new Set([PAIR]), enforced: false });
     expect(out).toMatchObject({ eligible: true, reason: "unsigned_rule" });
   });

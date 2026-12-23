@@ -85,7 +85,7 @@ afterEach(() => vi.unstubAllEnvs());
 
 describe("SIGN-2: an idea needs a sign-off for every rule that triggered it", () => {
   it("fixture: each idea is triggered by two different rules, and the first one is signed", async () => {
-    vi.stubEnv("AUXEL_ENV", "staging");
+    vi.stubEnv("AUXEL_ENV", "development");
     const fam = await familyWithMergedIdeas();
     await withBehaviorApp(fam.caregiver, async (request) => {
       const recs = (await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] };
@@ -133,8 +133,18 @@ describe("SIGN-2: an idea needs a sign-off for every rule that triggered it", ()
     expect((await storage.listCarePlanItems(fam.childId)).map((i) => i.interventionId)).toEqual([FULLY_SIGNED]);
   });
 
-  it("staging: the half-signed idea stays usable and is labelled unsigned_rule (the environment rule is unchanged)", async () => {
+  it("staging (owner answer 2026-12-23): refuses the half-signed idea as production does, and allows the fully signed one", async () => {
     vi.stubEnv("AUXEL_ENV", "staging");
+    const fam = await familyWithMergedIdeas();
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] }).recommendations;
+      expect(byId(recs, HALF_SIGNED)).toMatchObject({ eligible: false, reason: "unsigned_rule" });
+      expect(byId(recs, FULLY_SIGNED).eligible).toBe(true);
+    });
+  });
+
+  it("development: the half-signed idea stays usable and is labelled unsigned_rule", async () => {
+    vi.stubEnv("AUXEL_ENV", "development");
     const fam = await familyWithMergedIdeas();
     await withBehaviorApp(fam.caregiver, async (request) => {
       const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] }).recommendations;

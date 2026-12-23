@@ -110,8 +110,24 @@ describe("care plan and safety gate (C-2 F2)", () => {
     expect(decisions.every((d) => d.decision.applied === false)).toBe(true);
   });
 
-  it("plan 2.1, staging: unsigned suggestions stay usable and are labelled unsigned_rule (draft)", async () => {
+  it("SIGN-2 owner answer 2026-12-23: staging refuses unsigned suggestions as production does", async () => {
     vi.stubEnv("AUXEL_ENV", "staging");
+    const fam = await familyWithRecommendations();
+
+    await withBehaviorApp(fam.caregiver, async (request) => {
+      const recs = ((await request("GET", `/api/behavior/recommendations?childId=${fam.childId}`)).json as { recommendations: Rec[] })
+        .recommendations;
+      expect(recs.length).toBeGreaterThan(0);
+      expect(recs.every((r) => r.eligible === false)).toBe(true);
+      expect(recs.some((r) => r.reason === "unsigned_rule")).toBe(true);
+      const res = await request("POST", "/api/care-plan/apply-recommendations", { childId: fam.childId, idempotencyKey: `gate-staging-${fam.childId}` });
+      expect((res.json as ApplyBody).inserted).toEqual([]);
+    });
+    expect(await storage.listCarePlanItems(fam.childId)).toEqual([]);
+  });
+
+  it("plan 2.1, development: unsigned suggestions stay usable and are labelled unsigned_rule (draft)", async () => {
+    vi.stubEnv("AUXEL_ENV", "development");
     const fam = await familyWithRecommendations();
 
     await withBehaviorApp(fam.caregiver, async (request) => {
