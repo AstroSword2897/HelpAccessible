@@ -102,16 +102,16 @@ function environmentEnforcesSignoff(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
- * The gate's decision with sign-off applied for `ruleId`. A signed pair (or no rule id: not a BLM recommendation)
- * passes unchanged.
+ * The gate's decision with sign-off applied for every rule that triggered the idea (SIGN-2: one unsigned rule makes the
+ * whole idea unsigned). All rules signed, or no rule ids (not a BLM recommendation), passes unchanged.
  */
 export function withSignoff(
   decision: InstructionalSafetyDecision,
-  ruleId: string | undefined,
+  ruleIds: readonly string[],
   options: { signed?: ReadonlySet<string>; enforced?: boolean } = {},
 ): InstructionalSafetyDecision {
   const signed = options.signed ?? SIGNED_FOR_CURRENT_VERSION;
-  if (!ruleId || signed.has(ruleId)) return decision;
+  if (ruleIds.every((ruleId) => signed.has(ruleId))) return decision;
   if (options.enforced ?? signoffEnforced()) {
     return { ...decision, eligible: false, applied: false, reason: "unsigned_rule" };
   }
