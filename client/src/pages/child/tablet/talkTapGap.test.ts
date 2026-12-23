@@ -1,6 +1,6 @@
 // V1-6 §3.1 (docs/backlog/V1-6-talk-tap-gap-stop-choices-spelling.md): one shared 2.5 s gap between covered presses.
 import { describe, expect, it } from "vitest";
-import { createTalkTapGap, TALK_TAP_GAP_MS } from "./talkTapGap";
+import { createTalkTapGap, skipsTapGap, TALK_TAP_GAP_MS } from "./talkTapGap";
 
 function clock(start = 10_000) {
   let t = start;
@@ -41,5 +41,21 @@ describe("talkTapGap", () => {
     expect(gap.remainingMs()).toBe(1500);
     c.advance(5000);
     expect(gap.remainingMs()).toBe(0);
+  });
+
+  // V1-16 (owner 2026-12-23): Help and Stop skip the shared gap.
+  it("skipsTapGap is true only for help and stop", () => {
+    expect(["help", "stop"].map(skipsTapGap)).toEqual([true, true]);
+    expect(["no", "break", "all_done", "more_time", "tv-on", "not-safe", ""].map(skipsTapGap)).toEqual(Array(7).fill(false));
+  });
+
+  it("startNow starts the gap even without a check", () => {
+    let t = 0;
+    const gap = createTalkTapGap(() => t);
+    gap.startNow();
+    t = 2499;
+    expect(gap.tryPress()).toBe(false);
+    t = 2500;
+    expect(gap.tryPress()).toBe(true);
   });
 });
