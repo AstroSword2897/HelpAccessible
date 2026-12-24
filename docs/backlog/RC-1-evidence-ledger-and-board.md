@@ -16,7 +16,7 @@ non-waivable invariants are in R.8. Criteria come from `docs/v1_intel` §15 and 
    - the proof required;
    - the required evidence level (L0–L4) and whether it is non-waivable;
    - evidence entries (test, environment, commit, result, date, expiry);
-   - reviewer, residual risk and plan items.
+   - reviewer and plan items (no residual-risk field, RC-2).
 2. `release/v1-execution-board.json` has one row per remaining task. Each row carries:
    - track, owner and backup;
    - dependencies;
