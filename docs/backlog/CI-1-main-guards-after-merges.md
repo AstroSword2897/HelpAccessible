@@ -34,3 +34,9 @@ owned by one entry. Nothing below changes a recorded decision.
 - `scripts/v1-registry.test.ts` and `server/serverLogging.guard.test.ts` pass (both fail on main now).
 - The forgot-PIN route tests pass, including the new log assertion. That assertion fails before the logging change.
 - Full unit and system run on a fresh test database.
+
+## Added 2026-12-23: the cognitive-construct-name check after #339
+- **What fails:** `scripts/ci-no-cognitive-construct-names.sh` (CI job `instructional-safety`, step "Instructional-safety invariants"), red on main since #339 merged.
+- **Why:** AV-01 tests that a stored v1 adaptive state, which still uses the old processing-speed field name, is migrated before reducing (ADP-REQ-25). The test builds such a state, and the AV-01 doc row names the field. The check already exempts the migration code itself (`compat/v1State.ts`) for the same reason.
+- **Fix:** exempt exactly those three files: `test/verification/adaptive/cases.ts`, `test/verification/adaptive/av01.transitions.test.ts`, `docs/verification/AV-01-adaptive-state.md`. The name stays forbidden everywhere else.
+- **Proof:** the check fails before and passes after. A new use of the name in any other file still fails it (checked by adding one temporarily).
