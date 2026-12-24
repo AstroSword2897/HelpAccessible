@@ -2,6 +2,7 @@ import type { AacBoard, AacHotspot } from "@shared/communicationBoards";
 import { supportLevelUi } from "@shared/adaptive/supportLevelUi";
 import type { CSSProperties, ReactNode } from "react";
 import { iconForTile, iconOrbTone } from "@/lib/aacTileIcons";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
 
 type BoardTileGridProps = {
   board: AacBoard;
@@ -114,6 +115,7 @@ function AlphabetGrid({
   onTileTap: (tile: AacHotspot) => void;
 }) {
   const byLetter = new Map(tiles.map((t) => [t.label.toUpperCase(), t]));
+  const pressClass = isUiRefreshEnabled() ? "" : "tablet-button-press";
 
   return (
     <div
@@ -136,7 +138,7 @@ function AlphabetGrid({
                 disabled={disabled}
                 aria-label={letter}
                 onClick={() => onTileTap(tile)}
-                className={`aac-letter-key rounded-2xl font-bold text-slate-800 tablet-button-press focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 ${
+                className={`aac-letter-key rounded-2xl font-bold text-slate-800 ${pressClass} focus:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:opacity-60 ${
                   supportLevel === 3
                     ? "h-16 w-16 md:h-20 md:w-20 text-2xl md:text-3xl"
                     : supportLevel === 2
@@ -181,6 +183,11 @@ function SymbolTile({
   const tone = safety
     ? { a: "#fecaca", b: "#f87171", glow: "rgba(248, 113, 113, 0.5)" }
     : iconOrbTone(index, cols);
+  // UI refresh Phase 3: the press look changes; the handler, name and position do not (docs/UI_REFRESH.md).
+  const refresh = isUiRefreshEnabled();
+  const pressClass = refresh
+    ? `ui-pressable ${safety ? "talk-press-edge-safety" : "talk-press-edge"}`
+    : "shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)]";
 
   return (
     <button
@@ -189,8 +196,9 @@ function SymbolTile({
       aria-label={tile.label}
       aria-disabled={paused ? true : undefined}
       onClick={() => onTileTap(tile)}
+      data-press-edge={refresh ? (safety ? "safety" : "tile") : undefined}
       style={{ minHeight: `${minHeightRem}rem` }}
-      className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
+      className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 ${pressClass} hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
         safety ? "border-red-200" : "border-slate-200/90"
       } ${paused ? "opacity-60" : ""}`}
     >

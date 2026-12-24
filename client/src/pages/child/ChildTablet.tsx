@@ -31,6 +31,8 @@ import {
 import { fallbackToBrowserSpeech, speakCommunicationPhrase, warmVoiceService } from "@/lib/voiceTts";
 import { activeBoardStorageKey } from "./tablet/constants";
 import { TabButton } from "./tablet/TabButton";
+import { tabletHeaderClassName } from "./tablet/tabletHeader";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
 import { handleCrisisPress, type CrisisSignalState } from "@/lib/crisisSignalGuard";
 import { TabletLiveRegion } from "./tablet/TabletLiveRegion";
 import { PinExitModal } from "./tablet/PinExitModal";
@@ -1079,7 +1081,7 @@ export default function ChildTablet() {
             });
         }}
       />
-      <header className="h-20 bg-white/85 backdrop-blur-md border-b border-sky-100/80 shadow-sm flex items-center justify-between px-6 z-20">
+      <header className={tabletHeaderClassName(isUiRefreshEnabled())}>
         <button
           type="button"
           aria-label="Exit tablet"

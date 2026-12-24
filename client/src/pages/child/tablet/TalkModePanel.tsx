@@ -13,6 +13,17 @@ import {
 } from "@shared/adaptive/supportLevelUi";
 import { modePanelMotion } from "./modeMotion";
 import { TalkSupportRow } from "./TalkSupportRow";
+import { isUiRefreshEnabled } from "@/lib/uiRefreshFlag";
+
+// UI refresh (docs/UI_REFRESH.md "Scaling to the window size"). Written out in full so Tailwind generates them.
+// Landscape windows at least 1024px wide: controls in a left column that scrolls on its own; tiles and message
+// bar fill the right column. Other windows: the original single column.
+const REFRESH_PANEL =
+  "h-full flex flex-col gap-5 [@media(min-width:1024px)_and_(orientation:landscape)]:grid [@media(min-width:1024px)_and_(orientation:landscape)]:grid-cols-[minmax(16rem,22rem)_minmax(0,1fr)] [@media(min-width:1024px)_and_(orientation:landscape)]:grid-rows-[minmax(0,1fr)]";
+const REFRESH_CONTROLS =
+  "shrink-0 space-y-3 px-0.5 [@media(min-width:1024px)_and_(orientation:landscape)]:min-h-0 [@media(min-width:1024px)_and_(orientation:landscape)]:overflow-y-auto [@media(min-width:1024px)_and_(orientation:landscape)]:pr-2";
+const REFRESH_BOARD =
+  "flex-1 min-h-0 flex flex-col gap-3 [@media(min-width:1024px)_and_(orientation:landscape)]:h-full";
 
 type Props = {
   reduceMotion: boolean;
@@ -73,17 +84,19 @@ export function TalkModePanel({
   onPronunciationSaved,
 }: Props) {
   const adaptiveUi = assistanceUi ?? supportLevelUi(supportLevel, adaptiveRuntime);
+  const refresh = isUiRefreshEnabled();
   return (
     <motion.div
       key="communicate"
       {...modePanelMotion(reduceMotion, "scale")}
-      className="h-full flex flex-col gap-5"
+      className={refresh ? REFRESH_PANEL : "h-full flex flex-col gap-5"}
+      data-talk-layout={refresh ? "responsive" : undefined}
       data-adaptive-assistance={adaptiveUi.adaptation}
       data-adaptive-support-level={adaptiveUi.level}
       data-adaptive-template={adaptiveUi.template}
       data-prompting-level={adaptiveUi.promptingLevel}
     >
-      <div className="shrink-0 space-y-3 px-0.5">
+      <div className={refresh ? REFRESH_CONTROLS : "shrink-0 space-y-3 px-0.5"} data-talk-controls={refresh ? "" : undefined}>
         {adaptiveUi.showTalkInstruction && adaptiveUi.talkInstruction ? (
           <p className="rounded-2xl bg-sky-50 px-4 py-3 text-center text-lg font-semibold text-sky-950">
             {adaptiveUi.talkInstruction}
@@ -120,7 +133,7 @@ export function TalkModePanel({
         )}
       </div>
 
-      <div className="flex-1 min-h-0 flex flex-col gap-3">
+      <div className={refresh ? REFRESH_BOARD : "flex-1 min-h-0 flex flex-col gap-3"} data-talk-board={refresh ? "" : undefined}>
         {!activeBoard ? (
           <div className="flex-1 flex items-center justify-center text-muted-foreground">
             Choose a board to start talking.
