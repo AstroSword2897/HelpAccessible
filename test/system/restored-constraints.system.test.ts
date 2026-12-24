@@ -15,6 +15,15 @@ const describeSystem = hasDb ? describe : describe.skip;
 const MIGRATION = path.resolve(__dirname, "../../migrations/090_restore_migration_constraints.sql");
 const ROW = /^\s*\('([^']+)', '([^']+)', '((?:[^']|'')+)', (?:NULL|'(?:[^']|'')+')\),?$/;
 
+/**
+ * A later migration that deliberately replaces a constraint 090 restores: the database must hold the later definition.
+ * 094 (D-19) widens the crisis delivery channel check with email_reminder.
+ */
+const SUPERSEDED: Record<string, string> = {
+  crisis_alert_deliveries_channel_check:
+    "CHECK ((channel = ANY (ARRAY['in_app'::text, 'email'::text, 'email_reminder'::text])))",
+};
+
 /** (table, name, definition) for each constraint 090 restores, from the migration file. */
 function restoredConstraints(): Array<{ table: string; name: string; def: string }> {
   return readFileSync(MIGRATION, "utf8")
@@ -52,7 +61,7 @@ describeSystem("F-24: constraints the migrations define are on the database", ()
       const { rows } = await pool!.query<{ ok: boolean }>(
         `SELECT bool_or(convalidated) AS ok FROM pg_constraint
          WHERE conrelid = to_regclass($1) AND regexp_replace(pg_get_constraintdef(oid), ' NOT VALID$', '') = $2`,
-        [c.table, c.def],
+        [c.table, SUPERSEDED[c.name] ?? c.def],
       );
       if (rows[0]?.ok !== true) missing.push(`${c.table} ${c.name}`);
     }

@@ -330,6 +330,15 @@
       "source": "server/observability/metrics.ts"
     },
     {
+      "name": "crisis.delivery.row_failed",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_crisis_delivery_row_failed_total",
+      "labels": [],
+      "owner": "on-call",
+      "source": "server/observability/metrics.ts"
+    },
+    {
       "name": "crisis.eval.truncated_input",
       "kind": "counter",
       "unit": null,
@@ -364,6 +373,18 @@
       "unit": null,
       "prometheus": "auxel_crisis_fired_total",
       "labels": [],
+      "owner": "on-call",
+      "source": "server/observability/metrics.ts"
+    },
+    {
+      "name": "crisis.job.runs",
+      "kind": "counter",
+      "unit": null,
+      "prometheus": "auxel_crisis_job_runs_total",
+      "labels": [
+        "crisis_job",
+        "outcome"
+      ],
       "owner": "on-call",
       "source": "server/observability/metrics.ts"
     },
