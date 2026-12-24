@@ -31,7 +31,7 @@ the cause is unconfirmed.
 | 3 | Feature registry and release manifest (#225); tablet Playtime release gate (#227); account deletion with durable object deletion (#228); SIGTERM drain (#226) | Dashboard and route gating beyond the tablet; build-time exclusion (undecided, `v1_intel` §13.1) |
 | 4 | ADR-013 drafted (branch `docs/adr-013-native-ios-delivery`) | Capacitor spike: blocked until the owner runs `sudo xcodebuild -runFirstLaunch` |
 | 5 | Talk tap queue acknowledgement rules, first in first out (#229); Talk never waits on the network (branch); Learn & Play outbox with quarantine (branch) | Offline cold start, which depends on Step 4 |
-| 6–10 | Not started | 6 needs owner approval and a legal review; 8 is blocked on D6 |
+| 6–10 | Not started | 6 needs owner approval and a legal review; 8 no longer waits on D6 (permission recorded 2026-12-12) |
 
 Outside V1 (development line): the Playtime world stack #210–#223 has its review fixes pushed;
 PR #196 duplicates it. The dashboard shows recommendations under Analytics before the activity
@@ -47,7 +47,7 @@ logs (branch `feat/dashboard-analytics-recommendations`).
 | Releases | Merge to `dev` behind flags (production defaults off); `dev` is promoted to `main`; at release candidate cut `release/v1.0` and tag it. Amends A-6: see `v1_intel` §18, A-9 |
 | Process | **Tier A** (security, authorization, child data, record integrity): doc first, red test, mutation check in an isolated worktree, one file per commit. **Tier B**: small PR, red test where behaviour changes |
 | Historical data | Untouched. Any production or staging inspection needs explicit authorization |
-| Still open | **D6:** Autism Speaks content permission (blocks RAG ingestion only) |
+| Resolved | **D6:** Autism Speaks content permission granted 2026-10-19, citation required; recorded 2026-12-12 (`docs/rag/permissions/autism-speaks.md`) |
 
 ## 2. Verified defects (reproduced 2026-10-10)
 
@@ -79,7 +79,7 @@ Each step's exit criterion must hold before the next starts.
 | **5** | Offline Talk: cached board and profile, offline speech, durable tap queue. **Acknowledge only documented success; 404 is never success**; 400 goes to a counted failed store; 401 pauses; 5xx retries; single-flight replay; durable server idempotency (`client_event_id`). Same rules for the Learn & Play outbox, where **historical routine-generated trials (`routineSessionId`) are quarantined: not replayed, not deleted**, and remediation is an owner decision | A | Airplane-mode cold start passes; each offline criterion has its own test; the quarantine test passes |
 | **6** | Foundations: product claims (including the "Diagnose" label); data governance (every child-data item, OpenAI, retention, deletion); **audience and child-privacy classification** (Kids Category, parental consent; qualified legal review); accessibility requirements; advisor and AAC review plans | B | Approved by the owner; the legal review is recorded |
 | **7** | Heuristic support model (`v1_intel` §6): ADR (heuristic replaces sequential RL), BLM→heuristic interface, versioned deterministic rules with rule IDs, fallback, safety-gate validation | A | Same input gives the same output (tested); the gate rejects unsupported outputs |
-| **8** | RAG evidence layer (`v1_intel` §7): needs D6; ADR, provenance, the §7.3 evidence contract, insufficient-evidence results, heuristic integration, a failure fallback that never touches Talk | A | §7.7 criteria; otherwise ships off |
+| **8** | RAG evidence layer (`v1_intel` §7): D6 permission recorded; ADR, provenance, the §7.3 evidence contract, insufficient-evidence results, heuristic integration, a failure fallback that never touches Talk | A | §7.7 criteria; otherwise ships off |
 | **9** | Release verification: synthetic journeys (offline Talk, lock, ABC → recommendation, crisis banner, cross-family refusal), axe checks, tablet viewports, Strix scan, build vs manifest | B | All green; Strix findings reproduced or rejected |
 | **10** | iOS qualification: real iPhone and iPad (VoiceOver, text size, background, offline, upgrade), backup/restore and rollback drills, monitoring without child data, support owner, TestFlight, consented pilot, App Store submission of the verified build | — | Go/no-go recorded with evidence |
 

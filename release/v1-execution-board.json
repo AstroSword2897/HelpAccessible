@@ -729,10 +729,10 @@
       "externalLeadTime": "Unknown; deadline RC − 12 weeks",
       "acceptance": "Permission recorded in the source registry",
       "requiredLevel": "L4",
-      "evidenceArtifact": "permission letter reference",
+      "evidenceArtifact": "docs/rag/permissions/autism-speaks.md (granted 2026-10-19, citation required; owner holds the email); registry entry per article still to add",
       "blocking": true,
       "contingency": "Owner decides: move the release candidate, or ship RAG on with permitted secondary sources",
-      "status": "not_started",
+      "status": "in_progress",
       "criteria": [
         "V1.rag-ingest-traced"
       ]

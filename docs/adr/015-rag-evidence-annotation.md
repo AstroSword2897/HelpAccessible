@@ -18,7 +18,8 @@ Other facts that constrain the design:
 - A-7 allows V1.0 to ship with RAG off. A-8 keeps external AI analysis off in production until a
   protected data flow is approved.
 - The Autism Speaks Terms of Service license material for personal, non-commercial use, forbid derivative
-  works and require written permission for commercial reuse (D6). No permission is recorded.
+  works and require written permission for commercial reuse (D6). Written permission was granted on
+  2026-10-19 on condition of proper citation; see `docs/rag/permissions/autism-speaks.md` (recorded 2026-12-12).
 - Recommendations already carry stable ids: `InterventionId` (`interventionCatalog.ts`) and
   `BehaviorPatternId` (`patternTaxonomy.ts`).
 

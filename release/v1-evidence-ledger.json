@@ -187,7 +187,7 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Blocked on written permission (D6); not built",
+      "residualRisk": "D6 permission recorded 2026-12-12 (docs/rag/permissions/autism-speaks.md); no article registered or ingested; the card does not yet name the publisher; not built",
       "planItems": [
         "P5.3",
         "P5.4",

@@ -66,7 +66,8 @@ passes `ci-banned-copy` and implies no endorsement by any source.
 - Outside the BLM wall: new files only under `shared/rag/`, `server/rag/` and the recommendations route
   handler. No change to `shared/behavior/engine/`, `interventionRules.ts` or `interventionCatalog.ts`.
 - No external calls; no embeddings; ingestion is an offline CLI (RAG-2).
-- No source ingested without recorded written permission (D6). Until then the corpus is a synthetic
+- No source ingested without recorded written permission (D6; Autism Speaks permission recorded 2026-12-12 in
+  `docs/rag/permissions/autism-speaks.md`). Until a source is registered, the corpus is a synthetic
   stub, so the tests can run without any real source text.
 - Any table holding a reference to a child or account is classified in `childDataTables.ts`, and the
   drift test decides.
