@@ -1,5 +1,9 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ack, ensureConsumerGroup, readGroup } from "./consume";
+
+// TEST-1: the test setup gives each worker its own REDIS_PREFIX; these use a fake Redis and check the default key.
+beforeEach(() => vi.stubEnv("REDIS_PREFIX", ""));
+afterEach(() => vi.unstubAllEnvs());
 
 describe("ensureConsumerGroup", () => {
   it("creates group with $ and MKSTREAM", async () => {

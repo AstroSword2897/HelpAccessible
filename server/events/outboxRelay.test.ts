@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { MemoryStorage } from "../storage";
 import { startOutboxRelay } from "./outboxRelay";
@@ -21,6 +21,10 @@ function sampleEnvelope(): AuxelEvent {
 }
 
 describe("startOutboxRelay", () => {
+  // TEST-1: the test setup gives each worker its own REDIS_PREFIX; these use a fake Redis and check the default key.
+  beforeEach(() => vi.stubEnv("REDIS_PREFIX", ""));
+  afterEach(() => vi.unstubAllEnvs());
+
   it("marks published on successful XADD", async () => {
     const storage = new MemoryStorage();
     const envelope = sampleEnvelope();

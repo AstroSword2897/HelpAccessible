@@ -24,6 +24,7 @@ Owner, 2026-12-23: "do not skip tests run all of them and adress all failing tes
 `test/setup.ts` sets `REDIS_PREFIX` to `auxel-test-<pid>-<pool id>` at the start of every test file, so parallel
 workers never share Redis keys. `server/sessionStore.ts`, `rateLimitRedis.ts`, `behaviorPipelineCache.ts` and
 `mailgun.ts` already read `REDIS_PREFIX`. No production code changes.
+- Four tests use a fake Redis and assert the production default key (`auxel:events`, `auxel:lock:stream-retention`): `server/events/outboxRelay.test.ts`, `server/events/streamRetention.test.ts`, `shared/events/consume.test.ts`, `shared/events/publish.test.ts`. They clear the prefix for their own run (`vi.stubEnv("REDIS_PREFIX", "")`), so they still check the default. `server/sessionStore.test.ts` already sets its own.
 
 ## Checks
 - A test asserts the prefix in a test run is this worker's own, not the production default.

@@ -1,6 +1,10 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { publishEvent } from "./publish";
 import type { AuxelEvent } from "./schemas";
+
+// TEST-1: the test setup gives each worker its own REDIS_PREFIX; these use a fake Redis and check the default key.
+beforeEach(() => vi.stubEnv("REDIS_PREFIX", ""));
+afterEach(() => vi.unstubAllEnvs());
 
 const SAMPLE: AuxelEvent = {
   type: "behavior_event.created.v1",
