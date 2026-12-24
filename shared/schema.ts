@@ -1722,9 +1722,9 @@ export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
 }, (t) => ({
-  // F-24 / D5: declared to match migrations 090 and 094 (same names and definitions), so db:push creates them.
-  // D-19 (094) widens the channel check with email_reminder.
-  crisisAlertDeliveriesChannelCheck: check("crisis_alert_deliveries_channel_check", sql`${t.channel} IN ('in_app', 'email', 'email_reminder')`),
+  // F-24 / D5: declared to match migration 090 (same names and definitions), so db:push creates them.
+  // 090 refuses any other definition, so this stays two-valued; migration 094 (D-19) then widens it with email_reminder.
+  crisisAlertDeliveriesChannelCheck: check("crisis_alert_deliveries_channel_check", sql`${t.channel} IN ('in_app', 'email')`),
   crisisAlertDeliveriesCrisisEventIdFkey: foreignKey({ name: "crisis_alert_deliveries_crisis_event_id_fkey", columns: [t.crisisEventId], foreignColumns: [crisisEvents.id] }).onDelete("cascade"),
   crisisAlertDeliveriesRecipientIdFkey: foreignKey({ name: "crisis_alert_deliveries_recipient_id_fkey", columns: [t.recipientId], foreignColumns: [users.id] }),
   // D-19 (migration 094): one record per recipient and channel; the repair pass relies on it.
