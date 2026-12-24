@@ -69,7 +69,7 @@ export function HomeRefresh({ user, isLoading, childCount, canOpenDashboard, onO
             <h1 className="text-[length:var(--type-display-2)] font-bold leading-tight text-foreground md:text-[length:var(--type-display-1)]">
               Every child has something to say
             </h1>
-            <p className="mt-5 max-w-xl text-[length:var(--type-body-lg)] leading-8 text-foreground/80">
+            <p className="mt-5 max-w-xl text-[length:var(--type-body-lg)] leading-8 text-foreground">
               Set up communication tools for your child, run a skill assessment, and review caregiver insights — with privacy and consent at the center.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">

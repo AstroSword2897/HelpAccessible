@@ -200,7 +200,7 @@ export default function Onboarding() {
                 <legend className="text-lg font-bold text-foreground">
                   <h2>2. Choose a look</h2>
                 </legend>
-                <p className="text-sm text-muted-foreground">You can change this later in Configuration.</p>
+                <p className="type-support">You can change this later in Configuration.</p>
                 <div className="grid gap-2 sm:grid-cols-2">
                   {LOOKS.map((option) => (
                     <label
