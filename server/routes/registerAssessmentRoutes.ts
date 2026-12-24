@@ -7,6 +7,8 @@ import { z } from "zod";
 import { assertOwnsChild } from "../security/authMiddleware";
 import { assertChildAccess } from "../security/childAccess";
 import { isAssessmentAiAnalysisEnabled } from "../assessment/flags";
+import { pseudonymise, type KnownNames } from "../assessment/pseudonymise";
+import { parseAiReply } from "../assessment/aiReply";
 import { reconcileAdaptiveBaseline } from "../adaptiveEngine";
 import {
   requireAuth,
@@ -232,11 +234,17 @@ export function registerAssessmentRoutes(app: Express): void {
       let suggestedSupportLevel: number | undefined;
 
       if (apiKey) {
+        // A-17 (v1_intel §7.6): only the scale answers and pseudonymised free text leave the server; no ids.
+        const known: KnownNames = { child: childProfile.name, caregiver: req.sessionUser.name ?? "" };
+        const outboundScale = pseudonymiseKeys(scaleAnswers, known);
+        const outboundFree = Object.fromEntries(
+          Object.entries(freeResponses ?? {}).map(([k, v]) => [pseudonymise(k, known), pseudonymise(v, known)]),
+        );
         const prompt = `You are an autism support assessor. Based on the following caregiver assessment data, provide a brief, professional summary of support needs (communication, social, adaptive, play, physical, advanced) and recommend a support tier. Do not diagnose. Use plain language for caregivers.
 
-  Scale answers (1=limited, 2=emerging, 3=consistent): ${JSON.stringify(scaleAnswers)}
+  Scale answers (1=limited, 2=emerging, 3=consistent): ${JSON.stringify(outboundScale)}
 
-  Free-text responses: ${JSON.stringify(freeResponses)}
+  Free-text responses: ${JSON.stringify(outboundFree)}
 
   Respond with a JSON object only: { "summary": "2-4 sentences", "suggestedDomainScores": { "communication": 1-3, "social": 1-3, "adaptive": 1-3, "play": 1-3, "physical": 1-3, "advanced": 1-3 }, "suggestedSupportLevel": 1 or 2 or 3 }`;
 
@@ -255,15 +263,15 @@ export function registerAssessmentRoutes(app: Express): void {
           return res.status(502).json({ message: "AI analysis is unavailable right now." });
         }
         const data = (await openaiRes.json()) as { choices?: Array<{ message?: { content?: string } }> };
-        const content = data.choices?.[0]?.message?.content?.trim() ?? "";
-        const parsed = JSON.parse(content.replace(/^```json?\s*|\s*```$/g, "")) as {
-          summary?: string;
-          suggestedDomainScores?: Record<string, number>;
-          suggestedSupportLevel?: number;
-        };
-        summary = parsed.summary ?? "Summary not generated.";
-        suggestedDomainScores = parsed.suggestedDomainScores;
-        suggestedSupportLevel = parsed.suggestedSupportLevel;
+        // A-17: the reply is checked before anyone sees it; anything unexpected gets the fixed message.
+        const checked = parseAiReply(data.choices?.[0]?.message?.content ?? "");
+        if (!checked) {
+          logger.warn({ event_type: "assessment_llm_reply_refused" }, "[assessment/analyze] model reply failed its checks");
+          return res.status(502).json({ message: "AI analysis is unavailable right now." });
+        }
+        summary = checked.summary;
+        suggestedDomainScores = checked.suggestedDomainScores;
+        suggestedSupportLevel = checked.suggestedSupportLevel;
       } else {
         const { computeSupportLevelFromScaleAnswers } = await import(
           "@shared/assessment/deterministicScoring"
@@ -313,4 +321,9 @@ export function registerAssessmentRoutes(app: Express): void {
       })),
     );
   });
+}
+
+/** A-17: question keys come from the client, so they are pseudonymised like the answers. */
+function pseudonymiseKeys(answers: Record<string, number>, known: KnownNames): Record<string, number> {
+  return Object.fromEntries(Object.entries(answers).map(([k, v]) => [pseudonymise(k, known), v]));
 }

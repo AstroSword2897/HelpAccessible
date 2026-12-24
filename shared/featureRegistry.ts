@@ -56,17 +56,18 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
     label: "Assessment free text sent to OpenAI (VERIFY-4)",
     serverEnv: "ASSESSMENT_AI_ANALYSIS",
     developmentDefault: false,
-    v1_0: false,
+    // A-17 (owner decision 2026-12-19): on in V1.0, with the protected flow (pseudonymised text, checked reply).
+    v1_0: true,
   },
   {
-    // RAG evidence annotation (ADR-015, plan Part 5). Required in V1 (A-15), but switched on in the V1.0
-    // manifest only once the §7.7 evaluation passes on its permitted sources; until then it is off.
+    // RAG evidence annotation (ADR-015, plan Part 5). Required in V1 (A-15, A-18): on in the V1.0 manifest, and
+    // V1.0 is not released until the §7.7 evaluation passes on its permitted sources.
     id: "ragEvidence",
     label: "Source evidence on recommendations (RAG, annotate only)",
     serverEnv: "RAG_EVIDENCE",
     clientEnv: "VITE_RAG_EVIDENCE",
     developmentDefault: false,
-    v1_0: false,
+    v1_0: true,
   },
   {
     // UI refresh (docs/UI_REFRESH.md): intensity tiers, tokens and primitives. Visual only; off for V1.0.

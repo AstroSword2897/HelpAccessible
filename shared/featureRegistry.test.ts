@@ -62,11 +62,16 @@ describe("resolveFeature (S3-1)", () => {
     });
   });
 
-  it("every feature names its env var and a V1.0 decision; unreleased features are off for V1.0", () => {
+  it("every feature names its env var and a V1.0 decision; only the two required features are on for V1.0 (A-17, A-18)", () => {
     for (const f of RELEASE_FEATURES) {
       expect(f.serverEnv).toMatch(/^[A-Z][A-Z0-9_]+$/);
       expect(typeof f.v1_0).toBe("boolean");
     }
-    expect(RELEASE_FEATURES.every((f) => f.v1_0 === false)).toBe(true);
+    expect(RELEASE_FEATURES.filter((f) => f.v1_0).map((f) => f.id).sort()).toEqual(["assessmentAiAnalysis", "ragEvidence"]);
+  });
+
+  it("a V1.0-on feature still needs its flag in production: nothing set means off (A missing value never turns a feature on)", () => {
+    expect(resolveFeature("assessmentAiAnalysis", { NODE_ENV: "production" })).toEqual({ enabled: false, source: "default" });
+    expect(resolveFeature("ragEvidence", { NODE_ENV: "production" })).toEqual({ enabled: false, source: "default" });
   });
 });
