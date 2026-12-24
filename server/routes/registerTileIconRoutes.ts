@@ -24,6 +24,7 @@ import {
 } from "@shared/tileIcons/contract";
 import { isTypedTileBoard, isTypedTileId } from "@shared/communicationBoards";
 import type { ChildTileIconRow } from "@shared/schema";
+import { logger } from "../log";
 import { storage as defaultStorage } from "../storage";
 import type { IStorage } from "../storage/types";
 import { assertOwnsChild } from "../security/authMiddleware";
@@ -84,7 +85,7 @@ function guarded(label: string, handler: (req: Request, res: Response) => Promis
       await handler(req, res);
     } catch (err) {
       // The picture itself is never logged.
-      console.error(`[tile-icons] ${label} failed`, err instanceof Error ? err.message : "unknown error");
+      logger.error({ err: err instanceof Error ? err.message : "unknown error", route: label }, "tile-icons request failed");
       if (!res.headersSent) res.status(500).json({ message: "Internal Server Error" });
     }
   };
