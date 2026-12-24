@@ -40,7 +40,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "No dependency-outage run on staging; Talk failure matrix not written (R.11 P0)",
       "planItems": [
         "0.0",
         "0.3",
@@ -57,7 +56,6 @@
       "nonWaivable": true,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Depends on the native container; no device run",
       "planItems": [
         "4.1",
         "1.4"
@@ -72,7 +70,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Learn & Play-off catalog run not recorded",
       "planItems": [
         "1.5",
         "3.10"
@@ -97,7 +94,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Care-plan apply and completion have no synthetic; linked-therapist journey read untested",
       "planItems": [
         "1.2",
         "1.3",
@@ -123,7 +119,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "No therapist synthetic; indirect identifiers not covered (R.11 P0)",
       "planItems": [
         "1.3",
         "1.7a",
@@ -149,7 +144,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Hosted run missing",
       "planItems": [
         "0.0"
       ]
@@ -173,7 +167,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "No heuristic ADR",
       "planItems": [
         "2.3"
       ]
@@ -187,7 +180,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Blocked on written permission (D6); not built",
       "planItems": [
         "P5.3",
         "P5.4",
@@ -203,7 +195,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built; eval spec not written",
       "planItems": [
         "P5.5",
         "P5.9"
@@ -218,7 +209,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Specified in ADR-015 only",
       "planItems": [
         "P5.1"
       ]
@@ -232,7 +222,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "P5.6"
       ]
@@ -246,7 +235,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "P5.6",
         "P5.8"
@@ -261,7 +249,6 @@
       "nonWaivable": true,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "P5.7"
       ]
@@ -275,7 +262,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "P5.7"
       ]
@@ -289,7 +275,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "2.4"
       ]
@@ -314,7 +299,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Hosted run missing",
       "planItems": [
         "0.0",
         "2.1"
@@ -359,7 +343,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Gate built (feat/blm-governance, L1); nothing signed yet, so production shows no BLM suggestions until a BCBA signs; no hosted run",
       "planItems": [
         "2.1",
         "2.1a",
@@ -385,7 +368,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Spec and fixes on feat/2-5-crisis-spec (L1); SOS synthetic and synthetic-delivery suppression (1.3c) not built; no hosted run",
       "planItems": [
         "2.5",
         "1.3"
@@ -429,7 +411,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "No staging drill; no egress check",
       "planItems": [
         "Part 3",
         "1.7a"
@@ -444,7 +425,6 @@
       "nonWaivable": true,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "RAG not built",
       "planItems": [
         "P5.7",
         "3.9"
@@ -459,7 +439,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Run not recorded",
       "planItems": [
         "1.5"
       ]
@@ -483,7 +462,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "F-2 and F-3 not built",
       "planItems": [
         "5.F"
       ]
@@ -497,7 +475,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "No design pass, no study",
       "planItems": [
         "7.1",
         "7.1a",
@@ -513,7 +490,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Profile customization synthetic missing",
       "planItems": [
         "7.2",
         "1.2"
@@ -539,7 +515,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Hosted run missing",
       "planItems": [
         "0.0",
         "0.2"
@@ -564,7 +539,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Rule-effectiveness immutability not built",
       "planItems": [
         "2.2"
       ]
@@ -578,7 +552,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Review at each PR",
       "planItems": [
         "0.5"
       ]
@@ -592,7 +565,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Branch protection not enabled",
       "planItems": [
         "0.0",
         "0.5"
@@ -617,7 +589,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Hosted run missing",
       "planItems": [
         "3.10"
       ]
@@ -631,7 +602,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "ragEvidence flag missing; dashboard and API gating incomplete",
       "planItems": [
         "3.10",
         "3.12"
@@ -646,7 +616,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Undecided (§13.1)",
       "planItems": [
         "3.11"
       ]
@@ -670,7 +639,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Fixed on feat/v1-tablet-reliability, not merged",
       "planItems": [
         "0.3"
       ]
@@ -684,7 +652,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "environment field missing",
       "planItems": [
         "4.5"
       ]
@@ -698,7 +665,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not in CI",
       "planItems": [
         "3.12"
       ]
@@ -712,7 +678,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "No native build yet",
       "planItems": [
         "4.1",
         "4.6"
@@ -727,7 +692,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not started",
       "planItems": [
         "4.5",
         "4.7"
@@ -753,7 +717,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Indirect identifiers not covered",
       "planItems": [
         "1.7a",
         "3.10"
@@ -768,7 +731,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Dashboard gating open",
       "planItems": [
         "3.10",
         "1.5"
@@ -783,7 +745,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Copy not audited; 'Diagnose' label",
       "planItems": [
         "2.4",
         "6.1"
@@ -798,7 +759,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "No ADR",
       "planItems": [
         "2.3",
         "P5.7"
@@ -813,7 +773,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Not built",
       "planItems": [
         "P5.3",
         "P5.12"
@@ -838,7 +797,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "RAG bypass test pending",
       "planItems": [
         "P5.7"
       ]
@@ -871,7 +829,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "No deployed stack",
       "planItems": [
         "3.5",
         "3.6",
@@ -887,7 +844,6 @@
       "nonWaivable": false,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "ADR proposed and unmerged; spike blocked on xcodebuild",
       "planItems": [
         "4.1"
       ]
@@ -911,7 +867,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Hosted run missing",
       "planItems": [
         "0.0"
       ]
@@ -925,7 +880,6 @@
       "nonWaivable": true,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "gh not signed in; cause unknown",
       "planItems": [
         "0.0"
       ]
@@ -958,7 +912,6 @@
         }
       ],
       "reviewer": null,
-      "residualRisk": "Local containers only; no staging",
       "planItems": [
         "Part 3"
       ]
@@ -972,7 +925,6 @@
       "nonWaivable": true,
       "evidence": [],
       "reviewer": null,
-      "residualRisk": "Strix key missing",
       "planItems": [
         "4.6"
       ]

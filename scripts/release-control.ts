@@ -36,7 +36,6 @@ export type LedgerRow = {
   nonWaivable: boolean;
   evidence: Evidence[];
   reviewer: string | null;
-  residualRisk: string;
   planItems: string[];
   exception?: LedgerException;
 };
@@ -157,7 +156,7 @@ export function renderLedger(ledger: Ledger): string {
   const lines = ledger.rows.map((r) => {
     const evidence = r.evidence.map((e) => `${e.level} ${e.result} (${e.environment}, ${e.date}): ${e.ref}`).join("; ") || "none";
     const status = r.exception ? `exception: ${r.exception.reason}` : `${bestLevel(r)} of ${r.requiredLevel}`;
-    return `| ${r.id} | ${cell(r.criterion)} | ${r.requiredLevel}${r.nonWaivable ? " (non-waivable)" : ""} | ${cell(status)} | ${cell(evidence)} | ${cell(r.residualRisk)} | ${r.planItems.join(", ")} |`;
+    return `| ${r.id} | ${cell(r.criterion)} | ${r.requiredLevel}${r.nonWaivable ? " (non-waivable)" : ""} | ${cell(status)} | ${cell(evidence)} | ${r.planItems.join(", ")} |`;
   });
   return [
     "# V1 evidence ledger",
@@ -165,8 +164,8 @@ export function renderLedger(ledger: Ledger): string {
     "Generated from `release/v1-evidence-ledger.json` by `npm run render:release-control`; do not edit by hand.",
     "Levels: L0 specified, L1 locally tested, L2 hosted CI, L3 staging or device, L4 release evidence accepted.",
     "",
-    "| Id | Criterion | Required | Best passing / status | Evidence | Residual risk | Plan items |",
-    "|---|---|---|---|---|---|---|",
+    "| Id | Criterion | Required | Best passing / status | Evidence | Plan items |",
+    "|---|---|---|---|---|---|",
     ...lines,
     "",
   ].join("\n");
