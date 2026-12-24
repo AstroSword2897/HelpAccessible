@@ -143,6 +143,54 @@ describe("retrieval (RAG-2)", () => {
     ]);
   });
 
+  it("withdraws an approved claim once its passage's intervention tag is rejected, even when the passage is still reached through a pattern tag", async () => {
+    // Found 2026-12-07 in a real ingestion run: the claim stayed visible through the pattern tag after the reviewer
+    // rejected the intervention tag it was approved under.
+    const reviewedClaim = (claimId: number) => ({
+      claimId,
+      relationship: "limits" as const,
+      interventionId: IV,
+      patternId: null,
+      claimText: `Reviewed claim ${claimId}.`,
+      ageGroups: [],
+      communicationMethods: [],
+      limitations: "Small sample",
+      safetyConsiderations: [],
+      contextualInformation: null,
+      status: "approved" as const,
+      reviewedBy: "Clinical reviewer",
+      reviewerRole: "multidisciplinary" as const,
+      reviewedOn: "2026-12-07",
+    });
+    const withdrawn: MemoryChunk = {
+      ...chunk("syn-ok:tag-rejected:1", "syn-ok", "A passage whose intervention tag was rejected.", [
+        tag("intervention", IV, "rejected"),
+        tag("pattern", P),
+      ]),
+      claims: [reviewedClaim(10)],
+    };
+    const kept: MemoryChunk = {
+      ...chunk("syn-ok:tag-approved:1", "syn-ok", "A passage whose intervention tag is approved.", [
+        tag("intervention", IV),
+        tag("pattern", P),
+      ]),
+      claims: [reviewedClaim(11)],
+    };
+    const got = await retrieveEvidence(new MemoryEvidenceIndex(sources, [withdrawn, kept]), [
+      { interventionId: IV, patternIds: [P] },
+    ], { now: NOW });
+    const byId = new Map(got?.get(IV)?.map((p) => [p.record.evidenceId, p]));
+
+    // Deny: the passage itself still comes back through the approved pattern tag, but without the claim,
+    // and the withdrawn "limits" claim no longer raises a caution.
+    const passage = byId.get("syn-ok:tag-rejected:1");
+    expect(passage?.record.topic).toBe(P);
+    expect(passage?.record.claims).toEqual([]);
+    expect(passage?.caution).toBe(false);
+    // Allow: the same claim shape on a passage that keeps its approved intervention tag is shown.
+    expect(byId.get("syn-ok:tag-approved:1")?.record.claims.map((c) => c.claimId)).toEqual([11]);
+  });
+
   it("a query holds BLM ids only: anything else is rejected", () => {
     expect(evidenceQuerySchema.safeParse({ interventionId: IV, patternIds: [], note: "child said..." }).success).toBe(false);
     expect(evidenceQuerySchema.safeParse({ interventionId: "MADE_UP", patternIds: [] }).success).toBe(false);

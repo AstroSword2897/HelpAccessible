@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -48,6 +48,14 @@ jobs:
           npm run -s check:evidence-ledger
           npm run -s render:release-control
           git diff --exit-code -- docs/release/v1-evidence-ledger.md docs/release/v1-execution-board.md
+      # AVAS-1: every V1 scope item, amendment, release flag, ledger criterion and test gate belongs to the validation
+      # registry, its files exist, and the derived status view is current.
+      - name: V1 validation registry
+        run: |
+          set -euo pipefail
+          npm run -s check:v1-registry
+          npm run -s render:v1-registry
+          git diff --exit-code -- docs/release/V1_VALIDATION_STATUS.md
       # 3.12 (v1_intel §13, §14.3): with production settings, every release-controlled feature resolves exactly
       # as release/v1.0.features.json says. A missing or invalid value never turns a feature on.
       - name: Release manifest matches V1.0
@@ -85,7 +93,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -107,7 +115,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -122,7 +130,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -152,7 +160,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install ripgrep
         uses: taiki-e/install-action@v2
@@ -190,7 +198,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
       - name: Install caddy (checksum-verified)
         run: |
           set -euo pipefail
@@ -218,7 +226,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install ripgrep
         uses: taiki-e/install-action@v2
@@ -337,7 +345,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: npm
       - name: Install dependencies
         run: npm ci
@@ -394,13 +402,17 @@ jobs:
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
           echo "Re-applying 035 a second time"
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/035_service_schemas_and_roles.sql
-      - name: Assessment 064 up → down → up
+      # Rollbacks run newest first: 089 (skill check v2) builds on 064's item versioning, so it is rolled back
+      # before 064 and re-applied after. Rolling back 064 under 089 removes the v2 items and fails storage parity.
+      - name: Assessment 064 up → down → up (089 rolled back first, re-applied after)
         run: |
           set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/089_skill_check_v2_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning_down.sql
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/064_assessment_item_versioning.sql
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/089_skill_check_v2.sql
       - name: Assessment parity script
         run: npx tsx scripts/check-assessment-parity.ts
       - name: Auth dual-write grant smoke

@@ -4,6 +4,7 @@ import type { Lease } from "../runner/lease";
 import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { assertV1Backend, V1_ACTIONS, V1_BACKEND_CHECKS, type V1BackendCheck } from "./v1Journeys";
 import { assertFeedbackBackend, FEEDBACK_ACTIONS, FEEDBACK_BACKEND_CHECKS, type FeedbackBackendCheck } from "./feedbackJourneys";
+import { unexpectedWarningCodes } from "./recommendationChecks";
 
 /** The PIN the server provisions synthetic accounts with (SYNTHETICS_CAREGIVER_PIN); never hard-coded. */
 export const SYNTHETIC_PIN = loadSyntheticsRunnerEnv().caregiverPin;
@@ -159,7 +160,8 @@ export async function tap_core_intent(ctx: ActionContext): Promise<void> {
 /**
  * V1-3: the six core support words are on Talk and work without Learn & Play. Taps All done (a
  * communication word: saved as a session log) and Stop (a support request: neutral options), then
- * Close, which must leave the child on Talk. Fails if any tap reaches /api/play-comm.
+ * Keep going, which must leave the child on Talk. Fails if any tap reaches /api/play-comm. Stop waits out the V1-6
+ * tap gap (its button is aria-disabled for 2.5 s after All done).
  */
 export async function use_talk_support_words(ctx: ActionContext): Promise<void> {
   const playComm: string[] = [];
@@ -182,7 +184,7 @@ export async function use_talk_support_words(ctx: ActionContext): Promise<void> 
     await expect(row.getByRole("button", { name: "Stop" })).toBeEnabled({ timeout: 20_000 });
     await row.getByRole("button", { name: "Stop" }).click();
     const options = ctx.page.getByRole("dialog", { name: "What next?" });
-    await options.getByRole("button", { name: "Close" }).click();
+    await options.getByRole("button", { name: "Keep going" }).click();
     await expect(options).toHaveCount(0);
     await expect(ctx.page).toHaveURL(/\/child/);
     await expect(row).toBeVisible();
@@ -368,7 +370,7 @@ export async function open_playtime_tab(ctx: ActionContext): Promise<void> {
 export async function open_assessment(ctx: ActionContext): Promise<void> {
   await ctx.page.goto("/assessment");
   await expect(ctx.page.getByRole("heading", { name: "Skill assessment" })).toBeVisible({ timeout: 20_000 });
-  await expect(ctx.page.getByRole("button", { name: /Start assessment/i })).toBeVisible();
+  await expect(ctx.page.getByRole("button", { name: /Start questionnaire/i })).toBeVisible();
 }
 
 export async function submit_abc_entry(ctx: ActionContext): Promise<void> {
@@ -577,10 +579,8 @@ export async function assertBackend(ctx: ActionContext, kind: string): Promise<v
     expect(body.engineTrace?.clinicianReviewRequired).toBe(body.clinicianReviewRequired);
     expect(typeof body.engineTrace?.stageDurationsMs?.b1_metrics).toBe("number");
     expect(typeof body.engineTrace?.stageDurationsMs?.b1_windowing).toBe("number");
-    const allowed = new Set(["PROFILE_INCOMPLETE", "EVENTS_SKIPPED", "EVENTS_TRUNCATED"]);
-    for (const code of body.engineTrace?.warnings ?? []) {
-      expect(allowed.has(code), `unexpected warning code: ${code}`).toBeTruthy();
-    }
+    // The engine's own list (shared/behavior/engine/warningCodes.ts): a copy here went stale on 2026-11-16.
+    expect(unexpectedWarningCodes(body.engineTrace?.warnings ?? []), "unexpected warning codes").toEqual([]);
     if (body.metricsDigest?.severityCounts) {
       expect(body.metricsDigest.severityCounts).toMatchObject({
         low: expect.any(Number),
@@ -669,3 +669,4 @@ export const ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> = {
   ...V1_ACTIONS,
   ...FEEDBACK_ACTIONS,
 };
+// Task (PR #311): synthetics block caregiver journeys while nothing is signed and use the engine's warning codes.

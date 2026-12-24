@@ -380,6 +380,18 @@ describe("GET /api/crisis/events", () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
 
+    // One open SOS per child at a time (idx_ce_one_open_per_trigger), so the resolved one comes first.
+    const resolved = await storage.insertCrisisEvent({
+      childId: child.id,
+      triggerType: "caregiver_sos",
+      severity: "urgent",
+      triggerPayload: {},
+    });
+    await storage.updateCrisisEventStatus(resolved.id, {
+      status: "resolved",
+      resolvedAt: new Date(),
+      resolvedBy: caregiver.id,
+    });
     const open = await storage.insertCrisisEvent({
       childId: child.id,
       triggerType: "caregiver_sos",
@@ -408,17 +420,6 @@ describe("GET /api/crisis/events", () => {
       escalatedAt: new Date(),
       escalatedBy: caregiver.id,
     });
-    const resolved = await storage.insertCrisisEvent({
-      childId: child.id,
-      triggerType: "caregiver_sos",
-      severity: "urgent",
-      triggerPayload: {},
-    });
-    await storage.updateCrisisEventStatus(resolved.id, {
-      status: "resolved",
-      resolvedAt: new Date(),
-      resolvedBy: caregiver.id,
-    });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
       const res = await request({
@@ -442,7 +443,8 @@ describe("GET /api/crisis/events orders open alerts by importance", () => {
     const safety = await storage.insertCrisisEvent({ childId: child.id, triggerType: "child_safety_signal", severity: "critical", triggerPayload: {} });
     const pattern = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "urgent", triggerPayload: {} });
     const sos = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "urgent", triggerPayload: {} });
-    const warning = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "warning", triggerPayload: {} });
+    // A second system-raised trigger: one child can't hold two open pattern_threshold events (idx_ce_one_open_per_trigger).
+    const warning = await storage.insertCrisisEvent({ childId: child.id, triggerType: "recommendation_neglect", severity: "warning", triggerPayload: {} });
     // Fired in this order: safety (oldest) … warning (newest).
     const t0 = Date.now() - 60_000;
     for (const [i, e] of [safety, pattern, sos, warning].entries()) (e as { firedAt: Date }).firedAt = new Date(t0 + i * 1000);

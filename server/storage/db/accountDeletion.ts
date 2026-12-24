@@ -123,6 +123,8 @@ async function deleteChildRows(tx: Tx, childIds: readonly number[]): Promise<voi
   await tx.execute(
     sql`DELETE FROM crisis_alert_deliveries WHERE crisis_event_id IN (SELECT id FROM crisis_events WHERE child_id IN (${ids}))`,
   );
+  // F-24: a suppression rule names the crisis event it came from (no ON DELETE action), so it goes first.
+  await tx.execute(sql`DELETE FROM crisis_suppression_rules WHERE child_id IN (${ids})`);
   for (const t of CHILD_ID_TABLES) {
     // aac exists only where migration 052 ran; a database without it holds no aac copies (S3-4).
     if (t.schema === "aac" && !(await tableExists(tx, t))) continue;

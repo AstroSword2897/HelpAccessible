@@ -60,6 +60,41 @@ describe("signoffEnforced", () => {
   });
 });
 
+describe("owner switch BLM_SHOW_UNSIGNED_IN_PRODUCTION (2026-12-08)", () => {
+  it.each([
+    [{ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: " 1 " }, false],
+    // Anything but 1 leaves the gate enforcing: a typo fails closed.
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "true" }, true],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "yes" }, true],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "0" }, true],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "" }, true],
+    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "11" }, true],
+    [{ AUXEL_ENV: "production" }, true],
+    // Outside production nothing changes: unsigned pairs are already labelled there.
+    [{ AUXEL_ENV: "staging", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
+  ])("%o → enforced %s", (env, expected) => {
+    expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(expected);
+  });
+
+  it("with the switch on, production shows an unsigned pair labelled unsigned_rule, still eligible", () => {
+    const out = withSignoff(decision(), "A_B_HIGH_CORRELATION→PREPARE_QUIET_SPACE", {
+      signed: new Set(),
+      enforced: signoffEnforced({ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" } as NodeJS.ProcessEnv),
+    });
+    expect(out).toMatchObject({ eligible: true, reason: "unsigned_rule" });
+  });
+
+  it("the switch never turns another refusal into an eligible idea", () => {
+    const out = withSignoff(decision({ eligible: false, reason: "halt_active" }), "A_B_HIGH_CORRELATION→PREPARE_QUIET_SPACE", {
+      signed: new Set(),
+      enforced: signoffEnforced({ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" } as NodeJS.ProcessEnv),
+    });
+    expect(out).toMatchObject({ eligible: false, reason: "halt_active" });
+  });
+});
+
 describe("withSignoff", () => {
   const signed = new Set([PAIR]);
 

@@ -55,7 +55,7 @@ describe("component notices are shown with their components", () => {
   });
 
   it("the plan shows the outcome-reports notice when it has items", () => {
-    const item = { id: 1, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", goalText: "g", reviewDate: null, lastCompletedAt: null, latestReport: null, reviewReason: null };
+    const item = { id: 1, interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", goalText: "g", reviewDate: null, lastCompletedAt: null, latestReport: null, reviewReason: null, previousPlanSuggestion: null };
     render(<PlanPart items={[item]} onDone={vi.fn()} onReport={vi.fn()} pending={false} />);
     expect(screen.getByText(COMPONENT_NOTICES.outcomeReports)).toBeTruthy();
   });

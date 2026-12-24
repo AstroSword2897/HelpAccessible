@@ -6,7 +6,9 @@
 import { randomBytes } from "node:crypto";
 import { expect } from "@playwright/test";
 import type { ActionContext } from "./index";
+import { loadSyntheticsRunnerEnv } from "../../../shared/synthetics/env";
 import { readOtp } from "./readOtp";
+import { unsignedBlockReason } from "./recommendationChecks";
 
 const UI_MS = 20_000;
 /** Six recent high-severity ABC entries reliably yield patterns and recommendations (measured 2026-10-20). */
@@ -83,8 +85,15 @@ export async function seed_abc_events(ctx: ActionContext): Promise<void> {
 
 // ── care plan and completion (care_plan_apply.yaml, intervention_complete.yaml) ─────────────────
 
+/** BLOCKED, not failed, when production shows no suggestion because none is signed yet (nothing to press). */
+async function requireSignedSuggestions(ctx: ActionContext): Promise<void> {
+  const reason = unsignedBlockReason(await recommendations(ctx, await ownChildId(ctx)));
+  if (reason) untestable(reason);
+}
+
 /** Overview → "Add to care plan". A later run may find everything already in the plan: both answers are success. */
 export async function add_to_care_plan(ctx: ActionContext): Promise<void> {
+  await requireSignedSuggestions(ctx);
   await ctx.page.goto("/dashboard");
   const button = ctx.page.getByRole("button", { name: "Add to care plan" });
   await expect(button).toBeVisible({ timeout: UI_MS });
@@ -92,13 +101,23 @@ export async function add_to_care_plan(ctx: ActionContext): Promise<void> {
   await expect(ctx.page.getByText(/^(Added to care plan|Care plan unchanged)$/).first()).toBeVisible({ timeout: UI_MS });
 }
 
+/** Done asks "Are you sure?" (owner request 2026-12-08): answer Yes, and the question must close. */
+export async function confirmDone(ctx: ActionContext): Promise<void> {
+  const ask = ctx.page.getByRole("alertdialog", { name: "Are you sure?" });
+  await expect(ask).toBeVisible({ timeout: UI_MS });
+  await ask.getByRole("button", { name: "Yes", exact: true }).click();
+  await expect(ask).toBeHidden({ timeout: UI_MS });
+}
+
 /** Overview → "Done" on the first suggestion; the toast confirms it was logged (or already was, within its cooldown). */
 export async function mark_first_suggestion_done(ctx: ActionContext): Promise<void> {
+  await requireSignedSuggestions(ctx);
   ctx.scratch.shownBeforeDone = (await recommendations(ctx, await ownChildId(ctx))).map((r) => r.interventionId);
   await ctx.page.goto("/dashboard");
   const done = ctx.page.getByRole("button", { name: "Done", exact: true }).first();
   await expect(done).toBeVisible({ timeout: UI_MS });
   await done.click();
+  await confirmDone(ctx);
   // Toast wording since 2026-10-27 (plain caregiver copy, D-31).
   await expect(ctx.page.getByText(/^(Marked done|Already marked done)$/).first()).toBeVisible({ timeout: UI_MS });
 }
@@ -201,6 +220,54 @@ async function loginStatus(ctx: ActionContext, email: string, password: string):
   return res.status();
 }
 
+// ── forgot caregiver PIN (forgot_pin.yaml, PIN-1) ───────────────────────────────────────────────
+
+/** A PIN of the same length as `pin` that differs in every digit, so it is always wrong. */
+function wrongPin(pin: string): string {
+  return [...pin].map((d) => String((Number(d) + 1) % 10)).join("");
+}
+
+async function verifyPinStatus(ctx: ActionContext, pin: string): Promise<number> {
+  const res = await ctx.request.post(`${ctx.baseUrl}/api/parental-controls/pin/verify`, { headers: await headers(ctx), data: { pin } });
+  return res.status();
+}
+
+/**
+ * PIN-1: on the tablet, three wrong PINs show "Forgot your PIN?"; the emailed code sets a new PIN, which leaves Child
+ * Mode. Afterwards the old PIN is refused and the new one accepted. Runs on a disposable account, because it changes
+ * the PIN every other journey uses. BLOCKED without a mail transport or a code source.
+ */
+export async function reset_pin_with_code(ctx: ActionContext): Promise<void> {
+  if (ctx.scenario.persona !== "disposable") throw new Error("reset_pin_with_code runs only on a disposable account");
+  const oldPin = loadSyntheticsRunnerEnv().caregiverPin;
+  await ctx.page.goto("/child");
+  await ctx.page.getByRole("button", { name: "Exit tablet" }).click();
+  const dialog = ctx.page.getByRole("dialog");
+  await expect(dialog).toBeVisible({ timeout: UI_MS });
+  const forgot = dialog.getByRole("button", { name: "Forgot your PIN?" });
+  for (let attempt = 1; attempt <= 3; attempt += 1) {
+    await expect(forgot, `"Forgot your PIN?" hidden before ${attempt} wrong PINs`).toHaveCount(0);
+    for (const digit of wrongPin(oldPin)) await dialog.getByRole("button", { name: digit, exact: true }).click();
+    await dialog.getByRole("button", { name: /Unlock/i }).click();
+    await expect(dialog.getByText(new RegExp(`Incorrect PIN\\. ${5 - attempt} attempts? left`))).toBeVisible({ timeout: UI_MS });
+  }
+  const since = new Date(Date.now() - 1000);
+  const answer = ctx.page.waitForResponse((r) => r.url().endsWith("/api/parental-controls/pin/forgot") && r.request().method() === "POST");
+  await forgot.click();
+  const res = await answer;
+  if (res.status() === 503) untestable("email delivery is not configured in this environment");
+  expect(res.status(), `send code ${res.status()}`).toBe(200);
+  const code = await readOtp({ to: ctx.lease.email, since, timeoutMs: OTP_WAIT_MS });
+  const newPin = wrongPin(wrongPin(oldPin));
+  await dialog.getByLabel("Code from your email").fill(code);
+  await dialog.getByLabel("New PIN", { exact: true }).fill(newPin);
+  await dialog.getByLabel("New PIN again").fill(newPin);
+  await dialog.getByRole("button", { name: "Set new PIN" }).click();
+  await ctx.page.waitForURL((url) => !url.pathname.startsWith("/child"), { timeout: UI_MS });
+  ctx.scratch.oldPinStatus = await verifyPinStatus(ctx, oldPin);
+  ctx.scratch.newPinStatus = await verifyPinStatus(ctx, newPin);
+}
+
 // ── therapist (therapist_readonly.yaml) ─────────────────────────────────────────────────────────
 
 /** The linked therapist sees the family's child read-only. */
@@ -242,23 +309,29 @@ export async function voice_enrollment(ctx: ActionContext): Promise<void> {
 
 // ── assessment (assessment_submit.yaml) ─────────────────────────────────────────────────────────
 
-/** Six domains, every question answered "Sometimes / emerging", then See results. */
+/**
+ * Skill check v2 (docs/assessment/SKILL_CHECK_V2.md "Flow"): start each area, answer every question "With help"
+ * (one per screen), continue past each area's notes, then See results; ends on the saved-questionnaire screen.
+ */
 export async function submit_assessment(ctx: ActionContext): Promise<void> {
-  await ctx.page.goto("/assessment");
-  await ctx.page.getByRole("button", { name: /Start assessment/i }).click();
-  for (let domain = 0; domain < 6; domain++) {
-    const next = ctx.page.getByRole("button", { name: /^(Next domain|See results)$/ });
-    await expect(next).toBeVisible({ timeout: UI_MS });
-    const answers = ctx.page.locator('label[data-scale-option="true"][data-value="2"]');
-    const n = await answers.count();
-    expect(n, `answers in domain ${domain + 1}`).toBeGreaterThan(0);
-    for (let i = 0; i < n; i++) await answers.nth(i).click();
-    const label = (await next.textContent())?.trim();
-    await next.click();
-    if (label === "See results") break;
-    await ctx.page.getByRole("button", { name: /^Continue to / }).click();
+  const page = ctx.page;
+  await page.goto("/assessment");
+  const startButton = page.getByRole("button", { name: /Start questionnaire/i });
+  await expect(startButton).toBeEnabled({ timeout: UI_MS });
+  await startButton.click();
+  const done = page.getByRole("heading", { name: "Setup questionnaire saved" });
+  const startArea = page.getByRole("button", { name: /^Start this area/ });
+  const withHelp = page.getByRole("button", { name: /^With help/ });
+  const proceed = page.getByRole("button", { name: /^(Continue|See results)/ });
+  // 6 areas × (intro + up to 12 questions + notes) = at most 84 screens.
+  for (let screen = 0; screen < 90; screen++) {
+    await expect(done.or(startArea).or(withHelp).or(proceed).first()).toBeVisible({ timeout: UI_MS });
+    if (await done.isVisible()) return;
+    if (await startArea.isVisible()) await startArea.click();
+    else if (await withHelp.isVisible()) await withHelp.click();
+    else await proceed.click();
   }
-  await expect(ctx.page.getByRole("heading", { name: "Assessment complete" })).toBeVisible({ timeout: UI_MS });
+  await expect(done).toBeVisible({ timeout: UI_MS });
 }
 
 // ── the vertical slice (vertical_slice.yaml) ───────────────────────────────────────────────────
@@ -301,6 +374,7 @@ export const V1_BACKEND_CHECKS = [
   "user_exists",
   "assessment_saved",
   "old_password_refused",
+  "old_pin_refused",
 ] as const;
 export type V1BackendCheck = (typeof V1_BACKEND_CHECKS)[number];
 
@@ -333,6 +407,10 @@ export async function assertV1Backend(ctx: ActionContext, kind: V1BackendCheck):
     case "old_password_refused":
       expect(ctx.scratch.oldPasswordRefused, "sign-in with the old password").toBe(401);
       return;
+    case "old_pin_refused":
+      expect(ctx.scratch.oldPinStatus, "the old PIN after a reset").toBe(401);
+      expect(ctx.scratch.newPinStatus, "the new PIN after a reset").toBe(200);
+      return;
     case "therapist_link_exists": {
       const { status, body } = await getJson<unknown>(ctx, "/api/therapist/children");
       expect(status).toBe(200);
@@ -363,6 +441,7 @@ export const V1_ACTIONS: Record<string, (ctx: ActionContext) => Promise<void>> =
   delete_account_ui,
   signup_fresh,
   reset_password_with_code,
+  reset_pin_with_code,
   therapist_view_child,
   therapist_writes_refused,
   voice_enrollment,

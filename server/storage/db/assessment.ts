@@ -1,4 +1,4 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import {
   skillAssessments,
   assessmentResponses,
@@ -69,28 +69,15 @@ export async function createSkillAssessment(
 
     if (isAssessmentItemCaptureEnabled() && itemResponses && itemResponses.length > 0) {
       for (const ir of itemResponses) {
-        const [bank] = await tx
+        // The highest version that is not retired (v2 after migration 089, which retires v1) and is deployed.
+        const rows = await tx
           .select()
           .from(itemBank)
-          .where(
-            and(
-              eq(itemBank.itemCode, ir.itemCode),
-              eq(itemBank.version, 1),
-              sql`${itemBank.activeFrom} IS NOT NULL`,
-              isNull(itemBank.retiredAt),
-            ),
-          )
-          .limit(1);
-        // Prefer any active version (highest) if v1 filter too strict for seeds without active_from
-        let resolved: ItemBankRow | undefined = bank;
-        if (!resolved) {
-          const rows = await tx
-            .select()
-            .from(itemBank)
-            .where(eq(itemBank.itemCode, ir.itemCode))
-            .orderBy(desc(itemBank.version));
-          resolved = rows.find((r) => r.retiredAt == null && (r.activeFrom != null || r.model === "rasch_pcm"));
-        }
+          .where(and(eq(itemBank.itemCode, ir.itemCode), isNull(itemBank.retiredAt)))
+          .orderBy(desc(itemBank.version));
+        const resolved: ItemBankRow | undefined = rows.find(
+          (r) => r.activeFrom != null || r.model === "rasch_pcm",
+        );
         if (!resolved || resolved.retiredAt != null) {
           throw new Error(`Undeployed or unknown item_code: ${ir.itemCode}`);
         }

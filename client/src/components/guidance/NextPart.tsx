@@ -6,11 +6,15 @@ import { RECOMMENDATION_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { RecommendationCard } from "@/components/behavior/RecommendationCard";
 import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import type { EvidenceAnnotation } from "@shared/rag/evidence";
+import type { GuidanceReport } from "@/lib/caregiverGuidance";
+import { PreviousPlanNote } from "./PreviousPlanNote";
 
 export type NextPartProps = {
   /** The ideas listed (already limited to the ones shown). */
   ideas: readonly RankedIntervention[];
   evidenceFor: (interventionId: string) => EvidenceAnnotation | undefined;
+  /** D1: a report about this idea from a previous plan, shown on its card as a suggestion. */
+  previousPlanFor?: (interventionId: string) => GuidanceReport | null;
   ideasDone: string | null;
   suppressedCount: number;
   emptyMessage: string;
@@ -32,19 +36,19 @@ export function NextPart(props: NextPartProps) {
   const resting = restingNote(props.suppressedCount);
   if (props.ideas.length === 0) {
     return (
-      <div className="space-y-2 text-sm text-muted-foreground" role="status">
-        <p>{props.emptyMessage}</p>
-        {resting ? <p className="text-xs">{resting}</p> : null}
+      <div className="space-y-2" role="status">
+        <p className="type-support max-w-prose">{props.emptyMessage}</p>
+        {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
       </div>
     );
   }
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 md:flex-row md:items-start md:justify-between">
         <div>
-          <p className="text-sm text-muted-foreground">{RECOMMENDATION_DISCLOSURE}</p>
+          <p className="type-support max-w-prose">{RECOMMENDATION_DISCLOSURE}</p>
           {/* Owner decision 2026-10-27: a sentence about the ideas shown, not "7-day adherence: N%". */}
-          {props.ideasDone ? <p className="mt-2 text-sm text-foreground">{props.ideasDone}</p> : null}
+          {props.ideasDone ? <p className="mt-2 type-body">{props.ideasDone}</p> : null}
         </div>
         <button
           type="button"
@@ -56,17 +60,21 @@ export function NextPart(props: NextPartProps) {
         </button>
       </div>
       <ul className="space-y-3">
-        {props.ideas.map((rec) => (
-          <RecommendationCard
-            key={rec.interventionId}
-            rec={rec}
-            evidence={props.evidenceFor(rec.interventionId)}
-            doneDisabled={props.doneDisabled}
-            onDone={() => props.onDone(rec)}
-          />
-        ))}
+        {props.ideas.map((rec) => {
+          const previous = props.previousPlanFor?.(rec.interventionId) ?? null;
+          return (
+            <RecommendationCard
+              key={rec.interventionId}
+              rec={rec}
+              evidence={props.evidenceFor(rec.interventionId)}
+              doneDisabled={props.doneDisabled}
+              onDone={() => props.onDone(rec)}
+              note={previous ? <PreviousPlanNote report={previous} /> : undefined}
+            />
+          );
+        })}
       </ul>
-      {resting ? <p className="text-xs text-muted-foreground">{resting}</p> : null}
+      {resting ? <p className="type-support max-w-prose">{resting}</p> : null}
     </div>
   );
 }

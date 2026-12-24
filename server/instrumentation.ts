@@ -15,6 +15,7 @@
  */
 import { NodeSDK } from "@opentelemetry/sdk-node";
 import { getNodeAutoInstrumentations } from "@opentelemetry/auto-instrumentations-node";
+import { httpInstrumentationConfig } from "./observability/httpTracePrivacy";
 import { OTLPTraceExporter } from "@opentelemetry/exporter-trace-otlp-http";
 import { OTLPMetricExporter } from "@opentelemetry/exporter-metrics-otlp-http";
 import { OTLPLogExporter } from "@opentelemetry/exporter-logs-otlp-http";
@@ -80,6 +81,41 @@ export function otelResourceAttributes(env: NodeJS.ProcessEnv = process.env): Re
 const SDK_KEY = Symbol.for("auxel.otel.sdk");
 const sdkHolder = globalThis as typeof globalThis & { [SDK_KEY]?: NodeSDK };
 
+/** The auto-instrumentations and their settings (exported so the privacy wiring is tested). */
+export function autoInstrumentations() {
+  return getNodeAutoInstrumentations({
+    // High-noise / low-value
+    "@opentelemetry/instrumentation-fs": { enabled: false },
+
+    // Ethics + security: never capture SQL text or bind parameters
+    "@opentelemetry/instrumentation-pg": {
+      enhancedDatabaseReporting: false,
+      requestHook: () => {
+        // Intentionally empty — do not attach query strings or params
+      },
+    },
+
+    // Useful runtime metrics
+    "@opentelemetry/instrumentation-runtime-node": {
+      enabled: true,
+    },
+
+    // Pino → OTEL bridge (matches the logger we finalized)
+    "@opentelemetry/instrumentation-pino": {
+      enabled: true,
+      logKeys: {
+        traceId: "trace_id",
+        spanId: "span_id",
+        traceFlags: "trace_flags",
+      },
+    },
+
+    // Privacy: sensitive query parameters on incoming requests are redacted before export
+    // (docs/OBSERVABILITY.md "Trace privacy"; GHSA-3v2p-hm54-8qcq).
+    "@opentelemetry/instrumentation-http": httpInstrumentationConfig,
+  });
+}
+
 export function startOpenTelemetry(): void {
   if (!isOtelEnabled()) return;
   if (sdkHolder[SDK_KEY]) return;
@@ -141,40 +177,7 @@ export function startOpenTelemetry(): void {
       }),
     ],
 
-    instrumentations: [
-      getNodeAutoInstrumentations({
-        // High-noise / low-value
-        "@opentelemetry/instrumentation-fs": { enabled: false },
-
-        // Ethics + security: never capture SQL text or bind parameters
-        "@opentelemetry/instrumentation-pg": {
-          enhancedDatabaseReporting: false,
-          requestHook: () => {
-            // Intentionally empty — do not attach query strings or params
-          },
-        },
-
-        // Useful runtime metrics
-        "@opentelemetry/instrumentation-runtime-node": {
-          enabled: true,
-        },
-
-        // Pino → OTEL bridge (matches the logger we finalized)
-        "@opentelemetry/instrumentation-pino": {
-          enabled: true,
-          logKeys: {
-            traceId: "trace_id",
-            spanId: "span_id",
-            traceFlags: "trace_flags",
-          },
-        },
-
-        // Optional: disable HTTP body capture if the instrumentation ever adds it
-        // "@opentelemetry/instrumentation-http": {
-        //   headersToSpanAttributes: { /* only safe headers */ },
-        // },
-      }),
-    ],
+    instrumentations: [autoInstrumentations()],
   });
 
   try {
@@ -204,3 +207,4 @@ export async function shutdownOpenTelemetry(): Promise<void> {
 }
 
 startOpenTelemetry();
+// Task (PR #305): OTel 0.81.2 / SDK 0.223.2, and sensitive incoming query params are redacted.

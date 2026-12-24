@@ -5,21 +5,15 @@ import {
   computeSupportLevelFromScaleAnswers,
 } from "@shared/assessment/deterministicScoring";
 import { assertNoShadowLeakage } from "@shared/assessment/invariants";
+import { answeredAssessmentItemResponsesSchema } from "@shared/assessment/itemResponses";
 import type { AssessmentStore } from "../store";
 
 const submitBodySchema = z.object({
   childId: z.number().int().positive(),
-  domainScores: z.record(z.number()),
+  domainScores: z.record(z.string(), z.number()),
   supportLevel: z.number().int().min(1).max(3).optional(),
   recommendedComplexity: z.number().int().min(1).max(3).optional(),
-  itemResponses: z
-    .array(
-      z.object({
-        itemCode: z.string(),
-        response: z.number(),
-      }),
-    )
-    .optional(),
+  itemResponses: answeredAssessmentItemResponsesSchema,
 });
 
 export function getLatestHandler(store: AssessmentStore) {
@@ -39,7 +33,7 @@ export function submitHandler(store: AssessmentStore) {
   return (req: Request, res: Response): void => {
     const parsed = submitBodySchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
       return;
     }
     const { childId, domainScores, itemResponses } = parsed.data;
@@ -65,12 +59,12 @@ export function analyzeHandler(store: AssessmentStore) {
     const body = z
       .object({
         childId: z.number().int().positive(),
-        scaleAnswers: z.record(z.number()),
-        freeResponses: z.record(z.string()).optional(),
+        scaleAnswers: z.record(z.string(), z.number()),
+        freeResponses: z.record(z.string(), z.string()).optional(),
       })
       .safeParse(req.body);
     if (!body.success) {
-      res.status(400).json({ message: body.error.errors[0]?.message ?? "Invalid body" });
+      res.status(400).json({ message: body.error.issues[0]?.message ?? "Invalid body" });
       return;
     }
     // S3 / ADR 009: OpenAI keys stay on monolith. Service returns deterministic summary only.

@@ -51,7 +51,7 @@ export function registerAssessmentProxyRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.skillAssessment.getLatest.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);

@@ -42,3 +42,18 @@ The level descriptions say what changes in the app, nothing about the child:
 - No screen shows "amount of help" (one module, imported everywhere).
 - Navigation shows "Care guidance", not "Diagnose"; `/dashboard/diagnose` still opens it.
 - The empty-suggestions message never mentions a clinical team.
+
+## 5. Writing for a tired parent (owner request, 2026-12-10)
+
+Screens are read by caregivers with a child nearby and little time. Write the way a kind, practical person talks.
+
+- **One idea per sentence**, about 20 words at most. **Three sentences per paragraph** at most.
+- **Lead with what matters.** Put the action or the answer first, and the reason after it.
+- **Say "you" and "your child".** Avoid system words ("configuration", "parameters", "functionality", "utilize").
+- **Use lists** when there are three or more parallel things.
+- **Put the extra detail behind "Show more"** instead of deleting it, if someone may need it.
+- **Keep labels short and concrete:** "Save changes", not "Submit configuration updates".
+- **Stay honest.** Shorter must not mean stronger: no new promises, no clinical claims, nothing the app doesn't do.
+
+These never get rewritten for style: crisis text and phone numbers, medical and legal notices, support-level copy
+(`supportLevelCopy.ts`) and skill check items (`docs/assessment/SKILL_CHECK_V2.md`).

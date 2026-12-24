@@ -262,7 +262,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       caregiverName: req.sessionUser.name,
       inviteUrl,
       expiresAt,
-    }).catch((e) => console.error("[therapist/invites] email failed", e));
+    }).catch((e) => logger.error({ err: e }, "[therapist/invites] email failed"));
 
     res.status(201).json(
       sendInviteResponseSchema.parse({
@@ -886,8 +886,13 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
     );
   });
 
+  // The union of the acknowledge, escalate and resolve body shapes. zod 4 types ZodTypeAny output as unknown,
+  // so each route's schema is held to this shape instead.
+  type CrisisTransitionBody = z.infer<typeof acknowledgeBodySchema> &
+    Partial<z.infer<typeof escalateBodySchema>> &
+    z.infer<typeof resolveBodySchema>;
   const transition =
-    (targetStatus: CrisisStatus, bodySchema: z.ZodTypeAny, afterResolve?: boolean) =>
+    (targetStatus: CrisisStatus, bodySchema: z.ZodType<CrisisTransitionBody>, afterResolve?: boolean) =>
     async (req: Request, res: Response) => {
       if (!requireAuth(req, res)) return;
       const eventId = Number(req.params.id);
@@ -1020,7 +1025,7 @@ export async function runCrisisEvaluationForChildWithDelivery(
 
 export async function runCrisisSweep(storage: IStorage): Promise<void> {
   const verbose = process.env.CRISIS_SWEEP_VERBOSE === "1";
-  if (verbose) console.log("[crisis-sweep] starting");
+  if (verbose) logger.info("[crisis-sweep] starting");
   try {
     const activeChildIds = await storage.getActiveChildIdsForCrisisSweep(30);
     let fired = 0;
@@ -1028,13 +1033,13 @@ export async function runCrisisSweep(storage: IStorage): Promise<void> {
       try {
         fired += await runCrisisEvaluationForChildWithDelivery(storage, childId, "sweep");
       } catch (e) {
-        console.error(`[crisis-sweep] child ${childId} failed`, e);
+        logger.error({ err: e, childId }, "[crisis-sweep] child failed");
       }
     }
     if (fired > 0 || verbose) {
-      console.log(`[crisis-sweep] complete — ${activeChildIds.length} children, ${fired} new event(s)`);
+      logger.info({ children: activeChildIds.length, fired }, "[crisis-sweep] complete");
     }
   } catch (e) {
-    console.error("[crisis-sweep] failed", e);
+    logger.error({ err: e }, "[crisis-sweep] failed");
   }
 }

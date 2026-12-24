@@ -61,14 +61,38 @@ declare global {
   }
 }
 
-export function parseCookie(header: string | undefined): Record<string, string> {
-  if (!header) return {};
-  return Object.fromEntries(
-    header.split(";").map((s) => {
-      const [k, v] = s.trim().split("=");
-      return [k?.trim() ?? "", decodeURIComponent((v ?? "").trim())];
-    }).filter(([k]) => k)
-  );
+/**
+ * B-1: a cookie the server reads whose value has a broken percent-escape. A client error (400), never a 500. The
+ * message is fixed: it never carries the cookie's value. `cookieName` is for clearing the cookie, not for logs.
+ */
+export class MalformedCookieError extends Error {
+  readonly status = 400;
+  readonly expose = true;
+  constructor(readonly cookieName: string) {
+    super("Malformed cookie");
+    this.name = "MalformedCookieError";
+  }
+}
+
+/**
+ * B-1: the decoded value of one cookie, or undefined when it is absent. Only that cookie is decoded, so a broken
+ * unrelated cookie is ignored (as auth-service does, VERIFY-3). A value is everything after the first "=", and when
+ * a name repeats the last value wins (as before). Throws MalformedCookieError only when this cookie is broken.
+ */
+export function readCookie(header: string | undefined, name: string): string | undefined {
+  if (!header) return undefined;
+  let raw: string | undefined;
+  for (const pair of header.split(";")) {
+    const eq = pair.indexOf("=");
+    const key = (eq === -1 ? pair : pair.slice(0, eq)).trim();
+    if (key === name) raw = eq === -1 ? "" : pair.slice(eq + 1).trim();
+  }
+  if (raw === undefined) return undefined;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    throw new MalformedCookieError(name);
+  }
 }
 
 export async function ensureDefaultPrompts(): Promise<void> {
@@ -122,16 +146,27 @@ export async function ensureMvpData(): Promise<{ id: number }> {
   return { id: profile.id };
 }
 
-export async function sessionMiddleware(req: Request, _res: Response, next: NextFunction) {
-  if (isAuthVerifyViaServiceEnabled()) {
-    await populateSessionFromAuthService(req);
+export async function sessionMiddleware(req: Request, res: Response, next: NextFunction) {
+  const viaService = isAuthVerifyViaServiceEnabled();
+  const cookieName = viaService ? AUTH_SESSION_COOKIE_NAME : getRuntimeSessionStore().cookieName;
+  let token: string | undefined;
+  try {
+    token = readCookie(req.headers.cookie, cookieName);
+  } catch (err) {
+    if (!(err instanceof MalformedCookieError)) throw err;
+    // B-1: clear the broken cookie so the next request starts signed out instead of failing for 30 days.
+    res.clearCookie(cookieName, { path: "/" });
+    next(err);
+    return;
+  }
+
+  if (viaService) {
+    await populateSessionFromAuthService(req, token);
     next();
     return;
   }
 
   const sessionStore = getRuntimeSessionStore();
-  const cookies = parseCookie(req.headers.cookie);
-  const token = cookies[sessionStore.cookieName];
   if (token) {
     const session = await sessionStore.getSession(token);
     if (session) {
@@ -146,9 +181,7 @@ export async function sessionMiddleware(req: Request, _res: Response, next: Next
   next();
 }
 
-async function populateSessionFromAuthService(req: Request): Promise<void> {
-  const cookies = parseCookie(req.headers.cookie);
-  const token = cookies[AUTH_SESSION_COOKIE_NAME];
+async function populateSessionFromAuthService(req: Request, token: string | undefined): Promise<void> {
   if (!token) return;
 
   const started = Date.now();
@@ -262,11 +295,8 @@ export async function resolveRequestedChildId(
 
 /** The raw session token for this request, from whichever cookie the active auth path uses. */
 export function resolveRawSessionToken(req: Request): string | null {
-  const cookies = parseCookie(req.headers.cookie);
-  if (isAuthVerifyViaServiceEnabled()) {
-    return cookies[AUTH_SESSION_COOKIE_NAME] ?? null;
-  }
-  return cookies[getRuntimeSessionStore().cookieName] ?? null;
+  const name = isAuthVerifyViaServiceEnabled() ? AUTH_SESSION_COOKIE_NAME : getRuntimeSessionStore().cookieName;
+  return readCookie(req.headers.cookie, name) ?? null;
 }
 
 export function setSessionCookie(res: Response, token: string, cookieName: string): void {

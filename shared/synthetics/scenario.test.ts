@@ -55,6 +55,11 @@ describe("synthetic scenario schema", () => {
     expect(() => assertScenarioActionsAllowed(scenario("power_user", "delete_account_ui"))).toThrow(/allowed only for personas disposable, fresh_signup/);
   });
 
+  it("rejects resetting the PIN of a pool account (PIN-1)", () => {
+    expect(() => assertScenarioActionsAllowed(scenario("power_user", "reset_pin_with_code"))).toThrow(/allowed only for personas disposable/);
+    expect(() => assertScenarioActionsAllowed(scenario("disposable", "reset_pin_with_code"))).not.toThrow();
+  });
+
   it("every catalog journey passes the rules", async () => {
     const { loadCatalog } = await import("../../test/synthetics/runner/loadCatalog");
     const catalog = loadCatalog(undefined);

@@ -24,6 +24,8 @@ const DENIED_ACTIONS = ["therapist_invite"] as const;
  */
 const PERSONA_ONLY_ACTIONS: Record<string, readonly SyntheticPersona[]> = {
   delete_account: ["disposable", "fresh_signup"],
+  // PIN-1: changes the account's PIN, which every pool journey uses.
+  reset_pin: ["disposable"],
 };
 
 export const SYNTHETIC_TESTERS = [
@@ -40,7 +42,7 @@ export type SyntheticTester = (typeof SYNTHETIC_TESTERS)[number];
 
 export const syntheticStepSchema = z.object({
   action: z.string().min(1).max(80),
-  args: z.record(z.unknown()).optional(),
+  args: z.record(z.string(), z.unknown()).optional(),
   adversarial_hint: z.string().max(200).optional(),
 });
 
@@ -81,6 +83,7 @@ export const syntheticScenarioSchema = z.object({
         "crisis_event_acknowledged",
         "login_refused",
         "old_password_refused",
+        "old_pin_refused",
         "therapist_link_exists",
         "user_exists",
         "assessment_saved",

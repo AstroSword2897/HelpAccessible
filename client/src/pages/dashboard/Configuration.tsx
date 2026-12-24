@@ -1,12 +1,15 @@
 import { useState, useEffect, useRef } from "react";
+import { UnansweredDomainsNote } from "@/components/dashboard/UnansweredDomainsNote";
 import { AppliedSetting } from "@/components/assessment/AppliedSetting";
 import { Link } from "wouter";
+import { Stack } from "@/components/ui/stack";
+import { ShowMore } from "@/components/ui/show-more";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
 import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
-import { useSkillAssessment, useSubmitSkillAssessment } from "@/hooks/use-skill-assessment";
+import { useSkillAssessment } from "@/hooks/use-skill-assessment";
 import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
@@ -30,7 +33,6 @@ import {
 } from "@shared/communicationBoards";
 import { api } from "@shared/routes";
 import type {
-  AssessmentDomainScores,
   CommunicationBoardSettings,
   VoiceCloneTtsMode,
   ScreenTimeSettings,
@@ -38,26 +40,6 @@ import type {
 import { DEFAULT_SCREEN_TIME_SETTINGS } from "@shared/schema";
 import { describeAllowedWindow, isValidHHMM } from "@shared/parentalControls";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
-import { supportLevelLabel } from "@/lib/supportLevelCopy";
-
-const ASSESSMENT_DOMAIN_KEYS: (keyof AssessmentDomainScores)[] = [
-  "communication",
-  "social",
-  "adaptive",
-  "play",
-  "physical",
-  "advanced",
-];
-
-const DOMAIN_LABELS: Record<string, string> = {
-  communication: "Communication",
-  social: "Social",
-  adaptive: "Adaptive / self-help",
-  play: "Play",
-  physical: "Physical & sensory-motor",
-  advanced: "Advanced (executive function)",
-};
-
 export default function Configuration() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { data: profile, isLoading } = useChildProfile(activeChildId);
@@ -73,7 +55,6 @@ export default function Configuration() {
   const [pinConfirmInput, setPinConfirmInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
   const { data: latestAssessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
-  const { mutateAsync: submitAssessment, isPending: assessmentSaving } = useSubmitSkillAssessment();
   const { mutateAsync: deleteVoiceSampleMutation, isPending: voiceDeleting } = useVoiceSampleDelete(activeChildId);
   const { toast } = useToast();
   const [showEnrollWizard, setShowEnrollWizard] = useState(false);
@@ -101,16 +82,6 @@ export default function Configuration() {
     instructionalSupport: DEFAULT_INSTRUCTIONAL_SUPPORT,
     instructionalPilotOptIn: false,
     screenTimeSettings: DEFAULT_SCREEN_TIME_SETTINGS as ScreenTimeSettings,
-  });
-
-  const [assessmentForm, setAssessmentForm] = useState<{
-    domainScores: AssessmentDomainScores;
-    supportLevel: number;
-    recommendedComplexity: number;
-  }>({
-    domainScores: { communication: 1, social: 1, adaptive: 1, play: 1 },
-    supportLevel: 2,
-    recommendedComplexity: 2,
   });
 
   useEffect(() => {
@@ -151,16 +122,6 @@ export default function Configuration() {
       root.dataset.visualTheme = saved;
     };
   }, [formData.theme, profile?.theme]);
-
-  useEffect(() => {
-    if (latestAssessment) {
-      setAssessmentForm({
-        domainScores: latestAssessment.domainScores,
-        supportLevel: latestAssessment.supportLevel,
-        recommendedComplexity: latestAssessment.recommendedComplexity,
-      });
-    }
-  }, [latestAssessment]);
 
   useEffect(() => {
     let cancelled = false;
@@ -313,41 +274,6 @@ export default function Configuration() {
     });
   }
 
-  const handleSaveAssessment = async () => {
-    if (!profile?.id) {
-      toast({ title: "No profile", description: "Load configuration with an active child profile.", variant: "destructive" });
-      return;
-    }
-    try {
-      await submitAssessment({
-        childId: profile.id,
-        domainScores: assessmentForm.domainScores,
-        supportLevel: assessmentForm.supportLevel,
-        recommendedComplexity: assessmentForm.recommendedComplexity,
-      });
-      updateProfile(
-        { complexityLevel: assessmentForm.recommendedComplexity, childId: profile.id },
-        {
-          onSuccess: () => {
-            toast({
-              title: "Skill assessment updated",
-              description: "Spectrum placement and tablet complexity have been saved.",
-            });
-          },
-          onError: (e) => {
-            toast({ title: "Error", description: e.message, variant: "destructive" });
-          },
-        },
-      );
-    } catch (e) {
-      toast({
-        title: "Error",
-        description: e instanceof Error ? e.message : "Could not save assessment.",
-        variant: "destructive",
-      });
-    }
-  };
-
   function handleWizardClose(chosenTone: VoiceTone) {
     setShowEnrollWizard(false);
     setFormData((prev) => ({
@@ -421,12 +347,11 @@ export default function Configuration() {
           <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
             <div>
               <h1 className="text-3xl font-display font-bold text-foreground">Configuration</h1>
-              <p className="text-muted-foreground mt-1">
-                Child profile, spectrum placement from skill assessment, tablet complexity, theme, and sensory preferences
-                for {activeChild?.name ?? "the active child"}.
+              <p className="type-body mt-2 max-w-prose text-muted-foreground">
+                Set up how the tablet looks, sounds and helps {activeChild?.name ?? "your child"}.
               </p>
             </div>
-            <label className="flex flex-col gap-2 text-sm text-muted-foreground min-w-56">
+            <label className="flex flex-col gap-2 type-label text-muted-foreground min-w-56">
               <span>Child context</span>
               <select
                 value={activeChildId ?? ""}
@@ -448,17 +373,17 @@ export default function Configuration() {
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-6">
+        <Stack as="form" space="section" onSubmit={handleSubmit}>
           {/* Profile Card */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <UserCircle className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Basic Information</h2>
+              <h2 className="type-section-title">Basic Information</h2>
             </div>
             <div className="p-6">
-              <label className="block text-sm font-medium mb-2">Child's Name</label>
+              <label className="block type-label mb-2">Child's Name</label>
               <input 
                 type="text" 
                 value={formData.name}
@@ -475,14 +400,14 @@ export default function Configuration() {
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <Lock className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Parental Controls</h2>
+              <h2 className="type-section-title">Parental Controls</h2>
             </div>
             <div className="p-6 space-y-6">
               {/* PIN — per caregiver account, protects exiting any child's tablet */}
               <div className="space-y-3">
                 <div>
-                  <p className="text-sm font-medium">Caregiver PIN</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="type-label">Caregiver PIN</p>
+                  <p className="type-support mt-1">
                     {parentalControls?.pinIsSet ? "A PIN is set on your account." : "No PIN set yet."}
                   </p>
                 </div>
@@ -504,7 +429,7 @@ export default function Configuration() {
                     className="px-4 py-2.5 rounded-xl border bg-background text-foreground"
                   />
                 </div>
-                {pinError && <p className="text-sm text-destructive">{pinError}</p>}
+                {pinError && <p className="type-support text-destructive">{pinError}</p>}
                 <button
                   type="button"
                   onClick={handleSetPin}
@@ -522,7 +447,7 @@ export default function Configuration() {
                     onChange={(e) => handleTogglePinLockEnabled(e.target.checked)}
                     className="w-5 h-5 rounded"
                   />
-                  <span className="text-sm">
+                  <span className="type-body">
                     Require this PIN to leave the child tablet
                     {!parentalControls?.pinIsSet && " (set a PIN first)"}
                   </span>
@@ -543,19 +468,19 @@ export default function Configuration() {
                     }
                     className="w-5 h-5 rounded"
                   />
-                  <span className="text-sm font-medium">Limit screen time for {formData.name || "this child"}</span>
+                  <span className="type-label">Limit screen time for {formData.name || "this child"}</span>
                 </label>
                 {/* V1-1: tells the caregiver what a limit actually does. A limit locks Playtime;
                     Talk is never locked. Minutes on Talk still count towards the limit (decision
                     D-1), but the child can always communicate. */}
-                <p className="pl-8 text-xs text-muted-foreground">
+                <p className="pl-8 type-support">
                   Talk always stays available, even when a limit is reached.
                 </p>
 
                 {formData.screenTimeSettings.enabled && (
                   <div className="pl-8 space-y-4">
                     <div>
-                      <label className="block text-sm font-medium mb-1">Daily limit (minutes)</label>
+                      <label className="block type-label mb-2">Daily limit (minutes)</label>
                       <input
                         type="number"
                         min={0}
@@ -575,7 +500,7 @@ export default function Configuration() {
                       />
                     </div>
                     <div>
-                      <label className="block text-sm font-medium mb-1">Allowed times</label>
+                      <label className="block type-label mb-2">Allowed times</label>
                       <div className="flex items-center gap-2">
                         <input
                           type="time"
@@ -592,7 +517,7 @@ export default function Configuration() {
                           }}
                           className="px-3 py-2 rounded-xl border bg-background text-foreground"
                         />
-                        <span className="text-muted-foreground text-sm">to</span>
+                        <span className="type-support">to</span>
                         <input
                           type="time"
                           value={formData.screenTimeSettings.windowEnd ?? ""}
@@ -609,10 +534,10 @@ export default function Configuration() {
                           className="px-3 py-2 rounded-xl border bg-background text-foreground"
                         />
                       </div>
-                      <p className="text-xs text-muted-foreground mt-1">
-                        When the tablet may be used. Leave both blank for no time-of-day restriction.
+                      <p className="type-support mt-2">
+                        When your child can use the tablet. Leave both empty to allow any time of day.
                       </p>
-                      <p className="text-xs font-medium mt-1" data-testid="allowed-window-preview">
+                      <p className="type-support mt-1 font-medium text-foreground" data-testid="allowed-window-preview">
                         {describeAllowedWindow(
                           formData.screenTimeSettings.windowStart,
                           formData.screenTimeSettings.windowEnd,
@@ -634,12 +559,12 @@ export default function Configuration() {
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <SlidersHorizontal className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Tablet Experience</h2>
+              <h2 className="type-section-title">Tablet Experience</h2>
             </div>
             
             <div className="p-6 space-y-6">
               <div>
-                <label className="block text-sm font-medium mb-3">Visual Theme</label>
+                <label className="block type-label mb-3">Visual Theme</label>
                 <div className="grid grid-cols-2 gap-4">
                   <label className={`
                     border-2 rounded-xl p-4 cursor-pointer transition-all
@@ -649,7 +574,7 @@ export default function Configuration() {
                       checked={formData.theme === 'playful'} onChange={() => setFormData({...formData, theme: 'playful'})} 
                     />
                     <div className="font-semibold text-primary mb-1">Playful</div>
-                    <div className="text-sm text-muted-foreground">High contrast, vibrant colors.</div>
+                    <div className="type-support">Bright colors and strong contrast.</div>
                   </label>
                   
                   <label className={`
@@ -660,13 +585,13 @@ export default function Configuration() {
                       checked={formData.theme === 'calm'} onChange={() => setFormData({...formData, theme: 'calm'})}
                     />
                     <div className="font-semibold text-teal-700 mb-1">Calm</div>
-                    <div className="text-sm text-muted-foreground">Muted colors, low sensory input.</div>
+                    <div className="type-support">Soft colors and less going on at once.</div>
                   </label>
                 </div>
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-3">Learning Complexity</label>
+                <label className="block type-label mb-3">Learning Complexity</label>
                 <input
                   type="range"
                   min={1}
@@ -681,20 +606,23 @@ export default function Configuration() {
                   }
                   className="w-full accent-primary"
                 />
-                <div className="mt-2 flex items-center justify-between text-sm text-muted-foreground">
+                <div className="mt-2 flex items-center justify-between type-support">
                   <span>Level 1: foundational</span>
                   <span className="font-semibold text-foreground">
                     Level {formData.complexityLevel}
                   </span>
                   <span>Level 3: advanced</span>
                 </div>
-                <p className="mt-2 text-sm text-muted-foreground">{COMPLEXITY_COUPLING_DISCLOSURE}</p>
+                <p className="mt-3 type-support max-w-prose">{COMPLEXITY_COUPLING_DISCLOSURE}</p>
               </div>
 
-              <div className="rounded-xl border border-border/70 bg-muted/20 p-4 space-y-3">
-                <h3 className="font-semibold">Learning supports</h3>
-                <label className="block text-sm">
-                  Wait before a hint (ms)
+              <div className="rounded-xl border border-border/70 bg-muted/20 p-4">
+                <h3 className="type-section-title">Learning supports</h3>
+                <p className="type-support mt-1 max-w-prose">How the tablet gives hints during lessons. The defaults suit most children.</p>
+                <ShowMore className="mt-3" moreLabel="Adjust hint settings" lessLabel="Hide hint settings">
+                <Stack space="block">
+                <label className="block type-label">
+                  Wait before giving a hint (milliseconds)
                   <input
                     type="number"
                     min={0}
@@ -712,8 +640,8 @@ export default function Configuration() {
                     }
                   />
                 </label>
-                <label className="block text-sm">
-                  Max prompts per item
+                <label className="block type-label">
+                  Most hints for one question
                   <input
                     type="number"
                     min={0}
@@ -731,7 +659,7 @@ export default function Configuration() {
                     }
                   />
                 </label>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-2 type-body">
                   <input
                     type="checkbox"
                     checked={formData.instructionalSupport.workedExamplesAllowed}
@@ -745,10 +673,10 @@ export default function Configuration() {
                       })
                     }
                   />
-                  Worked examples allowed
+                  Allow worked examples
                 </label>
-                <label className="block text-sm">
-                  Prompt fade target
+                <label className="block type-label">
+                  Fade hints down to
                   <select
                     className="mt-1 w-full rounded-lg border px-3 py-2"
                     value={formData.instructionalSupport.promptFadeTarget}
@@ -762,13 +690,13 @@ export default function Configuration() {
                       })
                     }
                   >
-                    <option value="independent">Independent</option>
-                    <option value="gesture">Gesture</option>
-                    <option value="partial">Partial</option>
+                    <option value="independent">No hint (on their own)</option>
+                    <option value="gesture">A gesture</option>
+                    <option value="partial">Partial help</option>
                   </select>
                 </label>
-                <label className="block text-sm">
-                  Prompt modalities (comma-separated)
+                <label className="block type-label">
+                  Kinds of hints to use (separate with commas)
                   <input
                     className="mt-1 w-full rounded-lg border px-3 py-2"
                     value={formData.instructionalSupport.promptModalities.join(", ")}
@@ -786,8 +714,8 @@ export default function Configuration() {
                     }
                   />
                 </label>
-                <label className="block text-sm">
-                  Prompts to avoid
+                <label className="block type-label">
+                  Hints to avoid (separate with commas)
                   <input
                     className="mt-1 w-full rounded-lg border px-3 py-2"
                     value={formData.instructionalSupport.promptsToAvoid.join(", ")}
@@ -805,7 +733,7 @@ export default function Configuration() {
                     }
                   />
                 </label>
-                <label className="flex items-center gap-2 text-sm">
+                <label className="flex items-center gap-2 type-body">
                   <input
                     type="checkbox"
                     checked={formData.instructionalPilotOptIn}
@@ -816,12 +744,14 @@ export default function Configuration() {
                       })
                     }
                   />
-                  Opt this child into the instructional auto-landscape pilot
+                  Join the pilot that lets lessons switch the screen layout on their own (off unless you tick this)
                 </label>
+                </Stack>
+                </ShowMore>
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-3">Interface Complexity</label>
+                <label className="block type-label mb-3">Interface Complexity</label>
                 <select 
                   value={formData.interfaceType}
                   onChange={e => setFormData({...formData, interfaceType: e.target.value})}
@@ -834,7 +764,7 @@ export default function Configuration() {
               </div>
 
               <div>
-                <label className="block text-sm font-medium mb-3">Feedback Preferences</label>
+                <label className="block type-label mb-3">Feedback Preferences</label>
                 <div className="grid grid-cols-1 gap-3">
                   {[
                     {
@@ -859,7 +789,7 @@ export default function Configuration() {
                     >
                       <div>
                         <div className="font-medium">{item.title}</div>
-                        <div className="text-sm text-muted-foreground">{item.description}</div>
+                        <div className="type-support mt-1">{item.description}</div>
                       </div>
                       <input
                         type="checkbox"
@@ -892,19 +822,19 @@ export default function Configuration() {
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <MessageSquare className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Child tablet — communication boards</h2>
+              <h2 className="type-section-title">Child tablet — communication boards</h2>
             </div>
             <div className="p-6 space-y-6">
               <div className="rounded-xl border border-border bg-background p-4 space-y-4">
                 <div>
                   <h3 className="font-medium text-foreground">Communication board packs</h3>
-                  <p className="text-sm text-muted-foreground mt-1">
-                    Choose which boards appear in the child tablet dropdown, grouped by how often your child may need them.
+                  <p className="type-support mt-1 max-w-prose">
+                    Choose which boards show on your child&apos;s tablet. They&apos;re grouped by how often your child may need them.
                   </p>
                 </div>
                 {(["daily", "sometimes", "rare"] as AacFrequencyTier[]).map((tier) => (
                   <div key={tier} className="space-y-2">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                    <p className="type-detail font-semibold uppercase tracking-wide">
                       {FREQUENCY_TIER_LABELS[tier]}
                     </p>
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
@@ -942,7 +872,7 @@ export default function Configuration() {
                             />
                             <span>
                               <span className="font-medium text-sm">{board.title}</span>
-                              <span className="block text-xs text-muted-foreground capitalize">
+                              <span className="block type-detail capitalize">
                                 {board.owningModule} module
                               </span>
                             </span>
@@ -959,8 +889,8 @@ export default function Configuration() {
                   <Volume2 className="w-5 h-5 text-primary" />
                   Voice enrollment & TTS
                 </div>
-                <p className="text-sm text-muted-foreground">
-                  Record calibration phrases to build a custom voice model. Enrollment turns on <strong>Server</strong> TTS automatically. Use <strong>Browser only</strong> for Web Speech without the clone service.
+                <p className="type-support max-w-prose">
+                  Record a few short phrases so the Speak button can sound like a familiar voice. Recording switches the Speak button to the <strong>Server</strong> voice. Choose <strong>Browser only</strong> to use the device&apos;s built-in voice instead.
                 </p>
                 <div
                   className={`inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold ${voiceStatusTone}`}
@@ -983,7 +913,7 @@ export default function Configuration() {
                   ) : null}
                 </div>
                 {voiceHealth?.message && !voiceHealth.reachable ? (
-                  <p className="text-xs text-amber-800 dark:text-amber-200">{voiceHealth.message}</p>
+                  <p className="type-support text-amber-800 dark:text-amber-200">{voiceHealth.message}</p>
                 ) : null}
                 <label className="flex items-start gap-3 cursor-pointer">
                   <input
@@ -1012,13 +942,13 @@ export default function Configuration() {
                     I consent to storing a caregiver voice sample for this child&apos;s communication board (required before recording).
                   </span>
                 </label>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 text-sm text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
+                <div className="rounded-xl border border-slate-200 bg-slate-50/80 p-4 type-support text-slate-700 dark:border-slate-800 dark:bg-slate-950/60 dark:text-slate-200">
                   Record only a voice you have the right to use for this child. You can remove the enrollment at any time. Not for impersonation, clinical claims, or emergencies.
                 </div>
 
                 {/* Speak button output */}
                 <div>
-                  <label className="block text-xs font-medium text-muted-foreground mb-1.5">Speak button output</label>
+                  <label className="block type-label mb-2">Speak button output</label>
                   <select
                     value={formData.communicationBoard.voice?.ttsMode ?? "off"}
                     onChange={(e) => {
@@ -1054,7 +984,7 @@ export default function Configuration() {
 
                     {/* Default tone selector */}
                     <div>
-                      <label className="block text-xs font-medium text-muted-foreground mb-2">Default speaking tone</label>
+                      <label className="block type-label mb-2">Default speaking tone</label>
                       <div className="flex flex-wrap gap-2">
                         {TONE_PRESETS.map((t) => (
                           <button
@@ -1124,10 +1054,10 @@ export default function Configuration() {
                       <Wand2 className="w-4 h-4" />
                       Start voice enrollment wizard
                     </button>
-                    <p className="text-xs text-muted-foreground">8 guided phrases · 2–3 minutes</p>
+                    <p className="type-detail">8 guided phrases · 2–3 minutes</p>
                     {!voiceReady ? (
-                      <p className="w-full text-xs text-amber-800 dark:text-amber-200">
-                        Enrollment becomes available when the voice service is ready. This page checks again automatically.
+                      <p className="w-full type-support text-amber-800 dark:text-amber-200">
+                        You can record once the voice service is ready. This page checks again on its own.
                       </p>
                     ) : null}
                   </div>
@@ -1140,124 +1070,58 @@ export default function Configuration() {
             </div>
           </div>
 
-          {/* Skill assessment (spectrum placement) */}
+          {/* Caregiver-reported setup questionnaire */}
           <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
             <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <FileCheck className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Skill assessment (spectrum placement)</h2>
+              <h2 className="type-section-title">Setup questionnaire summary</h2>
             </div>
             <div className="p-6 space-y-6">
-              <p className="text-sm text-muted-foreground">
-                These values come from the AuXel Skill Assessment and describe your child’s placement across communication, social, adaptive, and play domains on the autism spectrum. Edit them here to adjust support level and tablet complexity; the child tablet uses the recommended complexity for lessons and games.
+              <p className="type-support max-w-prose">
+                This reflects what a caregiver reported at the time. It is not a diagnosis, direct observation, or professional assessment. The questionnaire only suggests an initial app assistance setting; you can change the current setting under Learning Complexity above.
               </p>
 
               {assessmentLoading ? (
-                <div className="py-4 text-center text-muted-foreground text-sm">Loading assessment…</div>
+                <div className="py-4 text-center type-support">Loading questionnaire…</div>
               ) : !latestAssessment ? (
                 <div className="rounded-xl border border-dashed border-border bg-muted/20 p-6 text-center">
-                  <p className="text-muted-foreground mb-4">No assessment saved yet.</p>
+                  <p className="text-muted-foreground mb-4">No setup questionnaire has been saved yet.</p>
                   <Link href="/assessment">
                     <button type="button" className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-medium flex items-center gap-2 mx-auto">
-                      Run Skill Assessment <ArrowRight className="w-4 h-4" />
+                      Start setup questionnaire <ArrowRight className="w-4 h-4" />
                     </button>
                   </Link>
                 </div>
               ) : (
-                <>
-                  <div>
-                    <label className="block text-sm font-medium mb-3">Domain scores (1 = limited, 3 = strong)</label>
-                    <div className="grid grid-cols-2 gap-4">
-                      {ASSESSMENT_DOMAIN_KEYS.map((key) => (
-                        <div key={key} className="flex items-center justify-between gap-4 rounded-xl border border-border bg-background px-4 py-3">
-                          <span className="text-sm font-medium">{DOMAIN_LABELS[key]}</span>
-                          <select
-                            value={assessmentForm.domainScores[key]}
-                            onChange={(e) =>
-                              setAssessmentForm((prev) => ({
-                                ...prev,
-                                domainScores: {
-                                  ...prev.domainScores,
-                                  [key]: Number(e.target.value) as 1 | 2 | 3,
-                                },
-                              }))
-                            }
-                            className="rounded-lg border border-input bg-background px-3 py-2 text-sm focus:ring-2 focus:ring-primary/20"
-                          >
-                            <option value={1}>1</option>
-                            <option value={2}>2</option>
-                            <option value={3}>3</option>
-                          </select>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">Support level</label>
-                    <select
-                      value={assessmentForm.supportLevel}
-                      onChange={(e) =>
-                        setAssessmentForm((prev) => ({
-                          ...prev,
-                          supportLevel: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full rounded-xl border bg-background px-4 py-3 text-foreground focus:ring-2 focus:ring-primary/20"
-                    >
-                      {[1, 2, 3].map((n) => (
-                        <option key={n} value={n}>
-                          {supportLevelLabel(n)}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-sm font-medium mb-2">Recommended tablet complexity</label>
-                    <input
-                      type="range"
-                      min={1}
-                      max={3}
-                      step={1}
-                      value={assessmentForm.recommendedComplexity}
-                      onChange={(e) =>
-                        setAssessmentForm((prev) => ({
-                          ...prev,
-                          recommendedComplexity: Number(e.target.value),
-                        }))
-                      }
-                      className="w-full accent-primary"
-                    />
-                    {/* Package 5 (F-06): the recommendation is not the applied setting; status below says which. */}
-                    <p className="mt-1 text-sm text-muted-foreground">Level {assessmentForm.recommendedComplexity}</p>
-                  </div>
-                  {latestAssessment ? (
-                    <AppliedSetting
-                      recommended={latestAssessment.recommendedComplexity}
-                      applied={profile?.complexityLevel}
-                      applying={applyingComplexity && isPending}
-                      onApply={() => {
-                        if (profile?.id == null) return;
-                        setApplyingComplexity(true);
-                        updateProfile(
-                          { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
-                          {
-                            onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }),
-                            onSettled: () => setApplyingComplexity(false),
-                          },
-                        );
-                      }}
-                    />
-                  ) : null}
-                  <button
-                    type="button"
-                    onClick={handleSaveAssessment}
-                    disabled={assessmentSaving}
-                    className="px-4 py-2 rounded-xl bg-primary text-primary-foreground font-medium flex items-center gap-2 disabled:opacity-50"
-                  >
-                    {assessmentSaving ? "Saving…" : "Save assessment & apply to profile"}
-                  </button>
-                </>
+                <div className="rounded-xl border border-border bg-background p-4 space-y-3">
+                  <AppliedSetting
+                    recommended={latestAssessment.recommendedComplexity}
+                    applied={profile?.complexityLevel}
+                    applying={applyingComplexity && isPending}
+                    onApply={() => {
+                      if (profile?.id == null) return;
+                      setApplyingComplexity(true);
+                      updateProfile(
+                        { complexityLevel: latestAssessment.recommendedComplexity, childId: profile.id },
+                        {
+                          onError: (e) => toast({ title: "Could not apply", description: e.message, variant: "destructive" }),
+                          onSettled: () => setApplyingComplexity(false),
+                        },
+                      );
+                    }}
+                  />
+                  <UnansweredDomainsNote domainScores={latestAssessment.domainScores} />
+                  <p className="type-support max-w-prose">
+                    The saved answers cannot be edited as summary scores. Retake the questionnaire to correct them so every item is recalculated together.
+                  </p>
+                  <Link href="/assessment">
+                    <button type="button" className="px-4 py-2 rounded-xl border border-primary text-primary font-medium flex items-center gap-2">
+                      Correct or retake answers <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </Link>
+                </div>
               )}
             </div>
           </div>
@@ -1268,15 +1132,15 @@ export default function Configuration() {
                 <UserCircle className="text-sky-600 w-5 h-5" strokeWidth={1.8} />
               </div>
               <div>
-                <h2 className="font-semibold text-lg">Learner profile</h2>
-                <p className="text-xs text-muted-foreground">Powers journey personalization and behavior inference</p>
+                <h2 className="type-section-title">Learner profile</h2>
+                <p className="type-support">Helps AuXel suggest activities and notice patterns for your child.</p>
               </div>
             </div>
             <div className="p-6">
               {activeChildId != null ? (
                 <LearnerProfilePanel childId={activeChildId} />
               ) : (
-                <p className="text-sm text-muted-foreground">Select a child to edit the learner profile.</p>
+                <p className="type-support">Choose a child above to edit their learner profile.</p>
               )}
             </div>
           </div>
@@ -1286,18 +1150,24 @@ export default function Configuration() {
               <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
                 <BrainCircuit className="text-primary w-5 h-5" strokeWidth={1.8} />
               </div>
-              <h2 className="font-semibold text-lg">Adaptive engine baseline</h2>
+              <h2 className="type-section-title">Adaptive engine baseline</h2>
             </div>
             <div className="p-6 space-y-5">
-              <p className="text-sm text-muted-foreground">
-                Theme, sensory preferences, interface complexity, and the skill assessment seed the adaptive model as
-                baseline inputs. Saving profile, assessment, or learner profile above reconciles the live tablet
-                contract while preserving in-session regulation signals.
-              </p>
+              <div>
+                <p className="type-support max-w-prose">
+                  The tablet starts from your settings above: theme, sensory preferences, interface and setup questionnaire.
+                </p>
+                <ShowMore className="mt-2" moreLabel="What happens when I save?" lessLabel="Hide">
+                  <p className="type-support max-w-prose">
+                    When you save, the tablet updates right away. It keeps what it noticed during the session in
+                    progress, such as signs your child needs a break.
+                  </p>
+                </ShowMore>
+              </div>
 
               {!adaptiveState ? (
-                <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 text-sm text-muted-foreground">
-                  Save a child profile and skill assessment to generate the current adaptive contract.
+                <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 type-support">
+                  Save a profile and complete the setup questionnaire to see how the tablet will adapt.
                 </div>
               ) : (
                 <>
@@ -1317,8 +1187,8 @@ export default function Configuration() {
                   </div>
 
                   <div className="rounded-xl border border-border bg-background p-4">
-                    <div className="text-sm font-medium text-foreground">Current interpretation</div>
-                    <div className="mt-3 grid gap-3 text-sm text-muted-foreground md:grid-cols-2">
+                    <div className="type-label">What the tablet is doing now</div>
+                    <div className="mt-3 grid gap-3 type-support md:grid-cols-2">
                       <div>
                         Allowed actions:{" "}
                         <span className="text-foreground">
@@ -1347,16 +1217,15 @@ export default function Configuration() {
                   </div>
 
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/20 px-4 py-3">
-                    <p className="text-sm text-muted-foreground">
-                      This view reflects the saved profile and assessment. Save changes above, then review the updated
-                      rule trace and history.
+                    <p className="type-support max-w-prose">
+                      This shows your saved settings. To see why the tablet chose each one, open the full explanation.
                     </p>
                     <Link href="/dashboard/adaptive">
                       <button
                         type="button"
                         className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
                       >
-                        Open adaptive explainability
+                        See why
                         <ArrowRight className="w-4 h-4" />
                       </button>
                     </Link>
@@ -1376,7 +1245,7 @@ export default function Configuration() {
               {isPending ? "Saving..." : "Save Configuration"}
             </button>
           </div>
-        </form>
+        </Stack>
       </div>
       {showEnrollWizard && profile && (
         <VoiceEnrollmentWizard
@@ -1396,7 +1265,7 @@ export default function Configuration() {
 function AdaptiveStat({ label, value }: { label: string; value: string }) {
   return (
     <div className="rounded-xl border border-border bg-background px-4 py-4">
-      <div className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{label}</div>
+      <div className="type-detail font-semibold uppercase tracking-wide">{label}</div>
       <div className="mt-2 text-base font-semibold text-foreground">{value}</div>
     </div>
   );

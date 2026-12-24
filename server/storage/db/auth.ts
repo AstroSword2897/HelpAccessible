@@ -14,7 +14,7 @@ import {
 } from "@shared/schema";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT, type InstructionalSupport } from "@shared/instructional-safety/instructionalSupport";
 import { normalizeScreenTimeSettings } from "@shared/parentalControls";
-import { desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, gt, lt, sql } from "drizzle-orm";
 import { requireDatabase } from "../helpers";
 import { hashToken } from "../../security/token";
 import {
@@ -187,6 +187,22 @@ export async function getPasswordResetByTokenHash(
   return row;
 }
 
+/**
+ * F-22: one statement deletes an unexpired token and returns its user. Of two requests with the same token, only the
+ * first gets a row back.
+ */
+export async function consumePasswordResetToken(
+  tokenHash: string,
+  now: Date,
+): Promise<{ userId: number } | undefined> {
+  const database = requireDatabase();
+  const [row] = await database
+    .delete(passwordResetTokens)
+    .where(and(eq(passwordResetTokens.tokenHash, tokenHash), gt(passwordResetTokens.expiresAt, now)))
+    .returning({ userId: passwordResetTokens.userId });
+  return row;
+}
+
 export async function deletePasswordResetToken(id: number): Promise<void> {
   const database = requireDatabase();
   await database.delete(passwordResetTokens).where(eq(passwordResetTokens.id, id));
@@ -231,6 +247,20 @@ export async function getPasswordResetOtpForUser(
     .orderBy(desc(passwordResetOtps.id))
     .limit(1);
   return row;
+}
+
+/**
+ * F-21: one statement takes an attempt only while fewer than `maxAttempts` were taken, so parallel guesses can't
+ * all read the same count and all be compared.
+ */
+export async function claimPasswordResetOtpAttempt(id: number, maxAttempts: number): Promise<boolean> {
+  const database = requireDatabase();
+  const rows = await database
+    .update(passwordResetOtps)
+    .set({ attempts: sql`${passwordResetOtps.attempts} + 1` })
+    .where(and(eq(passwordResetOtps.id, id), lt(passwordResetOtps.attempts, maxAttempts)))
+    .returning({ id: passwordResetOtps.id });
+  return rows.length === 1;
 }
 
 export async function incrementPasswordResetOtpAttempts(id: number): Promise<void> {

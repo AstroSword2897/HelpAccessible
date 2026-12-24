@@ -52,6 +52,14 @@ about the same idea that names no item. The three review reports move the item t
 the newest report per (idea, plan item) **at any age** (the list endpoint's `latest`), so a review report never quietly
 expires; the dated `reports` list stays windowed (28 days by default, up to 90).
 
+**A report from a previous plan (D1, owner decision 2026-12-21; `docs/backlog/D1-previous-plan-report-suggestions.md`).**
+When a plan replace removes the item a report was about, the report keeps that item (`previous_plan_item_id`) and the
+replace (`previous_plan_replace_id`, migration 091). It is never the new item's "You said", and it never moves an item
+to *Needs review*. It is shown once, as a suggestion, on the plan item for the same idea or, when the idea is not in
+the plan, on its card in *What to do next*:
+"From a previous plan · You said: Helped (Mon, Dec 7) · That plan was replaced on Mon, Dec 14. It had: …" (the old
+plan's goals, at most five, then "and N more"). The replace records are read for the child only.
+
 A plan item whose idea is still recommended keeps what its card showed: why the BLM suggests it and the sources
 (when source evidence is on). "Last done" takes the newest completion from the BLM's feedback, the 7-day completion
 list (so it shows right after Done, while the idea rests) and the adherence map.
@@ -61,6 +69,18 @@ list (so it shows right after Done, while the idea rests) and the adherence map.
 Done on a plan item, or on a recommendation whose idea is in the plan, now sends that item's `carePlanItemId`, so the
 completion is recorded against the right item. The completion route refuses (422) a `carePlanItemId` whose item is
 for a different intervention.
+
+### "Are you sure?" before Done (owner request, 2026-12-08)
+
+Pressing **Done**, on a suggestion card or on a plan item, now opens a small question before anything is recorded.
+- **What it asks:** "Are you sure?", naming the idea ("Mark *Show what's coming before a change* as done?").
+- **The two answers:** **✓ Yes** (check mark) and **✗ No** (X).
+- **Yes** records the completion exactly as Done did before: same request, same toast, same cooldown.
+- **No**, Escape or tapping outside closes the question and sends nothing.
+
+A slip of the finger no longer records a completion that would start a cooldown and change "Last done". Both buttons
+share one component, `ConfirmDoneButton`, so the wording is the same everywhere. While a request is pending, Done
+still ignores presses, as before.
 
 ## 2. Governance
 
@@ -85,6 +105,7 @@ for a different intervention.
 | `server/routes/registerOutcomeReportRoutes.ts` | `POST`/`GET /api/behavior/outcome-reports`: caregiver auth, ownership, item check |
 | `client/src/lib/caregiverGuidance.ts` | Pure placement: which plan items go to *In your plan* or *Needs review*; which ideas are new; latest report per idea |
 | `client/src/components/guidance/*` | The section (`CaregiverGuidance`) and its parts: `ObservedPart`, `PlanParts` (plan, review, report control), `NextPart` |
+| `client/src/components/guidance/ConfirmDoneButton.tsx` | Done with its "Are you sure?" question (✓ Yes / ✗ No); used by plan items and suggestion cards |
 | `client/src/hooks/use-outcome-reports.ts`, `use-guidance-actions.ts` | Fetch the plan and reports; the buttons' mutations, toasts and cooldowns |
 | `client/src/pages/dashboard/Overview.tsx` | Fetches and composes; no placement logic |
 
@@ -95,6 +116,8 @@ for a different intervention.
 - Routes: auth, caregiver only, ownership, unknown intervention, item from another child (403), item for another
   intervention (422), invalid report (400); a report creates no completion and leaves the pipeline cache alone.
 - Completion route: a mismatched `carePlanItemId` is refused.
+- Done confirmation: Yes records once; No, Escape and a pending request record nothing; plan item and suggestion
+  card both ask.
 - Isolation: no BLM, crisis or rule-effectiveness module references outcome reports.
 - Overview: one "This week" section with the four parts in order; no usage target; journey next steps not rendered;
   an idea in the plan appears once.

@@ -25,6 +25,7 @@ function renderTalk(props: Partial<React.ComponentProps<typeof TalkModePanel>> =
       onSupportWord={onSupportWord}
       onPainCompose={vi.fn()}
       onClearMessage={vi.fn()}
+      onSpaceMessage={vi.fn()}
       onSpeakMessage={vi.fn()}
       onPronunciationDismiss={vi.fn()}
       onPronunciationSaved={vi.fn()}

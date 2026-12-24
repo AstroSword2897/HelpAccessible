@@ -4,7 +4,7 @@
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { Router } from "wouter";
 
 const isLearnAndPlayUiEnabled = vi.hoisted(() => vi.fn(() => false));
@@ -31,6 +31,17 @@ const stable = vi.hoisted(() => {
       },
     },
     mutation: { mutate: noop, mutateAsync: asyncNoop, isPending: false },
+    assessment: {
+      data: {
+        id: 9,
+        childId: 1,
+        domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
+        supportLevel: 2,
+        recommendedComplexity: 2,
+        completedAt: "2026-12-08T12:00:00.000Z",
+      },
+      isLoading: false,
+    },
     empty: { data: undefined, isLoading: false },
     toast: { toast: noop },
   };
@@ -57,7 +68,7 @@ vi.mock("@/hooks/use-parental-controls", () => ({
   useUpdateParentalControlsSettings: () => stable.mutation,
 }));
 vi.mock("@/hooks/use-skill-assessment", () => ({
-  useSkillAssessment: () => stable.empty,
+  useSkillAssessment: () => stable.assessment,
   useSubmitSkillAssessment: () => stable.mutation,
 }));
 vi.mock("@/hooks/use-voice-sample-delete", () => ({ useVoiceSampleDelete: () => stable.mutation }));
@@ -91,5 +102,18 @@ describe("Configuration offers Playtime settings only when Learn & Play is on (3
     isLearnAndPlayUiEnabled.mockReturnValue(true);
     renderPage();
     expect(await screen.findByText("PLAYTIME SETTINGS CARD")).toBeInTheDocument();
+  });
+
+  it("shows the caregiver questionnaire as a correctable summary, not spectrum placement", async () => {
+    renderPage();
+    expect(await screen.findByText("Setup questionnaire summary")).toBeInTheDocument();
+    const tabletComplexity = screen.getByRole("group", { name: /Tablet complexity/i });
+    expect(within(tabletComplexity).getByText("Assessment recommends")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Level 2")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Tablet uses")).toBeInTheDocument();
+    expect(within(tabletComplexity).getByText("Level 1")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Correct or retake answers/i })).toBeInTheDocument();
+    expect(screen.queryByText(/spectrum placement/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/Support level/i)).not.toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { isFeatureEnabled } from "@shared/featureRegistry";
+import { logger } from "../log";
 
 function envOn(env: NodeJS.ProcessEnv, name: string): boolean {
   const raw = env[name]?.trim().toLowerCase();
@@ -54,9 +55,9 @@ export function isAssessmentAdaptiveScoringEnabled(env: NodeJS.ProcessEnv = proc
   if (!envOn(env, "ASSESSMENT_ADAPTIVE_SCORING")) return false;
   const gate = readAssessmentGateVerdict();
   if (gate.status !== "VERIFIED") {
-    console.warn(
+    logger.warn(
+      { gateStatus: gate.status },
       "[assessment] ASSESSMENT_ADAPTIVE_SCORING ignored: GATE_VERDICT is not VERIFIED",
-      gate.status,
     );
     return false;
   }

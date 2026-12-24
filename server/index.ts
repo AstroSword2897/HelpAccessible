@@ -17,8 +17,9 @@ import { getDatabaseBootStatus, logStartupDiagnostics } from "./startupDiagnosti
 import { assertSyntheticsPolicy } from "./synthetics/config";
 import { assertTransportPolicy, getListenHost } from "./security/transportPolicy";
 import { getAppUrl } from "./appUrl";
+import { installZod3Messages } from "@shared/zodMessages";
 import { installBodyParsers } from "./security/bodyParsers";
-import { clientErrorMessage } from "./security/clientErrorMessage";
+import { createApiErrorHandler } from "./http/apiErrorHandler";
 import { markDraining, readinessHandler } from "./readiness";
 import { createGracefulShutdown, drainTimeoutFromEnv, installShutdownSignals, notReadyDelayFromEnv } from "./gracefulShutdown";
 import { pool } from "./db";
@@ -51,6 +52,9 @@ declare global {
   // eslint-disable-next-line no-var
   var __auxelShutdownHandlersRegistered: boolean | undefined;
 }
+
+// Validation messages keep their zod 3 wording (shared/zodMessages.ts).
+installZod3Messages();
 
 const app = express();
 const httpServer = createServer(app);
@@ -150,18 +154,7 @@ app.get("/ready", readinessHandler);
 
   await registerRoutes(httpServer, app);
 
-  app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = clientErrorMessage(status, err);
-
-    console.error("Internal Server Error:", err);
-
-    if (res.headersSent) {
-      return next(err);
-    }
-
-    return res.status(status).json({ message });
-  });
+  app.use(createApiErrorHandler(logger));
 
   // Last-resort guard before SPA static/vite: API paths must never return HTML.
   app.use((req, res, next) => {
@@ -205,19 +198,19 @@ app.get("/ready", readinessHandler);
     assertAssessmentViaServicePolicy();
     assertTelemetryHashPolicy();
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    logger.fatal({ err }, err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
 
   const dbStatus = await getDatabaseBootStatus();
   if (dbStatus === "connected") log("Database connected (PostgreSQL)");
-  else if (dbStatus === "failed") console.warn("WARN: DATABASE_URL set but connection failed; check your database.");
+  else if (dbStatus === "failed") logger.warn("DATABASE_URL set but connection failed; check your database.");
   else log("Using in-memory storage (set DATABASE_URL for PostgreSQL)");
 
   try {
     assertSyntheticsPolicy(dbStatus);
   } catch (err) {
-    console.error(err instanceof Error ? err.message : String(err));
+    logger.fatal({ err }, err instanceof Error ? err.message : String(err));
     process.exit(1);
   }
 
@@ -393,9 +386,9 @@ app.get("/ready", readinessHandler);
 
   httpServer.on("error", (err: NodeJS.ErrnoException) => {
     if (err.code === "EADDRINUSE") {
-      console.error(`\nPort ${port} is already in use. Use another port, e.g:\n  PORT=3000 npm run dev\n`);
+      logger.fatal({ port }, `Port ${port} is already in use. Use another port, e.g. PORT=3000 npm run dev`);
     } else {
-      console.error(err);
+      logger.fatal({ err }, "HTTP server error");
     }
     process.exit(1);
   });

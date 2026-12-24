@@ -6,6 +6,8 @@ This document describes the intended application architecture and how the app is
 
 **Status (honest):** this is **not** a completed production system. Safe operating mode is a **closed household beta** after ops gates (backups, retention deletes, legal review). School/FERPA/clinic deploy is unauthorized until a named legal review is recorded in [`docs/INSTRUCTIONAL_SAFETY_DATA.md`](docs/INSTRUCTIONAL_SAFETY_DATA.md). The **AAC extraction stack** (aac-service, inference-service, `aac` schema dual-write, client cutover flags) is **merged to `main`** (PRs #117–#127, Aug 2026) but still in **dual-run** — do not drop `public.tablet_events` until [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md) soak criteria pass. Folder-level coupling notes: [`ARCHITECTURE_NOTES.md`](ARCHITECTURE_NOTES.md).
 
+**V1 readiness (2026-12-20):** no V1 feature is release-eligible yet. All 8 release-controlled flags are `false` in [`release/v1.0.features.json`](release/v1.0.features.json), and none of the 48 ledger criteria is at its required evidence level. What blocks V1, and what is built, is under [V1 readiness and known gaps](#v1-readiness-and-known-gaps). Evidence: [`docs/architecture/V1_PRELIMINARY_AUDIT.md`](docs/architecture/V1_PRELIMINARY_AUDIT.md) (findings F-1 to F-23).
+
 **V1 tracking:** every V1 task, its priority and its evidence live in one place, [`release/v1-execution-board.json`](release/v1-execution-board.json), rendered to [`docs/release/v1-execution-board.md`](docs/release/v1-execution-board.md) (`npm run render:release-control`, checked by `npm run check:evidence-ledger`). Board row ids (`D-1`…, `P5.8`) are cited below where a component changed for a V1 task.
 
 ## Table of contents
@@ -15,6 +17,7 @@ This document describes the intended application architecture and how the app is
 3. [Five Questions Method](#step-4--the-five-questions-method-answered-per-module)
 4. [Display for People All Over the Spectrum](#display-for-people-all-over-the-spectrum)
 5. [Platform overview](#platform-overview) (stack, degradation, flows, Redis, testing)
+6. [V1 readiness and known gaps](#v1-readiness-and-known-gaps)
 
 ---
 
@@ -35,7 +38,7 @@ This document describes the intended application architecture and how the app is
 | **Behavioral Learning Module** | Closed loop: ABC (`behavior_events`) + `tablet_events` → deterministic pipeline (10 pattern IDs) → ranked interventions → care-plan apply + intervention completion + outcomes + learner journey; crisis/adaptive side paths; Overview/AbcLog/CrisisBanner/AdaptiveExplainability. End-to-end map: [`docs/BEHAVIORAL_LEARNING.md`](docs/BEHAVIORAL_LEARNING.md); metrics gap: [`docs/OBSERVABILITY_BEHAVIOR.md`](docs/OBSERVABILITY_BEHAVIOR.md). |
 | **Source evidence (RAG)** | Published-source passages annotate the BLM's recommendations with E1 (cited), E2 (caution) or E3 (nothing yet); they never select, order or gate an idea (ADR [015](docs/adr/015-rag-evidence-annotation.md)). Joined in the recommendations route handler, behind the `ragEvidence` flag (off in V1.0). Only approved tags on passages from sources with recorded permission are retrieved. See [Source Evidence (RAG)](#component-source-evidence-rag). |
 | **Reward System Module** | Append-only `lap_star_ledger` (migration `062`); not a full token economy or routine-reward module. |
-| **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` then `commit` (only writer of applied `instructional_decisions`). Talk cannot be hidden; choice floor; strategy registry rows are **`approved`** with dual reviewers (CI blocks draft strategies on auto-apply paths). CI: `npm run check:instructional-all`. ADR 004. |
+| **Instructional safety** | Engines **propose**; `shared/instructional-safety` `evaluate` then `commit` (only writer of applied `instructional_decisions`). Talk cannot be hidden; choice floor; CI blocks draft strategies on auto-apply paths. The 10 strategy registry rows are recorded as **`approved`** with named reviewers, but no review evidence backs those approvals (SAF-03, audit F-11), so they don't count as clinical review for V1. CI: `npm run check:instructional-all`. ADR 004. |
 | **Analytics Module** | Session logs for Overview charts/logs; behavior patterns/outcomes APIs; privacy-safe **Voice Analytics** (`voice_usage_events` / `voice_system_events`) with collapsed Speak activity and time-to-first-audio latency; Adaptive Explainability (“why this changed”); instructional review-queue card on Overview. |
 | **Data Layer** | PostgreSQL (or in-memory fallback **banned when `NODE_ENV=production`**); **`assessment`** schema (`item_bank` 3PL, `skill_assessments`, `skill_targets`, `skill_session_logs` — ADR [009](docs/adr/009-assessment-schema-extraction.md)); public app tables plus reserved **`aac`**, **`auth`**, and **`mlplatform`** schemas for dual-write windows. Core rows: `child_profiles`, `session_logs`, `tablet_events`, `behavior_events`, care plan / completions / outcomes, crisis_*, adaptive_*, instructional_*, therapist_* + `therapist_access_log`, play-comm tables, `lap_star_ledger`, outbox, voice_*, retention policies. Production boot requires `REDIS_URL` and `OBJECT_STORE_BUCKET` ([`redisPolicy`](server/security/redisPolicy.ts), [`objectStorePolicy`](server/security/objectStorePolicy.ts)). Behavior storage uses transactional replace/ingest, idempotent completion keys, and fail-closed AAC dual-write when shadow schema is present. Retention **live purge** is gated on legal sign-off — worker and schedule exist; execution remains unsigned ([`docs/BEHAVIOR_DATA_RETENTION_GATE.md`](docs/BEHAVIOR_DATA_RETENTION_GATE.md)). |
 | **Domain events** | Transactional outbox on tap / ABC / crisis fire → Redis Streams relay when `REDIS_URL` is set ([docs/EVENTS.md](docs/EVENTS.md)). Local Redis: `docker compose up -d redis` ([docs/REDIS.md](docs/REDIS.md)). |
@@ -120,7 +123,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 ### L1 · Client Tier — Caregiver Dashboard
 
 #### Component: Dashboard Shell
-- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA, DEV-only Test Inbox link). The menu shows "Progress" (`/dashboard/progress`), not "Adaptive Engine". Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
+- **Purpose:** The caregiver dashboard layout frame (desktop sidebar + responsive mobile menu, "Launch Tablet" CTA). The menu shows "Progress" (`/dashboard/progress`), not "Adaptive Engine". Learn & Play nav is **omitted in production builds** unless `VITE_ENABLE_LEARN_AND_PLAY` is set (`isLearnAndPlayUiEnabled`).
 - **Inputs:** `children` prop (page body); auth/DEV flags for conditional nav; Learn & Play UI flag.
 - **Outputs:** Navigation chrome wrapping every `/dashboard/*` page.
 - **Owns:** Nav link set, sidebar/mobile menu behavior, Learn & Play link gating.
@@ -220,15 +223,6 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Does not own:** Auth session logic; invite token hashing; link enforcement on therapist routes (server).
 - **Dependencies:** `use-auth`, `use-active-child`, direct `fetch` to auth/children/therapist invite endpoints.
 - **Files:** `client/src/pages/dashboard/Account.tsx`
-
-#### Component: Test Inbox Page (dev-only)
-- **Purpose:** DEV viewer for Mailgun-stored test emails (body, metadata, raw MIME).
-- **Inputs:** Message list (limit 25), selected message id.
-- **Outputs:** Two-pane message viewer.
-- **Owns:** Selection state, body/raw derivations.
-- **Does not own:** Mail sync, provider integration.
-- **Dependencies:** `use-email-inbox`.
-- **Files:** `client/src/pages/dashboard/TestInbox.tsx`
 
 #### Component: Therapist Dashboard Page
 - **Purpose:** Read-only therapist view — adherence %, active patterns, care plan for a linked child; JSON clinical-packet export.
@@ -364,7 +358,7 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Owns:** Query keys, cache invalidation, optimistic updates (profile), 60s crisis polling, 2s tablet-event flush queue, active-child localStorage tracking, instructional decision/review-queue queries.
 - **Does not own:** Server business logic, API contract definitions.
 - **Dependencies:** `@shared/routes`, `apiFetch`/`queryClient`, `localStorage`.
-- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-email-inbox.ts`, `use-instructional-safety.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
+- **Files:** `client/src/hooks/use-active-child.ts`, `use-adaptive-state.ts`, `use-auth.ts`, `use-behavior-events.ts`, `use-behavior-patterns.ts`, `use-behavior-phase3.ts`, `use-behavior-recommendations.ts`, `use-child-profile.ts`, `use-child-safety-signal.ts`, `use-crisis-events.ts`, `use-instructional-safety.ts`, `use-learner-journey.ts`, `use-mobile.tsx`, `use-prompts.ts`, `use-session-logs.ts`, `use-skill-assessment.ts`, `use-tablet-events.ts`, `use-tablet-events-list.ts`, `use-toast.ts`, `use-tts.ts`, `use-voice-analytics.ts`, `use-voice-sample-delete.ts`, `use-voice-sample-upload.ts`
 
 ---
 
@@ -962,7 +956,7 @@ The answers below are grouped by the same layers as the Component Registry above
 5. **Fails:** API errors toast; speak still proceeds even if Fix is skipped.
 
 #### Caregiver Dashboard Pages — `client/src/pages/dashboard/*`
-1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview incl. instructional review queue, ABC Log, Configuration incl. instructional-support + pace/choices disclosure, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Test Inbox, Therapist). Learn & Play dashboard pages are production-hidden unless the UI flag is on.
+1. **Why:** Give caregivers the "what happened / what to do next" surfaces (Overview incl. instructional review queue, ABC Log, Configuration incl. instructional-support + pace/choices disclosure, Adaptive Explainability, Diagnose, Logs, Visit Packet, Voice Analytics, Account, Therapist). Learn & Play dashboard pages are production-hidden unless the UI flag is on.
 2. **Called by:** Router under `/dashboard/*` (behind `ProtectedRoute` + `DashboardLayout`).
 3. **Calls:** Their respective data hooks (`use-behavior-*`, `use-session-logs`, `use-child-profile`, `use-crisis-events`, `use-voice-analytics`, `use-learner-journey`, `use-adaptive-state`, `use-instructional-safety`) and `CrisisBanner`.
 4. **Owns:** Presentation + local form/UI state only (no business rules; `commit` stays on the server).
@@ -1415,7 +1409,7 @@ Your computer
 |-------|------------------|--------------|
 | **Child** | `/child` tablet (Talk / Learn / Play) | Uses caregiver session; produces `tablet_events` |
 | **Caregiver** | `/dashboard/*` | Owns `child_profiles`; full read/write |
-| **Therapist** | `/dashboard/therapist` | Invite-gated, **read-only** on Phase-4 summary/export; **403** on tablet, instructional, and most behavior APIs (`assertOwnsChild` is owner-only) |
+| **Therapist** | `/dashboard/therapist` | Invite-gated, **read-only**: Phase-4 summary/export plus the child-scoped reads that use `assertChildAccess` (behavior recommendations, crisis list/health, skill-assessment read, assessment analyze); **403** on tablet, instructional and write APIs (`assertOwnsChild` is owner-only) |
 | **Clinician (export)** | Visit Packet / clinical-packet JSON | Caregiver print or therapist export — no separate login |
 
 **Layer map (L0–L8)** — see [`docs/auxel-architecture.mmd`](docs/auxel-architecture.mmd):
@@ -1456,15 +1450,15 @@ Path aliases: `@/` → `client/src`, `@shared` → `shared/` (`vite.config.ts`).
 
 ### Runtime topology & graceful degradation
 
-**Production boot requires** `PUBLIC_APP_URL` (`https://…`), `DATABASE_URL`, and `RECAPTCHA_SECRET_KEY`. Redis, voice, email, object store, and OpenAI remain optional. The Node process should serve core APIs when those companions are missing.
+**Production boot requires** `PUBLIC_APP_URL` (`https://…`), `DATABASE_URL`, `RECAPTCHA_SECRET_KEY`, `REDIS_URL` and `OBJECT_STORE_BUCKET` (`assertStoragePolicy`, `assertRedisPolicy` and `assertObjectStorePolicy` in `server/index.ts:195-197`). Voice, email and OpenAI remain optional. The Node process should serve core APIs when those companions are missing. The rows for `REDIS_URL` and `OBJECT_STORE_BUCKET` below describe non-production only.
 
 | Missing dependency | Behavior |
 |--------------------|----------|
 | `DATABASE_URL` | **Non-production:** `MemoryStorage` — no durability; fine for CI / quick local. **Production:** process does not boot (`assertStoragePolicy`). |
-| `REDIS_URL` | DB-backed sessions; outbox rows still accumulate (if `outbox_events` exists); relay no-ops. `/ready` skips Redis when unset. Local: `docker compose up -d redis` then set `REDIS_URL=redis://localhost:6379` |
+| `REDIS_URL` | **Non-production:** DB-backed sessions; outbox rows still accumulate (if `outbox_events` exists); relay no-ops. `/ready` skips Redis when unset. **Production, Redis down after boot:** the auth, reset and PIN rate limits answer 503 (`requireRedis`, `server/security/rateLimit.ts:76`), so no one can sign in until Redis returns; the general API limit falls back to memory. Local: `docker compose up -d redis` then set `REDIS_URL=redis://localhost:6379` |
 | `VOICE_TTS_SERVICE_URL` | Client uses browser Web Speech; enroll/speak proxy returns error → UI fallback |
 | Email provider / `EMAIL_FROM` | Dev: OTP printed to console; crisis/invite delivery records failure + retry |
-| `OBJECT_STORE_BUCKET` | Local filesystem under `uploads/object-store/` |
+| `OBJECT_STORE_BUCKET` | **Non-production:** local filesystem under `uploads/object-store/`. **Production:** boot refuses |
 | `OPENAI_API_KEY` | Assessment analyze returns deterministic summary |
 | reCAPTCHA keys | **Non-production:** verification skipped. **Production:** boot exits without `RECAPTCHA_SECRET_KEY`; `REQUIRE_CAPTCHA=0` is ignored |
 | `ENABLE_LEARN_AND_PLAY` / `VITE_ENABLE_LEARN_AND_PLAY` | Learn & Play APIs 404 `FEATURE_DISABLED`; dashboard nav hidden (production default) |
@@ -1477,9 +1471,17 @@ Path aliases: `@/` → `client/src`, `@shared` → `shared/` (`vite.config.ts`).
 | Job | Interval | Purpose |
 |-----|----------|---------|
 | Session cleanup | 1h | Expire stale sessions |
-| Crisis sweep | 6h | Re-evaluate open crisis triggers per child |
-| Failed crisis email retry | 5min | Backoff delivery (`[0, 60s, 5m, 30m]`) |
+| Apply idempotency cleanup | 1h | Drop old care-plan apply idempotency keys |
+| Crisis sweep | at boot, then 6h | Re-evaluate crisis triggers for every child, one child at a time (audit F-8) |
+| Failed crisis email retry + unacknowledged reminders | 5min | Backoff delivery (`[0, 60s, 5m, 30m]`); each attempt is claimed atomically before sending (`server/crisisAlerts.ts:178`, `248`) |
+| Rule effectiveness | scheduled (`scheduleRuleEffectivenessJob`) | Recompute rule effectiveness under a lock |
+| Evidence weights | scheduled when configured (`scheduleEvidenceWeightsJob`) | Recompute evidence quality weights |
+| Pending object deletions | at boot, then 1h | Retry stored-object deletes left by account deletion |
+| Pending voice deletions | at boot, then 1h | Retry voice-embedding deletes left by account deletion |
+| Events stream retention | at boot, then 24h (with Redis) | Trim `auxel:events` |
 | Outbox relay | ~2s (`OUTBOX_RELAY_INTERVAL_MS`) | Publish unpublished `outbox_events` to Redis Streams |
+
+Every web process runs all of these. Alerts and crisis events are safe with several processes (atomic claims, a unique index on open events); the crisis sweep repeats in each one (audit F-8).
 
 ---
 
@@ -1647,7 +1649,7 @@ GET /api/behavior/recommendations
 | **IDOR** | `assertOwnsChild` on caregiver child-scoped routes (owner-only; therapists 403 unless a Phase-4 helper is used) |
 | **Onboarding gate** | `ProtectedRoute` → `/welcome` until at least one child has a server-stamped `setup_acknowledged_at` (migration `083`, D-1; `isSetupComplete`); the same on every device, no `localStorage` flag |
 | **Child mode (locked tablet)** | Fail-closed allowlist pinned to one child (`server/security/childModeGate.ts`); leaving needs the caregiver PIN |
-| **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email |
+| **Rate limits** | API 300/min/IP; auth 10/15min/IP; OTP send 3/10min/email. Keyed on `req.ip` with `trust proxy` 1. The session lookup runs before the API limit (`server/routes.ts:45-46`, audit F-10) |
 | **JSON body** | 100kb default; large only on `/api/communication/voice-enroll` and `/api/communication/voice-sample` |
 | **reCAPTCHA** | v3 on signup/login with v2 challenge fallback; **required in production** |
 
@@ -1668,7 +1670,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 9. **Communication always available** — adaptive contracts may shrink Learn/Play but must not remove Talk / communication access.
 10. **Per-child adaptive concurrency** — allocate sequences only inside `createAdaptiveStateTransition` (txn + advisory lock / Memory queue); unique `eventId` for idempotent retries; read model pairs audit only when sequences match.
 11. **Dual-path events until Phase 6** — durable writes co-commit `outbox_events`; Redis Streams are the forward bus; in-process handlers remain until stream consumers take over (cutover checklist in [`docs/EVENTS.md`](docs/EVENTS.md)).
-12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. See ADR 004.
+12. **Instructional safety** — engines propose; `evaluate` then `commit` is the only apply path; crisis/SOS stay outside the gate; do not reuse `adaptive_events` as the permission log (ADR 004). Strategy registry stays `draft` until dual reviewers. The current rows break this rule: they say `approved`, with no review evidence (audit F-11). See ADR 004.
 13. **AAC extraction dual-run** — `public.tablet_events` remains authoritative until soak; `aac.tablet_events` shadow must match via fail-closed dual-write; inference reorder is optional and confidence-gated; play-comm shadow uses deterministic `rankAacShadowSlots`, not ML, unless explicitly wired later. Decommission checklist: [docs/AAC_DUAL_RUN.md](docs/AAC_DUAL_RUN.md).
 14. **Evidence annotates, never decides** — RAG output is attached after the BLM has answered, in the route handler; `shared/behavior/**` never imports RAG; with the flag off, or on any failure, the response is exactly the BLM's (ADR 015).
 15. **The locked tablet reaches only what it needs** — child mode is a fail-closed allowlist pinned to one child; data the tablet needs travels on an allowlisted route rather than widening the allowlist.
@@ -1738,7 +1740,7 @@ Security deep-dive: [`docs/SECURITY.md`](docs/SECURITY.md).
 | Startup diagnostics | included in `npm test` | Redis/Mailgun/voice/object-store status helpers |
 | Storage / adaptive parity | **opt-in** (`DATABASE_URL` required) | `storageParity.test.ts`, `adaptiveStorageParity.test.ts` use `describe.skip` without Postgres — **not** proven in default CI |
 
-Default CI runs against **`MemoryStorage`**. Memory implements uniqueness checks that mirror Postgres constraints, but full Memory↔Postgres parity is only exercised when `DATABASE_URL` is set (local/CI service). Treat “parity” as an engineering goal + optional suite, not as automatic CI coverage. Full details: [`docs/TESTING.md`](docs/TESTING.md).
+Default CI runs against **`MemoryStorage`**. Memory reads hand back the stored object itself, not a copy, so a check-then-act race that Postgres would show doesn't show on Memory (audit F-21, F-23). Concurrency tests on security paths belong on the Postgres system lane. Memory implements uniqueness checks that mirror Postgres constraints, but full Memory↔Postgres parity is only exercised when `DATABASE_URL` is set (local/CI service). Treat “parity” as an engineering goal + optional suite, not as automatic CI coverage. Full details: [`docs/TESTING.md`](docs/TESTING.md).
 
 ### Schema / migration checklist (existing DBs)
 
@@ -1760,3 +1762,46 @@ Without `031`, producers that co-commit outbox rows will fail against a missing 
 
 ---
 
+## V1 readiness and known gaps
+
+State of `main` on 2026-12-20, from the SP-4a audit ([`docs/architecture/V1_PRELIMINARY_AUDIT.md`](docs/architecture/V1_PRELIMINARY_AUDIT.md)). Scope follows `docs/v1_intel` as amended (A-20 to A-27 are in review in PR #323). Finding ids (F-n) point to the audit. A row leaves this table when its fix is on `main` with a test.
+
+### What blocks V1
+
+| Blocker | Where it lives | What is needed | Owner |
+|---------|----------------|----------------|-------|
+| **No offline cold start for Talk** (A-4). Once loaded, Talk works offline (bundled catalog, 2,000-event queue). With no network at launch the web build can't load: there is no service worker or offline shell (F-3) | Client build | Choose an offline app shell or the Capacitor native shell (ADR-013, SP-12a), then prove it on a device | Owner decision, then engineering |
+| **No native project** (A-4, A-5): no Capacitor dependency, no iOS project (F-17) | — | The SP-12a spike and ADR | Owner decision, then engineering |
+| **NLU and Guidance Notes don't exist** (A-20, A-22) (F-16) | — | SP-6 and SP-20 | Engineering; AAC specialist and clinician review |
+| **No criterion is at its required evidence level** (0 of 48), and the board shows no task done (F-18) | `release/v1-evidence-ledger.json`, `release/v1-execution-board.json` | AVAS-1 to AVAS-6, then SP-4b | Engineering |
+| **Hosted CI is blocked by billing**, so no evidence can reach L2 | GitHub account | Billing fixed | Owner |
+| **Clinical approvals can't be verified.** The strategy registry rows say `approved` with no evidence (F-11), and branch protection is unavailable on this private repository (F-12) | `shared/instructional-safety/strategyRegistry.ts`; GitHub plan | Confirm or reset the rows; upgrade the plan, or have the release gate verify approvals through the reviews API and fail closed | Owner and clinician |
+| **No BLM pair is signed**, so production shows no recommendations (correct, fail-closed) (F-6) | `release/blm-signoffs.json` | BCBA sign-off | Owner and BCBA |
+
+### Known defects and gaps
+
+| Id | Gap | Effect | Planned fix |
+|----|-----|--------|-------------|
+| F-4 | `parseCookie` (`server/routes/httpContext.ts:64-71`) throws on a malformed percent-escape | Every API request from that browser gets 500 until the cookie is cleared | SP-5c: return 401 JSON; keep values that contain `=` |
+| F-21 | The reset-code check reads `attempts`, compares, then increments (`server/routes/registerAuthRoutes.ts:366-378`) | Parallel guesses get past the 5-attempt limit (reproduced: 9 parallel guesses, 9 compared) | SP-5: claim the attempt atomically before comparing |
+| F-22 | A reset token is read, used, then deleted (`registerAuthRoutes.ts:400-408`) | Two parallel requests with one token can both succeed | SP-5: delete with `RETURNING` as the claim |
+| F-7 | Crisis check-then-insert (`server/crisisEngine.ts:369-372`) | The index stops duplicates, but the losing insert throws and skips the child's other triggers for one sweep | Catch the unique violation per trigger |
+| F-8 | The crisis sweep runs per child, sequentially, in every process | Cost grows with families × processes | One sweep holder and batched reads, after measuring |
+| F-13 | The RAG query ranks with `tsv` but filters tags in `HAVING` (`server/rag/evidenceIndex.ts:171-222`) | The GIN and tag indexes can't narrow the search; cost grows with the corpus | Narrowed in `WHERE` by a tag semi-join (PR #330); measured 435 → 55 ms at 200k chunks |
+| F-14 | Care plan items are edited only by a whole-list replace (`POST /api/care-plan/items`), no screen calls it, and the replace has no version check | Caregivers can only add items from recommendations; two devices editing at once would overwrite each other | SP-19d: edit screen and a version check |
+| F-5 | 71 `console.*` calls in server code | They bypass pino redaction | SP-22c: route them through the logger; lint against new ones |
+| F-1 | 69 of 88 migrations have no down migration | Rollback relies on backups | `check:migration-numbers` requires a down for every migration from 075 on (PR #329) |
+| F-24 | Drizzle schema lacks the foreign keys and CHECKs that migrations 085, 087 and 088 define | A `db:push` then `db:migrate` database doesn't enforce them | A migration that adds them where absent, and a schema-parity check |
+| F-15 | No automated accessibility scan | WCAG regressions are caught only by hand-written checks | SP-13a |
+| F-19 | `ChildTablet.tsx` is 1,316 lines and hosts Talk with Learn, Play and My World | Talk's isolation (A-23, A-24) holds by discipline and tests, not by module boundary | SP-18a |
+| F-20 | `server/crisisRoutes.test.ts` fails intermittently under load | Red runs that don't mean a defect | Find the socket hang-up |
+| F-23 | Memory storage returns live rows | Route tests can't see check-then-act races | Concurrency tests for security paths on Postgres |
+
+### Verified strengths (keep them)
+
+- **Talk:** speech is dispatched apart from logging and never waits on the server (`ChildTablet.tsx:511-560`). `communicationAlwaysAvailable` is `z.literal(true)`.
+- **Family isolation:** `assertChildAccess` covers child-scoped reads (28 call sites; 1.7a merged).
+- **Account deletion:** one transaction, with retry sweeps for stored objects and voice. A system test fails when a new `child_id` table is left out.
+- **Signed BLM pairs only in production,** fail-closed (`server/behavior/signedPairs.ts:69-92`).
+- **Crisis alerts:** each retry and reminder is claimed before sending, so none is sent twice.
+- **Sessions:** a password change ends the other sessions.

@@ -154,3 +154,26 @@ describe("fallbackToBrowserSpeech counts only speech that happened (PR 189 revie
     expect(recorded().map((e) => e.eventType)).toEqual(["tts_failed"]);
   });
 });
+
+describe("fallbackToBrowserSpeech text (V1-7)", () => {
+  it("speaks a tile phrase exactly as the server prepared it, so a fixed server answer reaches the device voice", async () => {
+    const spoken: string[] = [];
+    installSpeech((u) => {
+      spoken.push(u.text);
+      u.onstart?.();
+      u.onend?.();
+    });
+    const fetchMock = vi.fn(async () =>
+      new Response(JSON.stringify({ speakable: "I feel anxious", g2pTokens: ["anxious"] }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+
+    await fallbackToBrowserSpeech("I feel anxious", serverFailure, telemetry);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(spoken).toEqual(["I feel anxious"]);
+  });
+});

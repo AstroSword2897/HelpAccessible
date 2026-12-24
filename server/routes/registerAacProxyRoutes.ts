@@ -47,7 +47,7 @@ async function ingestIntoMonolith(
   const input = api.tabletEvents.ingest.input.safeParse({ childId, events: batch.events });
   if (!input.success) {
     recordAacProxyRequest("bad_request");
-    res.status(400).json({ message: input.error.errors[0]?.message ?? "invalid body" });
+    res.status(400).json({ message: input.error.issues[0]?.message ?? "invalid body" });
     return false;
   }
   const events = input.data.events.map((e) => ({ ...e, childId }));
@@ -150,7 +150,7 @@ export function registerAacProxyRoutes(
       const parsed = aacTabletEventIngestSchema.safeParse({ ...req.body, childId });
       if (!parsed.success) {
         recordAacProxyRequest("bad_request");
-        res.status(400).json({ message: parsed.error.errors[0]?.message ?? "invalid body" });
+        res.status(400).json({ message: parsed.error.issues[0]?.message ?? "invalid body" });
         return;
       }
       if (!(await ingestIntoMonolith(childId, parsed.data, res))) return;

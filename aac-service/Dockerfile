@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:22-alpine
 WORKDIR /app
 # aac-service imports TypeScript from ../shared. Two things make that work at runtime:
 # - /app/package.json marks /app/shared as ESM (the repo root does this outside the image);

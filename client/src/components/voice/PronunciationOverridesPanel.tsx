@@ -91,8 +91,9 @@ export function PronunciationOverridesPanel({ childId }: PronunciationOverridesP
     <div className="rounded-xl border border-border bg-background/80 p-4 space-y-3">
       <div>
         <h3 className="text-sm font-semibold text-foreground">Pronunciation exceptions</h3>
-        <p className="text-xs text-muted-foreground mt-1">
-          Only store words TTS gets wrong. Everything else uses automatic pronunciation (G2P). Seed medical terms are shared; your fixes are per-child.
+        <p className="mt-1 max-w-prose type-support">
+          Add only the words the voice says wrong. Everything else is pronounced automatically. Built-in medical words are
+          shared; your fixes apply to this child only.
         </p>
       </div>
 
@@ -125,8 +126,8 @@ export function PronunciationOverridesPanel({ childId }: PronunciationOverridesP
         </Button>
       </div>
 
-      {error ? <p className="text-xs text-destructive">{error}</p> : null}
-      {loading ? <p className="text-xs text-muted-foreground">Loading…</p> : null}
+      {error ? <p className="type-support text-destructive">{error}</p> : null}
+      {loading ? <p className="type-support">Loading…</p> : null}
 
       {childRows.length > 0 ? (
         <ul className="space-y-1.5 max-h-40 overflow-y-auto">
@@ -137,7 +138,7 @@ export function PronunciationOverridesPanel({ childId }: PronunciationOverridesP
             >
               <span className="font-medium">{r.term}</span>
               <span className="text-muted-foreground flex-1 truncate">→ {r.spoken}</span>
-              <span className="text-[10px] uppercase tracking-wide text-muted-foreground">{r.category}</span>
+              <span className="text-xs uppercase tracking-wide text-muted-foreground">{r.category}</span>
               {r.id != null ? (
                 <button
                   type="button"
@@ -152,11 +153,11 @@ export function PronunciationOverridesPanel({ childId }: PronunciationOverridesP
           ))}
         </ul>
       ) : (
-        <p className="text-xs text-muted-foreground">No caregiver corrections yet for this child.</p>
+        <p className="type-support">No fixes yet for this child.</p>
       )}
 
-      <details className="text-xs text-muted-foreground">
-        <summary className="cursor-pointer font-medium">Shared seed exceptions ({seedRows.length})</summary>
+      <details className="type-support">
+        <summary className="cursor-pointer font-medium">Built-in words ({seedRows.length})</summary>
         <ul className="mt-2 space-y-1 max-h-28 overflow-y-auto">
           {seedRows.slice(0, 40).map((r) => (
             <li key={`seed-${r.term}`}>

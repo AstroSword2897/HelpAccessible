@@ -24,6 +24,7 @@ from fastapi import Body, Depends, FastAPI, File, Form, HTTPException, UploadFil
 from fastapi.responses import JSONResponse, Response
 
 from metrics import metrics
+from model_selection import resolve_model_id
 from service_auth import assert_service_token_policy, configured_token, listen_host, require_service_token
 
 def _selected_backend() -> str:
@@ -107,9 +108,7 @@ def _get_model():
                 if BACKEND == "mlx":
                     from mlx_audio.tts.utils import load_model
 
-                    _model_id = os.environ.get("QWEN_TTS_MODEL", "").strip() or (
-                        "mlx-community/Qwen3-TTS-12Hz-1.7B-Base-8bit"
-                    )
+                    _model_id = resolve_model_id("mlx", cuda_available=False, env=os.environ)
                     _device = "mps"
                     _model = load_model(_model_id)
                 else:
@@ -117,12 +116,7 @@ def _get_model():
                     from qwen_tts import Qwen3TTSModel
 
                     _device = "cuda:0" if torch.cuda.is_available() else "cpu"
-                    default_model = (
-                        "Qwen/Qwen3-TTS-12Hz-1.7B-Base"
-                        if _device.startswith("cuda")
-                        else "Qwen/Qwen3-TTS-12Hz-0.6B-Base"
-                    )
-                    _model_id = os.environ.get("QWEN_TTS_MODEL", "").strip() or default_model
+                    _model_id = resolve_model_id("torch", cuda_available=_device.startswith("cuda"), env=os.environ)
                     dtype = torch.bfloat16 if _device.startswith("cuda") else torch.float32
                     _model = Qwen3TTSModel.from_pretrained(
                         _model_id,

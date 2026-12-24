@@ -20,7 +20,8 @@ export type ReleaseFeatureId =
   | "lapIllustratedWorld"
   | "lapGameFeel"
   | "assessmentAiAnalysis"
-  | "ragEvidence";
+  | "ragEvidence"
+  | "uiRefresh";
 
 export interface ReleaseFeature {
   id: ReleaseFeatureId;
@@ -67,6 +68,15 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
     clientEnv: "VITE_RAG_EVIDENCE",
     developmentDefault: false,
     v1_0: true,
+  },
+  {
+    // UI refresh (docs/UI_REFRESH.md): intensity tiers, tokens and primitives. Visual only; off for V1.0.
+    id: "uiRefresh",
+    label: "UI refresh (intensity tiers and pressable components)",
+    serverEnv: "ENABLE_UI_REFRESH",
+    clientEnv: "VITE_ENABLE_UI_REFRESH",
+    developmentDefault: true,
+    v1_0: false,
   },
 ];
 

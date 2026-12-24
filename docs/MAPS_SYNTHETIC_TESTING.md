@@ -59,6 +59,21 @@ Run the catalog twice against a throwaway server and database: once with `ENABLE
 - With it **on**, `release.v1_exclusions` is blocked (it cannot check exclusion), and the Playtime journeys run.
 - Talk journeys (`tablet_talk`, `tablet_talk_offline`, `tablet_talk_support_words`, `screen_time`) must pass in both modes. The offline journey counts taps queued on the device across every child's queue (`auxel_tablet_event_queue_v2:<childId>`).
 
+### Against a production build with nothing signed (2026-12-07)
+
+While `release/blm-signoffs.json` is empty, production refuses every suggestion as `unsigned_rule`. The dashboard shows
+"No reviewed suggestions are available yet" with no **Add to care plan** or **Done** button, which is correct. The
+steps that need one of those buttons (`add_to_care_plan`, `mark_first_suggestion_done`) then throw `UNTESTABLE:`, so
+`care_plan_apply`, `intervention_complete`, `feedback_lifecycle`, `ask_therapist` and `vertical_slice` report
+**blocked**, not failed. They use the rule the dashboard uses (`isAwaitingClinicalReview` in
+`client/src/lib/recommendationDisclosure.ts`), so they are blocked only when nothing is visible *because* nothing is
+signed. A refusal for any other reason, or a visible suggestion with no button, still fails. Once a BCBA signs pairs,
+these journeys run again.
+
+The backend check `behavior_recommendations_ok` accepts exactly the engine's warning codes (`PIPELINE_WARNING_CODES`
+in `shared/behavior/engine/warningCodes.ts`), so a code added there is accepted without a second list to update. Its
+own list had stayed at three codes after three more were added (2026-11-16) and failed on `NO_INTERVENTION_OBSERVATIONS`.
+
 ### Local run checklist (2026-11-25)
 
 What stopped local runs, and the fix for each (none weakens a check):

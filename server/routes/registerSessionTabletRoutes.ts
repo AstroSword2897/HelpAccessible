@@ -20,7 +20,7 @@ export function registerSessionTabletRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.sessionLogs.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
@@ -38,7 +38,7 @@ export function registerSessionTabletRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.sessionLogs.dailyCounts.query.safeParse(req.query);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed.data.childId);
     const childProfile = await storage.getChildProfile(childId);
@@ -66,7 +66,7 @@ export function registerSessionTabletRoutes(app: Express): void {
       res.status(201).json(log);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       logger.error(
         { err: err instanceof Error ? err.message : String(err), path: api.sessionLogs.create.path },
@@ -112,14 +112,14 @@ export function registerSessionTabletRoutes(app: Express): void {
       const result = await storage.ingestTabletEvents(childId, events);
       await invalidatePipelineCache(childId).catch(() => undefined);
       runCrisisEvaluationForChildWithDelivery(storage, childId, "tablet_ingest").catch((e) =>
-        console.error("[tablet/events] crisis evaluation failed (non-fatal)", e),
+        logger.error({ err: e }, "[tablet/events] crisis evaluation failed (non-fatal)"),
       );
       res.status(201).json(result);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
-      console.error("[tablet/events]", err);
+      logger.error({ err }, "[tablet/events]");
       res.status(500).json({ message: "Internal Server Error" });
     }
   });
@@ -131,7 +131,7 @@ export function registerSessionTabletRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.tabletEvents.list.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
