@@ -42,7 +42,9 @@
       "specRefs": [
         "§9/Account and authorization data"
       ],
-      "amendments": [],
+      "amendments": [
+        "A-19"
+      ],
       "flags": [],
       "implementation": [
         "server/routes/registerAuthRoutes.ts",
@@ -129,7 +131,8 @@
       "decision": "release_flag",
       "specRefs": [],
       "amendments": [
-        "A-8"
+        "A-8",
+        "A-17"
       ],
       "flags": [
         "assessmentAiAnalysis"
@@ -709,7 +712,8 @@
         "A-7",
         "A-10",
         "A-11",
-        "A-15"
+        "A-15",
+        "A-18"
       ],
       "flags": [
         "ragEvidence"
