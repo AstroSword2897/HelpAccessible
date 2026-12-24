@@ -29,7 +29,6 @@ function row(overrides: Partial<LedgerRow> = {}): LedgerRow {
       { ref: "x.test.ts › works", level: "L2", environment: "hosted", commit: SHA, result: "pass", date: "2026-10-17", expires: null },
     ],
     reviewer: null,
-    residualRisk: "",
     planItems: ["0.0"],
     ...overrides,
   };
