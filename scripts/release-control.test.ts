@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import {
   releaseCandidateGaps,
+  renderLedger,
   validateBoard,
   validateLedger,
   type Board,
@@ -126,5 +127,21 @@ describe("the committed files are valid", () => {
     expect(validateLedger(committedLedger)).toEqual([]);
     expect(validateBoard(committedBoard, committedLedger)).toEqual([]);
     expect(committedLedger.rows.length).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("no residual-risk section (RC-2)", () => {
+  it("the rendered ledger has no residual-risk column, and the other columns stay", () => {
+    const text = renderLedger(ledger([row()]));
+    expect(text).not.toMatch(/residual/i);
+    expect(text).toContain("| Id | Criterion | Required | Best passing / status | Evidence | Plan items |");
+    expect(text).toContain("| V1.example | Example | L2 | L2 of L2 |");
+  });
+
+  it("no committed ledger row carries a residualRisk field", () => {
+    const committed = JSON.parse(readFileSync("release/v1-evidence-ledger.json", "utf8")) as { rows: object[] };
+    const withField = committed.rows.filter((r) => Object.prototype.hasOwnProperty.call(r, "residualRisk"));
+    expect(withField).toEqual([]);
+    expect(readFileSync("docs/release/v1-evidence-ledger.md", "utf8")).not.toMatch(/residual risk/i);
   });
 });
