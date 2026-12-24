@@ -113,6 +113,16 @@
         "shared/behavior/engine/toolkitPriority.ts",
         "shared/behavior/interventionRules.ts"
       ]
+    },
+    {
+      "ticket": "V1-18 ideas from support requests on the tablet (docs/backlog/V1-18-support-requests-pattern.md)",
+      "rulesetVersion": "blm-ruleset-11",
+      "approvedBy": "",
+      "paths": [
+        "shared/behavior/engine/evidenceMeta.ts",
+        "shared/behavior/engine/toolkitPriority.test.ts",
+        "shared/behavior/interventionRules.ts"
+      ]
     }
   ]
 }

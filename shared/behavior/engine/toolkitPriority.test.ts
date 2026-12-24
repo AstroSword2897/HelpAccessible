@@ -48,12 +48,16 @@ describe("toolkit priority table", () => {
     expect(toolkitOrderingStatus()).toBe("provisional");
   });
 
+  // V1-18: a pattern added after the blm-ruleset-9 seed had no legacy priority, so none is recorded for it; its
+  // intervention keeps its existing toolkit priority.
+  const ADDED_AFTER_SEED = new Set(["SUPPORT_REQUESTS_FREQUENT"]);
+
   it("each seed is the lowest legacy priority, and records the legacy value for every pattern that makes it eligible", () => {
     for (const [id, entry] of Object.entries(TOOLKIT_PRIORITY)) {
       const legacy = entry.seed.legacyBasePriorityByPattern;
       expect(entry.priority, id).toBe(Math.min(...Object.values(legacy)));
       const eligibleVia = Object.entries(PATTERN_INTERVENTION_MAP)
-        .filter(([, rules]) => rules.some((r) => r.interventionId === id))
+        .filter(([patternId, rules]) => !ADDED_AFTER_SEED.has(patternId) && rules.some((r) => r.interventionId === id))
         .map(([patternId]) => patternId)
         .sort();
       expect(Object.keys(legacy).sort(), id).toEqual(eligibleVia);

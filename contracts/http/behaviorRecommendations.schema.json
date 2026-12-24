@@ -41,7 +41,8 @@
                   "ENGAGEMENT_GAP",
                   "INTERACTION_DATA_GAP",
                   "ENGAGEMENT_STEADY",
-                  "REGULATION_REQUESTS_FREQUENT"
+                  "REGULATION_REQUESTS_FREQUENT",
+                  "SUPPORT_REQUESTS_FREQUENT"
                 ]
               },
               "severity": {
