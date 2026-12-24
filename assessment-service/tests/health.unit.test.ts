@@ -36,17 +36,29 @@ describe("assessment-service", () => {
     expect(res.body.shadowSupportLevel).toBeUndefined();
   });
 
-  it("rejects a partial item-level submission", async () => {
+  // Skill check v2 merged with #317 (docs/assessment/SKILL_CHECK_V2.md): answered items only; unknown or repeated refused.
+  it("accepts a partial item-level submission (age-skipped and 'Not sure' items left out)", async () => {
     const res = await request(createApp())
       .post("/v1/skill-assessments")
       .send({
         childId: 1,
         domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 },
-        itemResponses: FIXED_FORM_ITEMS.slice(0, -1).map((item) => ({
+        itemResponses: FIXED_FORM_ITEMS.slice(0, 30).map((item) => ({
           itemCode: item.itemCode,
           response: 2,
         })),
       });
+    expect(res.status).toBe(201);
+  });
+
+  it.each([
+    ["no item answers", []],
+    ["a repeated item code", [{ itemCode: FIXED_FORM_ITEMS[0].itemCode, response: 2 }, { itemCode: FIXED_FORM_ITEMS[0].itemCode, response: 3 }]],
+    ["an unknown item code", [{ itemCode: "invented.01", response: 2 }]],
+  ])("rejects %s", async (_label, itemResponses) => {
+    const res = await request(createApp())
+      .post("/v1/skill-assessments")
+      .send({ childId: 1, domainScores: { communication: 2, social: 2, adaptive: 2, play: 2 }, itemResponses });
     expect(res.status).toBe(400);
   });
 

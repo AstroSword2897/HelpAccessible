@@ -194,6 +194,20 @@ export const parentalPinVerifyRateLimit = rateLimit({
   message: "Too many PIN attempts. Please wait a minute and try again.",
 });
 
+/**
+ * PIN-1 forgot-PIN routes (request a code, use a code) — keyed by userId with their own budget, so a caregiver who
+ * just used up the verify limit can still reset. Sends are further limited per account (otpSendRateLimit) and each
+ * code allows only PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS tries.
+ */
+export const parentalPinResetRateLimit = rateLimit({
+  windowMs: 60_000,
+  max: testOrVitest ? 10_000 : 10,
+  keyPrefix: "parental-pin-reset",
+  keyFn: behaviorUserKey("parental-pin-reset"),
+  requireRedis: !testOrVitest,
+  message: "Too many PIN reset attempts. Please wait a minute and try again.",
+});
+
 export const behaviorReadRateLimit = rateLimit({
   windowMs: 60_000,
   max: Number(process.env.BEHAVIOR_RECOMMENDATION_RATE_LIMIT_PER_MINUTE) > 0

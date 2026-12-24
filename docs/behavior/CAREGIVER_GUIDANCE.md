@@ -52,6 +52,14 @@ about the same idea that names no item. The three review reports move the item t
 the newest report per (idea, plan item) **at any age** (the list endpoint's `latest`), so a review report never quietly
 expires; the dated `reports` list stays windowed (28 days by default, up to 90).
 
+**A report from a previous plan (D1, owner decision 2026-12-21; `docs/backlog/D1-previous-plan-report-suggestions.md`).**
+When a plan replace removes the item a report was about, the report keeps that item (`previous_plan_item_id`) and the
+replace (`previous_plan_replace_id`, migration 091). It is never the new item's "You said", and it never moves an item
+to *Needs review*. It is shown once, as a suggestion, on the plan item for the same idea or, when the idea is not in
+the plan, on its card in *What to do next*:
+"From a previous plan · You said: Helped (Mon, Dec 7) · That plan was replaced on Mon, Dec 14. It had: …" (the old
+plan's goals, at most five, then "and N more"). The replace records are read for the child only.
+
 A plan item whose idea is still recommended keeps what its card showed: why the BLM suggests it and the sources
 (when source evidence is on). "Last done" takes the newest completion from the BLM's feedback, the 7-day completion
 list (so it shows right after Done, while the idea rests) and the adherence map.

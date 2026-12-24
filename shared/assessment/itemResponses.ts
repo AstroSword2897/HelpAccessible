@@ -14,12 +14,15 @@ export const assessmentItemResponseInputSchema = z.object({
 const fixedFormItemCodes = new Set(FIXED_FORM_ITEMS.map((item) => item.itemCode));
 
 /**
- * A submission contains the complete fixed form exactly once. This prevents partial, duplicated, or invented
- * answers from affecting the server-authoritative assistance setting.
+ * Skill check v2 merged with #317 (docs/assessment/SKILL_CHECK_V2.md): a submission holds the answered items only.
+ * Items above the child's age and "Not sure" answers are left out, so missing items are allowed. Every code must be
+ * one of the fixed form's and appear once, so invented or duplicated answers cannot affect the server-authoritative
+ * assistance setting. Whether an area has enough answers to score is decided by the server's scoring.
  */
-export const completeAssessmentItemResponsesSchema = z
+export const answeredAssessmentItemResponsesSchema = z
   .array(assessmentItemResponseInputSchema)
-  .length(FIXED_FORM_ITEM_COUNT)
+  .min(1)
+  .max(FIXED_FORM_ITEM_COUNT)
   .superRefine((responses, context) => {
     const seen = new Set<string>();
     for (const [index, response] of responses.entries()) {
@@ -38,15 +41,5 @@ export const completeAssessmentItemResponsesSchema = z
         });
       }
       seen.add(response.itemCode);
-    }
-
-    const missing = FIXED_FORM_ITEMS.filter((item) => !seen.has(item.itemCode)).map(
-      (item) => item.itemCode,
-    );
-    if (missing.length > 0) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        message: `Missing assessment item responses: ${missing.join(", ")}`,
-      });
     }
   });

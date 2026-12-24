@@ -78,7 +78,7 @@ import {
   partnerResponseEventSchema,
   repairActionUsedEventSchema,
 } from './learn-and-play/play-comm';
-import { PIN_PATTERN } from './parentalControls';
+import { PARENTAL_PIN_RESET_CODE_PATTERN, PIN_PATTERN } from './parentalControls';
 
 // Make this more preminent
 export const errorSchemas = {
@@ -684,6 +684,30 @@ export const api = {
         400: errorSchemas.validation,
         401: z.object({ ok: z.literal(false), remainingAttempts: z.number() }),
         423: z.object({ ok: z.literal(false), lockedUntil: z.string() }),
+      },
+    },
+    // PIN-1: after three wrong tries, email a one-time code to the account address (the PIN is a one-way hash, so it
+    // is never sent itself). Allowlisted during Child Mode — see server/security/childModeGate.ts.
+    forgotPin: {
+      method: 'POST' as const,
+      path: '/api/parental-controls/pin/forgot' as const,
+      responses: {
+        200: z.object({ ok: z.literal(true), sentTo: z.string(), expiresInMinutes: z.number() }),
+        400: errorSchemas.validation,
+        403: z.object({ code: z.literal('forgot_pin_not_available'), message: z.string() }),
+      },
+    },
+    resetPinWithCode: {
+      method: 'POST' as const,
+      path: '/api/parental-controls/pin/reset' as const,
+      input: z.object({
+        code: z.string().regex(PARENTAL_PIN_RESET_CODE_PATTERN, 'The code is 6 digits'),
+        pin: z.string().regex(PIN_PATTERN, 'PIN must be 4-6 digits'),
+      }),
+      responses: {
+        200: z.object({ pinIsSet: z.boolean(), pinLockEnabled: z.boolean() }),
+        400: z.object({ message: z.string(), code: z.string().optional(), field: z.string().optional() }),
+        401: z.object({ ok: z.literal(false), remainingAttempts: z.number() }),
       },
     },
     usageTick: {

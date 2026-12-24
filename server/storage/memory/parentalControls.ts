@@ -2,6 +2,7 @@ import type { ParentalControlsRow, ChildScreenTimeUsageRow } from "@shared/schem
 import {
   PARENTAL_PIN_LOCKOUT_MS,
   PARENTAL_PIN_MAX_FAILED_ATTEMPTS,
+  PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS,
 } from "@shared/parentalControls";
 import type { MemoryStorage } from "../MemoryStorage";
 
@@ -22,6 +23,10 @@ export async function setParentalPin(
     existing.pinHash = pinHash;
     existing.failedAttempts = 0;
     existing.lockedUntil = null;
+    // PIN-1: any new PIN makes an outstanding emailed reset code useless.
+    existing.pinResetCodeHash = null;
+    existing.pinResetExpiresAt = null;
+    existing.pinResetAttempts = 0;
     existing.updatedAt = new Date();
     return existing;
   }
@@ -32,6 +37,9 @@ export async function setParentalPin(
     pinLockEnabled: false,
     failedAttempts: 0,
     lockedUntil: null,
+    pinResetCodeHash: null,
+    pinResetExpiresAt: null,
+    pinResetAttempts: 0,
     updatedAt: new Date(),
   };
   store.parentalControls.push(row);
@@ -73,6 +81,68 @@ export async function recordParentalPinSuccess(
   row.failedAttempts = 0;
   row.lockedUntil = null;
   row.updatedAt = new Date();
+  return row;
+}
+
+export async function setParentalPinResetCode(
+  store: MemoryStorage,
+  userId: number,
+  codeHash: string,
+  expiresAt: Date,
+): Promise<ParentalControlsRow | null> {
+  const row = store.parentalControls.find((r) => r.userId === userId);
+  if (!row) return null;
+  row.pinResetCodeHash = codeHash;
+  row.pinResetExpiresAt = expiresAt;
+  row.pinResetAttempts = 0;
+  row.updatedAt = new Date();
+  return row;
+}
+
+export async function incrementParentalPinResetAttempts(
+  store: MemoryStorage,
+  userId: number,
+): Promise<ParentalControlsRow | null> {
+  const row = store.parentalControls.find((r) => r.userId === userId);
+  if (!row || !row.pinResetCodeHash) return null;
+  row.pinResetAttempts = Math.min(20, row.pinResetAttempts + 1);
+  row.updatedAt = new Date();
+  return row;
+}
+
+export async function clearParentalPinResetCode(store: MemoryStorage, userId: number): Promise<void> {
+  const row = store.parentalControls.find((r) => r.userId === userId);
+  if (!row) return;
+  row.pinResetCodeHash = null;
+  row.pinResetExpiresAt = null;
+  row.pinResetAttempts = 0;
+  row.updatedAt = new Date();
+}
+
+export async function resetParentalPinWithCode(
+  store: MemoryStorage,
+  userId: number,
+  codeHash: string,
+  newPinHash: string,
+  now: Date,
+): Promise<ParentalControlsRow | null> {
+  const row = store.parentalControls.find((r) => r.userId === userId);
+  if (
+    !row ||
+    row.pinResetCodeHash !== codeHash ||
+    !row.pinResetExpiresAt ||
+    row.pinResetExpiresAt.getTime() <= now.getTime() ||
+    row.pinResetAttempts >= PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS
+  ) {
+    return null;
+  }
+  row.pinHash = newPinHash;
+  row.failedAttempts = 0;
+  row.lockedUntil = null;
+  row.pinResetCodeHash = null;
+  row.pinResetExpiresAt = null;
+  row.pinResetAttempts = 0;
+  row.updatedAt = now;
   return row;
 }
 

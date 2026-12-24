@@ -24,10 +24,13 @@ type EmailAttemptContext = {
  */
 export async function sendEmailAttempt(ctx: EmailAttemptContext, attempt: number): Promise<void> {
   const { crisisEvent, recipientId } = ctx;
-  const now = new Date();
+  const attemptedAt = new Date();
   const sendError = await trySend(ctx);
+  // Delivered is when the provider accepted the email, so the provider's own time is part of the
+  // fired-to-delivered latency (AUX-95). A failed attempt keeps the time it was made.
+  const recordedAt = sendError === null ? new Date() : attemptedAt;
   try {
-    await recordAttempt(ctx, attempt, now, sendError);
+    await recordAttempt(ctx, attempt, recordedAt, sendError);
   } catch (e) {
     logger.error(
       {
@@ -60,16 +63,16 @@ async function trySend(ctx: EmailAttemptContext): Promise<string | null> {
   }
 }
 
-async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Date, sendError: string | null) {
+async function recordAttempt(ctx: EmailAttemptContext, attempt: number, recordedAt: Date, sendError: string | null) {
   const { crisisEvent, storage, recipientId } = ctx;
   if (sendError === null) {
-    await storage.updateCrisisAlertDelivery(crisisEvent.id, recipientId, "email", "delivered", undefined, attempt, now);
+    await storage.updateCrisisAlertDelivery(crisisEvent.id, recipientId, "email", "delivered", undefined, attempt, recordedAt);
     // Delivery success and fired → delivered latency: what the Phase 0 baseline is measured on.
     recordCrisisAlertDelivery({
       channel: "email",
       outcome: "delivered",
       attempt,
-      latencyMs: now.getTime() - new Date(crisisEvent.firedAt).getTime(),
+      latencyMs: recordedAt.getTime() - new Date(crisisEvent.firedAt).getTime(),
     });
     return;
   }
@@ -82,7 +85,7 @@ async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Dat
     isFinal ? "failed_permanent" : "failed",
     sendError,
     attempt,
-    now,
+    recordedAt,
   );
   if (isFinal) {
     logger.error(

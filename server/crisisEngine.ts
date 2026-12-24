@@ -9,6 +9,7 @@ import {
   withSpan,
 } from "./observability/metrics";
 import { crisisChildSpanAttrs } from "./observability/telemetryIds";
+import { PG_UNIQUE_VIOLATION, pgErrorCode } from "./storage/db/pgErrors";
 
 export type CrisisEvaluationSource =
   | "abc_ingest"
@@ -369,12 +370,20 @@ export async function persistNewCrisisTriggers(
       const existing = await storage.getOpenCrisisEvent(childId, trigger.triggerType);
       if (existing) continue;
 
-      const event = await storage.insertCrisisEvent({
-        childId,
-        triggerType: trigger.triggerType,
-        severity: trigger.severity,
-        triggerPayload: trigger.triggerPayload,
-      });
+      let event: Awaited<ReturnType<IStorage["insertCrisisEvent"]>>;
+      try {
+        event = await storage.insertCrisisEvent({
+          childId,
+          triggerType: trigger.triggerType,
+          severity: trigger.severity,
+          triggerPayload: trigger.triggerPayload,
+        });
+      } catch (err) {
+        // F-7: another evaluation opened this event first (idx_ce_one_open_per_trigger). It is open and its alert is
+        // that evaluation's; go on with this child's other triggers. Any other error still throws.
+        if (pgErrorCode(err) === PG_UNIQUE_VIOLATION) continue;
+        throw err;
+      }
       if (onInserted) await onInserted(event);
       fired++;
     }

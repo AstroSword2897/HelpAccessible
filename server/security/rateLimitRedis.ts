@@ -1,4 +1,5 @@
 import Redis from "ioredis";
+import { logger } from "../log";
 
 /**
  * Optional shared Redis client for cross-replica rate limits.
@@ -51,7 +52,7 @@ export function getRateLimitRedis(): Redis | null {
   });
   client.connect().catch((error: unknown) => {
     const message = error instanceof Error ? error.message : String(error);
-    console.error("[rate-limit] Redis connection failed; using in-process limits.", message);
+    logger.error({ detail: message }, "[rate-limit] Redis connection failed; using in-process limits.");
   });
   shared = client;
   return shared;

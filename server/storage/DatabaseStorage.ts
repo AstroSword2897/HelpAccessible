@@ -74,6 +74,8 @@ export class DatabaseStorage implements IStorage {
   createPasswordResetOtp = auth.createPasswordResetOtp;
   getPasswordResetOtpForUser = auth.getPasswordResetOtpForUser;
   incrementPasswordResetOtpAttempts = auth.incrementPasswordResetOtpAttempts;
+  claimPasswordResetOtpAttempt = auth.claimPasswordResetOtpAttempt;
+  consumePasswordResetToken = auth.consumePasswordResetToken;
   createEmailDelivery = mail.createEmailDelivery;
   updateEmailDelivery = mail.updateEmailDelivery;
   getEmailDeliveryByProviderMessageId = mail.getEmailDeliveryByProviderMessageId;
@@ -165,6 +167,7 @@ export class DatabaseStorage implements IStorage {
   recordCaregiverOutcomeReport = outcomeReportsDb.recordCaregiverOutcomeReport;
   listCaregiverOutcomeReports = outcomeReportsDb.listCaregiverOutcomeReports;
   listLatestCaregiverOutcomeReports = outcomeReportsDb.listLatestCaregiverOutcomeReports;
+  listCarePlanReplaceAudits = outcomeReportsDb.listCarePlanReplaceAudits;
   insertTherapistReview = therapistReviewsDb.insertTherapistReview;
   getTherapistReview = therapistReviewsDb.getTherapistReview;
   updateTherapistReviewIf = therapistReviewsDb.updateTherapistReviewIf;
@@ -235,6 +238,10 @@ export class DatabaseStorage implements IStorage {
   setParentalPinLockEnabled = parentalControlsDb.setParentalPinLockEnabled;
   recordParentalPinFailure = parentalControlsDb.recordParentalPinFailure;
   recordParentalPinSuccess = parentalControlsDb.recordParentalPinSuccess;
+  setParentalPinResetCode = parentalControlsDb.setParentalPinResetCode;
+  incrementParentalPinResetAttempts = parentalControlsDb.incrementParentalPinResetAttempts;
+  clearParentalPinResetCode = parentalControlsDb.clearParentalPinResetCode;
+  resetParentalPinWithCode = parentalControlsDb.resetParentalPinWithCode;
   getChildScreenTimeUsage = parentalControlsDb.getChildScreenTimeUsage;
   incrementChildScreenTimeUsage = parentalControlsDb.incrementChildScreenTimeUsage;
   grantExtraScreenTimeMinutes = parentalControlsDb.grantExtraScreenTimeMinutes;
