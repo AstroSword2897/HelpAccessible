@@ -25,3 +25,14 @@ describe("aacTileIcons", () => {
     }
   });
 });
+
+describe("V1-8 iPad tile icons", () => {
+  it("uses tablet symbols that no other tile uses", async () => {
+    const { Tablet, TabletSmartphone } = await import("lucide-react");
+    expect(iconForTile("ipad-want")).toBe(Tablet);
+    expect(iconForTile("ipad-ask")).toBe(TabletSmartphone);
+    const others = Object.entries(BY_TILE_ID).filter(([id]) => !id.startsWith("ipad-")).map(([, icon]) => icon);
+    expect(others).not.toContain(Tablet);
+    expect(others).not.toContain(TabletSmartphone);
+  });
+});
