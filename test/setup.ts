@@ -10,6 +10,11 @@ import { installZod3Messages } from "@shared/zodMessages";
 // Same zod messages as the server and client entry points.
 installZod3Messages();
 
+// TEST-1: each worker gets its own Redis keys. Every test file's memory storage restarts user ids at 1, so with a
+// shared Redis one file's deleteSessionsForUser(1) would sign out another file's user 1. Set per file, because a
+// test may overwrite it (sessionStore.test.ts sets "auxel").
+process.env.REDIS_PREFIX = `auxel-test-${process.pid}-${process.env.VITEST_POOL_ID ?? "0"}`;
+
 // Default MSW handlers for common authenticated flows.
 // Individual tests can override by calling server.use(...)
 const authHandlers = [

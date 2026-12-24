@@ -4,7 +4,7 @@
  * the daily job, so they outlive the deletion by at most a day.
  */
 import type Redis from "ioredis";
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "../storage";
 import { runStreamRetention, STREAM_RETENTION_DAYS } from "./streamRetention";
 
@@ -80,6 +80,10 @@ async function deletedFamily(storage: MemoryStorage) {
 }
 
 describe("events stream retention (S3-4)", () => {
+  // TEST-1: the test setup gives each worker its own REDIS_PREFIX; these use a fake Redis and check the default key.
+  beforeEach(() => vi.stubEnv("REDIS_PREFIX", ""));
+  afterEach(() => vi.unstubAllEnvs());
+
   it("keeps 30 days", () => {
     expect(STREAM_RETENTION_DAYS).toBe(30);
   });
