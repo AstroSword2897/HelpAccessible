@@ -5,7 +5,9 @@ import {
   adaptiveStateVectorSchema,
   clampAdaptiveValue,
   deriveAdaptiveStateFromBaseline,
+  withUnscoredFields,
   type AdaptiveBaselineInput,
+  type AdaptiveScoredField,
   type AdaptiveStateVector,
 } from "./model";
 import { freezeAdaptiveValue } from "./guards";
@@ -27,6 +29,14 @@ function settleSensoryLoad(state: AdaptiveStateVector, amount: number): void {
   for (const channel of Object.keys(state.sensoryLoad) as Array<keyof AdaptiveStateVector["sensoryLoad"]>) {
     state.sensoryLoad[channel] = clampAdaptiveValue(state.sensoryLoad[channel] - amount);
   }
+}
+
+/** ADP-2 §3.2: a field an event changed is real data from then on, so it leaves `unscoredFields`. */
+function releaseChangedUnscoredFields(before: AdaptiveStateVector, after: AdaptiveStateVector): AdaptiveStateVector {
+  const unscored = before.unscoredFields ?? [];
+  if (unscored.length === 0) return after;
+  const stillUnscored = new Set<AdaptiveScoredField>(unscored.filter((field) => after[field] === before[field]));
+  return withUnscoredFields(after, stillUnscored);
 }
 
 export function createAdaptiveStateVector(
@@ -64,7 +74,12 @@ export function reduceAdaptiveState(
     // READY-1 §4.1: a grouped event is `count` successes in a row, so the state is what as many single events give.
     case "COMMUNICATION_SUCCEEDED":
       for (let i = 0; i < (event.payload.count ?? 1); i++) {
+        const accessBefore = next.communicationAccess;
         next.communicationAccess = withDelta(next.communicationAccess, 0.08);
+        // ADP-2 §3.3: record only the change that happened (after clamping), so reconcile can keep it.
+        next.aacCommunicationGain = clampAdaptiveValue(
+          (next.aacCommunicationGain ?? 0) + (next.communicationAccess - accessBefore),
+        );
         next.regulationStability = withDelta(next.regulationStability, 0.03);
         settleSensoryLoad(next, SENSORY_SETTLE_ON_COMMUNICATION);
       }
@@ -112,7 +127,11 @@ export function reduceAdaptiveState(
       settleSensoryLoad(next, SENSORY_SETTLE_ON_CALM_BREAK_EXIT);
       break;
     case "SENSORY_OVERLOAD_DETECTED":
-      next.sensoryLoad[event.payload.channel] = clampAdaptiveValue(event.payload.intensity);
+      // ADP-2 §3.4 (owner, 2026-12-21): a reading only raises load; it comes down through the settles above.
+      next.sensoryLoad[event.payload.channel] = Math.max(
+        next.sensoryLoad[event.payload.channel],
+        clampAdaptiveValue(event.payload.intensity),
+      );
       next.regulationStability = withDelta(next.regulationStability, -(event.payload.intensity * 0.2));
       next.interactionTolerance = withDelta(next.interactionTolerance, -(event.payload.intensity * 0.15));
       next.sessionDemand = withDelta(next.sessionDemand, event.payload.intensity * 0.1);
@@ -133,5 +152,6 @@ export function reduceAdaptiveState(
       break;
   }
 
+  next = releaseChangedUnscoredFields(state, next);
   return freezeAdaptiveValue(adaptiveStateVectorSchema.parse(next));
 }
