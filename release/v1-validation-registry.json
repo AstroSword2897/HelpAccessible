@@ -1,0 +1,985 @@
+{
+  "$comment": "AVAS-1: one validation registry for every V1 feature (docs/backlog/AVAS-1-validation-registry.md). Checked by npm run check:v1-registry; status is derived by npm run render:v1-registry, never stored here. Changes need the owner's review (CODEOWNERS).",
+  "version": 1,
+  "spec": "docs/v1_intel",
+  "entries": [
+    {
+      "id": "abc-logs",
+      "class": "core_capability",
+      "title": "ABC observation logs",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/ABC logs",
+        "§9/ABC observation persistence"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "client/src/pages/dashboard/AbcLog.tsx",
+        "server/routes/registerBehaviorRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/pages/dashboard/AbcLog.test.tsx",
+        "server/routes/registerBehaviorRoutes.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.records"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Stores or moves records; shows no clinical or developmental interpretation"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "accounts-auth",
+      "class": "core_capability",
+      "title": "Accounts, sign-in, sessions and password recovery",
+      "decision": "always_on",
+      "specRefs": [
+        "§9/Account and authorization data"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/routes/registerAuthRoutes.ts",
+        "auth-service"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/routes/registerAuthRoutes.changePassword.test.ts",
+        "server/routes/httpContext.sessionVerify.test.ts",
+        "server/routes/registerAuthRoutes.resetMailLog.test.ts",
+        "auth-service/tests/verifySession.unit.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V3.backend-authz"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Account security; no clinical content"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "adaptive-ui",
+      "class": "core_capability",
+      "title": "Child tablet adaptive engine, reducer, structural safety gate and UI contract",
+      "decision": "always_on",
+      "specRefs": [
+        "§4/Adaptive engine",
+        "§4/Adaptive reducer and policies",
+        "§4/Structural safety gate",
+        "§4/UI contract"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/adaptiveEngine.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/adaptiveEngine.test.ts",
+        "server/adaptiveEngine.golden.test.ts",
+        "server/adaptiveBoundary.test.ts",
+        "client/src/pages/child/ChildTablet.adaptiveBaseline.test.tsx"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "slp_aac"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "advanced-data-pipeline",
+      "class": "infrastructure",
+      "title": "Advanced event-to-feature-to-learning pipeline",
+      "decision": "excluded",
+      "specRefs": [
+        "§10/Advanced data pipeline"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [],
+      "notBuiltReason": null,
+      "tests": [],
+      "testGap": "No automated check yet that V1 runs without it; build-time exclusion is SP-7c",
+      "ledgerCriteria": [
+        "V1.deferred-safe"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Excluded from V1"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "assessment-ai-analysis",
+      "class": "feature",
+      "title": "Assessment free text sent to OpenAI",
+      "decision": "release_flag",
+      "specRefs": [],
+      "amendments": [
+        "A-8"
+      ],
+      "flags": [
+        "assessmentAiAnalysis"
+      ],
+      "implementation": [
+        "server/routes/registerAssessmentRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/routes/registerAssessmentRoutes.aiFlag.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V3.assessment-ai-off"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "multidisciplinary"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "blm",
+      "class": "core_capability",
+      "title": "Behavioral Learning Module: windowing, matching, scoring, inference, selection",
+      "decision": "always_on",
+      "specRefs": [
+        "§5/Observation windowing",
+        "§5/Pattern matching",
+        "§5/Deterministic scoring",
+        "§5/Pattern inference",
+        "§5/Recommendation selection",
+        "§5/Existing, validated adverse-event and risk-related handling",
+        "§9/BLM observation-window processing"
+      ],
+      "amendments": [
+        "A-12"
+      ],
+      "flags": [],
+      "implementation": [
+        "shared/behavior/engine",
+        "shared/behavior/windowing.ts",
+        "server/behaviorSafetyFlags.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "shared/behavior/engine/pipeline.golden.test.ts",
+        "shared/behavior/windowing.test.ts",
+        "shared/behavior/engine/scorePatterns.test.ts",
+        "shared/behavior/patternDetection.test.ts",
+        "server/behaviorSafetyFlags.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.blm-deterministic",
+        "V3.no-clinical-claims"
+      ],
+      "testGates": [
+        "BLM-1",
+        "BLM-4",
+        "PERF-2"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "care-plans",
+      "class": "core_capability",
+      "title": "Care plans",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Care plans",
+        "§9/Care plan and outcome persistence"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/routes/registerBehaviorRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/routes/registerBehaviorRoutes.complete.test.ts",
+        "test/system/behavior-closed-loop.system.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.records"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Stores or moves records; shows no clinical or developmental interpretation"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "child-journey",
+      "class": "core_capability",
+      "title": "Child journey and history",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Child journey and historical observations",
+        "§9/Child journey and history retrieval"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/journeyEngine.ts",
+        "shared/behavior/journey"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "shared/behavior/journey/journey.test.ts",
+        "server/routes/registerBehaviorRoutes.journey.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.records"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "child-profiles-access",
+      "class": "core_capability",
+      "title": "Child profiles, caregiver and therapist access",
+      "decision": "always_on",
+      "specRefs": [
+        "§9/Child and caregiver associations"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/security/childAccess.ts",
+        "server/routes/registerChildProfileRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/security/childAccess.test.ts",
+        "server/routes/indirectIdAuthorization.test.ts",
+        "test/system/therapist-invite.system.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.therapist-authz"
+      ],
+      "testGates": [
+        "SEC-3",
+        "SEC-4"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Authorization; no clinical content"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "crisis",
+      "class": "core_capability",
+      "title": "Crisis banner and engine",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Crisis banner and supported safety-related UI",
+        "§10/Crisis Engine"
+      ],
+      "amendments": [
+        "A-1",
+        "A-14"
+      ],
+      "flags": [],
+      "implementation": [
+        "server/crisisEngine.ts",
+        "client/src/components/CrisisBanner.tsx"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/components/CrisisBanner.test.tsx",
+        "server/crisisRoutes.test.ts",
+        "test/system/crisis-delivery.system.test.ts",
+        "shared/behavior/crisisCopy.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.crisis-defined"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "customization",
+      "class": "core_capability",
+      "title": "User customization: Talk board, voice, profile, parental controls",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [
+        "A-15"
+      ],
+      "flags": [],
+      "implementation": [
+        "server/routes/registerParentalControlsRoutes.ts",
+        "server/routes/registerVoiceRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/routes/registerParentalControlsRoutes.test.ts",
+        "server/routes/registerVoiceRoutes.enroll.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.customization"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Settings; no clinical content"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "database-migrations",
+      "class": "infrastructure",
+      "title": "Database schema and migrations",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "migrations",
+        "scripts/migrate.sh"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "scripts/migrate.test.sh",
+        "scripts/ci-migration-numbers.test.sh"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [],
+      "testGates": [
+        "REL-7"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Infrastructure"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "deploy-and-recovery",
+      "class": "infrastructure",
+      "title": "Deploy, rollback, backup and restore",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "scripts/drill-deploy-rollback.sh",
+        "scripts/drill-backup-restore.sh"
+      ],
+      "notBuiltReason": null,
+      "tests": [],
+      "testGap": "Exercised by drills (scripts/drill-*.sh), not by automated tests; drill results are ledger evidence for OPS.drills",
+      "ledgerCriteria": [
+        "OPS.drills"
+      ],
+      "testGates": [
+        "REL-4",
+        "REL-5",
+        "REL-6",
+        "SEC-8",
+        "PERF-5"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Infrastructure"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "everyday-ux",
+      "class": "core_capability",
+      "title": "Everyday ease and aesthetic appeal",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [
+        "A-15"
+      ],
+      "flags": [],
+      "implementation": [
+        "client/src/components/ui"
+      ],
+      "notBuiltReason": null,
+      "tests": [],
+      "testGap": "No automated UX acceptance check yet (board 7.1a); accessibility scan is audit F-15",
+      "ledgerCriteria": [
+        "V1.everyday-ux"
+      ],
+      "testGates": [
+        "A11Y-1",
+        "A11Y-3",
+        "USE-1",
+        "PERF-4"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Visual design; copy is reviewed under the entries that own it"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "feedback-loop",
+      "class": "core_capability",
+      "title": "Per-intervention outcome feedback and the caregiver feedback loop",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [
+        "A-15"
+      ],
+      "flags": [],
+      "implementation": [
+        "server/routes/registerOutcomeReportRoutes.ts",
+        "server/routes/registerEvidenceFeedbackRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/feedbackLifecycle.e2e.test.ts",
+        "server/routes/registerOutcomeReportRoutes.test.ts",
+        "server/routes/registerEvidenceFeedbackRoutes.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.feedback-loop"
+      ],
+      "testGates": [
+        "BLM-2"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "heuristic-model",
+      "class": "core_capability",
+      "title": "Heuristic support model (BLM rule stage, ADR-016)",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Heuristic-driven support selection",
+        "§5/Integration with the heuristic model",
+        "§6"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "shared/behavior/interventionRules.ts",
+        "shared/behavior/engine/pipeline.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "shared/behavior/interventionRules.test.ts",
+        "test/conformance/blm.conformance.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.heuristic-reproducible",
+        "V3.heuristic-must-nots"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "instructional-safety-gate",
+      "class": "core_capability",
+      "title": "Instructional safety gate and signed pairs",
+      "decision": "always_on",
+      "specRefs": [
+        "§8"
+      ],
+      "amendments": [
+        "A-12"
+      ],
+      "flags": [],
+      "implementation": [
+        "server/behaviorGate.ts",
+        "server/behavior/signedPairs.ts",
+        "server/routes/registerInstructionalSafetyRoutes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/routes/registerBehaviorRoutes.gate.test.ts",
+        "server/behavior/signedPairs.test.ts",
+        "server/routes/registerInstructionalSafetyRoutes.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.gate-rejects",
+        "V1.signed-pairs-only",
+        "V3.gate-properties"
+      ],
+      "testGates": [
+        "BLM-3"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "native-shell",
+      "class": "infrastructure",
+      "title": "iOS delivery: native shell or browser (A-5)",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [
+        "A-5"
+      ],
+      "flags": [],
+      "implementation": [],
+      "notBuiltReason": "No native project yet (audit F-17); the decision is SP-12a's ADR",
+      "tests": [],
+      "testGap": "Not built",
+      "ledgerCriteria": [
+        "V3.capacitor"
+      ],
+      "testGates": [
+        "FUN-4",
+        "A11Y-2"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Infrastructure"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "observability",
+      "class": "infrastructure",
+      "title": "Operational logs, metrics and error monitoring",
+      "decision": "always_on",
+      "specRefs": [
+        "§9/Required operational logs and error monitoring"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/log.ts",
+        "server/observability"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/log.redact.test.ts",
+        "server/observability/metrics.test.ts",
+        "server/observability/httpTracePrivacy.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V3.monitoring"
+      ],
+      "testGates": [
+        "OPS-1",
+        "OPS-2",
+        "SEC-9"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Infrastructure"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "outcomes-progress",
+      "class": "core_capability",
+      "title": "Outcomes and progress tracking",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Outcomes and progress tracking"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "client/src/pages/dashboard/Progress.tsx",
+        "shared/behavior/outcomes.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/pages/dashboard/Progress.test.tsx",
+        "shared/behavior/outcomes.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.records"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "playtime-learn",
+      "class": "feature",
+      "title": "Playtime with Learn (hidden in V1)",
+      "decision": "excluded",
+      "specRefs": [
+        "§4/Supported Learn functions",
+        "§4/Playtime functions",
+        "§4/Playtime-specific behavioral adaptation",
+        "§10/Playtime"
+      ],
+      "amendments": [
+        "A-2",
+        "A-3",
+        "A-13"
+      ],
+      "flags": [
+        "learnAndPlay",
+        "lapThemeResolver",
+        "lapCaregiverOverride",
+        "lapKidOnboarding",
+        "lapIllustratedWorld",
+        "lapGameFeel"
+      ],
+      "implementation": [
+        "shared/learn-and-play"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/learnAndPlayEnabled.test.ts",
+        "client/src/pages/learn-and-play/LearnAndPlayUnavailable.test.tsx",
+        "client/src/App.playGate.test.tsx"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.learn-off",
+        "V3.playtime-removal-safe",
+        "V1.deferred-safe",
+        "RC.re-enable"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "slp_aac"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "rag-evidence",
+      "class": "feature",
+      "title": "Source evidence on recommendations (RAG, annotate only)",
+      "decision": "release_flag",
+      "specRefs": [
+        "§3/RAG-informed advisory suggestions",
+        "§5/Integration with the RAG retrieval service",
+        "§9/Approved knowledge-base content and source metadata",
+        "§9/RAG retrieval index",
+        "§7"
+      ],
+      "amendments": [
+        "A-7",
+        "A-10",
+        "A-11",
+        "A-15"
+      ],
+      "flags": [
+        "ragEvidence"
+      ],
+      "implementation": [
+        "server/rag",
+        "shared/rag"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/rag/rag.test.ts",
+        "test/system/rag-evidence-index.system.test.ts",
+        "server/routes/registerBehaviorRoutes.evidence.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.rag-ingest-traced",
+        "V1.rag-retrieval",
+        "V1.rag-interface",
+        "V1.rag-rules",
+        "V1.rag-citations",
+        "V1.rag-not-actionable",
+        "V1.rag-fallback",
+        "V1.rag-failure-safe",
+        "V3.rag-governance",
+        "V1.content-distinguished"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "multidisciplinary"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "recommendations",
+      "class": "core_capability",
+      "title": "Deterministic caregiver recommendations",
+      "decision": "always_on",
+      "specRefs": [
+        "§3/Deterministic caregiver recommendations"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "shared/behavior/recommendations.ts",
+        "client/src/components/behavior/RecommendationCard.tsx"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/components/behavior/RecommendationCard.test.tsx",
+        "shared/behavior/recommendationsIsolation.test.ts",
+        "client/src/hooks/use-behavior-recommendations.test.tsx"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.content-distinguished"
+      ],
+      "testGates": [
+        "PERF-1"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "behavior_clinical"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "release-control",
+      "class": "release_control",
+      "title": "Release control: flags, manifest, evidence ledger, this registry",
+      "decision": "always_on",
+      "specRefs": [
+        "§11",
+        "§12",
+        "§13"
+      ],
+      "amendments": [
+        "A-6",
+        "A-9"
+      ],
+      "flags": [],
+      "implementation": [
+        "shared/featureRegistry.ts",
+        "shared/releaseManifest.ts",
+        "scripts/release-control.ts",
+        "scripts/v1-registry.ts"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "shared/featureRegistry.test.ts",
+        "shared/releaseManifest.test.ts",
+        "scripts/release-control.test.ts",
+        "scripts/v1-registry.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "RC.code-intact",
+        "RC.dev-isolation",
+        "RC.prod-defaults",
+        "RC.build-exclusion",
+        "RC.regression-baseline",
+        "RC.traceable",
+        "RC.reproducible",
+        "RC.prod-build-tested",
+        "RC.submitted-matches",
+        "OPS.hosted-ci"
+      ],
+      "testGates": [
+        "FUN-2",
+        "FUN-3"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Release process"
+      },
+      "owner": "product-owner"
+    },
+    {
+      "id": "security-privacy",
+      "class": "core_capability",
+      "title": "Security, privacy, deletion and data integrity",
+      "decision": "always_on",
+      "specRefs": [
+        "§14"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [
+        "server/security",
+        "server/accountDeletion"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "server/security/hackingAttempts.test.ts",
+        "server/accountDeletion/deleteAccount.test.ts",
+        "test/system/account-deletion.system.test.ts",
+        "scripts/egress-check.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.privacy",
+        "V1.no-history-rewrite",
+        "SEC.findings"
+      ],
+      "testGates": [
+        "SEC-1",
+        "SEC-2",
+        "SEC-5",
+        "SEC-6",
+        "SEC-7"
+      ],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Security controls; no clinical content"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "sequential-rl",
+      "class": "feature",
+      "title": "Sequential RL",
+      "decision": "excluded",
+      "specRefs": [
+        "§4/Dependencies on Sequential RL",
+        "§10/Sequential RL"
+      ],
+      "amendments": [],
+      "flags": [],
+      "implementation": [],
+      "notBuiltReason": null,
+      "tests": [],
+      "testGap": "No automated check yet that V1 has no Sequential RL dependency; build-time exclusion is SP-7c",
+      "ledgerCriteria": [
+        "V1.deferred-safe"
+      ],
+      "testGates": [],
+      "clinicalReview": {
+        "required": false,
+        "reason": "Excluded from V1"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "skill-baseline",
+      "class": "core_capability",
+      "title": "Skill baseline (setup questionnaire)",
+      "decision": "always_on",
+      "specRefs": [],
+      "amendments": [
+        "A-15"
+      ],
+      "flags": [],
+      "implementation": [
+        "client/src/pages/assessment/SkillAssessment.tsx",
+        "assessment-service"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/pages/assessment/SkillAssessment.blank.test.tsx",
+        "server/routes/registerAssessmentRoutes.test.ts",
+        "shared/assessmentSchema.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.no-fabricated-evidence"
+      ],
+      "testGates": [
+        "FUN-1"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "multidisciplinary"
+      },
+      "owner": "engineering"
+    },
+    {
+      "id": "talk",
+      "class": "core_capability",
+      "title": "Talk AAC board and core communication",
+      "decision": "always_on",
+      "specRefs": [
+        "§4/Talk AAC board",
+        "§4/Core communication functions"
+      ],
+      "amendments": [
+        "A-4"
+      ],
+      "flags": [],
+      "implementation": [
+        "client/src/pages/child/ChildTablet.tsx",
+        "client/src/pages/child/tablet/TalkModePanel.tsx"
+      ],
+      "notBuiltReason": null,
+      "tests": [
+        "client/src/pages/child/ChildTablet.talkNeverWaits.test.tsx",
+        "client/src/pages/child/ChildTablet.talkKeepsEveryWord.test.tsx",
+        "client/src/pages/child/talkIndependence.test.ts",
+        "client/src/pages/child/tablet/TalkModePanel.test.tsx",
+        "client/src/lib/voiceTts.fallback.test.ts"
+      ],
+      "testGap": null,
+      "ledgerCriteria": [
+        "V1.talk-independent",
+        "V1.talk-offline"
+      ],
+      "testGates": [
+        "REL-1",
+        "REL-2",
+        "REL-3",
+        "PERF-3"
+      ],
+      "clinicalReview": {
+        "required": true,
+        "reviewerRole": "slp_aac"
+      },
+      "owner": "engineering"
+    }
+  ],
+  "sectionsWithoutEntry": {
+    "§1": "Objective; no feature of its own",
+    "§2": "Target architecture overview; its parts are the §3 to §9 entries",
+    "§15": "Acceptance criteria; each is a ledger row claimed by an entry",
+    "§16": "Execution strategy; process, not a feature",
+    "§17": "Immediate next step; process, not a feature",
+    "§18": "Amendments; each amendment is checked by id"
+  },
+  "amendmentsWithoutEntry": {},
+  "criteriaWithoutEntry": {},
+  "gatesWithoutEntry": {
+    "RET-1": "Not required for V1 (v1Required false in release/test-gates.json)"
+  }
+}

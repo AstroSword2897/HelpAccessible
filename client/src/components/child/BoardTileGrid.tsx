@@ -8,6 +8,11 @@ type BoardTileGridProps = {
   board: AacBoard;
   pageIndex: number;
   disabled?: boolean;
+  /**
+   * V1-6: the shared tap gap is running. Symbol tiles look paused (aria-disabled, dimmed); letters and the crisis
+   * tile never do, because they are never held back.
+   */
+  paused?: boolean;
   supportLevel?: number | null;
   onTileTap: (tile: AacHotspot) => void;
 };
@@ -47,7 +52,7 @@ function IconOrb({
   );
 }
 
-export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTileTap }: BoardTileGridProps) {
+export function BoardTileGrid({ board, pageIndex, disabled, paused, supportLevel, onTileTap }: BoardTileGridProps) {
   const tiles = board.hotspots.filter((tile) => tile.page === pageIndex);
   const adaptiveUi = supportLevelUi(supportLevel);
   if (tiles.length === 0) {
@@ -89,6 +94,7 @@ export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTile
             cols={cols}
             minHeightRem={adaptiveUi.tileMinHeightRem}
             disabled={disabled}
+            paused={paused === true && !isCrisisTile(tile)}
             onTileTap={onTileTap}
           />
         ))}
@@ -150,12 +156,18 @@ function AlphabetGrid({
   );
 }
 
+/** The crisis tile is never paused or held back (D3: Crisis Engine unchanged). */
+export function isCrisisTile(tile: AacHotspot): boolean {
+  return tile.kind === "safety" && tile.routeTo === "crisis";
+}
+
 function SymbolTile({
   tile,
   index,
   cols,
   minHeightRem,
   disabled,
+  paused,
   onTileTap,
 }: {
   tile: AacHotspot;
@@ -163,6 +175,7 @@ function SymbolTile({
   cols: number;
   minHeightRem: number;
   disabled?: boolean;
+  paused?: boolean;
   onTileTap: (tile: AacHotspot) => void;
 }) {
   const Icon = iconForTile(tile.tileId);
@@ -181,12 +194,13 @@ function SymbolTile({
       type="button"
       disabled={disabled}
       aria-label={tile.label}
+      aria-disabled={paused ? true : undefined}
       onClick={() => onTileTap(tile)}
       data-press-edge={refresh ? (safety ? "safety" : "tile") : undefined}
       style={{ minHeight: `${minHeightRem}rem` }}
       className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 ${pressClass} hover:border-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
         safety ? "border-red-200" : "border-slate-200/90"
-      }`}
+      } ${paused ? "opacity-60" : ""}`}
     >
       <IconOrb tone={tone}>
         <Icon className="h-6 w-6 text-slate-800" strokeWidth={1.9} aria-hidden />

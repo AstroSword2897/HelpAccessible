@@ -91,7 +91,6 @@ Display and interaction adapt from the child profile and assessment—**theme**,
 | **Caregiver dashboard** | `/dashboard/*` | Overview, config, logs, ABC, diagnose, visit packet, account, adaptive, voice analytics |
 | **Learn & Play** (opt-in) | `/play/*`, `/dashboard/learn-and-play` | **Playtime** tab on the child tablet plus caregiver companion (composer, Core 40, Fast Support, Partner Mirror). Skill-tree galaxy stays. Includes **My World** (collections, caregiver-allowed decorations, caregiver-only world reset). **Off** unless `ENABLE_LEARN_AND_PLAY=1` / `VITE_ENABLE_LEARN_AND_PLAY=true`; **off in V1** (see below) |
 | **Therapist** | `/dashboard/therapist`, `/dashboard/therapist/accept` | Invite accept + read-only linked-child summary |
-| **Dev only** | `/dashboard/test-inbox` | Mailgun test inbox when `import.meta.env.DEV` |
 
 ### V1 release scope
 
@@ -176,7 +175,9 @@ Do **not** put LLM output on the `PATTERN_INTERVENTION_MAP` path. Thresholds and
 
 ## Prerequisites
 
-- **Node.js** 20+ (`.nvmrc` pins 20; the Docker image builds on 22)
+- **Node.js** 22 (`.nvmrc` pins 22). The app image (`node:22-bookworm-slim`) and the aac, assessment and auth
+  service images (`node:22-alpine`) all run 22, and every CI job, the services' own workflows included, tests on 22.
+  A running service container keeps its old Node until its image is rebuilt and the container recreated.
 - **npm**
 - **PostgreSQL** for durable data (Neon, Supabase, or local). Without `DATABASE_URL`, the app runs with **in-memory** storage (lost on restart).
 - **Voice:** Python 3.11. The dev app installs and starts the Qwen3-TTS worker itself (see below). Apple Silicon runs it
@@ -195,6 +196,7 @@ cp .env.example .env
 # Optional: VOICE_TTS_SERVICE_URL=http://127.0.0.1:8080
 
 npm install
+npm run voice:install  # downloads the pretrained voice model (about 2 GB); nothing is trained
 npm run db:push    # Drizzle schema (new database)
 npm run db:migrate # SQL migrations (outbox, indexes, FKs): needs DATABASE_URL exported
 npm run dev        # default PORT=3000; or PORT=5001 npm run dev
@@ -212,7 +214,11 @@ npm run dev
 
 - **Voice:** with `VOICE_TTS_SERVICE_URL` unset, or set to `http://127.0.0.1:8080`, the dev app starts the Qwen3-TTS
   worker on 8080 (`server/localQwenVoice.ts`).
-  - The first start installs its packages and downloads the model (about 2 GB). Later starts reuse them.
+  - `npm run voice:install` (part of the Quickstart) sets up the worker's Python environment and downloads the
+    pretrained Qwen3-TTS model, then stops. The model is used as published: AuXel never trains or fine-tunes it.
+    Enrolling a voice stores a short voice sample's embedding, not a new model.
+  - If you skip it, the first start does the same setup and the model downloads on the first spoken phrase. Later
+    starts reuse both.
   - Keep the venv and voice directories outside temporary folders, so enrolled voices survive.
   - `VOICE_AUTO_START_QWEN=0` turns the auto-start off.
 - **macOS:** port 5000 is taken by AirPlay Receiver (System Settings → General → AirDrop & Handoff).

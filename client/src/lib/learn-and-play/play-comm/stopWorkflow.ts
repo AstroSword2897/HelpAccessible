@@ -36,45 +36,34 @@ export interface NeutralStopResolution {
   navigateTo: string | null;
   /** Explicit overlay only when the learner picks open_support. */
   openSupportOverlay: boolean;
+  /** V1-6: "Stay quietly" opens the quiet screen (silent, still; Help, No, All done and "I'm ready"). */
+  openQuietScreen: boolean;
+  /** V1-6: "Go home" returns Talk to the child's home board, page 1, with the message cleared. */
+  returnToHomeBoard: boolean;
   preserveDraft: true;
 }
 
 export function resolveNeutralStopOption(option: NeutralStopOption): NeutralStopResolution {
+  const base = {
+    interactionState: "resting" as const,
+    supportMode: false as const,
+    navigateTo: null,
+    openSupportOverlay: false,
+    openQuietScreen: false,
+    returnToHomeBoard: false,
+    preserveDraft: true as const,
+  };
   switch (option) {
     case "stay_quietly":
-      return {
-        interactionState: "resting",
-        supportMode: false,
-        navigateTo: null,
-        openSupportOverlay: false,
-        preserveDraft: true,
-      };
+      return { ...base, openQuietScreen: true };
     case "go_home":
-      return {
-        interactionState: "resting",
-        supportMode: false,
-        navigateTo: "/child?mode=talk",
-        openSupportOverlay: false,
-        preserveDraft: true,
-      };
+      // From Playtime this still returns to Talk; on Talk the tablet also goes back to the home board (V1-6).
+      return { ...base, navigateTo: "/child?mode=talk", returnToHomeBoard: true };
     case "open_support":
-      return {
-        interactionState: "resting",
-        supportMode: false,
-        navigateTo: null,
-        openSupportOverlay: true,
-        preserveDraft: true,
-      };
+      return { ...base, openSupportOverlay: true };
     case "close_app":
-      // V1-3: "Close" ends the activity and rests on Talk. It used to go to /welcome, the caregiver
-      // onboarding page, which took a child off the tablet.
-      return {
-        interactionState: "resting",
-        supportMode: false,
-        navigateTo: "/child?mode=talk",
-        openSupportOverlay: false,
-        preserveDraft: true,
-      };
+      // V1-6: shown as "Keep going". It only closes the choices; the child carries on where they were.
+      return { ...base, interactionState: "active" };
     default: {
       const _never: never = option;
       return _never;

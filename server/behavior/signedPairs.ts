@@ -6,7 +6,7 @@
  * `${patternId}→${interventionId}` (interventionRules.ts), the same key the trace and care-plan items carry.
  *
  * Production: an unsigned pair is refused by the gate (reason `unsigned_rule`), so it is neither shown as
- * actionable nor applied. Elsewhere it stays eligible with reason `unsigned_rule`, so development and staging keep
+ * actionable nor applied, unless the owner sets BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 (then it is labelled, as below). Elsewhere it stays eligible with reason `unsigned_rule`, so development and staging keep
  * working and the card can label it a draft.
  */
 import { z } from "zod";
@@ -67,6 +67,29 @@ let unknownEnvironmentLogged = false;
  * mistaken value must never show unsigned pairs to real families. Without AUXEL_ENV, NODE_ENV decides.
  */
 export function signoffEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
+  const enforced = environmentEnforcesSignoff(env);
+  if (!enforced || !showUnsignedSwitchOn(env)) return enforced;
+  if (!overrideLogged) {
+    overrideLogged = true;
+    logger.warn(
+      { event_type: "blm_signoff_override" },
+      "BLM_SHOW_UNSIGNED_IN_PRODUCTION=1: unsigned suggestions are shown in production, labelled as not yet checked",
+    );
+  }
+  return false;
+}
+
+/**
+ * Owner switch (docs/backlog/SIGN-1-signed-pairs.md, 2026-12-08): production labels unsigned pairs as staging does.
+ * Only the value "1" turns it on, so a typo leaves the gate enforcing.
+ */
+function showUnsignedSwitchOn(env: NodeJS.ProcessEnv): boolean {
+  return env.BLM_SHOW_UNSIGNED_IN_PRODUCTION?.trim() === "1";
+}
+
+let overrideLogged = false;
+
+function environmentEnforcesSignoff(env: NodeJS.ProcessEnv): boolean {
   const auxel = env.AUXEL_ENV?.trim().toLowerCase();
   if (!auxel) return env.NODE_ENV === "production";
   if (auxel === "production") return true;
@@ -94,3 +117,4 @@ export function withSignoff(
   }
   return decision.eligible ? { ...decision, reason: "unsigned_rule" } : decision;
 }
+// Task (PR #312): BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 lets production show unsigned suggestions, labelled.

@@ -33,6 +33,8 @@ type Props = {
   boardPageIndex: number;
   messageBuffer: string;
   isBusy: boolean;
+  /** V1-6: the shared tap gap is running; tiles and support words look paused. */
+  tapGapActive?: boolean;
   childId: number | null;
   supportLevel?: number | null;
   adaptiveRuntime?: AdaptiveSupportRuntime | null;
@@ -64,6 +66,7 @@ export function TalkModePanel({
   boardPageIndex,
   messageBuffer,
   isBusy,
+  tapGapActive = false,
   childId,
   supportLevel,
   adaptiveRuntime,
@@ -101,6 +104,7 @@ export function TalkModePanel({
         ) : null}
         <TalkSupportRow
           disabled={isBusy}
+          paused={tapGapActive}
           supportLevel={adaptiveUi.level}
           onSelect={onSupportWord}
         />
@@ -138,6 +142,7 @@ export function TalkModePanel({
           <PainScaleComposer
             board={activeBoard}
             disabled={isBusy}
+            paused={tapGapActive}
             onCompose={onPainCompose}
           />
         ) : (
@@ -148,6 +153,7 @@ export function TalkModePanel({
               board={activeBoard}
               pageIndex={boardPageIndex}
               disabled={isBusy}
+              paused={tapGapActive}
               supportLevel={adaptiveUi.level}
               onTileTap={onTileTap}
             />

@@ -25,7 +25,7 @@ import { getRuntimeSessionStore } from "../sessionStore";
 import {
   requireAuth,
   setSessionCookie,
-  parseCookie,
+  readCookie,
   serializePasswordResetMailResult,
   requestWantsMailDebug,
 } from "./httpContext";
@@ -75,7 +75,7 @@ export function registerAuthRoutes(app: Express): void {
         user: { id: user.id, email: user.email, name: user.name, role: "caregiver" as const },
       });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Signup failed" });
     }
   });
@@ -100,7 +100,7 @@ export function registerAuthRoutes(app: Express): void {
         try {
           await storage.updateUser(user.id, { passwordHash: await hashPassword(password) });
         } catch (rehashErr) {
-          console.warn("[auth/login] password rehash failed; login continues", rehashErr);
+          logger.warn({ err: rehashErr }, "[auth/login] password rehash failed; login continues");
         }
       }
       const role = user.role === "therapist" ? "therapist" : "caregiver";
@@ -113,14 +113,13 @@ export function registerAuthRoutes(app: Express): void {
       setSessionCookie(res, session.token, sessionStore.cookieName);
       res.json({ user: { id: user.id, email: user.email, name: user.name, role } });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Login failed" });
     }
   });
 
   app.post(authApi.logout.path, async (req, res) => {
-    const cookies = parseCookie(req.headers.cookie);
-    const token = cookies[sessionStore.cookieName];
+    const token = readCookie(req.headers.cookie, sessionStore.cookieName);
     if (token) await sessionStore.deleteSession(token);
     res.clearCookie(sessionStore.cookieName, { path: "/" });
     res.json({ ok: true });
@@ -157,7 +156,7 @@ export function registerAuthRoutes(app: Express): void {
       const input = authApi.updateProfile.input.parse(req.body);
       const updated = await storage.updateUser(req.sessionUser.id, input);
       if (!updated) return res.status(404).json({ message: "User not found" });
-      const token = parseCookie(req.headers.cookie)[sessionStore.cookieName];
+      const token = readCookie(req.headers.cookie, sessionStore.cookieName);
       if (token) {
         await sessionStore.updateSessionUser(token, {
           id: updated.id,
@@ -167,7 +166,7 @@ export function registerAuthRoutes(app: Express): void {
       }
       res.json({ user: { id: updated.id, email: updated.email, name: updated.name } });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Update failed" });
     }
   });
@@ -231,7 +230,7 @@ export function registerAuthRoutes(app: Express): void {
       setSessionCookie(res, session.token, sessionStore.cookieName);
       res.json({ ok: true });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Change password failed" });
     }
   });
@@ -328,7 +327,10 @@ export function registerAuthRoutes(app: Express): void {
         }
         if (!delivery.ok) {
           if (process.env.NODE_ENV === "development") {
-            console.log(`[password reset] email not sent for ${user.email} — check SMTP config`);
+            logger.warn(
+              { event_type: "password_reset_mail_failed", userId: user.id, failureReason: delivery.failureReason },
+              "[password reset] email not sent; check SMTP config",
+            );
           } else {
             // SEC-07: the user id only; an email address must not reach production logs.
             logger.error(
@@ -337,12 +339,13 @@ export function registerAuthRoutes(app: Express): void {
             );
           }
         } else if (process.env.NODE_ENV !== "production") {
-          console.log("[password reset] provider accepted OTP email", {
-            email: user.email,
+          logger.info({
+            event_type: "password_reset_mail_accepted",
+            userId: user.id,
             provider: delivery.provider,
             providerMessageId: delivery.providerMessageId,
             providerLastEvent: delivery.providerLastEvent,
-          });
+          }, "[password reset] provider accepted OTP email");
         }
       }
       res.json({
@@ -351,7 +354,7 @@ export function registerAuthRoutes(app: Express): void {
         ...(deliveryDebug ? { deliveryDebug } : {}),
       });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not process request" });
     }
   });
@@ -367,7 +370,10 @@ export function registerAuthRoutes(app: Express): void {
       if (!row || new Date(row.expiresAt) < new Date()) {
         return res.status(400).json({ message: "Invalid or expired verification code." });
       }
-      if (row.attempts >= OTP_MAX_ATTEMPTS) {
+      // F-21: the attempt is taken atomically before the code is compared, so parallel guesses can't all pass
+      // the limit. A correct guess also uses an attempt; the code is deleted on success anyway.
+      const attemptTaken = await storage.claimPasswordResetOtpAttempt(row.id, OTP_MAX_ATTEMPTS);
+      if (!attemptTaken) {
         return res.status(400).json({
           message:
             "Too many incorrect attempts. Go back and request a new code from the forgot password page.",
@@ -375,7 +381,6 @@ export function registerAuthRoutes(app: Express): void {
       }
       const candidateHash = hashToken(otp);
       if (!hashDigestsEqual(row.otpHash, candidateHash)) {
-        await storage.incrementPasswordResetOtpAttempts(row.id);
         return res.status(400).json({ message: "Invalid or expired verification code." });
       }
       await storage.deletePasswordResetOtpsForUser(user.id);
@@ -389,7 +394,7 @@ export function registerAuthRoutes(app: Express): void {
       });
       res.json({ resetToken: raw });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not verify code" });
     }
   });
@@ -397,18 +402,19 @@ export function registerAuthRoutes(app: Express): void {
   app.post(authApi.resetPassword.path, authRateLimit, async (req, res) => {
     try {
       const { token, newPassword } = authApi.resetPassword.input.parse(req.body);
-      const row = await storage.getPasswordResetByTokenHash(hashToken(token));
-      if (!row || new Date(row.expiresAt) < new Date()) {
+      // F-22: the token is consumed before the password changes, so two requests with one token can't both win.
+      // If the change then fails, the token is already spent and the person asks for a new link (fails closed).
+      const consumed = await storage.consumePasswordResetToken(hashToken(token), new Date());
+      if (!consumed) {
         return res.status(400).json({
           message: "This reset link is invalid or has expired. Request a new one.",
         });
       }
-      await storage.updateUser(row.userId, { passwordHash: await hashPassword(newPassword) });
-      await storage.deletePasswordResetToken(row.id);
-      await sessionStore.deleteSessionsForUser(row.userId);
+      await storage.updateUser(consumed.userId, { passwordHash: await hashPassword(newPassword) });
+      await sessionStore.deleteSessionsForUser(consumed.userId);
       res.json({ ok: true });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Could not reset password" });
     }
   });
@@ -435,7 +441,7 @@ export function registerAuthRoutes(app: Express): void {
       });
       res.status(201).json({ id: child.id, name: child.name });
     } catch (err) {
-      if (err instanceof z.ZodError) return res.status(400).json({ message: err.errors[0].message });
+      if (err instanceof z.ZodError) return res.status(400).json({ message: err.issues[0].message });
       res.status(500).json({ message: "Create child failed" });
     }
   });

@@ -14,6 +14,8 @@ const TONE: Record<TalkSupportWord["id"], string> = {
 
 type Props = {
   disabled: boolean;
+  /** V1-6: the shared tap gap is running; the words look paused (aria-disabled, dimmed) until it ends. */
+  paused?: boolean;
   supportLevel?: number | null;
   onSelect: (word: TalkSupportWord) => void;
   /** Show only these words, in their usual order (the calm break view keeps Help, No and All done). */
@@ -24,7 +26,7 @@ type Props = {
  * The six core support words, always on Talk (V1-3). Reports the chosen word only; speaking and
  * logging belong to the tablet, so these taps follow the same rules as board tiles.
  */
-export function TalkSupportRow({ disabled, supportLevel, onSelect, only }: Props) {
+export function TalkSupportRow({ disabled, paused, supportLevel, onSelect, only }: Props) {
   const adaptiveUi = supportLevelUi(supportLevel);
   const words = only ? WORDS.filter((word) => only.includes(word.id)) : WORDS;
   return (
@@ -41,10 +43,11 @@ export function TalkSupportRow({ disabled, supportLevel, onSelect, only }: Props
           type="button"
           data-testid={`talk-support-${word.id}`}
           disabled={disabled}
+          aria-disabled={paused ? true : undefined}
           onClick={() => onSelect(word)}
           // Fast Support size (72px), above the 64px child minimum.
           style={{ minHeight: adaptiveUi.supportWordMinSizePx, minWidth: adaptiveUi.supportWordMinSizePx }}
-          className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${TONE[word.id]}`}
+          className={`px-4 py-2 rounded-2xl text-lg font-semibold border disabled:opacity-50 ${paused ? "opacity-50" : ""} ${TONE[word.id]}`}
         >
           {word.label}
         </button>

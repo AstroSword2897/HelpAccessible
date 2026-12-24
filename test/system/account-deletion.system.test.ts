@@ -32,12 +32,26 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   adaptive_state_current: () => ({ last_event_id: randomUUID() }),
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
-  crisis_alert_deliveries: () => ({ status: "pending" }),
+  crisis_alert_deliveries: () => ({ status: "pending", channel: "in_app" }),
   // Migrations 087/088: CHECK constraints a generic text value cannot meet.
   caregiver_outcome_reports: () => ({ report: "tried" }),
   therapist_reviews: () => ({ opened_by: "caregiver", status: "requested" }),
   // VERIFY-2: the id is 64 lowercase hex characters, one per row.
   voice_enrollments: () => ({ enrollment_id: randomBytes(32).toString("hex") }),
+  // F-24: CHECK constraints the migrations define and migration 090 restores on push-built databases.
+  communication_messages: () => ({ segments: "[]", output_mode: "visual", status: "draft" }),
+  // Resolved: a partial unique index allows one open event per child and trigger, and two are seeded.
+  crisis_events: () => ({ severity: "warning", status: "resolved", trigger_type: "caregiver_sos" }),
+  crisis_signal_snapshots: () => ({ source: "manual_sos" }),
+  functional_support_events: () => ({ initiated_by: "child" }),
+  functional_support_plans: () => ({ context: "custom", approved_responses: "[]", selected_by: "caregiver" }),
+  intervention_completions: () => ({ source: "manual" }),
+  lap_theme_pref_audit: () => ({ actor_role: "caregiver" }),
+  lap_theme_preference: () => ({ override: "auto" }),
+  partner_response_events: () => ({ recorded_by: "caregiver" }),
+  pronunciation_overrides: () => ({ category: "general", source: "caregiver" }),
+  therapist_child_links: () => ({ status: "active" }),
+  therapist_invites: () => ({ status: "pending" }),
 };
 
 // S3-4: aac holds the copy of Talk taps (migration 053), so it is scanned too. A partition is covered
@@ -169,6 +183,16 @@ describeSystem("account deletion removes one family completely and leaves anothe
     }
     // Family A's caregiver once changed family B's child's theme: the row stays, the reference goes.
     await seed("public", "lap_theme_pref_audit", { child_id: ids.b1, actor_user_id: ids.userA });
+    // F-24: the generic 1 in these reference columns points at family A. The app only ever writes a
+    // reference within the family (a link's own invite, a rule's own child's event, the caregiver who
+    // acted), so point them there; with the migrations' foreign keys, deletion order is then tested.
+    await client.query(`UPDATE therapist_child_links l SET revoked_by = l.caregiver_id,
+      invite_id = (SELECT i.id FROM therapist_invites i WHERE i.child_id = l.child_id ORDER BY i.id LIMIT 1)`);
+    await client.query("UPDATE therapist_invites SET revoked_by = caregiver_id");
+    await client.query(`UPDATE crisis_events e SET acknowledged_by = c.user_id, escalated_by = c.user_id, resolved_by = c.user_id
+      FROM child_profiles c WHERE c.id = e.child_id`);
+    await client.query(`UPDATE crisis_suppression_rules r SET created_by_event =
+      (SELECT e.id FROM crisis_events e WHERE e.child_id = r.child_id ORDER BY e.id LIMIT 1)`);
     } finally {
       // Never hand a replica-mode connection back to the pool: triggers and FKs would be off for later tests.
       await client.query("RESET session_replication_role");
@@ -304,7 +328,12 @@ describeSystem("account deletion is all or nothing (S3-3)", () => {
     await pool!.query(`CREATE TRIGGER ${fn} BEFORE DELETE ON users FOR EACH ROW EXECUTE FUNCTION ${fn}()`);
     const key = `atomic-${randomUUID()}`;
     try {
-      await expect(storage.deleteAccountData(user.id, [key])).rejects.toThrow(/blocked for test/);
+      const failure = await storage.deleteAccountData(user.id, [key]).then(
+        () => null,
+        (err: unknown) => err,
+      );
+      // drizzle 0.44+ wraps the driver error: the trigger's message is on the cause, not the wrapper.
+      expect((failure as { cause?: { message?: string } } | null)?.cause?.message).toMatch(/blocked for test/);
     } finally {
       await pool!.query(`DROP TRIGGER ${fn} ON users`);
       await pool!.query(`DROP FUNCTION ${fn}()`);

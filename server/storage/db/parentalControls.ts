@@ -1,9 +1,10 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, gt, lt, sql } from "drizzle-orm";
 import { db } from "../../db";
 import { parentalControls, childScreenTimeUsage } from "@shared/schema";
 import {
   PARENTAL_PIN_LOCKOUT_MS,
   PARENTAL_PIN_MAX_FAILED_ATTEMPTS,
+  PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS,
 } from "@shared/parentalControls";
 import type { ParentalControlsRow, ChildScreenTimeUsageRow } from "@shared/schema";
 
@@ -29,7 +30,16 @@ export async function setParentalPin(userId: number, pinHash: string): Promise<P
     .values({ userId, pinHash, updatedAt: now })
     .onConflictDoUpdate({
       target: parentalControls.userId,
-      set: { pinHash, failedAttempts: 0, lockedUntil: null, updatedAt: now },
+      // PIN-1: any new PIN makes an outstanding emailed reset code useless.
+      set: {
+        pinHash,
+        failedAttempts: 0,
+        lockedUntil: null,
+        pinResetCodeHash: null,
+        pinResetExpiresAt: null,
+        pinResetAttempts: 0,
+        updatedAt: now,
+      },
     })
     .returning();
   return row;
@@ -71,6 +81,72 @@ export async function recordParentalPinSuccess(userId: number): Promise<Parental
     .update(parentalControls)
     .set({ failedAttempts: 0, lockedUntil: null, updatedAt: new Date() })
     .where(eq(parentalControls.userId, userId))
+    .returning();
+  return row ?? null;
+}
+
+export async function setParentalPinResetCode(
+  userId: number,
+  codeHash: string,
+  expiresAt: Date,
+): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .update(parentalControls)
+    .set({ pinResetCodeHash: codeHash, pinResetExpiresAt: expiresAt, pinResetAttempts: 0, updatedAt: new Date() })
+    .where(eq(parentalControls.userId, userId))
+    .returning();
+  return row ?? null;
+}
+
+export async function incrementParentalPinResetAttempts(userId: number): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .update(parentalControls)
+    .set({
+      pinResetAttempts: sql`LEAST(${parentalControls.pinResetAttempts} + 1, 20)`,
+      updatedAt: new Date(),
+    })
+    .where(and(eq(parentalControls.userId, userId), sql`${parentalControls.pinResetCodeHash} IS NOT NULL`))
+    .returning();
+  return row ?? null;
+}
+
+export async function clearParentalPinResetCode(userId: number): Promise<void> {
+  const database = requireDatabase();
+  await database
+    .update(parentalControls)
+    .set({ pinResetCodeHash: null, pinResetExpiresAt: null, pinResetAttempts: 0, updatedAt: new Date() })
+    .where(eq(parentalControls.userId, userId));
+}
+
+/** PIN-1: one UPDATE, so two requests with the same code can't both succeed. */
+export async function resetParentalPinWithCode(
+  userId: number,
+  codeHash: string,
+  newPinHash: string,
+  now: Date,
+): Promise<ParentalControlsRow | null> {
+  const database = requireDatabase();
+  const [row] = await database
+    .update(parentalControls)
+    .set({
+      pinHash: newPinHash,
+      failedAttempts: 0,
+      lockedUntil: null,
+      pinResetCodeHash: null,
+      pinResetExpiresAt: null,
+      pinResetAttempts: 0,
+      updatedAt: now,
+    })
+    .where(
+      and(
+        eq(parentalControls.userId, userId),
+        eq(parentalControls.pinResetCodeHash, codeHash),
+        gt(parentalControls.pinResetExpiresAt, now),
+        lt(parentalControls.pinResetAttempts, PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS),
+      ),
+    )
     .returning();
   return row ?? null;
 }

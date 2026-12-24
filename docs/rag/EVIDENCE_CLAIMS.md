@@ -29,6 +29,7 @@ A claim **explains** the evidence around a recommendation. It is never an input 
 | **Re-proposal** | Re-proposing identical content leaves an existing review in place. Changed content returns the claim to `proposed` and prints a warning naming the reviewer and date being cleared. Nothing is cleared silently. |
 | **Decided once** | A claim is approved or rejected only while it is `proposed`. A decided claim is never silently re-decided, which would overwrite who reviewed it; it must be re-proposed. Proposing and deciding each run in one transaction with row locks, so the claim and its passage's tags can't change between the checks and the write. |
 | **Approval prerequisites** | The claim's passage must have an **approved intervention tag** for the claim's intervention; a pattern tag alone is not enough. Claims with communication methods need an `slp_aac` or `multidisciplinary` reviewer (unchanged). |
+| **Staying valid** | The approval prerequisite holds for as long as the claim is shown, not only at approval. Retrieval attaches a claim only while its passage still has an approved intervention tag for the claim's intervention. If a reviewer later rejects that tag, the claim stops being shown, even when the passage is still reached through an approved pattern tag. Its review record is kept, and re-approving the tag shows it again. (Found 2026-12-07: a rejected tag left its claim visible through a pattern tag.) |
 | **Migration** | `085_rag_evidence_claims.sql`, renumbered from #278's `082`, which collided with `082_synthetic_personas.sql`. |
 
 ## Sources (staged, not ingested)
@@ -47,7 +48,7 @@ A claim **explains** the evidence around a recommendation. It is never an input 
 | Module | Responsibility |
 |---|---|
 | `server/rag/ingest.ts` | Offline CLI: register, ingest, tag and claim review, with the rules above |
-| `server/rag/evidenceIndex.ts` | Return approved passages and approved claims for usable sources |
+| `server/rag/evidenceIndex.ts` | Return approved passages and approved claims for usable sources; a claim only while its passage keeps an approved intervention tag for it |
 | `shared/rag/{evidence,annotate}.ts` | Evidence shapes and E1–E3 annotation, including claims |
 | `server/routes/registerBehaviorRoutes.ts` | The single join point, after the gate, behind the flag |
 | `client/src/components/behavior/RecommendationCard.tsx` | Show evidence, claims, limitations and cautions |

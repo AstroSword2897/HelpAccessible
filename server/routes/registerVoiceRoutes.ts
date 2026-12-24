@@ -71,7 +71,7 @@ export function registerVoiceRoutes(app: Express): void {
       res.json(profile);
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -82,7 +82,7 @@ export function registerVoiceRoutes(app: Express): void {
     try {
       const parsed = api.communicationVoice.get.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -103,7 +103,7 @@ export function registerVoiceRoutes(app: Express): void {
     try {
       const parsed = api.communicationVoice.remove.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -157,7 +157,7 @@ export function registerVoiceRoutes(app: Express): void {
         .passthrough()
         .safeParse(req.body);
       if (!childRequest.success) {
-        return res.status(400).json({ message: childRequest.error.errors[0]?.message ?? "Invalid input" });
+        return res.status(400).json({ message: childRequest.error.issues[0]?.message ?? "Invalid input" });
       }
       const childId = await resolveRequestedChildId(req, childRequest.data.childId);
       const existing = await storage.getChildProfile(childId);
@@ -243,7 +243,7 @@ export function registerVoiceRoutes(app: Express): void {
       res.json({ clipCount: result.clipCount, enrollmentStatus: "uploaded" });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0]?.message ?? "Invalid input", field: err.errors[0]?.path.join(".") });
+        return res.status(400).json({ message: err.issues[0]?.message ?? "Invalid input", field: err.issues[0]?.path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -274,7 +274,7 @@ export function registerVoiceRoutes(app: Express): void {
       res.status(201).json({ ok: true });
     } catch (err) {
       if (err instanceof z.ZodError) {
-        return res.status(400).json({ message: err.errors[0].message, field: err.errors[0].path.join(".") });
+        return res.status(400).json({ message: err.issues[0].message, field: err.issues[0].path.join(".") });
       }
       res.status(500).json({ message: "Internal Server Error" });
     }
@@ -285,7 +285,7 @@ export function registerVoiceRoutes(app: Express): void {
     try {
       const parsed = api.voiceAnalytics.list.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);
@@ -305,7 +305,7 @@ export function registerVoiceRoutes(app: Express): void {
     try {
       const parsed = api.voiceAnalytics.summary.query?.safeParse(req.query);
       if (parsed && !parsed.success) {
-        return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+        return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
       }
       const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
       const childProfile = await storage.getChildProfile(childId);

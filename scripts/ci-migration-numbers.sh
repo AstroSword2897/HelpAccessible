@@ -4,7 +4,8 @@
 # run today; it does make ordering and "which migration is 0NN?" ambiguous. This gate:
 #   - requires NNN_snake_name.sql names (README.md is the only other file allowed);
 #   - forbids two up-migrations sharing a number (one historical pair is allowlisted below);
-#   - requires every NNN_x_down.sql to have its NNN_x.sql.
+#   - requires every NNN_x_down.sql to have its NNN_x.sql;
+#   - requires every up-migration numbered DOWN_REQUIRED_FROM or higher to have its NNN_x_down.sql (F-1).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -14,6 +15,10 @@ DIR="$ROOT/migrations"
 # are additive and idempotent. Exact file names, so a third 069 still fails.
 ALLOWED_DUPLICATES="069_playtime_world_activity_ledger.sql
 069_screen_time_override.sql"
+
+# F-1 (docs/backlog/F-1-down-migrations-required.md): every migration from 075 on has a down; earlier ones are
+# applied everywhere and are grandfathered. Lower this when downs are backfilled; never raise it.
+DOWN_REQUIRED_FROM=75
 
 errors=0
 err() { echo "ci-migration-numbers: $1" >&2; errors=$((errors + 1)); }
@@ -32,6 +37,9 @@ for path in "$DIR"/*; do
     continue
   fi
   up_files="$up_files$name"$'\n'
+  if (( 10#${name:0:3} >= DOWN_REQUIRED_FROM )) && [[ ! -f "$DIR/${name%.sql}_down.sql" ]]; then
+    err "$name has no down migration ${name%.sql}_down.sql (required from $(printf '%03d' "$DOWN_REQUIRED_FROM") on)"
+  fi
 done
 
 dup_numbers="$(printf '%s' "$up_files" | sed -E 's/^([0-9]{3})_.*/\1/' | sort | uniq -d)"

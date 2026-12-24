@@ -5,12 +5,13 @@
  */
 import React from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { adaptiveReadModel, server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+import { TALK_TAP_GAP_MS } from "./tablet/talkTapGap";
 
 vi.mock("@/lib/learn-and-play/featureFlag", () => ({ isLearnAndPlayUiEnabled: () => false }));
 vi.mock("@/lib/voiceTts", async () => {
@@ -22,7 +23,14 @@ type Sent = { eventType: string; payload: Record<string, unknown> };
 const sent: Sent[] = [];
 let logs = 0;
 
-/** Taps a tile and waits until it is recorded: the tablet ignores a tap made while the previous one is recording. */
+/** V1-6: different tiles are 2.5 s apart; move the clock past the gap before the next one. */
+async function passTapGap() {
+  await act(async () => {
+    vi.advanceTimersByTime(TALK_TAP_GAP_MS);
+  });
+}
+
+/** Taps a tile and waits until it is recorded. */
 async function tap(name: RegExp) {
   const before = logs;
   fireEvent.click(await screen.findByRole("button", { name }));
@@ -44,6 +52,8 @@ const successes = () => sent.filter((e) => e.eventType === "COMMUNICATION_SUCCEE
 
 describe("Talk taps are grouped into one adaptive event (READY-1 §4.1)", () => {
   beforeEach(() => {
+    // Only the clock is faked: passing the tap gap must not fire the 3 s grouping timer, which stays real.
+    vi.useFakeTimers({ toFake: ["Date"], shouldAdvanceTime: true });
     sent.length = 0;
     logs = 0;
     window.history.replaceState(null, "", "/child");
@@ -65,26 +75,29 @@ describe("Talk taps are grouped into one adaptive event (READY-1 §4.1)", () => 
     );
   });
   afterEach(() => {
+    vi.useRealTimers();
     Object.defineProperty(document, "visibilityState", { configurable: true, get: () => "visible" });
   });
 
-  it("three taps then a distress tile send one success of 4, before the sensory signal", async () => {
+  // V1-6: with the 2.5 s tap gap, at most two tile taps fall inside one 3 s group.
+  it("a tap then a distress tile send one success of 2, before the sensory signal", async () => {
     renderTalk();
     fireEvent.click(await screen.findByRole("button", { name: /^Feelings$/ }));
-    // Different tiles: the same tile is ignored within 500 ms of its last tap (double-tap guard).
-    for (const tile of [/Optimistic/, /^Loved$/, /Thumbs up/]) await tap(tile);
+    await tap(/Optimistic/);
+    await passTapGap();
     await tap(/Anxious/);
 
     await waitFor(() => expect(sent.some((e) => e.eventType === "SENSORY_OVERLOAD_DETECTED")).toBe(true));
     const order = sent.map((e) => e.eventType).filter((t) => t !== "SESSION_STARTED");
     expect(order).toEqual(["COMMUNICATION_SUCCEEDED", "SENSORY_OVERLOAD_DETECTED"]);
-    expect(successes()[0].payload).toEqual({ modality: "aac", count: 4 });
+    expect(successes()[0].payload).toEqual({ modality: "aac", count: 2 });
   });
 
   it("hiding the page sends the pending group at once", async () => {
     renderTalk();
     fireEvent.click(await screen.findByRole("button", { name: /^Feelings$/ }));
     await tap(/Optimistic/);
+    await passTapGap();
     await tap(/^Loved$/);
     expect(successes()).toHaveLength(0);
 

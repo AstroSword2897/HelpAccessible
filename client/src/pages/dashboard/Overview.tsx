@@ -22,7 +22,14 @@ import { CaregiverGuidance } from "@/components/guidance/CaregiverGuidance";
 import { ObservedPart } from "@/components/guidance/ObservedPart";
 import { PlanPart, ReviewPart } from "@/components/guidance/PlanParts";
 import { NextPart } from "@/components/guidance/NextPart";
-import { complexityMismatch, latestCompletionByIntervention, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
+import {
+  complexityMismatch,
+  latestCompletionByIntervention,
+  newIdeas,
+  nextEmptyMessage,
+  placePlanItems,
+  previousPlanSuggestionFor,
+} from "@/lib/caregiverGuidance";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
@@ -142,10 +149,10 @@ export default function Overview() {
         : "No activity yet"
       : `${todayInteractions - yesterdayInteractions >= 0 ? "+" : ""}${todayInteractions - yesterdayInteractions} vs yesterday`;
   const communicationTrend = communicationLogs.length
-    ? `${communicationLogs.length} communication events logged`
+    ? `${communicationLogs.length} times your child used the board`
     : "Waiting for the first communication";
   const promptTrend = promptLogs.length
-    ? `${promptLogs.length} lesson actions recorded`
+    ? `${promptLogs.length} lesson steps done`
     : "No lessons completed yet";
   const lastActiveTrend = logs?.[0]
     ? format(new Date(logs[0].createdAt || Date.now()), "MMM d")
@@ -306,9 +313,9 @@ export default function Overview() {
 
       {reviewQueue.length > 0 && (
         <div className="mb-8 rounded-2xl border border-amber-200/80 bg-amber-50/40 p-6">
-          <h2 className="text-lg font-semibold text-foreground">Instructional review queue</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Goal changes and emerging strategies wait here. Approving a row does not write skill targets by itself.
+          <h2 className="type-section-title text-foreground">Waiting for your review</h2>
+          <p className="mt-1 max-w-prose type-support">
+            Suggested goal changes and new strategies wait here. Approving one doesn't change your child's skill targets on its own.
           </p>
           <ul className="mt-4 space-y-3">
             {reviewQueue.map((item) => (
@@ -345,6 +352,7 @@ export default function Overview() {
               <NextPart
                 ideas={listedIdeas}
                 evidenceFor={(id) => recommendations.evidence?.byIntervention[id]}
+                previousPlanFor={(id) => previousPlanSuggestionFor(id, outcomeReports?.latest ?? [])}
                 ideasDone={outcomes ? ideasDone : null}
                 suppressedCount={recommendations.suppressed.length}
                 emptyMessage={nextEmptyMessage({
@@ -366,36 +374,36 @@ export default function Overview() {
       {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <StatCard 
-          title="Total Interactions" 
+          title="All activity" 
           value={logs?.length || 0} 
           icon={<Activity className="text-primary w-6 h-6" />}
           trend={interactionTrend}
         />
         <StatCard 
-          title="Communications" 
+          title="Board use" 
           value={communicationLogs.length} 
           icon={<MessageSquare className="text-accent w-6 h-6" />}
           trend={communicationTrend}
         />
         <StatCard 
-          title="Prompts Completed" 
+          title="Lesson steps" 
           value={promptLogs.length} 
           icon={<Target className="text-secondary w-6 h-6" />}
           trend={promptTrend}
         />
         <StatCard 
-          title="Last Active" 
+          title="Last used" 
           value={logs?.[0] ? format(new Date(logs[0].createdAt || Date.now()), 'h:mm a') : 'N/A'} 
           icon={<Clock className="text-muted-foreground w-6 h-6" />}
           trend={lastActiveTrend}
         />
         <StatCard
-          title="Adaptive Landscape"
-          value={adaptiveState?.uiContract.landscape.replaceAll("_", " ") || "Pending"}
+          title="Tablet layout"
+          value={adaptiveState?.uiContract.landscape.replaceAll("_", " ") || "Not set"}
           icon={<BrainCircuit className="text-primary w-6 h-6" />}
           trend={adaptiveState
-            ? `${adaptiveState.uiContract.visibleModes.join(", ")} available`
-            : "No adaptive contract yet"}
+            ? `Shows ${adaptiveState.uiContract.visibleModes.join(", ")}`
+            : "Not set yet"}
         />
       </div>
 
@@ -485,7 +493,7 @@ function StatCard({ title, value, icon, trend }: { title: string, value: string 
       <div className="flex items-baseline gap-2">
         <span className="text-3xl font-bold font-display">{value}</span>
       </div>
-      <p className="text-xs text-muted-foreground mt-2">{trend}</p>
+      <p className="type-support mt-2">{trend}</p>
     </div>
   );
 }

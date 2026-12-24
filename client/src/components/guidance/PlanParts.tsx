@@ -20,6 +20,8 @@ import type { GuidancePlanItem } from "@/lib/caregiverGuidance";
 import type { ReactNode } from "react";
 import type { CaregiverReviewDecision, TherapistReview } from "@shared/behavior/therapistReviewContract";
 import { ReviewCard } from "@/components/review/ReviewCard";
+import { ConfirmDoneButton } from "./ConfirmDoneButton";
+import { PreviousPlanNote } from "./PreviousPlanNote";
 
 export type PlanItemActions = {
   onDone: (item: GuidancePlanItem) => void;
@@ -45,7 +47,7 @@ function OutcomeReportControl({ item, onReport, pending }: { item: GuidancePlanI
   const current = item.latestReport?.report ?? null;
   return (
     <div role="group" aria-label={`How did it go with ${titleOf(item) ?? "this idea"}?`} className="space-y-2">
-      <p className="text-xs font-medium text-muted-foreground">How did it go?</p>
+      <p className="type-label">How did it go?</p>
       <div className="flex flex-wrap gap-2">
         {caregiverOutcomeReportSchema.options.map((report) => (
           <button
@@ -73,8 +75,8 @@ function OutcomeReportControl({ item, onReport, pending }: { item: GuidancePlanI
 function ItemDetails({ details }: { details: PlanItemDetails }) {
   return (
     <div className="space-y-2">
-      {details.why.length > 0 ? <p className="text-sm text-foreground">Why we suggest this: {details.why.join("; ")}</p> : null}
-      <p className="text-xs text-muted-foreground">Suggested by AuXel's rules from what you've logged.</p>
+      {details.why.length > 0 ? <p className="type-body max-w-prose">Why we suggest this: {details.why.join("; ")}</p> : null}
+      <p className="type-support">Suggested by AuXel's rules from what you've logged.</p>
       <RecommendationSources evidence={details.evidence} />
     </div>
   );
@@ -91,11 +93,11 @@ function PlanItemCard({ item, onDone, onReport, pending, detailsFor, footer }: {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0 space-y-2">
           {title ? <div className="font-medium text-foreground">{title}</div> : null}
-          <p className="text-sm text-foreground">
+          <p className="type-body max-w-prose">
             {title ? <span className="font-medium">Your goal: </span> : null}
             {currentGoalText(item.goalText)}
           </p>
-          <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
+          <div className="flex flex-wrap gap-x-4 gap-y-1 type-detail">
             {nextCheck ? (
               <span className="inline-flex items-center gap-1">
                 <CalendarClock className="h-3.5 w-3.5" aria-hidden />
@@ -120,21 +122,12 @@ function PlanItemCard({ item, onDone, onReport, pending, detailsFor, footer }: {
           </div>
           {item.reviewReason === "stalled" ? <BarriersPrompt /> : null}
           {details ? <ItemDetails details={details} /> : null}
+          {item.previousPlanSuggestion ? <PreviousPlanNote report={item.previousPlanSuggestion} /> : null}
           {item.interventionId ? <OutcomeReportControl item={item} onReport={onReport} pending={pending} /> : null}
           {footer}
         </div>
         {item.interventionId ? (
-          <button
-            type="button"
-            aria-disabled={pending}
-            onClick={() => {
-              if (!pending) onDone(item);
-            }}
-            className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 rounded-xl border border-border px-3 py-2 text-sm font-medium text-foreground aria-disabled:opacity-50"
-          >
-            <CheckCircle2 className="h-4 w-4" aria-hidden />
-            Done
-          </button>
+          <ConfirmDoneButton itemName={title ?? currentGoalText(item.goalText)} pending={pending} onConfirm={() => onDone(item)} />
         ) : null}
       </div>
     </li>
@@ -168,7 +161,7 @@ export type ReviewChannel = {
 
 function AskTherapist({ item, channel }: { item: GuidancePlanItem; channel: ReviewChannel }) {
   if (channel.requestFor(item)) {
-    return <p className="text-xs text-muted-foreground">Waiting for your therapist.</p>;
+    return <p className="type-support">Waiting for your therapist.</p>;
   }
   return (
     <button
@@ -186,7 +179,7 @@ function AskTherapist({ item, channel }: { item: GuidancePlanItem; channel: Revi
 
 export function PlanPart({ items, ...actions }: { items: readonly GuidancePlanItem[] } & PlanItemActions) {
   if (items.length === 0) {
-    return <p className="text-sm text-muted-foreground">Nothing in your plan yet. Ideas you add appear here.</p>;
+    return <p className="type-support max-w-prose">Nothing in your plan yet. Ideas you add will show up here.</p>;
   }
   return (
     <div className="space-y-3">
@@ -208,13 +201,13 @@ export function ReviewPart({
 } & PlanItemActions) {
   const awaiting = channel?.awaiting ?? [];
   if (items.length === 0 && !complexity && awaiting.length === 0) {
-    return <p className="text-sm text-muted-foreground">Nothing needs review right now.</p>;
+    return <p className="type-support">Nothing needs review right now.</p>;
   }
   return (
     <div className="space-y-3">
       {complexity ? (
-        <p className="rounded-xl border border-border/60 bg-muted/30 p-3 text-sm text-foreground">
-          The assessment recommends tablet complexity {complexity.recommended}; the tablet is set to {complexity.applied}.{" "}
+        <p className="rounded-xl border border-border/60 bg-muted/30 p-3 type-body">
+          The skill check recommends tablet complexity {complexity.recommended}, but the tablet is set to {complexity.applied}.{" "}
           <Link href="/dashboard/config" className="font-medium text-primary underline-offset-2 hover:underline">
             Review in Configuration
           </Link>

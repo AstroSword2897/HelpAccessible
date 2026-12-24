@@ -1,6 +1,6 @@
 /**
  * Layered speakable-text prep for TTS.
- * 1) Normalizer  2) Exception overrides  3) G2P fallback  4) Acronyms / passthrough
+ * 1) Normalizer  2) Exception overrides  3) Acronyms  4) G2P review flag (never spoken, V1-7) / passthrough
  * Display text is unchanged — only the spoken string is prepared.
  */
 import type { PronunciationOverride } from "./types";
@@ -92,11 +92,13 @@ async function sayToken(
     return `${leading}${sayAcronym(core.toUpperCase())}${trailing}`;
   }
 
+  // V1-7: g2p only flags a word for caregiver review. Its respelling is never spoken, because the voices
+  // read rewritten text literally ("anxious" became "an ksi us"). Only saved fixes change the spoken word.
   if (g2p && shouldTryG2p(lower)) {
     const spoken = await g2p(lower);
     if (spoken && spoken.toLowerCase() !== lower) {
       g2pTokens.push(lower);
-      return `${leading}${spoken}${trailing}`;
+      return raw;
     }
   }
 

@@ -6,6 +6,7 @@
  * Redis Streams are a forward bus, not a historical event store.
  */
 import type Redis from "ioredis";
+import { ZodError } from "zod";
 import { eventsStreamKey } from "./keys";
 import { safeParseAuxelEvent, type AuxelEvent } from "./schemas";
 
@@ -99,7 +100,7 @@ export async function readGroup(
       const parsed = safeParseAuxelEvent(parsedJson);
       if (!parsed.success) {
         const issues =
-          "issues" in parsed.error
+          parsed.error instanceof ZodError
             ? parsed.error.issues.slice(0, 3)
             : [{ message: parsed.error.message }];
         console.warn("[events] envelope schema failed; acking poison", {

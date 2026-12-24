@@ -37,7 +37,9 @@ describe("adaptive reducer", () => {
     });
 
     expect(state.schemaVersion).toBe(ADAPTIVE_STATE_SCHEMA_VERSION);
-    expect(state.communicationAccess).toBeCloseTo(1);
+    // ADP-2 §3.1: communication 1 ("Limited / rarely") is low access; adaptive 1 is a high support need.
+    expect(state.communicationAccess).toBeCloseTo(1 / 3);
+    expect(state.executiveFunctionSupportNeed).toBeCloseTo(1);
     expect(state.sensoryLoad.sound).toBe(0.65);
     expect(state.supports.choiceLimitCap).toBe(2);
     expect(Object.isFrozen(state)).toBe(true);

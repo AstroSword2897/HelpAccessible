@@ -32,6 +32,34 @@ Repository baseline: `main` @ `71d4b6f`.
 
 **Latency alert thresholds are deliberately not set.** They must come from the AUX-118 baseline; inventing one here would be an unmeasured number presented as a gate.
 
+## Review fix: delivered time is taken after the provider answers (2026-12-13)
+
+**Defect.** `sendEmailAttempt` in `server/crisisAlerts.ts` reads the clock once, before `trySend` calls the
+email provider. On success, `recordAttempt` uses that same time for two things:
+- the delivery row's `lastAttemptAt`;
+- the `crisis.alert.delivery_latency_ms` value (fired → delivered).
+
+So the provider's own time is missing. A provider that takes 5 s is recorded as `latencyMs: 0`, with the delivery
+time set to when the attempt started.
+
+**Effect.** The fired-to-delivered panels (p50/p95) and the AUX-118 baseline that will be taken from them read too
+low. No alert depends on this latency yet (see above). What a caregiver receives is unchanged.
+
+**Why the existing test missed it.** In `server/crisisMetrics.test.ts`, the mocked provider answers instantly,
+so a time taken before the send equals one taken after.
+
+**Fix.**
+- **Delivered attempts:** read a delivery time after the provider accepts the email, and use it for both the row
+  and the latency.
+- **Failed attempts:** keep the attempt's start time, which is when the attempt was made.
+
+**Test.** `server/crisisAlerts.test.ts` › "crisis email delivered latency". Its provider advances the clock by 5 s
+before accepting. It expects `latencyMs` 5000 and a stored delivery time 5 s after firing. It fails before the fix.
+
+The fix and test were first written in review on 2026-10-13 (local commits `aa00fbae`, `a1d36e7a`, `af02d082`)
+and never reached `main`. Since then `main` split the function into `trySend` and `recordAttempt` (`5bf958bd`),
+so this is a hand port, not a cherry-pick.
+
 ## Not in this PR
 
 - **AUX-118:** record the baseline (p95 evaluation latency, email delivery success rate and p95 latency) from these metrics in an environment with traffic.

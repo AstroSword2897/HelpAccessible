@@ -128,13 +128,14 @@ type AssessmentCompletedSource = {
   id: number;
   childId: number;
   supportLevel: 1 | 2 | 3;
+  /** null = area not scored (skill check v2). */
   domainScores: {
-    communication: number;
-    social: number;
-    adaptive: number;
-    play: number;
-    physical?: number;
-    advanced?: number;
+    communication: number | null;
+    social: number | null;
+    adaptive: number | null;
+    play: number | null;
+    physical?: number | null;
+    advanced?: number | null;
   };
   completedAt: Date | string;
 };

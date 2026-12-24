@@ -234,14 +234,19 @@ describe("stalled intervention (C-2 §3.1, BCBA approach)", () => {
     },
   };
 
-  it("steps back (higher priority number, ranked lower) when its review date passed untried, with outcome feedback on", () => {
+  it("is marked stalled with a step-back tie-break weight, keeping its toolkit priority, when its review date passed untried", () => {
+    // blm-ruleset-10 (docs/behavior/TOOLKIT_PRIORITY.md): the step-back is an ordering tie-break, never added to the
+    // intervention's importance, so effectivePriority (= toolkit priority) is unchanged.
     const without = evaluateInterventionRecommendations({ patterns, context: { now: NOW }, applyOutcomeFeedback: true });
     const stalled = evaluateInterventionRecommendations({ patterns, context: stalledContext, applyOutcomeFeedback: true });
     const before = without.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
     const after = stalled.recommendations.find((r) => r.interventionId === "ENABLE_REGULATION_MODE");
     expect(before).toBeDefined();
     expect(after).toBeDefined();
-    expect(after!.effectivePriority).toBe(before!.effectivePriority + 25);
+    expect(after!.effectivePriority).toBe(before!.effectivePriority);
+    expect(after!.toolkitPriority).toBe(50);
+    expect(before!.feedbackAdjustment).toBe(0);
+    expect(after!.feedbackAdjustment).toBe(25);
     expect(after!.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers" });
   });
 

@@ -24,7 +24,7 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.instructional.decisions.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
@@ -40,7 +40,7 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.instructional.reviewQueue.query?.safeParse(req.query);
     if (parsed && !parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid query" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid query" });
     }
     const childId = await resolveRequestedChildId(req, parsed?.success ? parsed.data?.childId : undefined);
     const childProfile = await storage.getChildProfile(childId);
@@ -115,7 +115,7 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
     if (!requireAuth(req, res)) return;
     const parsed = api.instructional.candidates.input.safeParse(req.body);
     if (!parsed.success) {
-      return res.status(400).json({ message: parsed.error.errors[0]?.message ?? "Invalid body" });
+      return res.status(400).json({ message: parsed.error.issues[0]?.message ?? "Invalid body" });
     }
     if (parsed.data.candidate.source === "ml") {
       return res.status(400).json({ message: "ML candidates are not accepted" });
@@ -143,7 +143,7 @@ export function registerInstructionalSafetyRoutes(app: Express): void {
       .object({
         childId: z.number().int().positive().optional(),
         kind: instructionalReviewQueueKindSchema,
-        payload: z.record(z.unknown()),
+        payload: z.record(z.string(), z.unknown()),
       })
       .parse(req.body);
     const childId = await resolveRequestedChildId(req, body.childId);
