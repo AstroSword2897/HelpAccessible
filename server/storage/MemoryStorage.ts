@@ -1063,8 +1063,8 @@ export class MemoryStorage implements IStorage {
   async updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,
-    channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed" | "failed_permanent",
+    channel: Parameters<IStorage["updateCrisisAlertDelivery"]>[2],
+    status: Parameters<IStorage["updateCrisisAlertDelivery"]>[3],
     failureReason?: string,
     attemptCount?: number,
     lastAttemptAt?: Date | null,
@@ -1072,8 +1072,18 @@ export class MemoryStorage implements IStorage {
     return behavior.updateCrisisAlertDelivery(this, crisisEventId, recipientId, channel, status, failureReason, attemptCount, lastAttemptAt);
   }
 
-  async claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date) {
-    return behavior.claimCrisisEmailRetry(this, crisisEventId, recipientId, attemptCount, at);
+  async insertCrisisAlertDeliveryIfMissing(row: Parameters<IStorage["insertCrisisAlertDeliveryIfMissing"]>[0]) {
+    return behavior.insertCrisisAlertDeliveryIfMissing(this, row);
+  }
+
+  async claimCrisisEmailRetry(
+    crisisEventId: number,
+    recipientId: number,
+    attemptCount: number,
+    at: Date,
+    channel?: Parameters<IStorage["claimCrisisEmailRetry"]>[4],
+  ) {
+    return behavior.claimCrisisEmailRetry(this, crisisEventId, recipientId, attemptCount, at, channel);
   }
 
   async listFailedCrisisEmailDeliveries() {

@@ -103,6 +103,24 @@ behaviour before tuning anything. Missing data is never read as healthy.
 **Act:** raise `BEHAVIOR_PIPELINE_MAX_EVENTS` within its bounds. Background: [docs/BEHAVIOR_CRISIS_COUPLING_DEBT.md](../../docs/BEHAVIOR_CRISIS_COUPLING_DEBT.md).
 **Owner:** BLM code owner.
 
+## crisisjobfailing
+**Means:** a crisis background job threw: the sweep (6-hourly crisis check), the email retry, the reminder, or the delivery repair. Until it is fixed, crises may go undetected or their emails may not go out.
+**Check:** the `crisis_job_failed` log lines (`job` names which one, `err` the reason); the database; recent deploys. `auxel_crisis_job_runs_total{outcome="error"}` by `crisis_job` shows which job.
+**Act:** fix or roll back. The jobs run again on their own timers, so nothing needs replaying once they succeed; check open alerts on the dashboard banner in the meantime. Spec: [docs/backlog/D19-crisis-delivery-remainder.md](../../docs/backlog/D19-crisis-delivery-remainder.md).
+**Owner:** on-call (safety).
+
+## crisisemailretrysilent
+**Means:** the email retry job (every 5 minutes) has not run for 30 minutes while the API is serving, so failed crisis emails and reminders are not retried and missing delivery records are not repaired.
+**Check:** that the server process is up and its timers run (the job runs in every app instance); `auxel_crisis_job_runs_total{crisis_job="email_retry"}`; the `crisis_job_failed` logs.
+**Act:** restart or roll back the app. Failed emails are picked up again on the first run after that; unacknowledged alerts from the last 24 hours get their missing records back from the repair pass.
+**Owner:** on-call (safety).
+
+## crisisdeliveryrowfailed
+**Means:** a crisis alert's delivery record could not be written for one recipient (logged as `crisis_delivery_row_failed` with the event and recipient ids, never an address). The other recipients were still handled.
+**Check:** database health and errors at that time; the repair pass recreates the missing records for unacknowledged alerts from the last 24 hours within 5 minutes, and sends the first email for any email record it creates.
+**Act:** if it keeps firing, fix the database first. For an alert older than 24 hours or already acknowledged, check `crisis_alert_deliveries` for that event by hand and reach the recipient another way.
+**Owner:** on-call (safety).
+
 ## Adaptive and instructional safety
 
 ## adaptivesnapshotconflicts

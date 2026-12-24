@@ -30,7 +30,7 @@ import {
   buildCommunicationTapOutbox,
   buildCrisisFiredOutbox,
 } from "../../events/outboxEnvelopes";
-import type { IStorage } from "../types";
+import type { CrisisDeliveryChannel, CrisisDeliveryStatus, CrisisEmailChannel, IStorage } from "../types";
 import type { MemoryStorage } from "../MemoryStorage";
 import type { BehaviorEventListOptions } from "../types";
 import { DuplicateApplyIdempotencyError } from "../duplicateApply";
@@ -772,6 +772,30 @@ export async function insertCrisisAlertDelivery(store: MemoryStorage, row: Param
   });
 }
 
+/** D-19: see IStorage. Synchronous check and push (no await between them), so one caller creates the row. */
+export async function insertCrisisAlertDeliveryIfMissing(
+  store: MemoryStorage,
+  row: Parameters<IStorage["insertCrisisAlertDeliveryIfMissing"]>[0],
+): Promise<boolean> {
+  const exists = store.crisisAlertDeliveriesList.some(
+    (d) => d.crisisEventId === row.crisisEventId && d.recipientId === row.recipientId && d.channel === row.channel,
+  );
+  if (exists) return false;
+  store.crisisAlertDeliveriesList.push({
+    id: store.nextCrisisAlertDeliveryId++,
+    crisisEventId: row.crisisEventId,
+    recipientId: row.recipientId,
+    channel: row.channel,
+    status: row.status,
+    deliveredAt: row.deliveredAt ?? null,
+    failureReason: row.failureReason ?? null,
+    attemptCount: row.attemptCount ?? 0,
+    lastAttemptAt: row.lastAttemptAt ?? null,
+    createdAt: new Date(),
+  });
+  return true;
+}
+
 /** READY-1 §2: see IStorage. Synchronous check and update, so one caller wins in a process. */
 export async function claimCrisisEmailRetry(
   store: MemoryStorage,
@@ -779,9 +803,10 @@ export async function claimCrisisEmailRetry(
   recipientId: number,
   attemptCount: number,
   at: Date,
+  channel: CrisisEmailChannel = "email",
 ): Promise<boolean> {
   const row = store.crisisAlertDeliveriesList.find(
-    (d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId && d.channel === "email",
+    (d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId && d.channel === channel,
   );
   if (!row || row.status !== "failed" || row.attemptCount !== attemptCount) return false;
   row.attemptCount = attemptCount + 1;
@@ -792,8 +817,8 @@ export async function claimCrisisEmailRetry(
 export async function updateCrisisAlertDelivery(store: MemoryStorage, 
   crisisEventId: number,
   recipientId: number,
-  channel: "in_app" | "email",
-  status: "pending" | "delivered" | "failed" | "failed_permanent",
+  channel: CrisisDeliveryChannel,
+  status: CrisisDeliveryStatus,
   failureReason?: string,
   attemptCount?: number,
   lastAttemptAt?: Date | null,
@@ -822,8 +847,9 @@ export async function deleteBehaviorDataForChild(store: MemoryStorage, childId: 
 }
 
 export async function listFailedCrisisEmailDeliveries(store: MemoryStorage) {
+  // D-19: reminders are retried exactly like the first email.
   return store.crisisAlertDeliveriesList.filter(
-    (d) => d.channel === "email" && d.status === "failed",
+    (d) => (d.channel === "email" || d.channel === "email_reminder") && d.status === "failed",
   );
 }
 
@@ -831,8 +857,8 @@ export async function listCrisisAlertDeliveriesForRecipient(store: MemoryStorage
   return store.crisisAlertDeliveriesList
     .filter((d) => d.crisisEventId === crisisEventId && d.recipientId === recipientId)
     .map((d) => ({
-      channel: d.channel as "in_app" | "email",
-      status: d.status as "pending" | "delivered" | "failed" | "failed_permanent",
+      channel: d.channel as CrisisDeliveryChannel,
+      status: d.status as CrisisDeliveryStatus,
     }));
 }
 

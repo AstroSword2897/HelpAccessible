@@ -1,9 +1,10 @@
 import type { CrisisEvent, CrisisSeverity } from "@shared/schema";
 import { sendCrisisAlertEmail } from "./crisisEmail";
-import { recordCrisisAlertDelivery } from "./observability/metrics";
+import { recordCrisisAlertDelivery, recordCrisisDeliveryRowFailed } from "./observability/metrics";
 import { logger } from "./log";
 import { isSyntheticEmail } from "@shared/synthetics/email";
 import type { IStorage } from "./storage";
+import type { CrisisEmailChannel } from "./storage/types";
 
 export const EMAIL_RETRY_ATTEMPTS = 4;
 export const EMAIL_RETRY_BACKOFF_MS = [0, 60_000, 300_000, 1_800_000];
@@ -15,6 +16,8 @@ type EmailAttemptContext = {
   to: string;
   childName: string;
   payload: Record<string, unknown>;
+  /** D-19: `email_reminder` sends the reminder wording and records on the reminder's own row. Default `email`. */
+  channel?: CrisisEmailChannel;
 };
 
 /**
@@ -52,6 +55,7 @@ async function trySend(ctx: EmailAttemptContext): Promise<string | null> {
       triggerType: ctx.crisisEvent.triggerType,
       severity: ctx.crisisEvent.severity,
       triggerPayload: ctx.payload,
+      ...(ctx.channel === "email_reminder" ? { reminder: true } : {}),
     });
     // MAIL-1: keep the provider's reason (masked, bounded), not just "failed".
     return result.ok ? null : `Email delivery failed: ${result.failure ?? "unknown reason"}`;
@@ -62,11 +66,12 @@ async function trySend(ctx: EmailAttemptContext): Promise<string | null> {
 
 async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Date, sendError: string | null) {
   const { crisisEvent, storage, recipientId } = ctx;
+  const channel = ctx.channel ?? "email";
   if (sendError === null) {
-    await storage.updateCrisisAlertDelivery(crisisEvent.id, recipientId, "email", "delivered", undefined, attempt, now);
+    await storage.updateCrisisAlertDelivery(crisisEvent.id, recipientId, channel, "delivered", undefined, attempt, now);
     // Delivery success and fired → delivered latency: what the Phase 0 baseline is measured on.
     recordCrisisAlertDelivery({
-      channel: "email",
+      channel,
       outcome: "delivered",
       attempt,
       latencyMs: now.getTime() - new Date(crisisEvent.firedAt).getTime(),
@@ -74,11 +79,11 @@ async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Dat
     return;
   }
   const isFinal = attempt >= EMAIL_RETRY_ATTEMPTS;
-  recordCrisisAlertDelivery({ channel: "email", outcome: isFinal ? "failed_permanent" : "failed", attempt });
+  recordCrisisAlertDelivery({ channel, outcome: isFinal ? "failed_permanent" : "failed", attempt });
   await storage.updateCrisisAlertDelivery(
     crisisEvent.id,
     recipientId,
-    "email",
+    channel,
     isFinal ? "failed_permanent" : "failed",
     sendError,
     attempt,
@@ -86,7 +91,7 @@ async function recordAttempt(ctx: EmailAttemptContext, attempt: number, now: Dat
   );
   if (isFinal) {
     logger.error(
-      { crisisEventId: crisisEvent.id, recipientId, attempt, event_type: "crisis_delivery_failed_permanent" },
+      { crisisEventId: crisisEvent.id, recipientId, attempt, channel, event_type: "crisis_delivery_failed_permanent" },
       "crisis email delivery failed permanently",
     );
   }
@@ -114,44 +119,89 @@ function logSyntheticSuppressed(crisisEvent: CrisisEvent, kind: "alert" | "remin
   );
 }
 
+type Recipients = NonNullable<Awaited<ReturnType<typeof crisisRecipients>>>;
+type Recipient = Recipients["recipients"][number];
+
+function logRowFailed(crisisEvent: CrisisEvent, recipientId: number, err: unknown): void {
+  recordCrisisDeliveryRowFailed();
+  logger.error(
+    {
+      err: err instanceof Error ? err.message : String(err),
+      crisisEventId: crisisEvent.id,
+      recipientId,
+      event_type: "crisis_delivery_row_failed",
+    },
+    "crisis delivery record could not be written",
+  );
+}
+
+/**
+ * D-19: one recipient's in-app and email records, each created only if missing. Only the caller that creates the
+ * email record sends attempt 1, so the first delivery and a repair pass never both send. Never throws: a failure is
+ * logged and counted, and the repair pass recreates what is missing. Returns how many records it created.
+ */
+async function ensureRecipientDeliveries(crisisEvent: CrisisEvent, storage: IStorage, found: Recipients, recipient: Recipient) {
+  let created = 0;
+  try {
+    const base = { crisisEventId: crisisEvent.id, recipientId: recipient.id, status: "pending" as const, attemptCount: 0 };
+    if (await storage.insertCrisisAlertDeliveryIfMissing({ ...base, channel: "in_app" })) created++;
+    if (!recipient.email || found.synthetic) return created;
+    if (!(await storage.insertCrisisAlertDeliveryIfMissing({ ...base, channel: "email" }))) return created;
+    created++;
+    void sendEmailAttempt(
+      {
+        crisisEvent,
+        storage,
+        recipientId: recipient.id,
+        to: recipient.email,
+        childName: found.childName,
+        payload: (crisisEvent.triggerPayload ?? {}) as Record<string, unknown>,
+      },
+      1,
+    );
+  } catch (err) {
+    logRowFailed(crisisEvent, recipient.id, err);
+  }
+  return created;
+}
+
 export async function deliverCrisisAlert(crisisEvent: CrisisEvent, storage: IStorage): Promise<void> {
   const found = await crisisRecipients(crisisEvent, storage);
   if (!found) return;
-  const { childName, recipients, synthetic } = found;
-  const payload = (crisisEvent.triggerPayload ?? {}) as Record<string, unknown>;
-  if (synthetic) logSyntheticSuppressed(crisisEvent, "alert");
+  if (found.synthetic) logSyntheticSuppressed(crisisEvent, "alert");
+  for (const recipient of found.recipients) {
+    await ensureRecipientDeliveries(crisisEvent, storage, found, recipient);
+  }
+}
 
-  for (const recipient of recipients) {
-    await storage.insertCrisisAlertDelivery({
-      crisisEventId: crisisEvent.id,
-      recipientId: recipient.id,
-      channel: "in_app",
-      status: "pending",
-      attemptCount: 0,
-    });
+/** D-19: how far back the repair pass looks. Older alerts have long had their records or been handled by hand. */
+export const DELIVERY_REPAIR_WINDOW_MS = 24 * 60 * 60 * 1000;
 
-    if (recipient.email && !synthetic) {
-      await storage.insertCrisisAlertDelivery({
-        crisisEventId: crisisEvent.id,
-        recipientId: recipient.id,
-        channel: "email",
-        status: "pending",
-        attemptCount: 0,
-      });
-
-      void sendEmailAttempt(
-        {
-          crisisEvent,
-          storage,
-          recipientId: recipient.id,
-          to: recipient.email,
-          childName,
-          payload,
-        },
-        1,
+/**
+ * D-19: recreates missing delivery records for unacknowledged alerts fired in the last 24 hours, for the alert's
+ * current recipients (a revoked or expired therapist is not one), and sends the first email for any email record it
+ * creates. Runs with the retry job. Returns how many records it created.
+ */
+export async function repairMissingCrisisDeliveries(storage: IStorage, now: Date = new Date()): Promise<number> {
+  const since = now.getTime() - DELIVERY_REPAIR_WINDOW_MS;
+  const open = await storage.listUnacknowledgedCrisisEvents(now);
+  let created = 0;
+  for (const event of open) {
+    if (new Date(event.firedAt).getTime() < since) continue;
+    try {
+      const found = await crisisRecipients(event, storage);
+      if (!found) continue;
+      for (const recipient of found.recipients) {
+        created += await ensureRecipientDeliveries(event, storage, found, recipient);
+      }
+    } catch (err) {
+      logger.error(
+        { err: err instanceof Error ? err.message : String(err), crisisEventId: event.id, event_type: "crisis_delivery_repair_failed" },
+        "crisis delivery repair failed for one alert",
       );
     }
   }
+  return created;
 }
 
 /**
@@ -182,6 +232,10 @@ export async function remindUnacknowledgedCrisisAlerts(storage: IStorage, now: D
   return reminded;
 }
 
+/**
+ * D-19: each reminder email gets its own `email_reminder` record and goes through the same recorded, retried,
+ * counted attempt as the first email. A failure for one recipient never stops the others.
+ */
 async function sendReminderEmails(event: CrisisEvent, storage: IStorage): Promise<void> {
   const found = await crisisRecipients(event, storage);
   if (!found) return;
@@ -192,19 +246,29 @@ async function sendReminderEmails(event: CrisisEvent, storage: IStorage): Promis
   const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
   for (const recipient of found.recipients) {
     if (!recipient.email) continue;
-    const result = await sendCrisisAlertEmail({
-      to: recipient.email,
-      childName: found.childName,
-      triggerType: event.triggerType,
-      severity: event.severity,
-      triggerPayload: payload,
-      reminder: true,
-    }).catch((e: unknown) => ({ ok: false, detail: String(e) }));
-    if (!result.ok) {
-      logger.error(
-        { crisisEventId: event.id, recipientId: recipient.id, event_type: "crisis_reminder_failed" },
-        "crisis reminder email could not be sent",
+    try {
+      const created = await storage.insertCrisisAlertDeliveryIfMissing({
+        crisisEventId: event.id,
+        recipientId: recipient.id,
+        channel: "email_reminder",
+        status: "pending",
+        attemptCount: 0,
+      });
+      if (!created) continue;
+      void sendEmailAttempt(
+        {
+          crisisEvent: event,
+          storage,
+          recipientId: recipient.id,
+          to: recipient.email,
+          childName: found.childName,
+          payload,
+          channel: "email_reminder",
+        },
+        1,
       );
+    } catch (err) {
+      logRowFailed(event, recipient.id, err);
     }
   }
 }
@@ -229,13 +293,16 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
     const recipient = await storage.getUserById(row.recipientId);
     if (!child || !recipient?.email) continue;
 
+    // D-19: a reminder row is retried as a reminder, on its own record.
+    const channel: CrisisEmailChannel = row.channel === "email_reminder" ? "email_reminder" : "email";
+
     // D-9: retry only to someone who still has access (a link revoked or expired since the first attempt does not).
     const current = await crisisRecipients(event, storage);
     if (!current?.recipients.some((r) => r.id === row.recipientId)) {
       await storage.updateCrisisAlertDelivery(
         event.id,
         row.recipientId,
-        "email",
+        channel,
         "failed_permanent",
         "Recipient no longer has access to this child",
         attemptCount,
@@ -245,7 +312,7 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
     }
 
     // READY-1 §2: only the runner that claims this attempt sends it; any other instance skips the row.
-    if (!(await storage.claimCrisisEmailRetry(row.crisisEventId, row.recipientId, attemptCount, new Date()))) continue;
+    if (!(await storage.claimCrisisEmailRetry(row.crisisEventId, row.recipientId, attemptCount, new Date(), channel))) continue;
 
     const payload = (event.triggerPayload ?? {}) as Record<string, unknown>;
     void sendEmailAttempt(
@@ -256,6 +323,7 @@ export async function retryFailedCrisisEmails(storage: IStorage): Promise<void> 
         to: recipient.email,
         childName: child.name ?? "Child",
         payload,
+        channel,
       },
       attemptCount + 1,
     );

@@ -7,7 +7,8 @@ import { createServer } from "http";
 import { getRuntimeSessionStore } from "./sessionStore";
 import { storage, assertStoragePolicy } from "./storage";
 import { runCrisisSweep } from "./registerPhase4Routes";
-import { remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails } from "./crisisAlerts";
+import { remindUnacknowledgedCrisisAlerts, repairMissingCrisisDeliveries, retryFailedCrisisEmails } from "./crisisAlerts";
+import { runCrisisJob } from "./crisisJobs";
 import { runRuleEffectivenessJob, scheduleRuleEffectivenessJob } from "./behavior/ruleEffectivenessJob";
 import { scheduleEvidenceWeightsJob } from "./rag/evidenceWeightsJob";
 import { startOutboxRelay, type OutboxRelayHandle } from "./events/outboxRelay";
@@ -270,21 +271,20 @@ app.get("/ready", readinessHandler);
     if (process.env.NODE_ENV !== "test") {
       const runStartupSweep =
         process.env.NODE_ENV !== "development" || process.env.CRISIS_SWEEP_ON_START === "1";
+      // 2.5 / D-19: every crisis job run is counted (ok | error) and a failure is logged, never swallowed: a silent
+      // retry job means alerts silently not sent. runCrisisJob never rejects.
       if (runStartupSweep) {
-        runCrisisSweep(storage);
+        void runCrisisJob("sweep", () => runCrisisSweep(storage));
       }
 
-      // 2.5: a crisis job that fails is logged, never swallowed: a silent retry job means alerts silently not sent.
-      const logCrisisJobError = (job: string) => (err: unknown) =>
-        logger.error({ err: err instanceof Error ? err.message : String(err), job, event_type: "crisis_job_failed" }, "crisis job failed");
-
       recurringJobs.push(setInterval(() => {
-        runCrisisSweep(storage).catch(logCrisisJobError("sweep"));
+        void runCrisisJob("sweep", () => runCrisisSweep(storage));
       }, 6 * 60 * 60 * 1000));
 
       recurringJobs.push(setInterval(() => {
-        retryFailedCrisisEmails(storage).catch(logCrisisJobError("email_retry"));
-        remindUnacknowledgedCrisisAlerts(storage).catch(logCrisisJobError("reminder"));
+        void runCrisisJob("email_retry", () => retryFailedCrisisEmails(storage));
+        void runCrisisJob("reminder", () => remindUnacknowledgedCrisisAlerts(storage));
+        void runCrisisJob("delivery_repair", () => repairMissingCrisisDeliveries(storage));
       }, 5 * 60 * 1000));
 
       // Plan 2.2: daily rule-effectiveness batch (read-only report; closed weeks written once).

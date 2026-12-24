@@ -1640,7 +1640,10 @@ export const crisisAlertDeliveries = pgTable("crisis_alert_deliveries", {
   attemptCount: integer("attempt_count").notNull().default(0),
   lastAttemptAt: timestamp("last_attempt_at", { withTimezone: true, mode: "date" }),
   createdAt: timestamp("created_at", { withTimezone: true, mode: "date" }).defaultNow().notNull(),
-});
+}, (t) => [
+  // D-19 (migration 094): one record per recipient and channel; the repair pass relies on it.
+  uniqueIndex("crisis_alert_deliveries_event_recipient_channel_uq").on(t.crisisEventId, t.recipientId, t.channel),
+]);
 
 export const crisisSuppressionRules = pgTable("crisis_suppression_rules", {
   id: serial("id").primaryKey(),

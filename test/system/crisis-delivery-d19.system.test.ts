@@ -37,6 +37,9 @@ async function familyWithAlert() {
 
 const rowsOf = (eventId: number) => db!.select().from(crisisAlertDeliveries).where(eq(crisisAlertDeliveries.crisisEventId, eventId));
 const after = (firedAt: Date | string, minutes: number) => new Date(new Date(firedAt).getTime() + minutes * 60_000);
+// The database is shared with other system tests, whose open alerts the repair and reminder passes also cover:
+// assert on this test's own alert and recipient only.
+const sentTo = (email: string) => sendCrisisAlertEmail.mock.calls.filter(([args]) => (args as { to: string }).to === email);
 
 describeSystem("D-19 crisis delivery records (Postgres)", () => {
   beforeAll(() => {
@@ -56,23 +59,24 @@ describeSystem("D-19 crisis delivery records (Postgres)", () => {
 
   it("two repair passes at once create one row per channel and send one email", async () => {
     sendCrisisAlertEmail.mockResolvedValue({ ok: true });
-    const { event } = await familyWithAlert();
+    const { caregiver, event } = await familyWithAlert();
     const now = after(event.firedAt, 5);
 
-    const created = await Promise.all([repairMissingCrisisDeliveries(storage, now), repairMissingCrisisDeliveries(storage, now)]);
+    await Promise.all([repairMissingCrisisDeliveries(storage, now), repairMissingCrisisDeliveries(storage, now)]);
 
-    expect(created[0] + created[1]).toBe(2);
     await vi.waitFor(async () => expect((await rowsOf(event.id)).find((r) => r.channel === "email")?.status).toBe("delivered"));
     const rows = await rowsOf(event.id);
     expect(rows.map((r) => r.channel).sort()).toEqual(["email", "in_app"]);
-    expect(sendCrisisAlertEmail).toHaveBeenCalledTimes(1);
+    expect(sentTo(caregiver.email)).toHaveLength(1);
   });
 
   it("a reminder is stored as an email_reminder row, and its failed attempt is retried on its own channel", async () => {
-    sendCrisisAlertEmail.mockResolvedValueOnce({ ok: false, failure: "provider down" });
     const { caregiver, event } = await familyWithAlert();
+    sendCrisisAlertEmail.mockImplementation(async (args: { to: string }) =>
+      args.to === caregiver.email ? { ok: false, failure: "provider down" } : { ok: true },
+    );
 
-    expect(await remindUnacknowledgedCrisisAlerts(storage, after(event.firedAt, 16))).toBe(1);
+    expect(await remindUnacknowledgedCrisisAlerts(storage, after(event.firedAt, 16))).toBeGreaterThanOrEqual(1);
     const reminder = async () => (await rowsOf(event.id)).find((r) => r.channel === "email_reminder");
     await vi.waitFor(async () => expect((await reminder())?.status).toBe("failed"));
 
@@ -82,7 +86,9 @@ describeSystem("D-19 crisis delivery records (Postgres)", () => {
 
     await vi.waitFor(async () => expect((await reminder())?.status).toBe("delivered"));
     expect((await reminder())?.attemptCount).toBe(2);
-    expect(sendCrisisAlertEmail).toHaveBeenLastCalledWith(expect.objectContaining({ to: caregiver.email, reminder: true }));
+    const mine = sentTo(caregiver.email);
+    expect(mine).toHaveLength(2);
+    expect(mine.every(([args]) => (args as { reminder?: boolean }).reminder === true)).toBe(true);
     // The banner's own row is untouched: the reminder never wrote to the `email` channel.
     expect((await rowsOf(event.id)).some((r) => r.channel === "email")).toBe(false);
   });

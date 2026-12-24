@@ -34,6 +34,8 @@ let crisisOutcomes: Counter | null = null;
 let crisisEvaluationDuration: Histogram | null = null;
 let crisisAlertDelivery: Counter | null = null;
 let crisisAlertDeliveryLatency: Histogram | null = null;
+let crisisJobRuns: Counter | null = null;
+let crisisDeliveryRowFailed: Counter | null = null;
 let adaptiveSnapshotConflicts: Counter | null = null;
 let adaptiveEventInserts: Counter | null = null;
 let adaptiveSnapshotWrites: Counter | null = null;
@@ -180,6 +182,13 @@ function ensureInstruments(): void {
   });
   crisisAlertDelivery = m.createCounter("crisis.alert.delivery", {
     description: "Crisis alert delivery attempts, labeled by channel and outcome (delivered | failed | failed_permanent)",
+  });
+  // D-19: lets an alert tell "no crises" from "the crisis job stopped or keeps throwing".
+  crisisJobRuns = m.createCounter("crisis.job.runs", {
+    description: "Crisis background job runs, labeled crisis_job (sweep | email_retry | reminder | delivery_repair) and outcome (ok | error)",
+  });
+  crisisDeliveryRowFailed = m.createCounter("crisis.delivery.row_failed", {
+    description: "Crisis delivery records that could not be written (the repair pass recreates them)",
   });
   crisisAlertDeliveryLatency = m.createHistogram("crisis.alert.delivery_latency_ms", {
     description: "Time from a crisis firing to its alert being delivered, labeled by channel and attempt",
@@ -456,8 +465,22 @@ export type CrisisAlertDeliveryOutcome = "delivered" | "failed" | "failed_perman
  * delivered alert. `attempt` is bounded by the retry count, so it is a safe label; no recipient or
  * child id is ever a label.
  */
+export type CrisisJobName = "sweep" | "email_retry" | "reminder" | "delivery_repair";
+
+/** D-19: one crisis job run. The label is `crisis_job`, because `job` is Prometheus' own scrape label. */
+export function recordCrisisJobRun(args: { job: CrisisJobName; outcome: "ok" | "error" }): void {
+  ensureInstruments();
+  crisisJobRuns!.add(1, { crisis_job: args.job, outcome: args.outcome });
+}
+
+/** D-19: a crisis delivery record could not be written. */
+export function recordCrisisDeliveryRowFailed(): void {
+  ensureInstruments();
+  crisisDeliveryRowFailed!.add(1);
+}
+
 export function recordCrisisAlertDelivery(args: {
-  channel: "email";
+  channel: "email" | "email_reminder";
   outcome: CrisisAlertDeliveryOutcome;
   attempt: number;
   latencyMs?: number;

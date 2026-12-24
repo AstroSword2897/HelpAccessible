@@ -152,6 +152,49 @@ groups:
             CrisisEvalErrors this does not depend on span metrics. Check the server error logs
             for the evaluation failure.
 
+      # D-19. The job is in the `crisis_job` label (`job` is Prometheus' own scrape label). As above, each
+      # failure expr also catches the counter's first appearance, which increase() alone misses.
+      - alert: CrisisJobFailing
+        expr: |
+          sum(increase(auxel_crisis_job_runs_total{outcome="error"}[15m])) > 0
+          or sum(auxel_crisis_job_runs_total{outcome="error"}
+                 unless auxel_crisis_job_runs_total{outcome="error"} offset 15m) > 0
+        for: 0m  # fires on the first evaluation: one failed run is already the incident
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisjobfailing
+          summary: A crisis background job is failing
+          description: "A crisis job (sweep, email retry, reminder or delivery repair) threw, so alerts or their emails may not go out. Check the crisis_job_failed log lines for the job and the error."
+
+      # The retry job runs every 5 minutes, so 30 minutes without a run means it stopped. Any run counts
+      # (an error run is CrisisJobFailing's). `for: 15m` covers the first runs after a deploy, before the
+      # counter has two samples.
+      - alert: CrisisEmailRetrySilent
+        expr: |
+          (sum(increase(auxel_crisis_job_runs_total{crisis_job="email_retry"}[30m])) or on() vector(0)) == 0
+          and on() sum(rate(auxel_http_server_request_duration_seconds_count[30m])) > 0
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisemailretrysilent
+          summary: The crisis email retry job has stopped
+          description: "The crisis email retry job (every 5 minutes) has not run for 30 minutes while the API served requests, so failed crisis emails and reminders are not being retried and missing delivery records are not being repaired. Check the server process and the crisis_job_failed logs."
+
+      - alert: CrisisDeliveryRowFailed
+        expr: |
+          sum(increase(auxel_crisis_delivery_row_failed_total[15m])) > 0
+          or sum(auxel_crisis_delivery_row_failed_total
+                 unless auxel_crisis_delivery_row_failed_total offset 15m) > 0
+        for: 0m  # fires on the first evaluation: an alert's recipient may have no record yet
+        labels:
+          severity: critical
+        annotations:
+          runbook_url: https://github.com/AstroSword2897/HelpAccessible/blob/main/deploy/runbooks/alerts.md#crisisdeliveryrowfailed
+          summary: A crisis delivery record could not be written
+          description: "A crisis alert's delivery record could not be written for a recipient. The repair pass recreates it within 5 minutes; if this keeps firing, check the database and the crisis_delivery_row_failed log lines."
+
   - name: auxel.adaptive
     rules:
       - alert: AdaptiveSnapshotConflicts
