@@ -6,7 +6,6 @@ import { Stack } from "@/components/ui/stack";
 import { ShowMore } from "@/components/ui/show-more";
 import { DashboardLayout } from "@/components/layout/DashboardLayout";
 import { useChildProfile, useUpdateChildProfile } from "@/hooks/use-child-profile";
-import { useAdaptiveState } from "@/hooks/use-adaptive-state";
 import { useActiveChild } from "@/hooks/use-active-child";
 import { useVoiceSampleDelete } from "@/hooks/use-voice-sample-delete";
 import { useSkillAssessment } from "@/hooks/use-skill-assessment";
@@ -14,7 +13,7 @@ import { useToast } from "@/hooks/use-toast";
 import { COMPLEXITY_COUPLING_DISCLOSURE } from "@/lib/recommendationDisclosure";
 import { LearnerProfilePanel } from "@/components/behavior/LearnerProfilePanel";
 import { DEFAULT_INSTRUCTIONAL_SUPPORT } from "@shared/instructional-safety/instructionalSupport";
-import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, BrainCircuit, Wand2, CheckCircle2, RotateCcw, AlertCircle, Lock } from "lucide-react";
+import { Save, UserCircle, SlidersHorizontal, FileCheck, ArrowRight, MessageSquare, Volume2, Wand2, CheckCircle2, RotateCcw, AlertCircle, Lock } from "lucide-react";
 import {
   useParentalControls,
   useSetParentalPin,
@@ -43,7 +42,6 @@ import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
 export default function Configuration() {
   const { children, activeChildId, activeChild, setActiveChildId } = useActiveChild();
   const { data: profile, isLoading } = useChildProfile(activeChildId);
-  const { data: adaptiveState } = useAdaptiveState(profile?.id ?? null);
   const { mutate: updateProfile, isPending } = useUpdateChildProfile();
   // Package 5: "Applying…" only for the complexity Apply, not for any other profile save in flight.
   const [applyingComplexity, setApplyingComplexity] = useState(false);
@@ -1145,94 +1143,15 @@ export default function Configuration() {
             </div>
           </div>
 
-          <div className="bg-card border rounded-2xl shadow-sm overflow-hidden ring-1 ring-border/50">
-            <div className="px-6 py-4 border-b bg-muted/30 flex items-center gap-3">
-              <div className="w-9 h-9 rounded-lg bg-primary/10 flex items-center justify-center">
-                <BrainCircuit className="text-primary w-5 h-5" strokeWidth={1.8} />
-              </div>
-              <h2 className="type-section-title">Adaptive engine baseline</h2>
-            </div>
-            <div className="p-6 space-y-5">
-              <div>
-                <p className="type-support max-w-prose">
-                  The tablet starts from your settings above: theme, sensory preferences, interface and setup questionnaire.
-                </p>
-                <ShowMore className="mt-2" moreLabel="What happens when I save?" lessLabel="Hide">
-                  <p className="type-support max-w-prose">
-                    When you save, the tablet updates right away. It keeps what it noticed during the session in
-                    progress, such as signs your child needs a break.
-                  </p>
-                </ShowMore>
-              </div>
-
-              {!adaptiveState ? (
-                <div className="rounded-xl border border-dashed border-border bg-muted/20 p-4 type-support">
-                  Save a profile and complete the setup questionnaire to see how the tablet will adapt.
-                </div>
-              ) : (
-                <>
-                  <div className="grid gap-4 md:grid-cols-3">
-                    <AdaptiveStat
-                      label="Landscape"
-                      value={adaptiveState.uiContract.landscape.replaceAll("_", " ")}
-                    />
-                    <AdaptiveStat
-                      label="Visible Modes"
-                      value={adaptiveState.uiContract.visibleModes.join(", ") || "None"}
-                    />
-                    <AdaptiveStat
-                      label="Max Choices"
-                      value={String(adaptiveState.uiContract.maxSimultaneousChoices)}
-                    />
-                  </div>
-
-                  <div className="rounded-xl border border-border bg-background p-4">
-                    <div className="type-label">What the tablet is doing now</div>
-                    <div className="mt-3 grid gap-3 type-support md:grid-cols-2">
-                      <div>
-                        Allowed actions:{" "}
-                        <span className="text-foreground">
-                          {adaptiveState.uiContract.allowedActions.join(", ")}
-                        </span>
-                      </div>
-                      <div>
-                        Single focus:{" "}
-                        <span className="text-foreground">
-                          {adaptiveState.uiContract.singleFocus ? "On" : "Off"}
-                        </span>
-                      </div>
-                      <div>
-                        Transition gate:{" "}
-                        <span className="text-foreground">
-                          {adaptiveState.uiContract.transitionGate ? "On" : "Off"}
-                        </span>
-                      </div>
-                      <div>
-                        Session load:{" "}
-                        <span className="text-foreground">
-                          {adaptiveState.uiContract.metrics.sessionLoadScore.toFixed(2)}
-                        </span>
-                      </div>
-                    </div>
-                  </div>
-
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-muted/20 px-4 py-3">
-                    <p className="type-support max-w-prose">
-                      This shows your saved settings. To see why the tablet chose each one, open the full explanation.
-                    </p>
-                    <Link href="/dashboard/adaptive">
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2 text-sm font-medium text-primary-foreground"
-                      >
-                        See why
-                        <ArrowRight className="w-4 h-4" />
-                      </button>
-                    </Link>
-                  </div>
-                </>
-              )}
-            </div>
+          {/* V1-17 (owner, 2026-12-23): one plain sentence instead of the engine's values; Progress shows how the child is doing. */}
+          <div className="bg-card border rounded-2xl shadow-sm ring-1 ring-border/50 px-6 py-5">
+            <p className="type-support max-w-prose">
+              The tablet adjusts as your child uses it, and you can see how they are doing in{" "}
+              <Link href="/dashboard/progress" className="font-medium text-primary underline underline-offset-2">
+                Progress
+              </Link>
+              .
+            </p>
           </div>
 
           <div className="flex justify-end">
@@ -1262,11 +1181,3 @@ export default function Configuration() {
   );
 }
 
-function AdaptiveStat({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-xl border border-border bg-background px-4 py-4">
-      <div className="type-detail font-semibold uppercase tracking-wide">{label}</div>
-      <div className="mt-2 text-base font-semibold text-foreground">{value}</div>
-    </div>
-  );
-}

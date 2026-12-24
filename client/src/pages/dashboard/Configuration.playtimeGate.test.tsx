@@ -43,6 +43,21 @@ const stable = vi.hoisted(() => {
       isLoading: false,
     },
     empty: { data: undefined, isLoading: false },
+    // A full UI contract: the old "Adaptive engine baseline" card would have shown these engine values (V1-17).
+    adaptive: {
+      isLoading: false,
+      data: {
+        uiContract: {
+          landscape: "minimal_overload",
+          visibleModes: ["talk"],
+          maxSimultaneousChoices: 2,
+          allowedActions: ["speak"],
+          singleFocus: true,
+          transitionGate: true,
+          metrics: { sessionLoadScore: 0.42 },
+        },
+      },
+    },
     toast: { toast: noop },
   };
 });
@@ -61,7 +76,8 @@ vi.mock("@/hooks/use-child-profile", () => ({
   useChildProfile: () => stable.profile,
   useUpdateChildProfile: () => stable.mutation,
 }));
-vi.mock("@/hooks/use-adaptive-state", () => ({ useAdaptiveState: () => stable.empty }));
+const adaptiveStateResult = vi.hoisted(() => ({ current: "empty" as "empty" | "adaptive" }));
+vi.mock("@/hooks/use-adaptive-state", () => ({ useAdaptiveState: () => stable[adaptiveStateResult.current] }));
 vi.mock("@/hooks/use-parental-controls", () => ({
   useParentalControls: () => stable.empty,
   useSetParentalPin: () => stable.mutation,
@@ -80,7 +96,10 @@ beforeEach(() => {
   // The page probes voice health on mount; answer "not configured" without touching the network.
   vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ configured: false, reachable: false }), { status: 200 })));
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  adaptiveStateResult.current = "empty";
+});
 
 const renderPage = () =>
   render(
@@ -115,5 +134,34 @@ describe("Configuration offers Playtime settings only when Learn & Play is on (3
     expect(screen.getByRole("button", { name: /Correct or retake answers/i })).toBeInTheDocument();
     expect(screen.queryByText(/spectrum placement/i)).not.toBeInTheDocument();
     expect(screen.queryByLabelText(/Support level/i)).not.toBeInTheDocument();
+  });
+});
+
+describe("V1-17: settings say in one plain sentence how the tablet adapts, and link to Progress", () => {
+  const SENTENCE = /The tablet adjusts as your child uses it, and you can see how they are doing in/;
+
+  it("shows the sentence, with Progress linking to the Progress page", async () => {
+    renderPage();
+    const sentence = await screen.findByText(SENTENCE);
+    const link = within(sentence).getByRole("link", { name: "Progress" });
+    expect(link).toHaveAttribute("href", "/dashboard/progress");
+  });
+
+  it("the old engine card is gone: no heading, no empty-state line, no See why", async () => {
+    renderPage();
+    await screen.findByText(SENTENCE);
+    expect(screen.queryByText("Adaptive engine baseline")).not.toBeInTheDocument();
+    expect(screen.queryByText(/to see how the tablet will adapt/i)).not.toBeInTheDocument();
+    expect(screen.queryByText("What happens when I save?")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /See why/i })).not.toBeInTheDocument();
+  });
+
+  it("shows no engine values even when the tablet's adaptive state is available", async () => {
+    adaptiveStateResult.current = "adaptive";
+    renderPage();
+    await screen.findByText(SENTENCE);
+    for (const word of ["Landscape", "Visible Modes", "Max Choices", "minimal overload", /Allowed actions/, /Single focus/, /Transition gate/, /Session load/, "0.42"]) {
+      expect(screen.queryByText(word)).not.toBeInTheDocument();
+    }
   });
 });
