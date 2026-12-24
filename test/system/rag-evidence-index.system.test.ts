@@ -118,3 +118,58 @@ describeSystem("RAG evidence claims on Postgres follow their passage's intervent
     expect(byId.get(`${CLAIMS_SOURCE}:approved:1`)?.record.claims.map((c) => c.claimText)).toEqual(["Shown with its tag."]);
   });
 });
+
+// F-13 (docs/backlog/F-13-rag-query-tag-filter.md): the query narrows to chunks with a matching tag before grouping.
+// These pin what that filter must not change: a chunk's other tags still count, and nothing unmatched comes back.
+const F13_SOURCE = `sys-rag-f13-${STAMP}`;
+const F13_IV = "REVIEW_SENSORY_ENVIRONMENT";
+const F13_OTHER_IV = "REDUCE_TABLET_COMPLEXITY";
+const F13_PATTERN = "A_B_HIGH_CORRELATION";
+
+describeSystem("RAG evidence index on Postgres: only matching chunks, with all their tags (F-13)", () => {
+  beforeAll(async () => {
+    await source(F13_SOURCE, "granted");
+    await passage(F13_SOURCE, `${F13_SOURCE}:pattern-caution:1`, "Offer a choice when the pattern shows.", [
+      ["pattern", "approved", F13_PATTERN],
+      ["caution", "approved", F13_IV],
+    ]);
+    await passage(F13_SOURCE, `${F13_SOURCE}:caution-only:1`, "A caution about choice boards.", [["caution", "approved", F13_IV]]);
+    await passage(F13_SOURCE, `${F13_SOURCE}:other-iv:1`, "A quiet space passage.", [["intervention", "approved", F13_OTHER_IV]]);
+    await passage(F13_SOURCE, `${F13_SOURCE}:tips:1`, "A caregiver tip for choice boards.", [["caregiver_tips", "approved", F13_IV]]);
+  });
+
+  afterAll(async () => {
+    // Only this block's source; its passages and tags go with it (ON DELETE CASCADE).
+    await db!.execute(sql`DELETE FROM rag_sources WHERE source_id = ${F13_SOURCE}`);
+  });
+
+  async function ours(focus: "recommendation" | "barriers") {
+    const retrieved = await retrieveEvidence(
+      new PostgresEvidenceIndex(),
+      [{ interventionId: F13_IV, patternIds: [F13_PATTERN], focus }],
+      { now: NOW, budgetMs: 5000 },
+    );
+    expect(retrieved).not.toBeNull();
+    return new Map(retrieved!.get(F13_IV)!.filter((p) => p.record.evidenceId.includes(STAMP)).map((p) => [p.record.evidenceId, p]));
+  }
+
+  it("returns a pattern-only match with its caution, and nothing without a matching tag", async () => {
+    // Act
+    const byId = await ours("recommendation");
+
+    // Assert
+    expect([...byId.keys()]).toEqual([`${F13_SOURCE}:pattern-caution:1`]);
+    const hit = byId.get(`${F13_SOURCE}:pattern-caution:1`)!;
+    expect(hit.record.topic).toBe(F13_PATTERN);
+    expect(hit.caution).toBe(true);
+  });
+
+  it("barriers focus matches caregiver tips directly and ignores pattern tags", async () => {
+    // Act
+    const byId = await ours("barriers");
+
+    // Assert
+    expect([...byId.keys()]).toEqual([`${F13_SOURCE}:tips:1`]);
+    expect(byId.get(`${F13_SOURCE}:tips:1`)!.record.topic).toBe(F13_IV);
+  });
+});

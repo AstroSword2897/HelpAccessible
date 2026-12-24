@@ -252,6 +252,10 @@ export interface IStorage {
     tokenHash: string,
   ): Promise<{ id: number; userId: number; expiresAt: Date } | undefined>;
   deletePasswordResetToken(id: number): Promise<void>;
+  /** Atomically takes one attempt on a reset code if fewer than `maxAttempts` were taken (F-21). */
+  claimPasswordResetOtpAttempt(id: number, maxAttempts: number): Promise<boolean>;
+  /** Atomically deletes an unexpired reset token and returns its user, once (F-22). */
+  consumePasswordResetToken(tokenHash: string, now: Date): Promise<{ userId: number } | undefined>;
 
   deletePasswordResetOtpsForUser(userId: number): Promise<void>;
   createPasswordResetOtp(args: {
@@ -525,6 +529,8 @@ export interface IStorage {
   listCaregiverOutcomeReports(childId: number, since: Date): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
   /** The newest report for each (idea, plan item) pair, at any age: what the plan shows, so a review report never quietly expires. */
   listLatestCaregiverOutcomeReports(childId: number): Promise<import("@shared/schema").CaregiverOutcomeReportRow[]>;
+  /** D1: the plan replace records with these ids, for this child only. */
+  listCarePlanReplaceAudits(childId: number, ids: readonly number[]): Promise<import("@shared/schema").CarePlanReplaceAuditRow[]>;
   /** Package 5: the therapist review channel (never read by the BLM, crisis or rule monitoring). */
   insertTherapistReview(row: import("@shared/schema").InsertTherapistReview): Promise<import("@shared/schema").TherapistReviewRow>;
   getTherapistReview(id: number): Promise<import("@shared/schema").TherapistReviewRow | undefined>;
@@ -750,6 +756,26 @@ export interface IStorage {
   ): Promise<import("@shared/schema").ParentalControlsRow | null>;
   recordParentalPinSuccess(
     userId: number,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  /** PIN-1: store a new emailed reset code (hash only), replacing any earlier one; attempts restart at 0. */
+  setParentalPinResetCode(
+    userId: number,
+    codeHash: string,
+    expiresAt: Date,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  incrementParentalPinResetAttempts(
+    userId: number,
+  ): Promise<import("@shared/schema").ParentalControlsRow | null>;
+  clearParentalPinResetCode(userId: number): Promise<void>;
+  /**
+   * PIN-1: single-use swap. Sets the new PIN, clears the code, failed attempts and lockout — only while this exact
+   * code hash is still stored, unexpired at `now`, and under the attempt limit. Returns null when it no longer is.
+   */
+  resetParentalPinWithCode(
+    userId: number,
+    codeHash: string,
+    newPinHash: string,
+    now: Date,
   ): Promise<import("@shared/schema").ParentalControlsRow | null>;
 
   getChildScreenTimeUsage(

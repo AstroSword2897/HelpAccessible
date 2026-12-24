@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-9";
+export const RULESET_VERSION = "blm-ruleset-10";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -34,4 +34,10 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
    * support (split PR 4).
    */
   "blm-ruleset-9": "71c0e9baee0c813c",
+  /**
+   * Toolkit priority (docs/behavior/TOOLKIT_PRIORITY.md): one canonical importance per intervention, seeded from the
+   * lowest legacy basePriority (provisional, unconfirmed); pattern-level basePriority removed; urgency, confidence and
+   * outcome feedback only break ties. The fingerprint now also covers the toolkit priority numbers.
+   */
+  "blm-ruleset-10": "89124057b87bfd11",
 };

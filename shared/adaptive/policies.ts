@@ -13,6 +13,8 @@ import {
   adaptiveLandscapeIdSchema,
   adaptiveStateVectorSchema,
   clampChoiceLimit,
+  adaptiveScoredFieldSchema,
+  isAdaptiveFieldScored,
   type AdaptiveStateVector,
 } from "./model";
 import { freezeAdaptiveValue } from "./guards";
@@ -87,7 +89,7 @@ export const adaptivePolicyTraceStepSchema = z.object({
   ruleId: z.string(),
   matched: z.boolean(),
   applied: z.boolean(),
-  reason: z.enum(["applied", "condition_not_met", "conflict"]).default("applied"),
+  reason: z.enum(["applied", "condition_not_met", "conflict", "unscored"]).default("applied"),
   explanation: z.string(),
   targetKey: z.string().optional(),
 });
@@ -114,6 +116,12 @@ function getPathValue(state: AdaptiveStateVector, path: AdaptivePolicyConditionP
     case "transitionReadiness": return state.transitionReadiness;
     case "sessionDemand": return state.sessionDemand;
   }
+}
+
+/** ADP-2 §3.2: a condition on a field that still holds the unanswered-domain placeholder is not considered. */
+function readsUnscoredField(state: AdaptiveStateVector, condition: AdaptivePolicyCondition): boolean {
+  const field = adaptiveScoredFieldSchema.safeParse(condition.path);
+  return field.success && !isAdaptiveFieldScored(state, field.data);
 }
 
 function evaluateCondition(
@@ -191,6 +199,17 @@ export function evaluateCompiledPolicies(
   const claimedTargets = new Set<string>();
 
   for (const rule of engine.rules) {
+    if (rule.all.some((condition) => readsUnscoredField(state, condition))) {
+      trace.push({
+        ruleId: rule.id,
+        matched: false,
+        applied: false,
+        reason: "unscored",
+        explanation: rule.explanation,
+        targetKey: rule.targetKey,
+      });
+      continue;
+    }
     const matched = rule.all.every((condition) => evaluateCondition(state, condition));
     if (!matched) {
       trace.push({

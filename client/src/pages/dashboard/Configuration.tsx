@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from "react";
+import { UnansweredDomainsNote } from "@/components/dashboard/UnansweredDomainsNote";
 import { AppliedSetting } from "@/components/assessment/AppliedSetting";
 import { Link } from "wouter";
 import { Stack } from "@/components/ui/stack";
@@ -1111,6 +1112,7 @@ export default function Configuration() {
                       );
                     }}
                   />
+                  <UnansweredDomainsNote domainScores={latestAssessment.domainScores} />
                   <p className="type-support max-w-prose">
                     The saved answers cannot be edited as summary scores. Retake the questionnaire to correct them so every item is recalculated together.
                   </p>

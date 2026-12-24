@@ -7,14 +7,15 @@ This document describes **usable voice cloning** in AuXel: caregiver enrollment,
 Do **not** grow a giant hard-coded dictionary. Pipeline:
 
 ```text
-Text → normalize → DB exceptions (seed + caregiver) → G2P fallback → XTTS / browser
+Text → normalize → DB exceptions (seed + caregiver) → acronyms → voice (cloned / browser)
+                                     G2P: flags words for review only, never spoken (V1-7)
 ```
 
 | Layer | What |
 |-------|------|
 | Seed exceptions | Small medical/AAC list in Postgres (`source=seed`) |
 | Caregiver fixes | Only failures — tablet **Yes / Fix** or Configuration panel |
-| G2P | `espeak-ng` IPA when installed, else English orthography heuristics for long words |
+| G2P | `espeak-ng` IPA when installed, else English orthography heuristics for long words. **Review flag only:** a word it would respell is listed in `g2pTokens` for the caregiver's Fix prompt, but the word is spoken unchanged (V1-7, `docs/backlog/V1-7-tts-no-auto-respelling.md`) |
 
 APIs: `POST /api/voice/prepare-speakable`, `GET/POST/DELETE /api/voice/pronunciation-overrides`. Migration: `migrations/030_pronunciation_overrides.sql`.
 

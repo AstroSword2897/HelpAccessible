@@ -11,6 +11,7 @@ import nodemailer, { type Transporter } from "nodemailer";
 import { PASSWORD_RESET_OTP_MINUTES } from "@shared/passwordReset";
 import { isMailgunConfigured, sendMailgunMessage } from "./mailgun";
 import { isProductionEnv } from "@shared/service-auth/policy";
+import { logger, withoutEmailAddresses } from "./log";
 
 const SUBJECT_LINK = "Reset your AuXel password";
 const SUBJECT_OTP = "Your AuXel verification code";
@@ -287,7 +288,7 @@ async function sendViaSmtp(
     };
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
-    console.error("[password reset] SMTP error:", detail);
+    logger.error({ detail: withoutEmailAddresses(detail) }, "[password reset] SMTP error");
     return {
       ok: false,
       provider: "smtp",
@@ -354,7 +355,7 @@ async function sendViaResend(
 
     if (!res.ok) {
       const t = await res.text().catch(() => "");
-      console.error("[password reset] Resend error:", res.status, t);
+      logger.error({ status: res.status, body: withoutEmailAddresses(t) }, "[password reset] Resend error");
       return {
         ok: false,
         provider: "resend",
@@ -383,7 +384,7 @@ async function sendViaResend(
     };
   } catch (e) {
     const detail = e instanceof Error ? e.message : String(e);
-    console.error("[password reset] Resend request failed:", detail);
+    logger.error({ detail: withoutEmailAddresses(detail) }, "[password reset] Resend request failed");
     return {
       ok: false,
       provider: "resend",
@@ -448,7 +449,7 @@ async function deliver(
     return sendViaResend(to, from, subject, html, text);
   }
 
-  console.warn(
+  logger.warn(
     "[password reset] No mail transport. Set SMTP_URL or SMTP_HOST (+ optional credentials), or RESEND_API_KEY — plus EMAIL_FROM.",
   );
   return {
@@ -466,7 +467,7 @@ async function deliver(
 function requireFrom(): string | null {
   const from = process.env.EMAIL_FROM?.trim();
   if (!from) {
-    console.warn(
+    logger.warn(
       "[password reset] EMAIL_FROM is not set. Set EMAIL_FROM and either SMTP or RESEND_API_KEY.",
     );
     return null;

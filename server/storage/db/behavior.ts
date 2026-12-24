@@ -10,6 +10,7 @@ import {
   childProfiles,
   behaviorApplyIdempotency,
   carePlanReplaceAudit,
+  caregiverOutcomeReports,
   type LearnerProfileRow,
   type InsertLearnerProfile,
   type SkillTargetRow,
@@ -33,7 +34,7 @@ import {
 } from "@shared/schema";
 import { EMPTY_RECOMMENDATION_LINEAGE } from "@shared/behavior/feedbackContract";
 import { normalizeTagsForStorage } from "@shared/behavior/normalize";
-import { and, asc, desc, eq, gte, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import type { CarePlanPatchItem } from "@shared/behavior/carePlanPatch";
 import * as phase4Db from "../../phase4StorageCore";
 import {
@@ -92,6 +93,14 @@ export async function replaceCarePlanItems(
   const database = requireDatabase();
   return await database.transaction(async (tx) => {
     const prior = await tx.select().from(carePlanItems).where(eq(carePlanItems.childId, childId));
+    const priorIds = prior.map((item) => item.id);
+    // D1: before the items go (and any ON DELETE SET NULL key clears it), each report keeps the item it was about.
+    if (priorIds.length > 0) {
+      await tx
+        .update(caregiverOutcomeReports)
+        .set({ previousPlanItemId: sql`${caregiverOutcomeReports.carePlanItemId}`, carePlanItemId: null })
+        .where(and(eq(caregiverOutcomeReports.childId, childId), inArray(caregiverOutcomeReports.carePlanItemId, priorIds)));
+    }
     await tx.delete(carePlanItems).where(eq(carePlanItems.childId, childId));
     let inserted: CarePlanItem[] = [];
     if (items.length > 0) {
@@ -104,14 +113,30 @@ export async function replaceCarePlanItems(
       if (!Number.isInteger(audit.actorUserId) || audit.actorUserId < 1) {
         throw new Error("care_plan_replace_audit_actor_required");
       }
-      await tx.insert(carePlanReplaceAudit).values({
-        childId,
-        actorUserId: audit.actorUserId,
-        priorItemCount: prior.length,
-        newItemCount: inserted.length,
-        priorItemsJson: carePlanAuditSnapshot(prior),
-        newItemsJson: carePlanAuditSnapshot(inserted),
-      });
+      const [record] = await tx
+        .insert(carePlanReplaceAudit)
+        .values({
+          childId,
+          actorUserId: audit.actorUserId,
+          priorItemCount: prior.length,
+          newItemCount: inserted.length,
+          priorItemsJson: carePlanAuditSnapshot(prior),
+          newItemsJson: carePlanAuditSnapshot(inserted),
+        })
+        .returning({ id: carePlanReplaceAudit.id });
+      // D1: the reports stamped above name this replace, so the caregiver sees which plan they came from.
+      if (priorIds.length > 0) {
+        await tx
+          .update(caregiverOutcomeReports)
+          .set({ previousPlanReplaceId: record.id })
+          .where(
+            and(
+              eq(caregiverOutcomeReports.childId, childId),
+              isNull(caregiverOutcomeReports.previousPlanReplaceId),
+              inArray(caregiverOutcomeReports.previousPlanItemId, priorIds),
+            ),
+          );
+      }
     }
     await bumpBehaviorDataRevision(tx, childId);
     return inserted;

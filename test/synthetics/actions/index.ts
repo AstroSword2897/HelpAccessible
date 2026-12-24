@@ -160,7 +160,8 @@ export async function tap_core_intent(ctx: ActionContext): Promise<void> {
 /**
  * V1-3: the six core support words are on Talk and work without Learn & Play. Taps All done (a
  * communication word: saved as a session log) and Stop (a support request: neutral options), then
- * Close, which must leave the child on Talk. Fails if any tap reaches /api/play-comm.
+ * Keep going, which must leave the child on Talk. Fails if any tap reaches /api/play-comm. Stop waits out the V1-6
+ * tap gap (its button is aria-disabled for 2.5 s after All done).
  */
 export async function use_talk_support_words(ctx: ActionContext): Promise<void> {
   const playComm: string[] = [];
@@ -183,7 +184,7 @@ export async function use_talk_support_words(ctx: ActionContext): Promise<void> 
     await expect(row.getByRole("button", { name: "Stop" })).toBeEnabled({ timeout: 20_000 });
     await row.getByRole("button", { name: "Stop" }).click();
     const options = ctx.page.getByRole("dialog", { name: "What next?" });
-    await options.getByRole("button", { name: "Close" }).click();
+    await options.getByRole("button", { name: "Keep going" }).click();
     await expect(options).toHaveCount(0);
     await expect(ctx.page).toHaveURL(/\/child/);
     await expect(row).toBeVisible();

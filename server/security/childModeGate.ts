@@ -92,6 +92,10 @@ export const CHILD_MODE_ALLOWED_ROUTES: ChildModeAllowedRoute[] = [
 
   // The child tablet's own screen-time countdown/self-service (PIN-protected internally).
   { method: "POST", path: "/api/parental-controls/pin/verify" },
+  // PIN-1 forgot PIN: a caregiver locked out by a forgotten PIN reaches these from the locked screen. Each needs the
+  // signed-in account; setting a PIN needs a code emailed to the account. PUT …/pin stays refused in Child Mode.
+  { method: "POST", path: "/api/parental-controls/pin/forgot" },
+  { method: "POST", path: "/api/parental-controls/pin/reset" },
   { method: "POST", path: "/api/parental-controls/usage" },
   { method: "GET", path: "/api/parental-controls/usage/status" },
   { method: "POST", path: "/api/parental-controls/usage/grant" },

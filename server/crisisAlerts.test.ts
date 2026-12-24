@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "./storage";
 import { deliverCrisisAlert, EMAIL_RETRY_ATTEMPTS, remindUnacknowledgedCrisisAlerts, retryFailedCrisisEmails, sendEmailAttempt } from "./crisisAlerts";
 import * as crisisEmail from "./crisisEmail";
+import * as metrics from "./observability/metrics";
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -266,5 +267,67 @@ describe("a crisis email retry is sent once (READY-1 §2)", () => {
     expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 1, new Date())).toBe(false);
     row().status = "delivered";
     expect(await storage.claimCrisisEmailRetry(crisisEventId, recipientId, 2, new Date())).toBe(false);
+  });
+});
+
+// AUX-95 review fix (docs/backlog/AUX-95.md): the time was read before the provider call, so the provider's
+// own time was missing from a delivered email's stored time and its fired-to-delivered latency.
+describe("crisis email delivered latency", () => {
+  const PROVIDER_MS = 5_000;
+  const fired = new Date("2026-10-13T12:00:00.000Z");
+
+  afterEach(() => vi.useRealTimers());
+
+  async function setUp() {
+    const storage = new MemoryStorage();
+    const caregiver = await storage.createUser({ email: "lat@example.com", passwordHash: "x", name: "C", role: "caregiver" });
+    const child = await storage.createChildProfile({
+      userId: caregiver.id,
+      name: "Kid",
+      avatar: "a.png",
+      theme: "calm",
+      complexityLevel: 1,
+      interfaceType: "hybrid",
+    });
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(fired);
+    const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "critical", triggerPayload: {} });
+    await storage.insertCrisisAlertDelivery({ crisisEventId: event.id, recipientId: caregiver.id, channel: "email", status: "pending", attemptCount: 0 });
+    const ctx = { crisisEvent: event, storage, recipientId: caregiver.id, to: caregiver.email!, childName: child.name, payload: {} };
+    const row = () =>
+      storage.crisisAlertDeliveriesList.find(
+        (d) => d.crisisEventId === event.id && d.recipientId === caregiver.id && d.channel === "email",
+      );
+    return { ctx, row };
+  }
+
+  it("counts the provider's time: delivered is when the provider answered", async () => {
+    const { ctx, row } = await setUp();
+    vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockImplementation(async () => {
+      vi.setSystemTime(new Date(fired.getTime() + PROVIDER_MS));
+      return { ok: true };
+    });
+    const recorded = vi.spyOn(metrics, "recordCrisisAlertDelivery");
+
+    await sendEmailAttempt(ctx, 1);
+
+    expect(recorded).toHaveBeenCalledWith(expect.objectContaining({ outcome: "delivered", latencyMs: PROVIDER_MS }));
+    expect(row()?.status).toBe("delivered");
+    expect(new Date(row()!.lastAttemptAt!).getTime()).toBe(fired.getTime() + PROVIDER_MS);
+  });
+
+  it("a failed attempt keeps the attempt's start time and records no latency", async () => {
+    const { ctx, row } = await setUp();
+    vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockImplementation(async () => {
+      vi.setSystemTime(new Date(fired.getTime() + PROVIDER_MS));
+      return { ok: false, failure: "provider_rejected" };
+    });
+    const recorded = vi.spyOn(metrics, "recordCrisisAlertDelivery");
+
+    await sendEmailAttempt(ctx, 1);
+
+    expect(recorded).toHaveBeenCalledWith({ channel: "email", outcome: "failed", attempt: 1 });
+    expect(row()?.status).toBe("failed");
+    expect(new Date(row()!.lastAttemptAt!).getTime()).toBe(fired.getTime());
   });
 });

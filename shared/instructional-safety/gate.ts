@@ -1,5 +1,5 @@
 import { ADAPTIVE_THRESHOLDS } from "@shared/adaptive/constants";
-import type { AdaptiveStateVector } from "@shared/adaptive/model";
+import { isAdaptiveFieldScored, type AdaptiveStateVector } from "@shared/adaptive/model";
 import {
   ADAPTIVE_POLICY_RULES,
   type AdaptivePolicyAction,
@@ -33,8 +33,10 @@ export function toPolicyCandidates(evaluation: AdaptivePolicyEvaluation): Instru
 
 export function landscapeHeuristicCandidates(state: AdaptiveStateVector): InstructionalCandidate[] {
   const candidates: InstructionalCandidate[] = [];
+  // ADP-2 §3.2: a field still holding the unanswered-domain placeholder is not considered.
+  const regulationScored = isAdaptiveFieldScored(state, "regulationStability");
   if (
-    state.regulationStability < ADAPTIVE_THRESHOLDS.regulationCritical ||
+    (regulationScored && state.regulationStability < ADAPTIVE_THRESHOLDS.regulationCritical) ||
     state.sensoryLoad.sound >= ADAPTIVE_THRESHOLDS.sensoryCritical ||
     state.sensoryLoad.visual >= ADAPTIVE_THRESHOLDS.sensoryCritical
   ) {
@@ -48,7 +50,7 @@ export function landscapeHeuristicCandidates(state: AdaptiveStateVector): Instru
   }
 
   if (
-    state.regulationStability < ADAPTIVE_THRESHOLDS.regulationLow ||
+    (regulationScored && state.regulationStability < ADAPTIVE_THRESHOLDS.regulationLow) ||
     state.transitionReadiness < ADAPTIVE_THRESHOLDS.transitionLow
   ) {
     candidates.push({
@@ -59,7 +61,10 @@ export function landscapeHeuristicCandidates(state: AdaptiveStateVector): Instru
     });
   }
 
-  if (state.communicationAccess < ADAPTIVE_THRESHOLDS.communicationCritical) {
+  if (
+    isAdaptiveFieldScored(state, "communicationAccess") &&
+    state.communicationAccess < ADAPTIVE_THRESHOLDS.communicationCritical
+  ) {
     candidates.push({
       source: "heuristic",
       actionId: "heuristic-structured-aac",
