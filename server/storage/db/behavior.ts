@@ -734,15 +734,25 @@ export async function insertCrisisAlertDelivery(row: Parameters<IStorage["insert
   return phase4Db.dbInsertCrisisAlertDelivery(requireDatabase(), row);
 }
 
-export async function claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date) {
-  return phase4Db.dbClaimCrisisEmailRetry(requireDatabase(), crisisEventId, recipientId, attemptCount, at);
+export async function insertCrisisAlertDeliveryIfMissing(row: Parameters<IStorage["insertCrisisAlertDeliveryIfMissing"]>[0]) {
+  return phase4Db.dbInsertCrisisAlertDeliveryIfMissing(requireDatabase(), row);
+}
+
+export async function claimCrisisEmailRetry(
+  crisisEventId: number,
+  recipientId: number,
+  attemptCount: number,
+  at: Date,
+  channel?: Parameters<IStorage["claimCrisisEmailRetry"]>[4],
+) {
+  return phase4Db.dbClaimCrisisEmailRetry(requireDatabase(), crisisEventId, recipientId, attemptCount, at, channel);
 }
 
 export async function updateCrisisAlertDelivery(
   crisisEventId: number,
   recipientId: number,
-  channel: "in_app" | "email",
-  status: "pending" | "delivered" | "failed" | "failed_permanent",
+  channel: Parameters<IStorage["updateCrisisAlertDelivery"]>[2],
+  status: Parameters<IStorage["updateCrisisAlertDelivery"]>[3],
   failureReason?: string,
   attemptCount?: number,
   lastAttemptAt?: Date | null,

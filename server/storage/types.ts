@@ -164,6 +164,21 @@ export type PendingObjectDeletion = {
   lastAttemptAt: Date | null;
 };
 
+/** D-19: `email_reminder` is the one reminder email for an unacknowledged alert, recorded like the first email. */
+export type CrisisDeliveryChannel = "in_app" | "email" | "email_reminder";
+export type CrisisEmailChannel = Exclude<CrisisDeliveryChannel, "in_app">;
+export type CrisisDeliveryStatus = "pending" | "delivered" | "failed" | "failed_permanent";
+export type CrisisAlertDeliveryInsert = {
+  crisisEventId: number;
+  recipientId: number;
+  channel: CrisisDeliveryChannel;
+  status: CrisisDeliveryStatus;
+  deliveredAt?: Date | null;
+  failureReason?: string | null;
+  attemptCount?: number;
+  lastAttemptAt?: Date | null;
+};
+
 export interface IStorage {
   getChildProfile(id: number): Promise<ChildProfile | undefined>;
   updateChildProfile(id: number, profile: UpdateChildProfileRequest): Promise<ChildProfile | undefined>;
@@ -619,26 +634,29 @@ export interface IStorage {
       triggerPayload?: Record<string, unknown>;
     },
   ): Promise<CrisisEvent>;
-  insertCrisisAlertDelivery(row: {
-    crisisEventId: number;
-    recipientId: number;
-    channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed" | "failed_permanent";
-    deliveredAt?: Date | null;
-    failureReason?: string | null;
-    attemptCount?: number;
-    lastAttemptAt?: Date | null;
-  }): Promise<void>;
+  insertCrisisAlertDelivery(row: CrisisAlertDeliveryInsert): Promise<void>;
+  /**
+   * D-19: inserts the row unless one already exists for (event, recipient, channel). True only for the caller that
+   * created it, so only that caller sends the email (a repair racing the first delivery never sends twice).
+   */
+  insertCrisisAlertDeliveryIfMissing(row: CrisisAlertDeliveryInsert): Promise<boolean>;
   /**
    * READY-1 §2: claims one failed email delivery for attempt `attemptCount + 1` (bumps the count, stamps the time).
    * True for exactly one caller; false when another runner already claimed it or its state changed.
+   * D-19: `channel` is `email` (the alert) or `email_reminder` (its one reminder).
    */
-  claimCrisisEmailRetry(crisisEventId: number, recipientId: number, attemptCount: number, at: Date): Promise<boolean>;
+  claimCrisisEmailRetry(
+    crisisEventId: number,
+    recipientId: number,
+    attemptCount: number,
+    at: Date,
+    channel?: CrisisEmailChannel,
+  ): Promise<boolean>;
   updateCrisisAlertDelivery(
     crisisEventId: number,
     recipientId: number,
-    channel: "in_app" | "email",
-    status: "pending" | "delivered" | "failed" | "failed_permanent",
+    channel: CrisisDeliveryChannel,
+    status: CrisisDeliveryStatus,
     failureReason?: string,
     attemptCount?: number,
     lastAttemptAt?: Date | null,
@@ -660,8 +678,8 @@ export interface IStorage {
     recipientId: number,
   ): Promise<
     Array<{
-      channel: "in_app" | "email";
-      status: "pending" | "delivered" | "failed" | "failed_permanent";
+      channel: CrisisDeliveryChannel;
+      status: CrisisDeliveryStatus;
     }>
   >;
   getCrisisSuppressionRules(childId: number): Promise<CrisisSuppressionRule[]>;

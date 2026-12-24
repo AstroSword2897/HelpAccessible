@@ -28,6 +28,7 @@ import {
 import { and, desc, eq, gt, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import type { db as DbInstance } from "./db";
 import { shadowInsert, shadowUpdate } from "./storage/db/authDualWrite";
+import type { CrisisAlertDeliveryInsert, CrisisDeliveryChannel, CrisisDeliveryStatus, CrisisEmailChannel } from "./storage/types";
 import { inviteTokenColumnValue } from "./therapistAuth";
 
 type Db = NonNullable<typeof DbInstance>;
@@ -417,20 +418,8 @@ export async function dbUpdateCrisisEventStatus(
   return row;
 }
 
-export async function dbInsertCrisisAlertDelivery(
-  database: Db,
-  row: {
-    crisisEventId: number;
-    recipientId: number;
-    channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed" | "failed_permanent";
-    deliveredAt?: Date | null;
-    failureReason?: string | null;
-    attemptCount?: number;
-    lastAttemptAt?: Date | null;
-  },
-): Promise<void> {
-  await database.insert(crisisAlertDeliveries).values({
+function crisisDeliveryValues(row: CrisisAlertDeliveryInsert) {
+  return {
     crisisEventId: row.crisisEventId,
     recipientId: row.recipientId,
     channel: row.channel,
@@ -439,7 +428,26 @@ export async function dbInsertCrisisAlertDelivery(
     failureReason: row.failureReason ?? null,
     attemptCount: row.attemptCount ?? 0,
     lastAttemptAt: row.lastAttemptAt ?? null,
-  });
+  };
+}
+
+export async function dbInsertCrisisAlertDelivery(database: Db, row: CrisisAlertDeliveryInsert): Promise<void> {
+  await database.insert(crisisAlertDeliveries).values(crisisDeliveryValues(row));
+}
+
+/**
+ * D-19: one statement against the unique index from migration 094, so of two racing callers exactly one gets the
+ * row back (and only that one sends the email).
+ */
+export async function dbInsertCrisisAlertDeliveryIfMissing(database: Db, row: CrisisAlertDeliveryInsert): Promise<boolean> {
+  const created = await database
+    .insert(crisisAlertDeliveries)
+    .values(crisisDeliveryValues(row))
+    .onConflictDoNothing({
+      target: [crisisAlertDeliveries.crisisEventId, crisisAlertDeliveries.recipientId, crisisAlertDeliveries.channel],
+    })
+    .returning({ id: crisisAlertDeliveries.id });
+  return created.length > 0;
 }
 
 /** READY-1 §2: one conditional update; only the caller that gets the row back may send. */
@@ -449,6 +457,7 @@ export async function dbClaimCrisisEmailRetry(
   recipientId: number,
   attemptCount: number,
   at: Date,
+  channel: CrisisEmailChannel = "email",
 ): Promise<boolean> {
   const rows = await database
     .update(crisisAlertDeliveries)
@@ -457,7 +466,7 @@ export async function dbClaimCrisisEmailRetry(
       and(
         eq(crisisAlertDeliveries.crisisEventId, crisisEventId),
         eq(crisisAlertDeliveries.recipientId, recipientId),
-        eq(crisisAlertDeliveries.channel, "email"),
+        eq(crisisAlertDeliveries.channel, channel),
         eq(crisisAlertDeliveries.status, "failed"),
         eq(crisisAlertDeliveries.attemptCount, attemptCount),
       ),
@@ -470,8 +479,8 @@ export async function dbUpdateCrisisAlertDelivery(
   database: Db,
   crisisEventId: number,
   recipientId: number,
-  channel: "in_app" | "email",
-  status: "pending" | "delivered" | "failed" | "failed_permanent",
+  channel: CrisisDeliveryChannel,
+  status: CrisisDeliveryStatus,
   failureReason?: string,
   attemptCount?: number,
   lastAttemptAt?: Date | null,
@@ -500,8 +509,8 @@ export async function dbListCrisisAlertDeliveriesForRecipient(
   recipientId: number,
 ): Promise<
   Array<{
-    channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed" | "failed_permanent";
+    channel: CrisisDeliveryChannel;
+    status: CrisisDeliveryStatus;
   }>
 > {
   const rows = await database
@@ -517,8 +526,8 @@ export async function dbListCrisisAlertDeliveriesForRecipient(
       ),
     );
   return rows as Array<{
-    channel: "in_app" | "email";
-    status: "pending" | "delivered" | "failed" | "failed_permanent";
+    channel: CrisisDeliveryChannel;
+    status: CrisisDeliveryStatus;
   }>;
 }
 
@@ -546,7 +555,13 @@ export async function dbListFailedCrisisEmailDeliveries(database: Db): Promise<
       createdAt: crisisAlertDeliveries.createdAt,
     })
     .from(crisisAlertDeliveries)
-    .where(and(eq(crisisAlertDeliveries.channel, "email"), eq(crisisAlertDeliveries.status, "failed")));
+    // D-19: reminders are retried exactly like the first email.
+    .where(
+      and(
+        inArray(crisisAlertDeliveries.channel, ["email", "email_reminder"]),
+        eq(crisisAlertDeliveries.status, "failed"),
+      ),
+    );
 }
 
 export async function dbGetCrisisSuppressionRules(
