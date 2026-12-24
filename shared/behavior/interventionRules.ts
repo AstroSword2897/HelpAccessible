@@ -142,6 +142,14 @@ export const PATTERN_INTERVENTION_MAP: Record<BehaviorPatternId, InterventionRul
       contraindications: [],
     },
   ],
+  // V1-18 (owner, 2026-12-23): support requests on Talk lead to practising requests.
+  SUPPORT_REQUESTS_FREQUENT: [
+    {
+      interventionId: "PRACTICE_COMMUNICATION_PHRASES",
+      cooldownHours: 24,
+      contraindications: [],
+    },
+  ],
 };
 
 export const recommendationTraceStepSchema = z.object({

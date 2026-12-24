@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-10";
+export const RULESET_VERSION = "blm-ruleset-11";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -40,4 +40,9 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
    * outcome feedback only break ties. The fingerprint now also covers the toolkit priority numbers.
    */
   "blm-ruleset-10": "89124057b87bfd11",
+  /**
+   * V1-18 (docs/backlog/V1-18-support-requests-pattern.md): SUPPORT_REQUESTS_FREQUENT from Help, Break, More time and
+   * Stop on the tablet (at least 3 in the window) → PRACTICE_COMMUNICATION_PHRASES.
+   */
+  "blm-ruleset-11": "6d87a573578db303",
 };

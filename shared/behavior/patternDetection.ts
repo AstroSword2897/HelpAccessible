@@ -22,6 +22,17 @@ import {
 } from "./windowing";
 import { countAbcSeverityInWindow, type AbcSeverityCounts } from "./engine/severityCounts";
 
+/**
+ * V1-18: the support requests a child makes on Talk (talkSupportWords.ts). Learn's simpler and different requests are
+ * left out (Learn is off in V1), and distress belongs to crisis handling.
+ */
+const SUPPORT_REQUEST_EVENT_TYPES: ReadonlySet<string> = new Set([
+  "help_requested",
+  "break_requested",
+  "more_time_requested",
+  "stop_requested",
+]);
+
 export type RecoveryStats = {
   recoveryRate: number;
   medianRecoveryMs: number | null;
@@ -59,6 +70,8 @@ export type PatternDetectionMetrics = {
     promptCompletions: number;
     promptStarts: number;
     regulationRequests: number;
+    /** V1-18: Help, Break, More time and Stop requests (SUPPORT_REQUEST_EVENT_TYPES). */
+    supportRequests: number;
     avgCommunicationsPerDay: number | null;
   };
   recentAvgCommunicationsPerDay: number | null;
@@ -379,6 +392,7 @@ export function computePatternMetrics(input: {
       promptStarts: tabletInWindow.filter((e) => e.eventType === "prompt_started").length,
       // M6: one per calm-break opening; "Ready for more" (exit) closes the same episode and is not counted again.
       regulationRequests: tabletInWindow.filter((e) => e.eventType === "regulation_enter_requested").length,
+      supportRequests: tabletInWindow.filter((e) => SUPPORT_REQUEST_EVENT_TYPES.has(e.eventType)).length,
       avgCommunicationsPerDay: recentAvgCommunicationsPerDay,
     },
     recentAvgCommunicationsPerDay,
@@ -689,6 +703,21 @@ export function detectBehaviorPatternsDetailed(
           threshold: config.regulationRequestsMinCount,
           windowDays,
         },
+      }),
+    );
+  }
+
+  const { supportRequests } = metrics.tabletEngagement;
+  if (supportRequests >= config.supportRequestsMinCount) {
+    patterns.push(
+      detectedPatternSchema.parse({
+        patternId: "SUPPORT_REQUESTS_FREQUENT",
+        severity: "info",
+        confidence: confidenceFromCount(supportRequests, config.supportRequestsMinCount, refScale),
+        title: PATTERN_TAXONOMY_META.SUPPORT_REQUESTS_FREQUENT.label,
+        // Counts requests only: never why the child asked (the FCT source's limitation, docs/rag/corpus).
+        summary: `Asked for help, a break, more time or stop ${supportRequests} times on the tablet.`,
+        evidence: { count: supportRequests, threshold: config.supportRequestsMinCount, windowDays },
       }),
     );
   }

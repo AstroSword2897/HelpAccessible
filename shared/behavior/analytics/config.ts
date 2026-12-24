@@ -24,6 +24,9 @@ export const PROMPT_STARTS_MIN_COUNT = 3;
 /** Minimum regulation enter/exit requests → REGULATION_REQUESTS_FREQUENT. */
 export const REGULATION_REQUESTS_MIN_COUNT = 2;
 
+/** V1-18: minimum Help, Break, More time and Stop requests → SUPPORT_REQUESTS_FREQUENT (implementation default, not clinically set). */
+export const SUPPORT_REQUESTS_MIN_COUNT = 3;
+
 /** Cap on days used as avg-communication denominator (short data spans). */
 export const AVG_COMM_DENOMINATOR_CAP_DAYS = 7;
 
@@ -45,6 +48,7 @@ export type AnalyticsConfig = {
   promptCompletionRatioMax: number;
   promptStartsMinCount: number;
   regulationRequestsMinCount: number;
+  supportRequestsMinCount: number;
   avgCommDenominatorCapDays: number;
   steadyCommunicationPerDayMin: number;
   interactionGapMinAbcCount: number;
@@ -85,6 +89,7 @@ export const DEFAULT_ANALYTICS_CONFIG: AnalyticsConfig = {
   promptCompletionRatioMax: PROMPT_COMPLETION_RATIO_MAX,
   promptStartsMinCount: PROMPT_STARTS_MIN_COUNT,
   regulationRequestsMinCount: REGULATION_REQUESTS_MIN_COUNT,
+  supportRequestsMinCount: SUPPORT_REQUESTS_MIN_COUNT,
   avgCommDenominatorCapDays: AVG_COMM_DENOMINATOR_CAP_DAYS,
   steadyCommunicationPerDayMin: STEADY_COMMUNICATION_PER_DAY_MIN,
   interactionGapMinAbcCount: INTERACTION_GAP_MIN_ABC_COUNT,

@@ -26,6 +26,7 @@ not hard-coded here, and it never changes which intervention is recommended or i
 | INTERACTION_DATA_GAP | _(none)_ | data_quality_mismatch | Tablet and ABC logs do not overlap in this window | Emerging | Zero instructional candidates | draft | _Pending_ |
 | ENGAGEMENT_STEADY | CELEBRATE_STEADY_COMMUNICATION | reinforcement_differential | Differential reinforcement | Moderate | — | draft | _Pending_ |
 | REGULATION_REQUESTS_FREQUENT | ENABLE_REGULATION_MODE, REVIEW_SENSORY_ENVIRONMENT | self_regulation | Self-regulation and co-regulation strategies | Moderate | Frequent regulation requests may indicate under-supported environment | draft | _Pending_ |
+| SUPPORT_REQUESTS_FREQUENT | PRACTICE_COMMUNICATION_PHRASES | mand_training | Mand training / FCT (V1-18: Help, Break, More time and Stop on Talk) | Moderate | Counts requests only; never infer behavioural function from them (FCT source limitation) | draft | _Pending_ |
 
 ## Intervention catalog cross-reference
 

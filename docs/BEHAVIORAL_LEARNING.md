@@ -91,6 +91,7 @@ Source: [`shared/behavior/patternTaxonomy.ts`](../shared/behavior/patternTaxonom
 | `ENGAGEMENT_GAP` | engagement | ABC logged without tablet communication |
 | `ENGAGEMENT_STEADY` | engagement | Steady Talk use on the tablet |
 | `REGULATION_REQUESTS_FREQUENT` | regulation | Calm break opened often (counted per opening) |
+| `SUPPORT_REQUESTS_FREQUENT` | engagement | Help, Break, More time or Stop asked for on Talk at least 3 times (V1-18) |
 
 Since `blm-ruleset-3`, a pattern below its own sample threshold is held back and the pipeline warns `INSUFFICIENT_SAMPLE`, and loaders read 2 × the window for trend metrics. See [BLM_MEASUREMENT_FIXES.md](behavior/BLM_MEASUREMENT_FIXES.md).
 

@@ -18,6 +18,7 @@ export const PATTERN_EVIDENCE_META: Record<
   INTERACTION_DATA_GAP: { citationKey: "data_quality_mismatch", evidenceLevel: "emerging" },
   ENGAGEMENT_STEADY: { citationKey: "reinforcement_differential", evidenceLevel: "moderate" },
   REGULATION_REQUESTS_FREQUENT: { citationKey: "self_regulation", evidenceLevel: "moderate" },
+  SUPPORT_REQUESTS_FREQUENT: { citationKey: "mand_training", evidenceLevel: "moderate" },
 };
 
 export const INTERVENTION_EVIDENCE_META: Record<

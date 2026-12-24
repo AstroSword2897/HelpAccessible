@@ -13,6 +13,7 @@ export const behaviorPatternIdSchema = z.enum([
   "INTERACTION_DATA_GAP",
   "ENGAGEMENT_STEADY",
   "REGULATION_REQUESTS_FREQUENT",
+  "SUPPORT_REQUESTS_FREQUENT",
 ]);
 
 export type BehaviorPatternId = z.infer<typeof behaviorPatternIdSchema>;
@@ -69,6 +70,7 @@ export const LEGACY_INSIGHT_CATEGORY_BY_PATTERN: Record<
   INTERACTION_DATA_GAP: "data_quality",
   ENGAGEMENT_STEADY: "engagement",
   REGULATION_REQUESTS_FREQUENT: "regulation",
+  SUPPORT_REQUESTS_FREQUENT: "engagement",
 };
 
 /** Pattern-specific evidence fields (all patterns share windowDays; others vary by patternId). */
@@ -146,6 +148,7 @@ export const PATTERN_TAXONOMY_META: Record<
   INTERACTION_DATA_GAP: { category: "data_quality", label: "Tablet and ABC logs do not overlap in this window" },
   ENGAGEMENT_STEADY: { category: "engagement", label: "Steady Talk use on the tablet" },
   REGULATION_REQUESTS_FREQUENT: { category: "regulation", label: "Calm break opened often" },
+  SUPPORT_REQUESTS_FREQUENT: { category: "engagement", label: "Help, a break, more time or stop asked for often" },
 };
 
 /**
@@ -165,6 +168,7 @@ export const PATTERN_PLAIN_NAMES: Record<BehaviorPatternId, string> = {
   INTERACTION_DATA_GAP: "the moments you logged and the tablet use happened at different times",
   ENGAGEMENT_STEADY: "Talk on the tablet was used steadily",
   REGULATION_REQUESTS_FREQUENT: "the calm break on the tablet was opened several times",
+  SUPPORT_REQUESTS_FREQUENT: "your child asked for help, a break, more time or to stop on the tablet several times",
 };
 
 const UNKNOWN_PATTERN_NAME = "a pattern in the moments you logged";
