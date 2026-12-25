@@ -232,9 +232,10 @@ describe("whyLines: the engine's sentence for each triggering pattern (GUIDE-1)"
       detected("HIGH_CONTEXT_TAG_LOAD", 'The "noise" tag appears on 2 high-intensity entries (rated high or tagged as intense).'),
       detected("INTERACTION_DATA_GAP", "Behavior logs and tablet taps do not overlap in this window."),
     ];
+    // The final full stop is dropped, because the lines are joined with "; " after "Why we suggest this:".
     expect(whyLines(["HIGH_CONTEXT_TAG_LOAD", "HIGH_CONTEXT_TAG_LOAD"], patterns)).toEqual([
-      'The "transition" tag appears on 4 high-intensity entries (rated high or tagged as intense).',
-      'The "noise" tag appears on 2 high-intensity entries (rated high or tagged as intense).',
+      'The "transition" tag appears on 4 high-intensity entries (rated high or tagged as intense)',
+      'The "noise" tag appears on 2 high-intensity entries (rated high or tagged as intense)',
     ]);
   });
 

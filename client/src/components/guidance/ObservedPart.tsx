@@ -6,6 +6,7 @@
 import { format } from "date-fns";
 import { Link } from "wouter";
 import type { LearnerJourneyResult } from "@shared/behavior/journey/types";
+import type { DetectedPattern } from "@shared/behavior/patternTaxonomy";
 import { supportLevelLabel } from "@/lib/supportLevelCopy";
 
 type JourneyView = { feedback: Pick<LearnerJourneyResult["feedback"], "windowSummary" | "journeyStats" | "skillFeedback"> };
@@ -90,7 +91,30 @@ function AssessmentSummary({ assessment }: { assessment: AssessmentView | null |
   );
 }
 
-export function ObservedPart({ journey, assessment }: { journey: JourneyView | undefined; assessment: AssessmentView | null | undefined }) {
+/** GUIDE-1: what the logs show, in the engine's own words (counts of what was logged, never why it happened). */
+function DetectedPatterns({ patterns }: { patterns: readonly Pick<DetectedPattern, "patternId" | "title" | "summary">[] }) {
+  if (patterns.length === 0) return null;
+  return (
+    <ul className="space-y-2" aria-label="What the logs show">
+      {patterns.map((p, i) => (
+        <li key={`${p.patternId}-${i}`} className="rounded-xl border border-border/60 bg-card/80 px-4 py-3">
+          <div className="font-medium text-foreground">{p.title}</div>
+          <p className="type-support">{p.summary}</p>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function ObservedPart({
+  journey,
+  assessment,
+  patterns,
+}: {
+  journey: JourneyView | undefined;
+  assessment: AssessmentView | null | undefined;
+  patterns?: readonly Pick<DetectedPattern, "patternId" | "title" | "summary">[];
+}) {
   const feedback = journey?.feedback;
   const skills = feedback?.skillFeedback ?? [];
   return (
@@ -103,6 +127,7 @@ export function ObservedPart({ journey, assessment }: { journey: JourneyView | u
           </Link>
         </p>
       ) : null}
+      <DetectedPatterns patterns={patterns ?? []} />
       {feedback?.journeyStats ? <JourneyStats stats={feedback.journeyStats} /> : null}
       {skills.length > 0 ? (
         <ul className="space-y-2">

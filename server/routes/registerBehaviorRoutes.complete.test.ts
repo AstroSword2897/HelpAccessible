@@ -158,6 +158,15 @@ describe("Done takes the plan item out of the plan (GUIDE-1)", () => {
     expect(done[0].carePlanItemId).toBe(item.id);
   });
 
+  it("storage completes an item once: an item already completed is not written again", async () => {
+    const { childId } = await seedFamily("done-storage-once");
+    const [item] = await storage.listCarePlanItems(childId);
+    expect((await storage.completeCarePlanItem(childId, item.id))?.status).toBe("completed");
+    const revision = (await storage.getChildProfile(childId))?.behaviorDataRevision;
+    expect(await storage.completeCarePlanItem(childId, item.id)).toBeUndefined();
+    expect((await storage.getChildProfile(childId))?.behaviorDataRevision).toBe(revision);
+  });
+
   it("a Done refused as a different idea (422) leaves the item active", async () => {
     const { caregiver, childId } = await seedFamily("done-wrong-stays");
     const [item] = await storage.listCarePlanItems(childId);

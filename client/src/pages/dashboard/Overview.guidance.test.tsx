@@ -122,7 +122,7 @@ describe("Overview caregiver guidance (package 4)", () => {
   it("a new idea's 'Why we suggest this' is the engine's sentence, with the plain name only for a pattern not detected (GUIDE-1)", () => {
     render(<Overview />);
     const card = screen.getByRole("listitem", { name: "A new idea" });
-    expect(within(card).getByText(new RegExp(TAG_SENTENCE.replace(/[().]/g, "\\$&")))).toBeTruthy();
+    expect(card.textContent).toContain(`Why we suggest this: ${TAG_SENTENCE.slice(0, -1)}; `);
     expect(within(card).queryByText(/one of your context tags often comes with high-intensity moments/)).toBeNull();
     // INTERACTION_DATA_GAP triggered the idea but is not in `patterns`: its plain name is the fallback.
     expect(card.textContent).toContain("the moments you logged and the tablet use happened at different times");
@@ -132,7 +132,7 @@ describe("Overview caregiver guidance (package 4)", () => {
   it("a plan item's 'Why we suggest this' is the engine's sentence (GUIDE-1)", () => {
     render(<Overview />);
     const item = screen.getByRole("listitem", { name: "Show what's coming before a change" });
-    expect(item.textContent).toContain(SEVERITY_SENTENCE);
+    expect(item.textContent).toContain(`Why we suggest this: ${SEVERITY_SENTENCE.slice(0, -1)}`);
     expect(item.textContent).not.toMatch(/more of the moments you logged were high intensity/);
   });
 

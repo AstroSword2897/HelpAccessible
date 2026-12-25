@@ -132,14 +132,15 @@ export default function AbcLog() {
               </select>
             </div>
             <div className="md:col-span-2">
-              <label className="type-label text-foreground">Context tags (optional)</label>
-              <div className="mt-2 flex flex-wrap gap-2">
+              <span id="abc-context-tags-label" className="type-label text-foreground">Context tags (optional)</span>
+              <div role="group" aria-labelledby="abc-context-tags-label" className="mt-2 flex flex-wrap gap-2">
                 {QUICK_TAGS.map((t) => {
                   const on = tags.includes(t);
                   return (
                     <button
                       key={t}
                       type="button"
+                      aria-pressed={on}
                       onClick={() => setTags((prev) => (prev.includes(t) ? prev.filter((x) => x !== t) : [...prev, t]))}
                       className={`h-9 rounded-full border px-3 text-sm ${
                         on ? "bg-primary/10 text-primary border-primary/30" : "bg-background text-foreground border-border"

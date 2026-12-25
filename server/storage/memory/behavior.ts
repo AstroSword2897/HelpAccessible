@@ -208,6 +208,15 @@ export async function appendCarePlanItems(store: MemoryStorage, childId: number,
   return inserted;
 }
 
+export async function completeCarePlanItem(store: MemoryStorage, childId: number, itemId: number): Promise<CarePlanItem | undefined> {
+  const current = store.carePlanItems.find((i) => i.id === itemId && i.childId === childId && i.status === "active");
+  if (!current) return undefined;
+  const completed: CarePlanItem = { ...current, status: "completed", updatedAt: new Date() };
+  store.carePlanItems = store.carePlanItems.map((i) => (i.id === itemId ? completed : i));
+  bumpMemoryBehaviorDataRevision(store, childId);
+  return completed;
+}
+
 export async function applyCarePlanWithOutcomeSnapshot(store: MemoryStorage, 
   childId: number,
   items: CarePlanPatchItem[],

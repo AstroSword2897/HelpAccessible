@@ -64,16 +64,18 @@ export type RecommendationCardProps = {
   evidence?: EvidenceAnnotation;
   /** D1: extra context under the card's details, such as a report from a previous plan. */
   note?: ReactNode;
+  /** GUIDE-1: the engine's sentences for why (from `whyLines`); without it, the plain pattern names. */
+  why?: readonly string[];
 };
 
-export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note, why: whyProp }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
   // Plan 2.1: outside production an unsigned rule still shows, labelled, so staging is testable.
   const draft = rec.reason === "unsigned_rule" && !onHold;
   // Owner decision 2026-10-27: the reason in a caregiver's words (never the clinical label or the id).
-  const why = [...new Set(rec.triggeredByPatterns.map(patternPlainName))];
+  const why = whyProp ?? [...new Set(rec.triggeredByPatterns.map(patternPlainName))];
 
   return (
     <li

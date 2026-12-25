@@ -169,6 +169,19 @@ export async function appendCarePlanItems(childId: number, items: CarePlanPatchI
   return rows;
 }
 
+export async function completeCarePlanItem(childId: number, itemId: number): Promise<CarePlanItem | undefined> {
+  const database = requireDatabase();
+  return await database.transaction(async (tx) => {
+    const [row] = await tx
+      .update(carePlanItems)
+      .set({ status: "completed", updatedAt: new Date() })
+      .where(and(eq(carePlanItems.id, itemId), eq(carePlanItems.childId, childId), eq(carePlanItems.status, "active")))
+      .returning();
+    if (row) await bumpBehaviorDataRevision(tx, childId);
+    return row;
+  });
+}
+
 export async function applyCarePlanWithOutcomeSnapshot(
   childId: number,
   items: CarePlanPatchItem[],
