@@ -24,7 +24,6 @@ vi.mock("@/hooks/use-skill-assessment", () => ({ useSkillAssessment: () => ({ da
 vi.mock("@/hooks/use-learner-journey", () => ({ useLearnerJourney: () => ({ data: undefined, isLoading: false }) }));
 vi.mock("@/hooks/use-instructional-safety", () => ({ useInstructionalReviewQueue: () => ({ data: [] }), useDecideInstructionalReview: () => ({ isPending: false, mutate: vi.fn() }) }));
 vi.mock("@/hooks/use-tablet-events-list", () => ({ useTabletEventsList: () => ({ data: [] }) }));
-vi.mock("@/hooks/use-crisis-events", () => ({ useTriggerSos: () => ({ isPending: false, mutate: vi.fn() }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/hooks/use-guidance-actions", () => ({
   useGuidanceActions: () => ({ completeIdea: vi.fn(), report: vi.fn(), applyIdeas: vi.fn(), applyPending: false, applyDisabled: false, doneDisabled: false, planPending: false }),
