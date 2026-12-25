@@ -77,7 +77,7 @@ export const AAC_BOARD_CATALOG: AacBoard[] = [
     pages: [{ path: `${BOARD_IMG}/pain-scale-board.png`, label: "Pain scale" }],
     hotspots: gridHotspots(0, PAIN_SCALE_PHRASES, { cols: 5 }),
   },
-  symbolBoard("icu", "ICU", "rare", "communication", ICU_PHRASES, {
+  symbolBoard("icu", "Physical Health", "rare", "communication", ICU_PHRASES, {
     cols: 4,
     image: "icu-board.png",
     alphabetImage: "icu-alphabet.png",
