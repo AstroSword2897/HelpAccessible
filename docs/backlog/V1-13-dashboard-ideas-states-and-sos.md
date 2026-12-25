@@ -63,9 +63,14 @@ page, and a failed one left "What to do next" empty.
 - **What this changes:**
   - A caregiver can no longer raise a crisis alert from the dashboard.
   - The child's safety tile on the tablet and the engine's own crisis alerts are unchanged.
-  - `POST /api/crisis/sos`, the `caregiver_sos` trigger in the walled `crisisEngine.ts`, and the client hook
-    `useTriggerSos` are untouched. They still have their own tests.
-  - Whether to retire the route too is the owner's call, and it isn't part of this change.
+  - **SOS is removed completely (owner, 2026-12-24: "get rid of the SOS feature completely … with minimal code
+    changes").** `POST /api/crisis/sos` is gone and answers 404 like any unknown API path. The client hook
+    `useTriggerSos`, the request schema `sosBodySchema`, the SOS toast copy `crisisSosToastCopy` and the "send an
+    SOS" line on Account go with it.
+  - **Kept, so nothing stored breaks:** the `caregiver_sos` trigger type in the walled `crisisEngine.ts` and its
+    banner title and description. Alerts raised by SOS before this change still display and can be acknowledged
+    and resolved. No migration.
+  - **The child's "Not safe" tile is not SOS** and still raises the child alert (`POST /api/crisis/child-signal`).
 - **No synthetic journey or end-to-end test pressed the button** (checked by search).
 - **Docs updated:** `docs/BEHAVIORAL_LEARNING.md` (the Overview row) and `docs/crisis/CRISIS_BANNER_V1.md` (a note
   that the route has no dashboard button).
@@ -105,6 +110,8 @@ page, and a failed one left "What to do next" empty.
   - a 500 shows the failed text, and "Try again" calls the endpoint again;
   - three resting ideas marked done are named with their dates;
   - no SOS field or button is present;
+- **Crisis routes:** `POST /api/crisis/sos` answers 404 and stores no alert; the child-signal route is unchanged;
+  a stored `caregiver_sos` alert still lists, with its title.
   - the crisis banner is still rendered.
 - **ABC Log:** loading, failed, empty and resting text; ideas listed as before.
 - **Mutation checks** on `ideasState.ts`: the contraindication rule, the completion requirement, and the state order.
