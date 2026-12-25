@@ -27,13 +27,15 @@ export function matchAbCorrelation(
           severity: "action",
           confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
-          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100) }),
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100), situationTag: loop.situationTag }),
           evidence: {
             count: loop.count,
             threshold: config.correlationEscalatingMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
+            // TRIG-1: a loop grouped by its situation tag says so; its labels are then the newest entry's.
+            ...(loop.situationTag ? { situationTag: loop.situationTag } : {}),
             instanceKey: `loop-${index}`,
           },
         }),
@@ -45,13 +47,15 @@ export function matchAbCorrelation(
           severity: "watch",
           confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
-          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays }),
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, situationTag: loop.situationTag }),
           evidence: {
             count: loop.count,
             threshold: config.correlationLoopMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
+            // TRIG-1: a loop grouped by its situation tag says so; its labels are then the newest entry's.
+            ...(loop.situationTag ? { situationTag: loop.situationTag } : {}),
             instanceKey: `loop-${index}`,
           },
         }),

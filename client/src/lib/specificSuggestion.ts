@@ -33,16 +33,32 @@ function isCount(value: unknown): value is number {
 
 // --- What was logged, one sentence per pattern (only what the measurement shows) ---
 
-function loopFacts(p: DetectedPattern): { trigger: string; behavior: string; count: number; days: number } | null {
+type LoopFacts = { trigger: string; behavior: string; count: number; days: number; tag?: string };
+
+function loopFacts(p: DetectedPattern): LoopFacts | null {
   const [trigger, behavior] = p.evidence?.sampleLabels ?? [];
   const count = p.evidence?.count;
   if (!trigger?.trim() || !behavior?.trim() || !isCount(count)) return null;
-  return { trigger: quote(trigger), behavior: quote(behavior), count, days: p.evidence.windowDays };
+  const tag = p.evidence.situationTag?.trim();
+  return { trigger: quote(trigger), behavior: quote(behavior), count, days: p.evidence.windowDays, ...(tag ? { tag } : {}) };
 }
 
-function triggerLogged(p: DetectedPattern): string | null {
-  const f = loopFacts(p);
-  return f ? `You logged "${f.trigger}" before "${f.behavior}" ${times(f.count)} in the last ${f.days} days.` : null;
+/** TRIG-1: a group by situation tag has different wording per entry, so it names the tag and the newest entry. */
+function loopLogged(f: LoopFacts, order: "before" | "after"): string {
+  const pair = order === "before" ? `"${f.trigger}" before "${f.behavior}"` : `"${f.behavior}" after "${f.trigger}"`;
+  if (f.tag) {
+    const moments = f.count === 1 ? "1 hard moment" : `${f.count} hard moments`;
+    return `You logged ${moments} tagged "${quote(f.tag)}" in the last ${f.days} days, most recently ${pair}.`;
+  }
+  return `You logged ${pair} ${times(f.count)} in the last ${f.days} days.`;
+}
+
+/** When the advice applies: the logged trigger, or for a tag group the kind of moment the tag names. */
+function moment(f: LoopFacts, c: Child): string {
+  if (f.tag === "transition") return "the next transition";
+  if (f.tag === "demand") return `the next time something is asked of ${c.name}`;
+  if (f.tag === "denied") return `the next time ${c.name} is told no`;
+  return `"${f.trigger}"`;
 }
 
 function tagFacts(p: DetectedPattern): { tag: string; line: string } | null {
@@ -85,19 +101,20 @@ function steadyTalk(p: DetectedPattern, child: Child): string | null {
 
 const then = (fact: string | null, advice: string): string | null => (fact ? `${fact} ${advice}` : null);
 
+const SCHEDULE = "what comes next: a picture schedule, a first-then card, or a countdown.";
 const scheduleFromLoop: Line = (p, c) => {
   const f = loopFacts(p);
-  return f ? then(triggerLogged(p), `Next time, before "${f.trigger}", show ${c.name} what comes next: a picture schedule, a first-then card, or a countdown.`) : null;
+  if (!f) return null;
+  const before = f.tag ? `Before ${moment(f, c)}` : `Next time, before ${moment(f, c)}`;
+  return `${loopLogged(f, "before")} ${before}, show ${c.name} ${SCHEDULE}`;
 };
 const askForBreakFromLoop: Line = (p, c) => {
   const f = loopFacts(p);
-  return f ? then(triggerLogged(p), `Just before "${f.trigger}", help ${c.name} tap a phrase to ask for a break.`) : null;
+  return f ? `${loopLogged(f, "before")} Just before ${moment(f, c)}, help ${c.name} tap a phrase to ask for a break.` : null;
 };
 const quietFromLoop: Line = (p, c) => {
   const f = loopFacts(p);
-  return f
-    ? `You logged "${f.behavior}" after "${f.trigger}" ${times(f.count)} in the last ${f.days} days. Pick a calm, low-noise place ${c.name} can go to after a moment like that.`
-    : null;
+  return f ? `${loopLogged(f, f.tag ? "before" : "after")} Pick a calm, low-noise place ${c.name} can go to after a moment like that.` : null;
 };
 const quietFromRecovery: Line = (p, c) => then(talkAfterHardMoments(p), `Pick a calm, low-noise place ${c.name} can go to after a hard moment.`);
 

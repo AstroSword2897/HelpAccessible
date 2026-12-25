@@ -113,6 +113,14 @@
         "shared/behavior/engine/toolkitPriority.ts",
         "shared/behavior/interventionRules.ts"
       ]
+    },
+    {
+      "ticket": "TRIG-1 repeated trigger by situation tag (docs/backlog/TRIG-1-repeated-trigger-by-situation-tag.md): the A-B matcher passes the loop's situation tag to its summary and evidence; no rule, priority or cooldown change",
+      "rulesetVersion": "blm-ruleset-11",
+      "approvedBy": "",
+      "paths": [
+        "shared/behavior/engine/matchers/abCorrelation.ts"
+      ]
     }
   ]
 }

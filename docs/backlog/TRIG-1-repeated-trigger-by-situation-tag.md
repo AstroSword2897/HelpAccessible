@@ -49,8 +49,16 @@ The owner approved grouping by the situation tag.
 ## Governance
 
 - **This is a BLM behaviour change.** The owner approved it on 2026-12-25.
-- **Not walled:** `patternDetection.ts`, `patternTaxonomy.ts` and the client helper are outside the wall. No change
-  to `interventionRules.ts`, `shared/behavior/engine/*` or any rule mapping.
+- **One walled file changes:** `shared/behavior/engine/matchers/abCorrelation.ts`.
+  - The recommendations route builds patterns with this matcher, so it must pass the tag to the summary and the
+    evidence. Otherwise "What we've seen" would claim the same words were logged each time.
+  - It has an entry in `release/blm-wall-exceptions.json` with `approvedBy` empty. The wall guards fail until the
+    owner fills it in.
+  - `patternDetection.ts`, `patternTaxonomy.ts` and the client helper are outside the wall.
+  - No change to `interventionRules.ts` or any rule mapping, priority or cooldown.
+- **Rule set:** `blm-ruleset-11`, because the same data can now give a different pattern. The fingerprint is
+  unchanged, since the rules themselves don't change. The pipeline cache key moves with the version, so no cached
+  result from the old grouping is served.
 - **Additive:** `situationTag` is an optional evidence field, so older stored evidence still parses.
 - **Other parts that read the loops** (`inferenceEngine.ts`, `engine/inferenceValidation.ts`) read
   `antecedentNorm`. A tag group gives the most recent entry's normalised text there, so they keep working
@@ -64,6 +72,8 @@ The owner approved grouping by the situation tag.
 | `shared/behavior/patternDetection.ts` (pattern building) | Puts `situationTag` in the evidence and uses the tag summary |
 | `shared/behavior/patternTaxonomy.ts` | Optional `situationTag` in the evidence schema; `situationTagSummary` |
 | `client/src/lib/specificSuggestion.ts` | Tag-group sentences (GUIDE-2) |
+| `shared/behavior/engine/matchers/abCorrelation.ts` (walled) | Passes `situationTag` to the summary and evidence |
+| `shared/behavior/rulesetVersion.ts`, `release/blm-wall-exceptions.json` | `blm-ruleset-11`; the wall entry for the owner |
 
 ## Tests
 
@@ -77,3 +87,15 @@ The owner approved grouping by the situation tag.
   - one tagged entry isn't a repeated trigger.
 - The pipeline end to end: scenario B's three entries suggest "Show what's coming before a change".
 - `client/src/lib/specificSuggestion.test.ts`: the tag-group sentences.
+
+Mutation checks (each caught):
+- grouping:
+  - no tag grouping;
+  - the behavior text kept in the tag key;
+  - the newest entry not used as the example;
+  - the tag order reversed;
+  - "noise" made a situation tag;
+  - tags not normalised;
+- the matcher drops the tag from the summary, or from the evidence;
+- the sentence claims the same words were logged each time;
+- the "denied" phrase is lost.
