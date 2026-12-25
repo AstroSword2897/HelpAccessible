@@ -54,7 +54,10 @@ It also found one smaller defect, fixed here because it is one attribute in one 
   - Old items keep their status. Items already marked done before this change stay in the plan until the next Done
     or a plan change.
 - **What reads `status = 'active'`, and what changes for a completed item:**
-  - The plan's per-idea BLM feedback (`server/behaviorPhase3.ts`) stops reading it.
+  - The plan's per-idea BLM feedback (`server/behaviorPhase3.ts`) stops reading it. By the engine's existing rule
+    (ADR-019: an idea not in the plan is new whatever its completions), the idea's status after Done is `new`. If it
+    is suggested again after its cooldown, its card says "Suggested", not "Tried recently", and the last completion is
+    still reported. The package 6 lifecycle test is updated to this rule.
   - The apply route's "in plan before" list (`server/routes/registerBehaviorRoutes.ts`) stops listing it.
   - The crisis neglect check (`server/crisisEngine.ts`, read only) no longer treats the idea as in the plan. A finished
     idea is not neglected.

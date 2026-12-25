@@ -168,9 +168,13 @@ describe("feedback lifecycle, end to end (package 6)", () => {
       expect(completions.find((c) => c.interventionId === chosen)?.carePlanItemId).toBe(item.id);
       await invalidatePipelineCache(fam.childId);
       const afterDone = await getRecs(req, fam.childId);
-      const status = afterDone.recommendations.find((r) => r.interventionId === chosen)?.feedback?.status;
-      expect(status).toBe("practising");
-      expect(CAREGIVER_CARD_STATE_LABELS[cardStateForStatus(status!)]).toBe("Tried recently");
+      // GUIDE-1 (owner, 2026-12-24): Done takes the item out of the plan. An idea not in the plan is new whatever its
+      // completions (ADR-019), so its card says "Suggested", never "Going well", and the completion is still reported.
+      expect((await mem().listCarePlanItems(fam.childId)).find((i) => i.id === item.id)?.status).toBe("completed");
+      const chosenFeedback = afterDone.recommendations.find((r) => r.interventionId === chosen)?.feedback;
+      expect(chosenFeedback?.status).toBe("new");
+      expect(CAREGIVER_CARD_STATE_LABELS[cardStateForStatus(chosenFeedback!.status)]).toBe("Suggested");
+      expect(chosenFeedback?.lastCompletedAt).toBeTruthy();
 
       // Case 7: "Didn't help" is stored apart: no completion, and the recommendations don't move.
       const report = await req("POST", "/api/behavior/outcome-reports", { childId: fam.childId, interventionId: chosen, carePlanItemId: item.id, report: "did_not_help" });
