@@ -9,6 +9,10 @@ import { registerChildModeRoutes } from "./registerChildModeRoutes";
 import { registerLearnAndPlayRoutes } from "./registerLearnAndPlayRoutes";
 import { registerPlaytimeSettingsRoutes } from "./registerPlaytimeSettingsRoutes";
 import { withRealSessionApp, type JsonResponse } from "./childModeTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const CHILD_VIEW_KEYS = [
   "allowedDomainIds",

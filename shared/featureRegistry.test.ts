@@ -42,7 +42,7 @@ describe("resolveFeature (S3-1)", () => {
     expect(resolveFeature("learnAndPlay", { PROD: false }, "client")).toEqual({ enabled: false, source: "default" });
     expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "0" }))).toEqual({ enabled: false, source: "env" });
     expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "maybe" }))).toEqual({ enabled: false, source: "invalid" });
-    expect(resolveFeature("lapKidOnboarding", dev({}))).toEqual({ enabled: false, source: "default" });
+    expect(resolveFeature("lapKidOnboarding", dev({}))).toEqual({ enabled: false, source: "parent_off" });
   });
 
   it("a feature whose parent is off is off", () => {

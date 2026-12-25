@@ -5,6 +5,10 @@ import { storage, resetStorageForTests } from "../storage";
 import { registerChildModeRoutes } from "./registerChildModeRoutes";
 import { registerPlaytimeSessionRoutes } from "./registerPlaytimeSessionRoutes";
 import { withRealSessionApp } from "./childModeTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const OTHER_CHILD_BODY = {
   error: { code: "CHILD_MODE_LOCKED", message: "This device is locked to a different child." },

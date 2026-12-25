@@ -4,6 +4,10 @@ import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { withApp } from "./playtimeWorldStateTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const PROGRESS = "/api/learn-and-play/world-state/progress";
 const WORLD = "/api/learn-and-play/world-state";

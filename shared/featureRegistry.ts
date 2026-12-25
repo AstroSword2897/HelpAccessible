@@ -43,7 +43,8 @@ export const RELEASE_FEATURES: readonly ReleaseFeature[] = [
     label: "Playtime with Learn (My World, activities, routines)",
     serverEnv: "ENABLE_LEARN_AND_PLAY",
     clientEnv: "VITE_ENABLE_LEARN_AND_PLAY",
-    developmentDefault: true,
+    // PLAY-OFF-1 (owner, 2026-12-24): off in V1 everywhere unless ENABLE_LEARN_AND_PLAY / VITE_ENABLE_LEARN_AND_PLAY is set.
+    developmentDefault: false,
     v1_0: false,
   },
   { id: "lapThemeResolver", label: "Playtime theme resolver", serverEnv: "LAP_THEME_RESOLVER", requires: "learnAndPlay", developmentDefault: true, v1_0: false },

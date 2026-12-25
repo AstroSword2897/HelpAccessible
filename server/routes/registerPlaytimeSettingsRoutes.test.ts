@@ -3,6 +3,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests } from "../storage";
 import { withApp } from "./playtimeSettingsTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 async function makeCaregiverWithChild() {
   const user = await storage.createUser({

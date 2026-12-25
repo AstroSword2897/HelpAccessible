@@ -23,6 +23,10 @@ import ChildTablet from "./ChildTablet";
 import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 import { activeBoardStorageKey } from "./tablet/constants";
 import type { ScreenTimeLockReason } from "@shared/parentalControls";
+import { withPlaytimeOn } from "../../../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/voiceTts", async () => {

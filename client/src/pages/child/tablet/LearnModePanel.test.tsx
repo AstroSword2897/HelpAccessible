@@ -169,7 +169,7 @@ describe("lesson card (PLAY-OFF-1)", () => {
           reduceMotion
           hasAssessment
           lessonActive={false}
-          activePrompt={null}
+          activePrompt={undefined}
           lessonPrompts={[prompt]}
           lessonIndex={0}
           lessonFeedback={null}

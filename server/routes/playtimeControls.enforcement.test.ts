@@ -17,6 +17,10 @@ import { registerLearnAndPlayRoutes, __resetLearnAndPlayMemoryForTests } from ".
 import { registerPlaytimeSettingsRoutes } from "./registerPlaytimeSettingsRoutes";
 import { registerChildModeRoutes } from "./registerChildModeRoutes";
 import { withRealSessionApp } from "./childModeTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 type JsonResponse = { status: number; json: Record<string, unknown> };
 type Request = (method: string, path: string, body?: unknown) => Promise<JsonResponse>;

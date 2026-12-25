@@ -12,9 +12,10 @@ describe("isLearnAndPlayEnabled", () => {
     else process.env.ENABLE_LEARN_AND_PLAY = prev;
   });
 
-  it("is on in test/dev by default", () => {
-    expect(isLearnAndPlayEnabled({ NODE_ENV: "test" })).toBe(true);
-    expect(isLearnAndPlayEnabled({ NODE_ENV: "development" })).toBe(true);
+  it("is off in test/dev by default too (PLAY-OFF-1), and ENABLE_LEARN_AND_PLAY=1 turns it on", () => {
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "test" })).toBe(false);
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "development" })).toBe(false);
+    expect(isLearnAndPlayEnabled({ NODE_ENV: "development", ENABLE_LEARN_AND_PLAY: "1" })).toBe(true);
   });
 
   it("is off in production unless ENABLE_LEARN_AND_PLAY=1", () => {

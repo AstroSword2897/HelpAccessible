@@ -5,6 +5,10 @@ import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { CUSTOMIZATION_OPTION_IDS } from "@shared/learn-and-play/worldCustomization";
 import { withApp } from "./playtimeWorldStateTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const CUSTOMIZE = "/api/learn-and-play/world-state/customization";
 const RESET = "/api/playtime/world-state/reset";
