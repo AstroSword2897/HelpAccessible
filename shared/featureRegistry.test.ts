@@ -35,7 +35,11 @@ describe("resolveFeature (S3-1)", () => {
   });
 
   it("outside production: unset keeps the development default; invalid is off", () => {
-    expect(resolveFeature("learnAndPlay", dev({}))).toEqual({ enabled: true, source: "default" });
+    // PLAY-OFF-1 (owner, 2026-12-24): Playtime is off in V1 everywhere unless it is turned on explicitly.
+    expect(resolveFeature("learnAndPlay", dev({}))).toEqual({ enabled: false, source: "default" });
+    expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "1" }))).toEqual({ enabled: true, source: "env" });
+    expect(resolveFeature("lapThemeResolver", dev({}))).toEqual({ enabled: false, source: "parent_off" });
+    expect(resolveFeature("learnAndPlay", { PROD: false }, "client")).toEqual({ enabled: false, source: "default" });
     expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "0" }))).toEqual({ enabled: false, source: "env" });
     expect(resolveFeature("learnAndPlay", dev({ ENABLE_LEARN_AND_PLAY: "maybe" }))).toEqual({ enabled: false, source: "invalid" });
     expect(resolveFeature("lapKidOnboarding", dev({}))).toEqual({ enabled: false, source: "default" });
