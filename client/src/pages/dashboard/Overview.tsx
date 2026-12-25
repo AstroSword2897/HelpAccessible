@@ -46,10 +46,12 @@ import {
 } from "lucide-react";
 import { format, subDays } from "date-fns";
 import { useState } from "react";
+import { specificAction } from "@/lib/specificSuggestion";
 import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 
 export default function Overview() {
   const { children, activeChildId, setActiveChildId } = useActiveChild();
+  const activeChildName = children?.find((c) => c.id === activeChildId)?.name;
   const sevenDaysAgo = subDays(new Date(), 6);
   sevenDaysAgo.setHours(0, 0, 0, 0);
   const { data: logs, isLoading: logsLoading } = useSessionLogs({
@@ -365,6 +367,7 @@ export default function Overview() {
                 applyPending={actions.applyPending}
                 onDone={(rec) => actions.completeIdea(rec.interventionId)}
                 doneDisabled={actions.doneDisabled}
+                actionFor={(rec) => specificAction(rec, recommendations.patterns, activeChildName)}
               />
             ) : null
           }

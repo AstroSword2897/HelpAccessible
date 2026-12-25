@@ -39,7 +39,22 @@ export type TriggerLoop = {
   count: number;
   highCount: number;
   antecedentNorm: string;
+  /** TRIG-1: set when the entries were grouped by this situation tag rather than by their wording. */
+  situationTag?: SituationTag;
 };
+
+/**
+ * TRIG-1 (owner, 2026-12-25): tags that name what happened just before. An entry carrying one is grouped by it, so a
+ * repeated trigger is found however it was worded; the first in this order wins. Setting tags (noise, sensory, ...)
+ * are not here: they keep the context-tag route.
+ */
+export const SITUATION_TAGS = ["transition", "demand", "denied"] as const;
+export type SituationTag = (typeof SITUATION_TAGS)[number];
+
+function situationTagOf(event: BehaviorEvent): SituationTag | undefined {
+  const tags = new Set((event.contextTags ?? []).map(normalizeTag));
+  return SITUATION_TAGS.find((tag) => tags.has(tag));
+}
 
 export type PatternDetectionMetrics = {
   windowDays: number;
@@ -190,27 +205,32 @@ function buildTriggerLoops(
 ): TriggerLoop[] {
   const map = new Map<
     string,
-    TriggerLoop & { key: string }
+    TriggerLoop & { key: string; latestMs: number }
   >();
   for (const event of events) {
     if (!behaviorEventInScope(event, { kind: "correlation", config })) continue;
     const antNorm = normalizeLabel(event.antecedent);
     const behNorm = normalizeLabel(event.behavior);
     if (!antNorm || !behNorm) continue;
-    const key = `${antNorm}::${behNorm}`;
+    const situationTag = situationTagOf(event);
+    const key = situationTag ? `tag:${situationTag}` : `${antNorm}::${behNorm}`;
     const isHighIntensity = behaviorEventInScope(event, { kind: "high_severity_only" });
+    const ms = toMs(event.occurredAt) ?? Number.NEGATIVE_INFINITY;
+    const example = { antecedent: displayLabel(event.antecedent), behavior: displayLabel(event.behavior), antecedentNorm: antNorm };
     const existing = map.get(key);
     if (existing) {
       existing.count += 1;
       if (isHighIntensity) existing.highCount += 1;
+      // TRIG-1: a tag group's wording differs per entry, so its example is the most recent entry.
+      if (situationTag && ms > existing.latestMs) Object.assign(existing, example, { latestMs: ms });
     } else {
       map.set(key, {
-        antecedent: displayLabel(event.antecedent),
-        behavior: displayLabel(event.behavior),
-        antecedentNorm: antNorm,
+        ...example,
         count: 1,
         highCount: isHighIntensity ? 1 : 0,
+        ...(situationTag ? { situationTag } : {}),
         key,
+        latestMs: ms,
       });
     }
   }
@@ -220,7 +240,14 @@ function buildTriggerLoops(
     // never follows the order events were loaded in.
     .sort((a, b) => b.count - a.count || compareKeys(a.key, b.key))
     .slice(0, 5)
-    .map(({ antecedent, behavior, count, highCount, antecedentNorm }) => ({ antecedent, behavior, count, highCount, antecedentNorm }));
+    .map(({ antecedent, behavior, count, highCount, antecedentNorm, situationTag }) => ({
+      antecedent,
+      behavior,
+      count,
+      highCount,
+      antecedentNorm,
+      ...(situationTag ? { situationTag } : {}),
+    }));
 }
 
 /** Locale-independent code-unit order, so the tie-break is the same on every server. */
@@ -457,13 +484,14 @@ export function detectBehaviorPatternsDetailed(
           severity: "action",
           confidence: confidenceFromCount(loop.count, config.correlationEscalatingMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION_ESCALATING.label,
-          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100) }),
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, highPercent: Math.round(highFraction * 100), situationTag: loop.situationTag }),
           evidence: {
             count: loop.count,
             threshold: config.correlationEscalatingMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
+            ...(loop.situationTag ? { situationTag: loop.situationTag } : {}),
             instanceKey: `loop-${index}`,
           },
         }),
@@ -475,13 +503,14 @@ export function detectBehaviorPatternsDetailed(
           severity: "watch",
           confidence: confidenceFromCount(loop.count, config.correlationLoopMinCount, refScale),
           title: PATTERN_TAXONOMY_META.A_B_HIGH_CORRELATION.label,
-          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays }),
+          summary: antecedentBehaviorSummary({ antecedent: loop.antecedent, behavior: loop.behavior, count: loop.count, windowDays, situationTag: loop.situationTag }),
           evidence: {
             count: loop.count,
             threshold: config.correlationLoopMinCount,
             windowDays,
             sampleLabels: [loop.antecedent, loop.behavior],
             antecedents: [loop.antecedentNorm],
+            ...(loop.situationTag ? { situationTag: loop.situationTag } : {}),
             instanceKey: `loop-${index}`,
           },
         }),

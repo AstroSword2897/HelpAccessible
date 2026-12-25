@@ -23,6 +23,8 @@ export type NextPartProps = {
   applyPending: boolean;
   onDone: (rec: RankedIntervention) => void;
   doneDisabled: boolean;
+  /** GUIDE-2: the sentence built from what was logged for this idea, or null for the catalog's. */
+  actionFor?: (rec: RankedIntervention) => string | null;
 };
 
 function restingNote(count: number): string | null {
@@ -70,6 +72,7 @@ export function NextPart(props: NextPartProps) {
               doneDisabled={props.doneDisabled}
               onDone={() => props.onDone(rec)}
               note={previous ? <PreviousPlanNote report={previous} /> : undefined}
+              action={props.actionFor?.(rec)}
             />
           );
         })}

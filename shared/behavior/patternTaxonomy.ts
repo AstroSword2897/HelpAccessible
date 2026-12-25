@@ -27,6 +27,8 @@ export const patternEvidenceSchema = z.object({
   sampleLabels: z.array(z.string()).optional(),
   instanceKey: z.string().optional(),
   antecedents: z.array(z.string()).optional(),
+  /** TRIG-1: the situation tag a repeated trigger was grouped by; its sampleLabels are then the newest entry. */
+  situationTag: z.string().optional(),
   highRate: z.number().optional(),
   priorHighRate: z.number().optional(),
   rawHighCount: z.number().optional(),
@@ -199,8 +201,13 @@ export function antecedentBehaviorSummary(input: {
   count: number;
   windowDays: number;
   highPercent?: number;
+  situationTag?: string;
 }): string {
   const high = input.highPercent != null ? `; ${input.highPercent}% rated high` : "";
+  if (input.situationTag) {
+    // TRIG-1: the entries share a tag, not their wording, so name the tag and give the newest entry as the example.
+    return `Logged ${input.count} times in ${input.windowDays} days, each tagged "${input.situationTag}", before a hard moment (most recently "${input.antecedent}" before "${input.behavior}")${high}. This counts entries; it does not show why it happens.`;
+  }
   return `Logged ${input.count} times in ${input.windowDays} days with "${input.antecedent}" noted as what happened before "${input.behavior}"${high}. This counts entries; it does not show why it happens.`;
 }
 

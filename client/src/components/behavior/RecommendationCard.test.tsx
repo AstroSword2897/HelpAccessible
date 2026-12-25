@@ -239,6 +239,23 @@ describe("ideasDoneSentence", () => {
 });
 
 // RAG-1 §2.4 (P5.8, 2026-10-28): sources sit apart from the idea; nothing is shown while RAG is off.
+describe("RecommendationCard specific sentence (GUIDE-2)", () => {
+  it("shows the sentence built from what was logged in place of the catalog sentence", () => {
+    render(
+      <ul>
+        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} action="The calm break was opened on Alex's tablet 5 times." />
+      </ul>,
+    );
+    expect(screen.getByText("The calm break was opened on Alex's tablet 5 times.")).toBeInTheDocument();
+    expect(screen.queryByText(base.caregiverAction)).not.toBeInTheDocument();
+  });
+
+  it("without one, the catalog sentence shows", () => {
+    renderCard({});
+    expect(screen.getByText(base.caregiverAction)).toBeInTheDocument();
+  });
+});
+
 describe("RecommendationCard sources (RAG-1)", () => {
   const record = {
     evidenceId: "syn-ok:a:1",

@@ -6,7 +6,7 @@
  * test/conformance/rulesetVersion.test.ts fails until both are done. The version is returned on every
  * recommendations response and is part of the pipeline cache key.
  */
-export const RULESET_VERSION = "blm-ruleset-10";
+export const RULESET_VERSION = "blm-ruleset-11";
 
 /** Fingerprint of each released rule set (stableHash of the rule configuration; see the test). */
 export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
@@ -40,4 +40,9 @@ export const RULESET_FINGERPRINTS: Readonly<Record<string, string>> = {
    * outcome feedback only break ties. The fingerprint now also covers the toolkit priority numbers.
    */
   "blm-ruleset-10": "89124057b87bfd11",
+  /**
+   * TRIG-1 (docs/backlog/TRIG-1-repeated-trigger-by-situation-tag.md): entries tagged transition, demand or denied are
+   * grouped as one repeated trigger by the tag, not by their wording. No rule, priority or cooldown changes.
+   */
+  "blm-ruleset-11": "89124057b87bfd11",
 };
