@@ -70,7 +70,7 @@ describe("specificAction (GUIDE-2)", () => {
 
   it("calm break from requests, and from more moments rated high", () => {
     expect(specificAction(rec("ENABLE_REGULATION_MODE", ["REGULATION_REQUESTS_FREQUENT"]), [calmAsks()], "Alex")).toBe(
-      "Alex asked for a calm break on the tablet 5 times in the last 28 days. " +
+      "The calm break was opened on Alex's tablet 5 times in the last 28 days. " +
         "When you see the first signs of a hard moment, open the calm break before it builds.",
     );
     expect(specificAction(rec("ENABLE_REGULATION_MODE", ["SEVERITY_RISING"]), [rising()], "Alex")).toBe(
@@ -89,7 +89,7 @@ describe("specificAction (GUIDE-2)", () => {
         'Where "noise" comes up, check the noise, the light, and how much is being asked of Alex.',
     );
     expect(specificAction(rec("REVIEW_SENSORY_ENVIRONMENT", ["REGULATION_REQUESTS_FREQUENT"]), [calmAsks()], "Alex")).toBe(
-      "Alex asked for a calm break on the tablet 5 times in the last 28 days. " +
+      "The calm break was opened on Alex's tablet 5 times in the last 28 days. " +
         "Where those happen, check the noise, the light, and how much is being asked of Alex.",
     );
     expect(specificAction(rec("LOG_ABC_WITH_CONTEXT_TAGS", ["SEVERITY_RISING"]), [rising()], "Alex")).toBe(
@@ -120,7 +120,7 @@ describe("specificAction (GUIDE-2)", () => {
     const both = rec("ENABLE_REGULATION_MODE", ["SEVERITY_RISING", "REGULATION_REQUESTS_FREQUENT"]);
     expect(specificAction(both, [calmAsks(), rising()], "Alex")).toMatch(/^4 of the 5 moments/);
     const flipped = rec("ENABLE_REGULATION_MODE", ["REGULATION_REQUESTS_FREQUENT", "SEVERITY_RISING"]);
-    expect(specificAction(flipped, [calmAsks(), rising()], "Alex")).toMatch(/^Alex asked for a calm break/);
+    expect(specificAction(flipped, [calmAsks(), rising()], "Alex")).toMatch(/^The calm break was opened on Alex's tablet/);
   });
 
   it("skips a trace pattern that isn't in the response, or lacks its facts, and falls back to null", () => {
@@ -144,7 +144,7 @@ describe("specificAction (GUIDE-2)", () => {
 
   it("says 'your child' with no name, and '1 time' for one", () => {
     expect(specificAction(rec("ENABLE_REGULATION_MODE", ["REGULATION_REQUESTS_FREQUENT"]), [pattern("REGULATION_REQUESTS_FREQUENT", { count: 1, windowDays: 7 })], undefined)).toBe(
-      "Your child asked for a calm break on the tablet 1 time in the last 7 days. " +
+      "The calm break was opened on your child's tablet 1 time in the last 7 days. " +
         "When you see the first signs of a hard moment, open the calm break before it builds.",
     );
     expect(specificAction(rec("REDUCE_TABLET_COMPLEXITY", ["SEVERITY_RISING"]), [rising()], "  ")).toContain("your child's tablet");

@@ -98,7 +98,7 @@ describe("Overview caregiver guidance (package 4)", () => {
   it("a new idea says what was logged, with the child's name, not the catalog sentence (GUIDE-2)", () => {
     render(<Overview />);
     const card = screen.getByRole("listitem", { name: "A new idea" });
-    expect(within(card).getByText(/^Kid asked for a calm break on the tablet 3 times in the last 28 days\./)).toBeInTheDocument();
+    expect(within(card).getByText(/^The calm break was opened on Kid's tablet 3 times in the last 28 days\./)).toBeInTheDocument();
     expect(within(card).queryByText("A new idea action")).not.toBeInTheDocument();
   });
 
