@@ -304,7 +304,7 @@ describe("POST /api/crisis/child-signal", () => {
       const res = await request({
         method: "POST",
         path: "/api/crisis/child-signal",
-        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+        body: { childId: child.id, boardId: "mental-health", tileId: "not-safe" },
       });
       expect(res.status).toBe(201);
       expect(res.json.isDuplicate).toBe(false);
@@ -317,6 +317,20 @@ describe("POST /api/crisis/child-signal", () => {
 
     const open = await storage.getOpenCrisisEvent(child.id, "child_safety_signal");
     expect(open).toMatchObject({ childId: child.id, triggerType: "child_safety_signal", status: "open" });
+  });
+
+  it("refuses the removed Abuse, Trauma and Suicide tiles and raises no alert (TALK-3)", async () => {
+    const storage = new MemoryStorage();
+    const { caregiver, child } = await seedCaregiverChild(storage);
+
+    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
+      for (const tileId of ["abuse", "trauma", "suicide"]) {
+        const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId } });
+        expect(res.status, tileId).toBe(400);
+      }
+      expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
+    });
+    expect(await storage.getOpenCrisisEvent(child.id, "child_safety_signal")).toBeFalsy();
   });
 
   it("rejects non-safety tiles", async () => {
@@ -343,7 +357,7 @@ describe("POST /api/crisis/child-signal", () => {
       const res = await request({
         method: "POST",
         path: "/api/crisis/child-signal",
-        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+        body: { childId: child.id, boardId: "mental-health", tileId: "not-safe" },
       });
       expect(res.status).toBe(201);
       expect(res.json.message).toBe("Your message was recorded for your grown-up.");
@@ -364,7 +378,7 @@ describe("POST /api/crisis/child-signal", () => {
       const res = await request({
         method: "POST",
         path: "/api/crisis/child-signal",
-        body: { childId: child.id, boardId: "mental-health", tileId: "suicide" },
+        body: { childId: child.id, boardId: "mental-health", tileId: "not-safe" },
       });
       expect(res.status).toBe(201);
       expect(res.json.isSuppressed).toBeUndefined();
@@ -711,7 +725,7 @@ describe("crisis transitions: who may change an alert (2.5, F-2)", () => {
     const { caregiver, child } = await seedCaregiverChild(storage);
     const event = await storage.insertCrisisEvent({ childId: child.id, triggerType: "child_safety_signal", severity: "critical", triggerPayload: {} });
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId: "suicide" } });
+      const res = await request({ method: "POST", path: "/api/crisis/child-signal", body: { childId: child.id, boardId: "mental-health", tileId: "not-safe" } });
       expect(res.status).toBe(200);
       expect(res.json).toMatchObject({ isDuplicate: true, eventId: event.id, message: "Your message is already recorded for your grown-up." });
       expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();

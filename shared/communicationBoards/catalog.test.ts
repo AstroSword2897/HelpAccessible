@@ -49,12 +49,35 @@ describe("communicationBoards catalog", () => {
     }
   });
 
-  it("mental-health safety tiles are server-resolvable", () => {
-    for (const tileId of ["suicide", "not-safe", "abuse", "trauma"]) {
-      const hotspot = getAacHotspot("mental-health", tileId, 1);
-      expect(hotspot?.kind).toBe("safety");
-      expect(hotspot?.routeTo).toBe("crisis");
+  it("Not safe is the only mental-health safety tile, and it is server-resolvable (TALK-3)", () => {
+    const hotspot = getAacHotspot("mental-health", "not-safe", 1);
+    expect(hotspot?.kind).toBe("safety");
+    expect(hotspot?.routeTo).toBe("crisis");
+    const safety = AAC_BOARD_CATALOG.flatMap((b) => b.hotspots.filter((h) => h.kind === "safety").map((h) => `${b.id}/${h.tileId}`));
+    expect(safety).toEqual(["mental-health/not-safe"]);
+  });
+
+  it("Abuse, Trauma and Suicide are no longer on any board (TALK-3)", () => {
+    for (const tileId of ["abuse", "trauma", "suicide"]) {
+      for (const board of AAC_BOARD_CATALOG) {
+        expect(board.hotspots.some((h) => h.tileId === tileId), `${board.id}/${tileId}`).toBe(false);
+      }
+      expect(isSafetyHotspot("mental-health", tileId)).toBe(false);
     }
+  });
+
+  it("the ICU board is shown as Physical Health, keeps its id, and has no 'I want a nurse' (TALK-3)", () => {
+    const board = AAC_BOARD_CATALOG.find((b) => b.id === "icu");
+    expect(board?.title).toBe("Physical Health");
+    expect(AAC_BOARD_CATALOG.some((b) => b.title === "ICU")).toBe(false);
+    const words = board!.hotspots.filter((h) => h.page === 0).map((h) => h.label);
+    expect(words).not.toContain("I want a nurse");
+    expect(words.slice(0, 11)).toEqual([
+      "I want to sleep", "I want to pray", "I want quiet", "I love you", "Turn off the light please",
+      "I want to sit up", "I want to lie down", "Yes", "No", "I need suction", "I am afraid",
+    ]);
+    // The separate "Nurse" word on Who & subjects stays.
+    expect(getAacHotspot("mental-health", "nurse", 1)?.label).toBe("Nurse");
   });
 });
 
