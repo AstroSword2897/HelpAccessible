@@ -281,9 +281,11 @@ describe("RecommendationCard sources (RAG-1)", () => {
     expect(note).toHaveTextContent("Synthetic limitation");
   });
 
-  it("E3: says the library has nothing yet", () => {
+  it("E3 (RAG-5): no sources box and no 'nothing yet' sentence", () => {
     withEvidence({ rule: "E3", records: [], cautions: [] });
-    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent(EVIDENCE_COPY.noSourceEvidence);
+    expect(screen.getByText("Suggested goal:")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No published source/)).not.toBeInTheDocument();
   });
 
   it("a non-web source address is never a link", () => {
