@@ -4,7 +4,7 @@
  * is the same completion: nothing is written, the idea's adaptive effect is not repeated, and the first completion is
  * returned. Runs the real adaptive engine (no mock), so the effect is observable.
  */
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { seedFamily, withBehaviorApp, type Request } from "./behaviorTestHarness";
@@ -115,5 +115,118 @@ describe("Done names the right plan item (consolidation package 4)", () => {
     });
     const done = await completionsOf(childId, "ENABLE_REGULATION_MODE");
     expect(done.map((c) => c.carePlanItemId)).toContain(item.id);
+  });
+});
+
+describe("the rest after Done is the rest the engine applies (DONE-2)", () => {
+  type Recs = {
+    recommendations: Array<{ interventionId: string }>;
+    suppressed: Array<{ interventionId: string; reason: string; until?: string }>;
+  };
+  /** Three identical entries, two rated high: only A_B_HIGH_CORRELATION_ESCALATING (12 h) suggests the schedule. */
+  const logSameTransitionThreeTimes = async (childId: number) => {
+    for (const severity of ["high", "high", "medium"] as const) {
+      await storage.createBehaviorEvent({
+        childId,
+        antecedent: "Told it was time to turn off the iPad",
+        behavior: "Screamed and threw the iPad",
+        consequence: "Gave five more minutes",
+        severity,
+        contextTags: [],
+        notes: null,
+        occurredAt: new Date(Date.now() - 2 * HOUR),
+      });
+    }
+  };
+
+  it("tells the caregiver the same date the suggestions then show, 12 hours on", async () => {
+    const { caregiver, childId } = await seedFamily("rest-12h");
+    await logSameTransitionThreeTimes(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const before = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      expect(before.recommendations.map((r) => r.interventionId)).toContain("PRE_TRANSITION_VISUAL_SCHEDULE");
+
+      const done = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      const after = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      const resting = after.suppressed.filter((s) => s.interventionId === "PRE_TRANSITION_VISUAL_SCHEDULE");
+      expect(resting.map((s) => s.reason)).toEqual(["cooldown"]);
+
+      const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+      expect(restHours).toBeGreaterThan(11.9);
+      expect(restHours).toBeLessThanOrEqual(12);
+      expect(Math.abs(Date.parse(done.cooldownExpiresAt!) - Date.parse(resting[0].until!))).toBeLessThan(60_000);
+    });
+  });
+
+  it("when two active rules suggest the idea (6 h and 12 h), it rests for the shorter one", async () => {
+    const { caregiver, childId } = await seedFamily("rest-two-rules");
+    // Calm entries in the earlier 28 days, then two loud high ones: severity rising (6 h) and a repeated "noise" tag (12 h).
+    const entry = (severity: "low" | "high", daysAgo: number, contextTags: string[]) =>
+      storage.createBehaviorEvent({
+        childId,
+        antecedent: `entry ${daysAgo}`,
+        behavior: `behavior ${daysAgo}`,
+        consequence: "none",
+        severity,
+        contextTags,
+        notes: null,
+        occurredAt: new Date(Date.now() - daysAgo * 24 * HOUR),
+      });
+    for (const d of [40, 39, 38]) await entry("low", d, []);
+    for (const d of [3, 1]) await entry("high", d, ["noise"]);
+    await withBehaviorApp(caregiver, async (request) => {
+      type Traced = { recommendations: Array<{ interventionId: string; trace: Array<{ patternId: string }> }> };
+      const before = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Traced;
+      const log = before.recommendations.find((r) => r.interventionId === "LOG_ABC_WITH_CONTEXT_TAGS");
+      expect(log?.trace.map((t) => t.patternId).sort()).toEqual(["HIGH_CONTEXT_TAG_LOAD", "SEVERITY_RISING"]);
+
+      const done = await complete(request, childId, "LOG_ABC_WITH_CONTEXT_TAGS");
+      const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+      expect(restHours).toBeGreaterThan(5.9);
+      expect(restHours).toBeLessThanOrEqual(6);
+    });
+  });
+
+  it("a Done after the idea has come back is a new completion", async () => {
+    const { caregiver, childId } = await seedFamily("rest-back");
+    await logSameTransitionThreeTimes(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const first = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE", new Date(Date.now() - 13 * HOUR).toISOString());
+      expect(first.isDuplicate).toBe(false);
+      const again = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      expect(again.isDuplicate).toBe(false);
+    });
+    expect(await completionsOf(childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).toHaveLength(2);
+  });
+
+  it("if the suggestions can't be loaded, the Done is still recorded with the longest rest (24 h)", async () => {
+    const { caregiver, childId } = await seedFamily("rest-load-fails");
+    await logSameTransitionThreeTimes(childId);
+    const spy = vi.spyOn(storage, "listOutcomeSnapshots").mockRejectedValueOnce(new Error("snapshot read failed"));
+    try {
+      await withBehaviorApp(caregiver, async (request) => {
+        const done = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+        expect(spy).toHaveBeenCalled();
+        expect(done.isDuplicate).toBe(false);
+        const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+        expect(restHours).toBeGreaterThan(23.9);
+        expect(restHours).toBeLessThanOrEqual(24);
+      });
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await completionsOf(childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).toHaveLength(1);
+  });
+
+  it("an idea no active pattern suggests still rests for its longest cooldown (24 h)", async () => {
+    const { caregiver, childId } = await seedFamily("rest-fallback");
+    await withBehaviorApp(caregiver, async (request) => {
+      const before = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      expect(before.recommendations.map((r) => r.interventionId)).not.toContain("PRE_TRANSITION_VISUAL_SCHEDULE");
+      const done = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+      expect(restHours).toBeGreaterThan(23.9);
+      expect(restHours).toBeLessThanOrEqual(24);
+    });
   });
 });
