@@ -4,9 +4,17 @@
  * the daily job, so they outlive the deletion by at most a day.
  */
 import type Redis from "ioredis";
-import { describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { MemoryStorage } from "../storage";
 import { runStreamRetention, STREAM_RETENTION_DAYS } from "./streamRetention";
+
+// TEST-1: this file uses a fake Redis and checks the default "auxel" keys, so it pins that prefix for itself only.
+beforeAll(() => {
+  vi.stubEnv("REDIS_PREFIX", "auxel");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const KEY = "auxel:events";
 const DAY = 24 * 60 * 60 * 1000;
