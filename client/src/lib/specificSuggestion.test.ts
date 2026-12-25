@@ -116,6 +116,33 @@ describe("specificAction (GUIDE-2)", () => {
     );
   });
 
+  it("a group of differently worded entries sharing a situation tag (TRIG-1) never claims the same words each time", () => {
+    const grouped = pattern("A_B_HIGH_CORRELATION_ESCALATING", {
+      count: 3,
+      windowDays: 28,
+      sampleLabels: ["Asked to come to dinner", "Hid under the table"],
+      situationTag: "transition",
+    });
+    const logged = 'You logged 3 hard moments tagged "transition" in the last 28 days, most recently "Asked to come to dinner" before "Hid under the table".';
+    expect(specificAction(rec("PRE_TRANSITION_VISUAL_SCHEDULE", ["A_B_HIGH_CORRELATION_ESCALATING"]), [grouped], "Bea")).toBe(
+      `${logged} Before the next transition, show Bea what comes next: a picture schedule, a first-then card, or a countdown.`,
+    );
+    expect(specificAction(rec("PAIR_ESCAPE_LOOP_WITH_REQUESTING", ["A_B_HIGH_CORRELATION_ESCALATING"]), [grouped], "Bea")).toBe(
+      `${logged} Just before the next transition, help Bea tap a phrase to ask for a break.`,
+    );
+    expect(specificAction(rec("PREPARE_QUIET_SPACE", ["A_B_HIGH_CORRELATION_ESCALATING"]), [grouped], "Bea")).toBe(
+      `${logged} Pick a calm, low-noise place Bea can go to after a moment like that.`,
+    );
+    const demand = pattern("A_B_HIGH_CORRELATION", { ...grouped.evidence, situationTag: "demand" });
+    expect(specificAction(rec("PRE_TRANSITION_VISUAL_SCHEDULE", ["A_B_HIGH_CORRELATION"]), [demand], "Bea")).toContain(
+      "Before the next time something is asked of Bea, show Bea what comes next",
+    );
+    const denied = pattern("A_B_HIGH_CORRELATION", { ...grouped.evidence, situationTag: "denied" });
+    expect(specificAction(rec("PAIR_ESCAPE_LOOP_WITH_REQUESTING", ["A_B_HIGH_CORRELATION"]), [denied], "Bea")).toContain(
+      "Just before the next time Bea is told no, help Bea tap",
+    );
+  });
+
   it("uses the first pattern in the engine's trace that has a sentence", () => {
     const both = rec("ENABLE_REGULATION_MODE", ["SEVERITY_RISING", "REGULATION_REQUESTS_FREQUENT"]);
     expect(specificAction(both, [calmAsks(), rising()], "Alex")).toMatch(/^4 of the 5 moments/);
