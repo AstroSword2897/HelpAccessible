@@ -130,6 +130,12 @@ describe("specificAction (GUIDE-2)", () => {
     expect(specificAction(rec("START_SHORT_LEARN_LESSON", ["HIGH_PROMPT_DEPENDENCY"]), [pattern("HIGH_PROMPT_DEPENDENCY", { count: 4, windowDays: 28 })], "Alex")).toBeNull();
   });
 
+  it("never prints a missing number: recovery, severity and tag patterns without their counts give null", () => {
+    expect(specificAction(rec("PRACTICE_COMMUNICATION_PHRASES", ["LOW_RECOVERY_RATE"]), [pattern("LOW_RECOVERY_RATE", { windowDays: 28, count: 1 })], "Alex")).toBeNull();
+    expect(specificAction(rec("REDUCE_TABLET_COMPLEXITY", ["SEVERITY_RISING"]), [pattern("SEVERITY_RISING", { windowDays: 28, rawHighCount: 3 })], "Alex")).toBeNull();
+    expect(specificAction(rec("REVIEW_SENSORY_ENVIRONMENT", ["HIGH_CONTEXT_TAG_LOAD"]), [pattern("HIGH_CONTEXT_TAG_LOAD", { windowDays: 28, count: 2 })], "Alex")).toBeNull();
+  });
+
   it("tolerates a pattern with no evidence and an idea with no trace", () => {
     const r = rec("ENABLE_REGULATION_MODE", ["REGULATION_REQUESTS_FREQUENT"]);
     expect(specificAction(r, [{} as DetectedPattern], "Alex")).toBeNull();

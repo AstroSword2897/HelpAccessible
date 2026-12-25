@@ -24,8 +24,8 @@ time to turn off the iPad" → "Screamed and threw the iPad":
 |---|---|---|
 | Show what's coming before a change | Same trigger before a hard moment (plain or escalating) | trigger, behavior, count, days |
 | Practice asking for a break before hard moments | Same trigger before a hard moment | trigger, behavior, count, days |
-| Set up a quiet spot | Same trigger before a hard moment; or little Talk after hard moments | trigger, behavior, count; or hard moments without Talk in the next day |
-| Offer the calm break on the tablet | Calm break asked for often; or more moments rated high | requests and days; or high and total entries |
+| Set up a quiet spot | Same trigger before a hard moment, escalating; or little Talk after hard moments | trigger, behavior, count; or hard moments without Talk in the next day |
+| Offer the calm break on the tablet | Calm break asked for often; more moments rated high; or little Talk after hard moments | requests and days; high and total entries; or hard moments without Talk |
 | Log the next hard moment, with tags | A tag on many high-rated moments; or more moments rated high | tag and count; or high and total |
 | Check noise, light, and what's being asked | A tag on many high-rated moments; or calm break asked for often | tag and count; or requests |
 | Show fewer choices on the tablet for now | More moments rated high | high and total entries |
@@ -75,3 +75,7 @@ Rules:
 - `RecommendationCard.test.tsx`: the `action` sentence replaces the catalog sentence; without it the catalog
   sentence shows.
 - Overview and ABC Log: with a logged trigger pattern, the card shows the logged trigger and the child's name.
+
+Mutation checks (each caught): the card ignores the sentence; Overview or ABC Log not wired; the trace order
+reversed; always "times"; no cut at 80; no "your child" fallback; missing recovery, severity or tag facts not
+checked; the sensory sentence drops the tag.
