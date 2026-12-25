@@ -1,5 +1,13 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { ack, ensureConsumerGroup, readGroup } from "./consume";
+
+// TEST-1: this file uses a fake Redis and checks the default "auxel" keys, so it pins that prefix for itself only.
+beforeAll(() => {
+  vi.stubEnv("REDIS_PREFIX", "auxel");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 describe("ensureConsumerGroup", () => {
   it("creates group with $ and MKSTREAM", async () => {

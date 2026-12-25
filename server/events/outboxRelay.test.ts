@@ -1,8 +1,16 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { randomUUID } from "crypto";
 import { MemoryStorage } from "../storage";
 import { startOutboxRelay } from "./outboxRelay";
 import type { AuxelEvent } from "@shared/events/schemas";
+
+// TEST-1: this file uses a fake Redis and checks the default "auxel" keys, so it pins that prefix for itself only.
+beforeAll(() => {
+  vi.stubEnv("REDIS_PREFIX", "auxel");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 function sampleEnvelope(): AuxelEvent {
   return {

@@ -1,6 +1,14 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { publishEvent } from "./publish";
 import type { AuxelEvent } from "./schemas";
+
+// TEST-1: this file uses a fake Redis and checks the default "auxel" keys, so it pins that prefix for itself only.
+beforeAll(() => {
+  vi.stubEnv("REDIS_PREFIX", "auxel");
+});
+afterAll(() => {
+  vi.unstubAllEnvs();
+});
 
 const SAMPLE: AuxelEvent = {
   type: "behavior_event.created.v1",
