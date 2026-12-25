@@ -835,6 +835,10 @@ export class MemoryStorage implements IStorage {
     return behavior.appendCarePlanItems(this, childId, items);
   }
 
+  async completeCarePlanItem(childId: number, itemId: number): Promise<CarePlanItem | undefined> {
+    return behavior.completeCarePlanItem(this, childId, itemId);
+  }
+
   async applyCarePlanWithOutcomeSnapshot(
     childId: number,
     items: CarePlanPatchItem[],

@@ -1,6 +1,6 @@
 import React from "react";
 import { describe, it, expect, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
@@ -111,6 +111,19 @@ describe("AbcLog", () => {
     render(<AbcLog />, { wrapper: createWrapper() });
     expect(await screen.findByText("More observations are needed")).toBeInTheDocument();
     expect(screen.getByText(/history was incomplete/i)).toBeInTheDocument();
+  });
+
+  it("a context tag says whether it is on (aria-pressed), and the tags are a named group (GUIDE-1)", async () => {
+    render(<AbcLog />, { wrapper: createWrapper() });
+    await screen.findByText("No ABC entries yet.");
+    const group = screen.getByRole("group", { name: "Context tags (optional)" });
+    const tag = within(group).getByRole("button", { name: "transition" });
+    expect(tag).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(tag);
+    expect(within(group).getByRole("button", { name: "transition" })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: "noise" })).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(within(group).getByRole("button", { name: "transition" }));
+    expect(within(group).getByRole("button", { name: "transition" })).toHaveAttribute("aria-pressed", "false");
   });
 
   it("keeps Save disabled when antecedent is empty", async () => {

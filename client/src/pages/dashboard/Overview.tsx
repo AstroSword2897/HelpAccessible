@@ -29,8 +29,8 @@ import {
   nextEmptyMessage,
   placePlanItems,
   previousPlanSuggestionFor,
+  whyLines,
 } from "@/lib/caregiverGuidance";
-import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
 import { recentSupportRequests } from "@/lib/activityLogCopy";
@@ -214,7 +214,7 @@ export default function Overview() {
     detailsFor: (id: string) => {
       const rec = recByIntervention.get(id as (typeof shownRecommendations)[number]["interventionId"]);
       if (!rec) return undefined;
-      return { why: [...new Set(rec.triggeredByPatterns.map(patternPlainName))], evidence: recommendations?.evidence?.byIntervention[id] };
+      return { why: whyLines(rec.triggeredByPatterns, recommendations?.patterns), evidence: recommendations?.evidence?.byIntervention[id] };
     },
   };
 
@@ -337,7 +337,7 @@ export default function Overview() {
 
       {children.length > 0 && (
         <CaregiverGuidance
-          observed={<ObservedPart journey={journey} assessment={assessment} />}
+          observed={<ObservedPart journey={journey} assessment={assessment} patterns={recommendations?.patterns} />}
           plan={<PlanPart items={placed.inPlan} {...planActions} />}
           review={
             <ReviewPart
@@ -352,6 +352,7 @@ export default function Overview() {
               <NextPart
                 ideas={listedIdeas}
                 evidenceFor={(id) => recommendations.evidence?.byIntervention[id]}
+                whyFor={(rec) => whyLines(rec.triggeredByPatterns, recommendations.patterns)}
                 previousPlanFor={(id) => previousPlanSuggestionFor(id, outcomeReports?.latest ?? [])}
                 ideasDone={outcomes ? ideasDone : null}
                 suppressedCount={recommendations.suppressed.length}

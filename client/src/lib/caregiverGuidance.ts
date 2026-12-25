@@ -15,6 +15,7 @@ import {
 } from "@shared/behavior/feedbackContract";
 import { currentGoalText } from "@shared/behavior/carePlanPatch";
 import type { PreviousPlan } from "@shared/behavior/outcomeReportSchemas";
+import { patternPlainName, type DetectedPattern } from "@shared/behavior/patternTaxonomy";
 
 export type PlanItemInput = {
   id: number;
@@ -187,4 +188,20 @@ export function nextEmptyMessage(state: { awaitingClinicalReview: boolean; hasPa
     return "We've noticed some patterns, but there's nothing new to suggest right now. Keep logging moments, and suggestions will update as we learn more.";
   }
   return "Not enough observations yet. Log a few moments (what happened before, what your child did, and what happened after), and suggestions will appear here.";
+}
+
+/**
+ * GUIDE-1 (owner, 2026-12-24): "Why we suggest this" is the engine's own sentence for each detected pattern that
+ * triggered the idea. A triggering pattern missing from the response (older data) falls back to its plain name, never
+ * its id. The final full stop is dropped because the lines are joined with "; ".
+ */
+export function whyLines(
+  triggeredByPatterns: readonly string[],
+  patterns: readonly Pick<DetectedPattern, "patternId" | "summary">[] | undefined,
+): string[] {
+  const lines = [...new Set(triggeredByPatterns)].flatMap((id) => {
+    const summaries = (patterns ?? []).filter((p) => p.patternId === id).map((p) => p.summary.trim().replace(/\.$/, ""));
+    return summaries.length > 0 ? summaries : [patternPlainName(id)];
+  });
+  return [...new Set(lines)];
 }

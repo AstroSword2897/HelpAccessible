@@ -187,5 +187,7 @@ describe("useCompleteIntervention", () => {
     });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorRecommendations", 1] });
     expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["behaviorOutcomes", 1] });
+    // GUIDE-1: Done can take the item out of the plan, so the plan is fetched again (no reload needed).
+    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["carePlanItems", 1] });
   });
 });

@@ -468,6 +468,8 @@ export interface IStorage {
     audit?: { actorUserId: number },
   ): Promise<CarePlanItem[]>;
   appendCarePlanItems(childId: number, items: CarePlanPatchItem[]): Promise<CarePlanItem[]>;
+  /** GUIDE-1: Done takes one active item of this child out of the plan (status `completed`); undefined if none matched. */
+  completeCarePlanItem(childId: number, itemId: number): Promise<CarePlanItem | undefined>;
   applyCarePlanWithOutcomeSnapshot(
     childId: number,
     items: CarePlanPatchItem[],

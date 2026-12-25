@@ -98,6 +98,8 @@ export function useCompleteIntervention() {
       const cid = vars.childId ?? null;
       qc.invalidateQueries({ queryKey: ["behaviorRecommendations", cid] });
       qc.invalidateQueries({ queryKey: ["behaviorOutcomes", cid] });
+      // GUIDE-1: Done on a plan item takes it out of the plan.
+      qc.invalidateQueries({ queryKey: ["carePlanItems", cid] });
     },
   });
 }

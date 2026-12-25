@@ -11,6 +11,7 @@ import {
   previousPlanSuggestionFor,
   type GuidanceReport,
   type PlanItemInput,
+  whyLines,
 } from "./caregiverGuidance";
 
 const item = (id: number, interventionId: string | null, extra: Partial<PlanItemInput> = {}): PlanItemInput => ({
@@ -217,5 +218,33 @@ describe("reports from a previous plan (D1)", () => {
     const copy = previousPlanCopy(fromOldPlan("helped", localNoon(12, 7), { replacedAt: null, goals: [], itemGoal: null }));
     expect(copy.heading).toBe("From a previous plan");
     expect(copy.plan).toBeNull();
+  });
+});
+
+describe("whyLines: the engine's sentence for each triggering pattern (GUIDE-1)", () => {
+  const detected = (patternId: string, summary: string) => ({
+    patternId, severity: "watch", confidence: 0.7, title: `${patternId} title`, summary, evidence: { windowDays: 28 },
+  }) as never;
+
+  it("uses the summary of every detected pattern that triggered the idea, once each", () => {
+    const patterns = [
+      detected("HIGH_CONTEXT_TAG_LOAD", 'The "transition" tag appears on 4 high-intensity entries (rated high or tagged as intense).'),
+      detected("HIGH_CONTEXT_TAG_LOAD", 'The "noise" tag appears on 2 high-intensity entries (rated high or tagged as intense).'),
+      detected("INTERACTION_DATA_GAP", "Behavior logs and tablet taps do not overlap in this window."),
+    ];
+    // The final full stop is dropped, because the lines are joined with "; " after "Why we suggest this:".
+    expect(whyLines(["HIGH_CONTEXT_TAG_LOAD", "HIGH_CONTEXT_TAG_LOAD"], patterns)).toEqual([
+      'The "transition" tag appears on 4 high-intensity entries (rated high or tagged as intense)',
+      'The "noise" tag appears on 2 high-intensity entries (rated high or tagged as intense)',
+    ]);
+  });
+
+  it("falls back to the plain pattern name when the pattern is not in the response", () => {
+    expect(whyLines(["HIGH_CONTEXT_TAG_LOAD"], [])).toEqual(["one of your context tags often comes with high-intensity moments"]);
+    expect(whyLines(["HIGH_CONTEXT_TAG_LOAD"], undefined)).toEqual(["one of your context tags often comes with high-intensity moments"]);
+  });
+
+  it("never shows a pattern id", () => {
+    expect(whyLines(["NOT_A_PATTERN"], []).join(" ")).not.toMatch(/NOT_A_PATTERN/);
   });
 });

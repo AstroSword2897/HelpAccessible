@@ -15,6 +15,8 @@ export type NextPartProps = {
   evidenceFor: (interventionId: string) => EvidenceAnnotation | undefined;
   /** D1: a report about this idea from a previous plan, shown on its card as a suggestion. */
   previousPlanFor?: (interventionId: string) => GuidanceReport | null;
+  /** GUIDE-1: the engine's sentences for why this idea is suggested. */
+  whyFor?: (rec: RankedIntervention) => readonly string[];
   ideasDone: string | null;
   suppressedCount: number;
   emptyMessage: string;
@@ -67,6 +69,7 @@ export function NextPart(props: NextPartProps) {
               key={rec.interventionId}
               rec={rec}
               evidence={props.evidenceFor(rec.interventionId)}
+              why={props.whyFor?.(rec)}
               doneDisabled={props.doneDisabled}
               onDone={() => props.onDone(rec)}
               note={previous ? <PreviousPlanNote report={previous} /> : undefined}

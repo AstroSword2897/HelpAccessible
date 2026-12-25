@@ -549,6 +549,10 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
         },
         restMs,
       );
+      // GUIDE-1 (owner, 2026-12-24): Done on a plan item takes it out of the plan. A repeat finds it already completed.
+      if (parsed.data.carePlanItemId !== undefined) {
+        await storage.completeCarePlanItem(childId, parsed.data.carePlanItemId);
+      }
 
       if (!isDuplicate) {
         try {
