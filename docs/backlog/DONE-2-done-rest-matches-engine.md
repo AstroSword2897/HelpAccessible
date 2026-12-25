@@ -48,5 +48,10 @@ could ever suggest the idea**, active or not (24 hours, from `A_B_HIGH_CORRELATI
 `server/routes/registerBehaviorRoutes.complete.test.ts`:
 - with only the 12-hour rule active, `cooldownExpiresAt` is 12 hours after the Done, and equals the `until` the
   suggestions then report for that idea;
+- when two active rules suggest the idea (6 h and 12 h), it rests for the shorter one;
 - a Done 13 hours after the first one (the idea is back) is a new completion;
+- if the suggestions can't be loaded, the Done is still recorded, with the longest cooldown;
 - an idea no active pattern suggests still rests for the longest cooldown.
+
+Mutation checks (each caught): shortest replaced by longest; the active lookup removed; one hour added to the rest;
+the load failure re-thrown instead of falling back.

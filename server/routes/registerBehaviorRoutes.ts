@@ -87,6 +87,29 @@ async function evidenceOrNull(
   }
 }
 
+const RULES_BY_PATTERN: Readonly<Record<string, ReadonlyArray<{ interventionId: string; cooldownHours: number }> | undefined>> =
+  PATTERN_INTERVENTION_MAP;
+
+/**
+ * DONE-2: the hours the engine rests an idea after Done, when it is being suggested now: each active rule for it has a
+ * cooldown, and the idea can come back when the shortest one ends. Null when it isn't suggested now or can't be loaded.
+ */
+async function activeRestHours(childId: number, interventionId: string): Promise<number | null> {
+  try {
+    const recs = await loadBehaviorRecommendations(storage, childId);
+    const rec = recs.recommendations.find((r) => r.interventionId === interventionId);
+    const hours = (rec?.trace ?? []).flatMap((step) =>
+      (RULES_BY_PATTERN[step.patternId] ?? [])
+        .filter((rule) => rule.interventionId === interventionId)
+        .map((rule) => rule.cooldownHours),
+    );
+    return hours.length > 0 ? Math.min(...hours) : null;
+  } catch (err) {
+    logger.warn({ err, event_type: "done_rest_lookup_failed" }, "[behavior/interventions/complete] rest lookup failed; using the longest rule");
+    return null;
+  }
+}
+
 export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = DEFAULT_DEPS): void {
   // —— Behavior events (ABC/FBA logging) ——
   app.get(api.behaviorEvents.list.path, behaviorReadRateLimit, async (req, res) => {
@@ -533,10 +556,13 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       }
 
       // READY-1 §1: the idea rests for its cooldown after Done; a second Done in that time is the same completion.
+      // DONE-2: the rest is the one the engine applies (the active rules' shortest cooldown), else the longest rule's.
       const matchingRules = Object.values(PATTERN_INTERVENTION_MAP)
         .flat()
         .filter((r) => r.interventionId === parsed.data.interventionId);
-      const maxCooldownHours = matchingRules.reduce((max, r) => Math.max(max, r.cooldownHours), 0);
+      const maxCooldownHours =
+        (await activeRestHours(childId, parsed.data.interventionId)) ??
+        matchingRules.reduce((max, r) => Math.max(max, r.cooldownHours), 0);
       const restMs = Math.max(maxCooldownHours * 3_600_000, DOUBLE_DONE_WINDOW_MS);
       const { completion, duplicate: isDuplicate } = await storage.recordInterventionCompletionOnce(
         childId,
