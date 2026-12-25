@@ -68,7 +68,9 @@ const PROFILES = {
     assessment: {
       supportLevel: 3,
       recommendedComplexity: 1,
-      domainScores: { communication: 3, social: 3, adaptive: 3, play: 3 },
+      // ADP-2 (2026-12-21): 1 = "Limited / rarely", which is what support level 3 comes from. This profile had 3s,
+      // written when the baseline read scores the other way round.
+      domainScores: { communication: 1, social: 1, adaptive: 1, play: 1 },
     },
   },
   quietSensoryNoAssessment: {

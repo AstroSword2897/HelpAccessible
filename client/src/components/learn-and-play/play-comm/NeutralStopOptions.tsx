@@ -4,7 +4,8 @@ const LABELS: Record<NeutralStopOption, string> = {
   stay_quietly: "Stay quietly",
   go_home: "Go home",
   open_support: "Open support",
-  close_app: "Close",
+  // V1-6: it only closes the choices, so it says so.
+  close_app: "Keep going",
 };
 
 export interface NeutralStopOptionsProps {

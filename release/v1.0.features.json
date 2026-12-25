@@ -7,5 +7,6 @@
   "lapIllustratedWorld": false,
   "lapGameFeel": false,
   "assessmentAiAnalysis": false,
-  "ragEvidence": false
+  "ragEvidence": false,
+  "uiRefresh": false
 }

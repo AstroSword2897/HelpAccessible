@@ -127,19 +127,7 @@ export async function dbAcceptTherapistInvite(
       updates as Record<string, unknown>,
       eq(authTherapistInvites.id, row.inviteId),
     );
-    const [link] = await tx
-      .insert(therapistChildLinks)
-      .values({
-        therapistId: row.therapistId,
-        childId: row.childId,
-        caregiverId: row.caregiverId,
-        inviteId: row.inviteId,
-        status: "active",
-        expiresAt: row.linkExpiresAt,
-      })
-      .returning();
-    await shadowInsert(tx, "therapist_child_links", authTherapistChildLinks, link as unknown as Record<string, unknown>);
-    return link;
+    return await grantTherapistLink(tx, { ...row, expiresAt: row.linkExpiresAt });
   });
 }
 
@@ -173,22 +161,51 @@ export async function dbCreateTherapistChildLink(
     expiresAt?: Date | null;
   },
 ): Promise<TherapistChildLink> {
-  return await database.transaction(async (tx) => {
-    const [link] = await tx
-      .insert(therapistChildLinks)
-      .values({
-        therapistId: row.therapistId,
-        childId: row.childId,
-        caregiverId: row.caregiverId,
-        inviteId: row.inviteId,
-        status: "active",
-        expiresAt: row.expiresAt ?? null,
-      })
-      .returning();
-    await shadowInsert(tx, "therapist_child_links", authTherapistChildLinks, link as unknown as Record<string, unknown>);
-    return link;
-  });
+  return await database.transaction(async (tx) => grantTherapistLink(tx, { ...row, expiresAt: row.expiresAt ?? null }));
 }
+
+type Tx = Parameters<Parameters<Db["transaction"]>[0]>[0];
+
+/**
+ * F-24 D2: one link per therapist and child. A re-invited therapist's existing link is re-activated (new invite,
+ * caregiver and expiry, revocation cleared) instead of a second row being inserted: a second row let the lookup
+ * return the old revoked one, so the therapist was refused or, worse, revoking the new invite missed the active row.
+ */
+async function grantTherapistLink(
+  tx: Tx,
+  row: { therapistId: number; childId: number; caregiverId: number; inviteId: number; expiresAt: Date | null },
+): Promise<TherapistChildLink> {
+  const grant = {
+    caregiverId: row.caregiverId,
+    inviteId: row.inviteId,
+    status: "active",
+    grantedAt: new Date(),
+    revokedAt: null,
+    revokedBy: null,
+    expiresAt: row.expiresAt,
+  };
+  const [existing] = await tx
+    .select({ id: therapistChildLinks.id })
+    .from(therapistChildLinks)
+    .where(and(eq(therapistChildLinks.therapistId, row.therapistId), eq(therapistChildLinks.childId, row.childId)))
+    .orderBy(activeLinkFirst, desc(therapistChildLinks.id))
+    .limit(1)
+    .for("update");
+  if (existing) {
+    const [link] = await tx.update(therapistChildLinks).set(grant).where(eq(therapistChildLinks.id, existing.id)).returning();
+    await shadowUpdate(tx, "therapist_child_links", authTherapistChildLinks, grant as Record<string, unknown>, eq(authTherapistChildLinks.id, existing.id));
+    return link;
+  }
+  const [link] = await tx
+    .insert(therapistChildLinks)
+    .values({ therapistId: row.therapistId, childId: row.childId, ...grant })
+    .returning();
+  await shadowInsert(tx, "therapist_child_links", authTherapistChildLinks, link as unknown as Record<string, unknown>);
+  return link;
+}
+
+/** An active link sorts before a revoked one, so legacy duplicate rows resolve to the link that grants access. */
+const activeLinkFirst = sql`(${therapistChildLinks.status} = 'active') DESC`;
 
 export async function dbGetTherapistChildLink(
   database: Db,
@@ -199,6 +216,7 @@ export async function dbGetTherapistChildLink(
     .select()
     .from(therapistChildLinks)
     .where(and(eq(therapistChildLinks.therapistId, therapistId), eq(therapistChildLinks.childId, childId)))
+    .orderBy(activeLinkFirst, desc(therapistChildLinks.id))
     .limit(1);
   return row;
 }

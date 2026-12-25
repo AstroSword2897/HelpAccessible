@@ -9,6 +9,7 @@ import {
 import {
   requireAuth,
 } from "./httpContext";
+import { logger } from "../log";
 
 /** Only `NODE_ENV=development` (the dev server); production, test and any other value: off. */
 export function isTestInboxEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -37,7 +38,7 @@ export function registerMailRoutes(app: Express): void {
       }
       res.json({ ok: true, eventType: result.eventType, messageId: result.message?.id ?? null });
     } catch (error) {
-      console.error("[mailgun webhook]", error);
+      logger.error({ err: error }, "[mailgun webhook]");
       res.status(500).json({ message: "Mailgun webhook failed" });
     }
   });
@@ -63,7 +64,7 @@ export function registerMailRoutes(app: Express): void {
         syncMessage: inbox.status.syncMessage,
       });
     } catch (error) {
-      console.error("[test inbox list]", error);
+      logger.error({ err: error }, "[test inbox list]");
       res.status(500).json({ message: "Could not load test inbox" });
     }
   });
@@ -89,7 +90,7 @@ export function registerMailRoutes(app: Express): void {
       if ((error as { status?: number }).status === 404) {
         return res.status(404).json({ message: error instanceof Error ? error.message : "Message not found" });
       }
-      console.error("[test inbox read]", error);
+      logger.error({ err: error }, "[test inbox read]");
       res.status(500).json({ message: "Could not retrieve stored message" });
     }
   });

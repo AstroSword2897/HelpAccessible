@@ -54,6 +54,21 @@ export const adaptiveFeatureSupportSchema = z.object({
 });
 export type AdaptiveFeatureSupport = z.infer<typeof adaptiveFeatureSupportSchema>;
 
+/**
+ * ADP-2 §3.2: the fields an assessment domain sets. When that domain was not answered, the field holds
+ * ADAPTIVE_UNSCORED_PLACEHOLDER and is listed in `unscoredFields`, and no rule or metric acts on it.
+ */
+export const adaptiveScoredFieldSchema = z.enum([
+  "communicationAccess",
+  "regulationStability",
+  "executiveFunctionSupportNeed",
+  "interactionTolerance",
+]);
+export type AdaptiveScoredField = z.infer<typeof adaptiveScoredFieldSchema>;
+
+/** ADP-2 §3.2: the value an unanswered domain's field holds. Nothing acts on it while the field is unscored. */
+export const ADAPTIVE_UNSCORED_PLACEHOLDER = 0.5;
+
 export const adaptiveStateVectorSchema = z.object({
   schemaVersion: z.literal(ADAPTIVE_STATE_SCHEMA_VERSION),
   communicationAccess: adaptiveScalarSchema,
@@ -66,6 +81,10 @@ export const adaptiveStateVectorSchema = z.object({
   transitionReadiness: adaptiveScalarSchema,
   sessionDemand: adaptiveScalarSchema,
   supports: adaptiveFeatureSupportSchema,
+  /** ADP-2 §3.2: fields still holding the unanswered-domain placeholder. Absent means none. */
+  unscoredFields: z.array(adaptiveScoredFieldSchema).optional(),
+  /** ADP-2 §3.3: the communicationAccess that Talk (COMMUNICATION_SUCCEEDED) added; kept when the assessment changes. */
+  aacCommunicationGain: adaptiveScalarSchema.optional(),
 });
 export type AdaptiveStateVector = z.infer<typeof adaptiveStateVectorSchema>;
 
@@ -112,25 +131,66 @@ export function clampChoiceLimit(value: number): number {
   );
 }
 
-function normalizeDomainScore(value: number | undefined): number {
-  if (value == null) return 2;
+function normalizeDomainScore(value: number | undefined): number | null {
+  if (value == null) return null;
   return Math.max(1, Math.min(3, Math.round(value)));
 }
 
+/** Support level 1–3 (3 = most support) to a value where higher means more ready. */
 function invertSupportScore(score: number): number {
   return clampAdaptiveValue((4 - score) / 3);
 }
 
+/** ADP-2 §3.1: a domain answer 1–3 (1 = "Limited / rarely") to a value where higher means more of the skill. */
+function skillScoreToValue(score: number): number {
+  return clampAdaptiveValue(score / 3);
+}
+
+export function isAdaptiveFieldScored(state: AdaptiveStateVector, field: AdaptiveScoredField): boolean {
+  return !(state.unscoredFields ?? []).includes(field);
+}
+
+/** Keeps the canonical field order and drops the list when it is empty, so a fully answered state has no key. */
+export function withUnscoredFields<T extends AdaptiveStateVector>(
+  state: T,
+  unscored: ReadonlySet<AdaptiveScoredField>,
+): T {
+  const { unscoredFields: _previous, ...rest } = state;
+  const ordered = adaptiveScoredFieldSchema.options.filter((field) => unscored.has(field));
+  return (ordered.length > 0 ? { ...rest, unscoredFields: ordered } : rest) as T;
+}
+
+function unscoredSet(state: AdaptiveStateVector): Set<AdaptiveScoredField> {
+  return new Set(state.unscoredFields ?? []);
+}
+
+/**
+ * ADP-2 §3.3. Talk gains on communicationAccess are kept and Playtime changes are dropped; live regulation and
+ * tolerance are kept, and placeholders take the new baseline; executive support need follows the new baseline.
+ */
 export function reconcileAdaptiveStateWithBaseline(
   current: AdaptiveStateVector,
   baselineInput: AdaptiveBaselineInput,
 ): AdaptiveStateVector {
   const fromBaseline = deriveAdaptiveStateFromBaseline(baselineInput);
-  return adaptiveStateVectorSchema.parse({
+  const baselineUnscored = unscoredSet(fromBaseline);
+  const currentUnscored = unscoredSet(current);
+  const aacGain = current.aacCommunicationGain ?? 0;
+  const unscored = new Set<AdaptiveScoredField>();
+
+  if (baselineUnscored.has("communicationAccess") && aacGain === 0) unscored.add("communicationAccess");
+  if (baselineUnscored.has("executiveFunctionSupportNeed")) unscored.add("executiveFunctionSupportNeed");
+  const keepLiveOrRebase = (field: "regulationStability" | "interactionTolerance"): number => {
+    if (!currentUnscored.has(field)) return current[field];
+    if (baselineUnscored.has(field)) unscored.add(field);
+    return fromBaseline[field];
+  };
+
+  return adaptiveStateVectorSchema.parse(withUnscoredFields({
     ...current,
     presentationPacePreset: fromBaseline.presentationPacePreset,
     executiveFunctionSupportNeed: fromBaseline.executiveFunctionSupportNeed,
-    communicationAccess: fromBaseline.communicationAccess,
+    communicationAccess: clampAdaptiveValue(fromBaseline.communicationAccess + aacGain),
     supports: { ...fromBaseline.supports },
     sensoryLoad: {
       sound: Math.max(current.sensoryLoad.sound, fromBaseline.sensoryLoad.sound),
@@ -138,12 +198,12 @@ export function reconcileAdaptiveStateWithBaseline(
       haptic: Math.max(current.sensoryLoad.haptic, fromBaseline.sensoryLoad.haptic),
     },
     sessionDemand: current.sessionDemand,
-    regulationStability: current.regulationStability,
-    interactionTolerance: current.interactionTolerance,
+    regulationStability: keepLiveOrRebase("regulationStability"),
+    interactionTolerance: keepLiveOrRebase("interactionTolerance"),
     transitionReadiness: clampAdaptiveValue(
       (current.transitionReadiness + fromBaseline.transitionReadiness) / 2,
     ),
-  });
+  }, unscored));
 }
 
 export function deriveAdaptiveStateFromBaseline(
@@ -155,23 +215,30 @@ export function deriveAdaptiveStateFromBaseline(
   // Assessment support and learning complexity intentionally run in opposite
   // directions: Level 3 support maps to Level 1 complexity, and vice versa.
   const supportLevel = baseline.assessmentSupportLevel ?? 4 - complexitySource;
-  const communicationScore = normalizeDomainScore(domainScores.communication);
-  const adaptiveScore = normalizeDomainScore(domainScores.adaptive);
-  const socialScore = normalizeDomainScore(domainScores.social);
-  const playScore = normalizeDomainScore(domainScores.play);
+  const unscored = new Set<AdaptiveScoredField>();
+  // ADP-2 §3.1–3.2: an answered domain sets its field; an unanswered one leaves the placeholder, marked unscored.
+  const fromDomain = (field: AdaptiveScoredField, value: number | undefined, toValue: (score: number) => number) => {
+    const score = normalizeDomainScore(value);
+    if (score == null) {
+      unscored.add(field);
+      return ADAPTIVE_UNSCORED_PLACEHOLDER;
+    }
+    return toValue(score);
+  };
 
-  return adaptiveStateVectorSchema.parse({
+  const state = {
     schemaVersion: ADAPTIVE_STATE_SCHEMA_VERSION,
-    communicationAccess: invertSupportScore(communicationScore),
-    regulationStability: invertSupportScore(socialScore),
+    communicationAccess: fromDomain("communicationAccess", domainScores.communication, skillScoreToValue),
+    regulationStability: fromDomain("regulationStability", domainScores.social, skillScoreToValue),
     sensoryLoad: {
       sound: baseline.soundEnabled ? 0.2 : 0.65,
       visual: baseline.visualFeedbackEnabled ? 0.25 : 0.55,
       haptic: baseline.vibrationEnabled ? 0.2 : 0.5,
     },
     presentationPacePreset: clampAdaptiveValue(complexitySource / 3),
-    executiveFunctionSupportNeed: invertSupportScore(adaptiveScore),
-    interactionTolerance: invertSupportScore(playScore),
+    // A support need: a limited answer means more need, so this one runs the other way.
+    executiveFunctionSupportNeed: fromDomain("executiveFunctionSupportNeed", domainScores.adaptive, invertSupportScore),
+    interactionTolerance: fromDomain("interactionTolerance", domainScores.play, skillScoreToValue),
     transitionReadiness: invertSupportScore(supportLevel),
     sessionDemand: 0.2,
     supports: {
@@ -180,24 +247,46 @@ export function deriveAdaptiveStateFromBaseline(
       visualFeedbackEnabled: baseline.visualFeedbackEnabled,
       choiceLimitCap: clampChoiceLimit(5 - supportLevel),
     },
-  });
+  };
+  return adaptiveStateVectorSchema.parse(withUnscoredFields(state, unscored));
+}
+
+type MetricTerm = { value: number; scored: boolean };
+
+/** ADP-2 §3.2: the mean of the scored terms only; the neutral 0.5 when none is scored. */
+function meanOfScored(terms: MetricTerm[]): number {
+  const scored = terms.filter((term) => term.scored);
+  if (scored.length === 0) return ADAPTIVE_UNSCORED_PLACEHOLDER;
+  return clampAdaptiveValue(scored.reduce((sum, term) => sum + term.value, 0) / scored.length);
 }
 
 export function computeAdaptiveMetrics(state: AdaptiveStateVector): AdaptiveDerivedMetrics {
-  const sessionLoadScore = clampAdaptiveValue(
-    (state.sessionDemand + state.executiveFunctionSupportNeed + (1 - state.presentationPacePreset)) / 3,
-  );
-  const stabilityIndex = clampAdaptiveValue(
-    (state.regulationStability + state.transitionReadiness + state.interactionTolerance) / 3,
-  );
-  const adaptationConsistencyScore = clampAdaptiveValue(
-    (state.communicationAccess + state.regulationStability + (1 - sessionLoadScore)) / 3,
-  );
+  const scored = (field: AdaptiveScoredField): MetricTerm => ({
+    value: state[field],
+    scored: isAdaptiveFieldScored(state, field),
+  });
+  const sessionLoadScore = meanOfScored([
+    { value: state.sessionDemand, scored: true },
+    scored("executiveFunctionSupportNeed"),
+    { value: 1 - state.presentationPacePreset, scored: true },
+  ]);
+  const stabilityIndex = meanOfScored([
+    scored("regulationStability"),
+    { value: state.transitionReadiness, scored: true },
+    scored("interactionTolerance"),
+  ]);
+  const adaptationConsistencyScore = meanOfScored([
+    scored("communicationAccess"),
+    scored("regulationStability"),
+    { value: 1 - sessionLoadScore, scored: true },
+  ]);
   return adaptiveDerivedMetricsSchema.parse({
     sessionLoadScore,
     stabilityIndex,
     adaptationConsistencyScore,
-    communicationSuccessRate: clampAdaptiveValue(state.communicationAccess),
+    communicationSuccessRate: isAdaptiveFieldScored(state, "communicationAccess")
+      ? clampAdaptiveValue(state.communicationAccess)
+      : ADAPTIVE_UNSCORED_PLACEHOLDER,
     safetyViolationCount: 0,
   });
 }

@@ -22,7 +22,14 @@ import { CaregiverGuidance } from "@/components/guidance/CaregiverGuidance";
 import { ObservedPart } from "@/components/guidance/ObservedPart";
 import { PlanPart, ReviewPart } from "@/components/guidance/PlanParts";
 import { NextPart } from "@/components/guidance/NextPart";
-import { complexityMismatch, latestCompletionByIntervention, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
+import {
+  complexityMismatch,
+  latestCompletionByIntervention,
+  newIdeas,
+  nextEmptyMessage,
+  placePlanItems,
+  previousPlanSuggestionFor,
+} from "@/lib/caregiverGuidance";
 import { ideasViewState, restingLines } from "@/lib/ideasState";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
@@ -312,6 +319,7 @@ export default function Overview() {
             <NextPart
               ideas={listedIdeas}
               evidenceFor={(id) => recommendations?.evidence?.byIntervention[id]}
+              previousPlanFor={(id) => previousPlanSuggestionFor(id, outcomeReports?.latest ?? [])}
               ideasDone={outcomes ? ideasDone : null}
               state={ideasState}
               resting={resting}

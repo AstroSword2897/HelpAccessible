@@ -8,11 +8,15 @@ import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import type { EvidenceAnnotation } from "@shared/rag/evidence";
 import type { IdeasViewState } from "@/lib/ideasState";
 import { IdeasStateNote } from "./IdeasStateNote";
+import type { GuidanceReport } from "@/lib/caregiverGuidance";
+import { PreviousPlanNote } from "./PreviousPlanNote";
 
 export type NextPartProps = {
   /** The ideas listed (already limited to the ones shown). */
   ideas: readonly RankedIntervention[];
   evidenceFor: (interventionId: string) => EvidenceAnnotation | undefined;
+  /** D1: a report about this idea from a previous plan, shown on its card as a suggestion. */
+  previousPlanFor?: (interventionId: string) => GuidanceReport | null;
   ideasDone: string | null;
   /** V1-13: which state the section is in (loading, failed, empty with resting lines, or ideas to list). */
   state: IdeasViewState;
@@ -46,15 +50,19 @@ export function NextPart(props: NextPartProps) {
         </button>
       </div>
       <ul className="space-y-3">
-        {props.ideas.map((rec) => (
-          <RecommendationCard
-            key={rec.interventionId}
-            rec={rec}
-            evidence={props.evidenceFor(rec.interventionId)}
-            doneDisabled={props.doneDisabled}
-            onDone={() => props.onDone(rec)}
-          />
-        ))}
+        {props.ideas.map((rec) => {
+          const previous = props.previousPlanFor?.(rec.interventionId) ?? null;
+          return (
+            <RecommendationCard
+              key={rec.interventionId}
+              rec={rec}
+              evidence={props.evidenceFor(rec.interventionId)}
+              doneDisabled={props.doneDisabled}
+              onDone={() => props.onDone(rec)}
+              note={previous ? <PreviousPlanNote report={previous} /> : undefined}
+            />
+          );
+        })}
       </ul>
       {props.resting.length > 0 ? (
         <ul className="space-y-1">
