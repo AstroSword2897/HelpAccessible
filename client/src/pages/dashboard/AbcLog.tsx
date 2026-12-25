@@ -8,6 +8,7 @@ import { useBehaviorRecommendations } from "@/hooks/use-behavior-recommendations
 import { format } from "date-fns";
 import { AlertCircle, ClipboardPlus, History, TrendingUp } from "lucide-react";
 import { RECOMMENDATION_DISCLOSURE, visibleRecommendations } from "@/lib/recommendationDisclosure";
+import { specificAction } from "@/lib/specificSuggestion";
 import { RecommendationSources } from "@/components/behavior/RecommendationCard";
 import { ABC_OCCURRED_AT_MAX_AGE_DAYS, abcOccurredAtProblem } from "@shared/routes";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
@@ -24,6 +25,7 @@ export default function AbcLog() {
   const { data: events, isLoading } = useBehaviorEvents(activeChildId);
   const { data: patterns } = useBehaviorPatterns(activeChildId);
   const { data: recommendations } = useBehaviorRecommendations(activeChildId);
+  const activeChildName = children?.find((c) => c.id === activeChildId)?.name;
   const shownRecommendations = visibleRecommendations(recommendations?.recommendations ?? []);
   const create = useCreateBehaviorEvent();
 
@@ -297,7 +299,9 @@ export default function AbcLog() {
                 return (
                   <li key={rec.interventionId} className="rounded-xl border border-border/60 bg-muted/20 p-4">
                     <div className="type-body font-semibold">{rec.title}</div>
-                    <p className="type-body mt-1 max-w-prose">{rec.caregiverAction}</p>
+                    <p className="type-body mt-1 max-w-prose">
+                      {specificAction(rec, recommendations?.patterns ?? [], activeChildName) || rec.caregiverAction}
+                    </p>
                     {why.length > 0 && <p className="type-support mt-2 max-w-prose">Why we suggest this: {why.join("; ")}</p>}
                     <div className="mt-2">
                       <RecommendationSources evidence={recommendations?.evidence?.byIntervention[rec.interventionId]} />

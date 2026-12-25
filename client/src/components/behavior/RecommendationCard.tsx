@@ -64,9 +64,11 @@ export type RecommendationCardProps = {
   evidence?: EvidenceAnnotation;
   /** D1: extra context under the card's details, such as a report from a previous plan. */
   note?: ReactNode;
+  /** GUIDE-2: what was logged for this child, in place of the catalog sentence (specificSuggestion.ts). */
+  action?: string | null;
 };
 
-export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note, action }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
@@ -86,7 +88,7 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note }
 
           <div>
             <h3 className="text-base font-semibold leading-snug text-foreground">{rec.title}</h3>
-            <p className="mt-1 type-body max-w-prose">{rec.caregiverAction}</p>
+            <p className="mt-1 type-body max-w-prose">{action || rec.caregiverAction}</p>
           </div>
 
           {feedback?.suggestedTarget ? (

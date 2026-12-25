@@ -156,6 +156,29 @@ describe("AbcLog", () => {
         ),
       );
 
+    it("a suggestion says what was logged, with the child's name (GUIDE-2)", async () => {
+      const logged = {
+        ...pattern,
+        evidence: { windowDays: 28, count: 3, sampleLabels: ["Told it was time to stop", "Cried"], antecedents: ["told it was time to stop"] },
+      };
+      const rec = suggestion({
+        eligible: true,
+        trace: [{ ruleId: "r", patternId: "A_B_HIGH_CORRELATION", interventionId: "PRE_TRANSITION_VISUAL_SCHEDULE", message: "m" }],
+      });
+      server.use(
+        http.get("/api/behavior/recommendations*", () =>
+          HttpResponse.json({ ...emptyRecs, patterns: [logged], recommendations: [rec] }, { status: 200 }),
+        ),
+      );
+      render(<AbcLog />, { wrapper: createWrapper() });
+      expect(
+        await screen.findByText(
+          'You logged "Told it was time to stop" before "Cried" 3 times in the last 28 days. Next time, before "Told it was time to stop", show My child what comes next: a picture schedule, a first-then card, or a countdown.',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("Show a simple first-then or countdown before the known trigger.")).not.toBeInTheDocument();
+    });
+
     it("a suggestion refused as unsigned (production) is not shown at all", async () => {
       respond(suggestion({ eligible: false, reason: "unsigned_rule" }));
       render(<AbcLog />, { wrapper: createWrapper() });
