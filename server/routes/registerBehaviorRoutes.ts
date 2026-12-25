@@ -11,7 +11,7 @@ import { applyAdaptiveEvent, reconcileAdaptiveBaseline } from "../adaptiveEngine
 import { applyInterventionAdaptiveEffects } from "@shared/behavior/adaptiveBridge";
 import { behaviorEventInScope } from "@shared/behavior/severityScope";
 import { instructionalContextForChild } from "../instructionalContext";
-import { commitCarePlanChoices, splitByGate } from "../behaviorGate";
+import { commitCarePlanChoices, ruleIdsByIntervention, splitByGate } from "../behaviorGate";
 import { RULESET_VERSION } from "@shared/behavior/rulesetVersion";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import { computeBehaviorPatterns } from "@shared/behaviorPatterns";
@@ -413,7 +413,9 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       // C-2 F2: the gate decides with this child's live context; the care plan gets only what it allows.
       const gateCtx = await instructionalContextForChild(storage, childProfile);
       const chosen = patchResult.value.append.map((item) => ({ ...item, interventionId: item.interventionId as InterventionId }));
-      const { allowed, refused } = splitByGate(chosen, gateCtx);
+      // SIGN-2: the gate checks every rule that triggered each idea, as on the card.
+      const triggeringRules = ruleIdsByIntervention(recs);
+      const { allowed, refused } = splitByGate(chosen, gateCtx, triggeringRules);
       const refusedSkips = refused.map(({ item, decision }) => ({
         interventionId: item.interventionId,
         reason: "gate_refused" as const,
@@ -472,7 +474,7 @@ export function registerBehaviorRoutes(app: Express, deps: BehaviorRouteDeps = D
       }
       // Every choice is logged through commit(), allowed or refused (ADR-004).
       if (chosen.length > 0) {
-        await commitCarePlanChoices(storage, gateCtx, chosen);
+        await commitCarePlanChoices(storage, gateCtx, chosen, triggeringRules);
       }
 
       return res.json(

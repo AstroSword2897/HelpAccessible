@@ -13,23 +13,48 @@ import type { InstructionalSafetyContext, InstructionalSafetyDecision } from "@s
 import { INTERVENTION_STRATEGY_MAP } from "@shared/instructional-safety/strategyMaps";
 import type { InterventionId } from "@shared/behavior/interventionCatalog";
 import type { BehaviorRecommendations } from "@shared/behavior/recommendations";
+import type { RankedIntervention } from "@shared/behavior/interventionRules";
 import type { IStorage } from "./storage/types";
 import { recordInstructionalDecisionMetrics } from "./observability/metrics";
 import { withSignoff } from "./behavior/signedPairs";
 import { withFeatureAvailable } from "./behavior/featureAvailability";
 
 /**
- * The gate's decision for one intervention and this child. With `ruleId` (the BLM `pattern→intervention` key),
- * clinical sign-off applies too (plan 2.1, A-12): unsigned pairs are refused in production. An intervention
- * that needs a feature off in this release is refused (A-13).
+ * The gate's decision for one intervention and this child. With `ruleIds` (the BLM `pattern→intervention` keys of
+ * every rule that triggered it), clinical sign-off applies too (plan 2.1, A-12; SIGN-2): an idea with any unsigned rule
+ * is refused in production. An intervention that needs a feature off in this release is refused (A-13).
  */
 export function gateDecisionFor(
   interventionId: InterventionId,
   ctx: InstructionalSafetyContext,
-  ruleId?: string,
+  ruleIds: readonly string[] = [],
 ): InstructionalSafetyDecision {
   // Feature availability last, so an idea nobody could follow in this release says so whatever its sign-off.
-  return withFeatureAvailable(withSignoff(evaluateIntervention(interventionId, ctx), ruleId), interventionId);
+  return withFeatureAvailable(withSignoff(evaluateIntervention(interventionId, ctx), ruleIds), interventionId);
+}
+
+/**
+ * SIGN-2: every rule that triggered a (possibly merged) idea, once each: the trace's rules plus one per named pattern.
+ * With neither, `unknown→<idea>`, which is never signed, so an idea without a named trigger never passes as signed.
+ */
+export function triggeringRuleIds(
+  rec: Pick<RankedIntervention, "interventionId" | "triggeredByPatterns" | "trace">,
+): string[] {
+  const ruleIds = new Set([
+    ...rec.trace.map((step) => step.ruleId),
+    ...rec.triggeredByPatterns.map((patternId) => `${patternId}→${rec.interventionId}`),
+  ]);
+  return ruleIds.size > 0 ? [...ruleIds] : [`unknown→${rec.interventionId}`];
+}
+
+/** Each idea's triggering rules, so apply decides on the same rules as the card (SIGN-2). */
+export function ruleIdsByIntervention(recs: BehaviorRecommendations): ReadonlyMap<string, readonly string[]> {
+  return new Map(recs.recommendations.map((rec) => [rec.interventionId, triggeringRuleIds(rec)]));
+}
+
+/** The idea's triggering rules; an id the map lacks falls back to the rule stored on the item. */
+function ruleIdsFor(item: { interventionId: InterventionId; sourceRuleId?: string }, rules: ReadonlyMap<string, readonly string[]>) {
+  return rules.get(item.interventionId) ?? (item.sourceRuleId ? [item.sourceRuleId] : []);
 }
 
 function evaluateIntervention(interventionId: InterventionId, ctx: InstructionalSafetyContext): InstructionalSafetyDecision {
@@ -49,9 +74,8 @@ export function gateRecommendations(recs: BehaviorRecommendations, ctx: Instruct
   return {
     ...recs,
     recommendations: recs.recommendations.map((rec) => {
-      // The same key carePlanPatch.ts stores as sourceRuleId, so the card and apply decide on one pair.
-      const ruleId = rec.trace[0]?.ruleId ?? `${rec.triggeredByPatterns[0] ?? "unknown"}→${rec.interventionId}`;
-      const decision = gateDecisionFor(rec.interventionId, ctx, ruleId);
+      // Apply decides on the same rules through ruleIdsByIntervention, so the card and apply agree.
+      const decision = gateDecisionFor(rec.interventionId, ctx, triggeringRuleIds(rec));
       return {
         ...rec,
         strategyId: decision.strategyId,
@@ -73,8 +97,9 @@ export type GateSplit<T> = {
 export function splitByGate<T extends { interventionId: InterventionId; sourceRuleId?: string }>(
   items: readonly T[],
   ctx: InstructionalSafetyContext,
+  rules: ReadonlyMap<string, readonly string[]>,
 ): GateSplit<T> {
-  const decided = items.map((item) => ({ item, decision: gateDecisionFor(item.interventionId, ctx, item.sourceRuleId) }));
+  const decided = items.map((item) => ({ item, decision: gateDecisionFor(item.interventionId, ctx, ruleIdsFor(item, rules)) }));
   return {
     allowed: decided.filter((d) => d.decision.eligible).map((d) => d.item),
     refused: decided.filter((d) => !d.decision.eligible),
@@ -86,9 +111,10 @@ export async function commitCarePlanChoices(
   storage: IStorage,
   ctx: InstructionalSafetyContext,
   choices: readonly { interventionId: InterventionId; sourceRuleId?: string }[],
+  rules: ReadonlyMap<string, readonly string[]>,
 ): Promise<void> {
   for (const choice of choices) {
-    await commit(gateDecisionFor(choice.interventionId, ctx, choice.sourceRuleId), {
+    await commit(gateDecisionFor(choice.interventionId, ctx, ruleIdsFor(choice, rules)), {
       childId: ctx.childId,
       storage,
       reviewQueueApproved: true,

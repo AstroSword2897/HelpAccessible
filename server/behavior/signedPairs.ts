@@ -5,8 +5,8 @@
  * only for the rule-set version it names and only at strength Strong or Moderate. The pair key is the BLM rule id,
  * `${patternId}→${interventionId}` (interventionRules.ts), the same key the trace and care-plan items carry.
  *
- * Production: an unsigned pair is refused by the gate (reason `unsigned_rule`), so it is neither shown as
- * actionable nor applied, unless the owner sets BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 (then it is labelled, as below). Elsewhere it stays eligible with reason `unsigned_rule`, so development and staging keep
+ * Production and staging (SIGN-2, 2026-12-23): an unsigned pair is refused by the gate (reason `unsigned_rule`), so it is neither shown as
+ * actionable nor applied, unless the owner sets BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 (then it is labelled, as below). Elsewhere it stays eligible with reason `unsigned_rule`, so development and tests keep
  * working and the card can label it a draft.
  */
 import { z } from "zod";
@@ -58,11 +58,12 @@ function loadSignedForCurrentVersion(): ReadonlySet<string> {
 const SIGNED_FOR_CURRENT_VERSION = loadSignedForCurrentVersion();
 
 /** AUXEL_ENV values that label unsigned pairs instead of refusing them. Anything else set in AUXEL_ENV enforces. */
-const NON_PRODUCTION_ENVIRONMENTS = new Set(["development", "test", "staging", "local"]);
+// SIGN-2 owner answer 2026-12-23: staging refuses unsigned ideas as production does, so it is not listed here.
+const NON_PRODUCTION_ENVIRONMENTS = new Set(["development", "test", "local"]);
 let unknownEnvironmentLogged = false;
 
 /**
- * Production enforces sign-off; development, test and staging label instead. Fails closed (E2E-010 / AUDIT-003): an
+ * Production and staging enforce sign-off; development, test and local label instead. Fails closed (E2E-010 / AUDIT-003): an
  * AUXEL_ENV that is neither "production" nor a known non-production name (a typo such as "prod") enforces, because a
  * mistaken value must never show unsigned pairs to real families. Without AUXEL_ENV, NODE_ENV decides.
  */
@@ -80,7 +81,7 @@ export function signoffEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
 }
 
 /**
- * Owner switch (docs/backlog/SIGN-1-signed-pairs.md, 2026-12-08): production labels unsigned pairs as staging does.
+ * Owner switch (docs/backlog/SIGN-1-signed-pairs.md, 2026-12-08): where sign-off is enforced, unsigned pairs are labelled instead of refused.
  * Only the value "1" turns it on, so a typo leaves the gate enforcing.
  */
 function showUnsignedSwitchOn(env: NodeJS.ProcessEnv): boolean {
@@ -102,16 +103,16 @@ function environmentEnforcesSignoff(env: NodeJS.ProcessEnv): boolean {
 }
 
 /**
- * The gate's decision with sign-off applied for `ruleId`. A signed pair (or no rule id: not a BLM recommendation)
- * passes unchanged.
+ * The gate's decision with sign-off applied for every rule that triggered the idea (SIGN-2: one unsigned rule makes the
+ * whole idea unsigned). All rules signed, or no rule ids (not a BLM recommendation), passes unchanged.
  */
 export function withSignoff(
   decision: InstructionalSafetyDecision,
-  ruleId: string | undefined,
+  ruleIds: readonly string[],
   options: { signed?: ReadonlySet<string>; enforced?: boolean } = {},
 ): InstructionalSafetyDecision {
   const signed = options.signed ?? SIGNED_FOR_CURRENT_VERSION;
-  if (!ruleId || signed.has(ruleId)) return decision;
+  if (ruleIds.every((ruleId) => signed.has(ruleId))) return decision;
   if (options.enforced ?? signoffEnforced()) {
     return { ...decision, eligible: false, applied: false, reason: "unsigned_rule" };
   }
