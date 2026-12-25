@@ -49,8 +49,15 @@ const rec = (interventionId: string, title: string) => ({
 vi.mock("@/hooks/use-behavior-recommendations", () => ({
   useBehaviorRecommendations: () => ({
     data: {
-      recommendations: [rec("PRE_TRANSITION_VISUAL_SCHEDULE", "Idea already in the plan"), rec("ENABLE_REGULATION_MODE", "A new idea")],
-      patterns: [{}],
+      recommendations: [
+        rec("PRE_TRANSITION_VISUAL_SCHEDULE", "Idea already in the plan"),
+        {
+          ...rec("ENABLE_REGULATION_MODE", "A new idea"),
+          trace: [{ ruleId: "r", patternId: "REGULATION_REQUESTS_FREQUENT", interventionId: "ENABLE_REGULATION_MODE", message: "m" }],
+        },
+      ],
+      // GUIDE-2: the pattern behind the new idea, plus a malformed one the page must tolerate.
+      patterns: [{}, { patternId: "REGULATION_REQUESTS_FREQUENT", severity: "watch", confidence: 0.7, title: "t", summary: "s", evidence: { count: 3, windowDays: 28 } }],
       suppressed: [],
     },
     isLoading: false,
@@ -86,6 +93,13 @@ describe("Overview caregiver guidance (package 4)", () => {
     expect(screen.queryByText("Learner journey")).toBeNull();
     expect(screen.queryByText("A journey next step")).toBeNull();
     expect(screen.getByText("Four sessions logged.")).toBeTruthy();
+  });
+
+  it("a new idea says what was logged, with the child's name, not the catalog sentence (GUIDE-2)", () => {
+    render(<Overview />);
+    const card = screen.getByRole("listitem", { name: "A new idea" });
+    expect(within(card).getByText(/^Kid asked for a calm break on the tablet 3 times in the last 28 days\./)).toBeInTheDocument();
+    expect(within(card).queryByText("A new idea action")).not.toBeInTheDocument();
   });
 
   it("sets no Talk or activity target", () => {
