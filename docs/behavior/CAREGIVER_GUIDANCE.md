@@ -12,7 +12,7 @@ Overview had three places telling a caregiver what to do: the learner journey, "
 
 | Part | Shows | Source | Never shows |
 |---|---|---|---|
-| **What we've seen** | Journey window summary, skill progress and stats; the latest assessment (date, support level, area needing most support); the saved assessment summary | `GET /api/behavior/journey` (caregiver view, #283), `GET /api/skill-assessment` | Next steps, function guesses, usage targets |
+| **What we've seen** | Journey window summary; the patterns the BLM detected, each with its title and the engine's own sentence (counts of what was logged, never why; GUIDE-1); skill progress and stats; the latest assessment (date, support level, area needing most support); the saved assessment summary | `GET /api/behavior/journey` (caregiver view, #283), `GET /api/behavior/recommendations` (`patterns`), `GET /api/skill-assessment` | Next steps, function guesses, usage targets |
 | **In your plan** | Active care-plan items: the idea, your goal, next check-in, last done, Done, and "How did it go?" | `GET /api/care-plan/items`, ranked feedback, outcomes | Items that need review (they move to the next part) |
 | **Needs review** | Plan items the BLM marks stalled; plan items whose latest report is "Didn't help", "Not a fit" or "Needs support"; an assessment-recommended tablet complexity that differs from the applied one | The same sources plus `GET /api/behavior/outcome-reports` | Clinical conclusions |
 | **What to do next** | BLM recommendations behind the safety gate that are **not already in the plan** | `GET /api/behavior/recommendations` | Ideas already in the plan (each idea appears once), journey or assessment advice |
@@ -69,6 +69,12 @@ list (so it shows right after Done, while the idea rests) and the adherence map.
 Done on a plan item, or on a recommendation whose idea is in the plan, now sends that item's `carePlanItemId`, so the
 completion is recorded against the right item. The completion route refuses (422) a `carePlanItemId` whose item is
 for a different intervention.
+
+**Done takes the item out of the plan (GUIDE-1, owner request 2026-12-24: "after I mark a task done it should
+disappear").** When Done names a plan item, the route also sets that item's status to `completed`
+(`completeCarePlanItem`). The page refetches the plan items after Done, so the item leaves *In your plan* at once.
+The idea rests for its cooldown as before, and can then be suggested again. The "why" line on cards and plan items
+is the engine's sentence for each triggering pattern (`whyLines`), with the plain pattern name as the fallback.
 
 ### "Are you sure?" before Done (owner request, 2026-12-08)
 
