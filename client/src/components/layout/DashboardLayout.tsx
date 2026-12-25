@@ -14,6 +14,7 @@ import {
   AudioLines,
   Gamepad2,
   TrendingUp,
+  ClipboardList,
 } from "lucide-react";
 import { AppLogoWordmark } from "@/components/AppLogo";
 import { isLearnAndPlayUiEnabled } from "@/lib/learn-and-play/featureFlag";
@@ -37,6 +38,8 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
 
   const navItems = [
     { name: "Overview", path: "/dashboard", icon: LayoutDashboard },
+    // NAV-1 (owner, 2026-12-24): ABC entries drive suggestions, so the log is reachable before any assessment.
+    { name: "ABC quick log", path: "/dashboard/abc-log", icon: ClipboardList },
     ...(learnAndPlayEnabled
       ? [{ name: "Learn & Play", path: "/dashboard/learn-and-play", icon: Gamepad2 }]
       : []),
