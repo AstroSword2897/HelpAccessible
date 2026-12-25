@@ -95,6 +95,9 @@
                       "type": "string"
                     }
                   },
+                  "situationTag": {
+                    "type": "string"
+                  },
                   "highRate": {
                     "type": "number"
                   },

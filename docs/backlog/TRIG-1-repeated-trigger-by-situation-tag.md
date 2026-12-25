@@ -71,6 +71,7 @@ The owner approved grouping by the situation tag.
 | `shared/behavior/patternDetection.ts` `buildTriggerLoops` | Groups by situation tag; the most recent entry is the example; the loop carries `situationTag` |
 | `shared/behavior/patternDetection.ts` (pattern building) | Puts `situationTag` in the evidence and uses the tag summary |
 | `shared/behavior/patternTaxonomy.ts` | Optional `situationTag` in the evidence schema; `situationTagSummary` |
+| `contracts/http/behaviorRecommendations.schema.json` | Regenerated (`npm run contracts:generate`): the optional `situationTag` |
 | `client/src/lib/specificSuggestion.ts` | Tag-group sentences (GUIDE-2) |
 | `shared/behavior/engine/matchers/abCorrelation.ts` (walled) | Passes `situationTag` to the summary and evidence |
 | `shared/behavior/rulesetVersion.ts`, `release/blm-wall-exceptions.json` | `blm-ruleset-11`; the wall entry for the owner |
