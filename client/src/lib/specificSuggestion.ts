@@ -88,7 +88,8 @@ function talkAfterHardMoments(p: DetectedPattern): string | null {
 function calmBreakAsks(p: DetectedPattern, child: Child): string | null {
   const count = p.evidence?.count;
   if (!isCount(count)) return null;
-  return `${child.Name} asked for a calm break on the tablet ${times(count)} in the last ${p.evidence.windowDays} days.`;
+  // The measurement counts openings of the calm break on the child's tablet, not who opened it.
+  return `The calm break was opened on ${child.possessive} tablet ${times(count)} in the last ${p.evidence.windowDays} days.`;
 }
 
 function steadyTalk(p: DetectedPattern, child: Child): string | null {

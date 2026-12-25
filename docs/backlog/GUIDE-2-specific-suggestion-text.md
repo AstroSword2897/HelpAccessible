@@ -43,7 +43,8 @@ Rules:
   - the logged words are quoted as the caregiver wrote them, cut to 80 characters;
   - counts read "1 time" and "2 times";
   - nothing is claimed that the measurement doesn't show. For example, little Talk after hard moments says "the
-    tablet shows no Talk use in the next day", never "didn't recover".
+    tablet shows no Talk use in the next day", never "didn't recover". Calm-break openings say "the calm break was
+    opened on Cal's tablet", never "Cal asked for": the count doesn't record who opened it.
 - **Nothing else changes:** the title, the goal, "Why we suggest this", the sources box, the order and the safety
   gate stay the same.
 

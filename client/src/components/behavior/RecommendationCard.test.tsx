@@ -243,10 +243,10 @@ describe("RecommendationCard specific sentence (GUIDE-2)", () => {
   it("shows the sentence built from what was logged in place of the catalog sentence", () => {
     render(
       <ul>
-        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} action="Alex asked for a calm break 5 times." />
+        <RecommendationCard rec={base} onDone={vi.fn()} doneDisabled={false} action="The calm break was opened on Alex's tablet 5 times." />
       </ul>,
     );
-    expect(screen.getByText("Alex asked for a calm break 5 times.")).toBeInTheDocument();
+    expect(screen.getByText("The calm break was opened on Alex's tablet 5 times.")).toBeInTheDocument();
     expect(screen.queryByText(base.caregiverAction)).not.toBeInTheDocument();
   });
 
