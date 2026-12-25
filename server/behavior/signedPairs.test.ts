@@ -35,63 +35,63 @@ describe("signedRuleIds", () => {
   });
 });
 
-describe("signoffEnforced", () => {
+describe("signoffEnforced: not required by default (owner, 2026-12-24)", () => {
   it.each([
-    [{ AUXEL_ENV: "production" }, true],
-    [{ AUXEL_ENV: "staging", NODE_ENV: "production" }, false],
-    [{ NODE_ENV: "production" }, true],
-    [{ NODE_ENV: "development" }, false],
-    // E2E-010 / AUDIT-003: an unknown AUXEL_ENV fails closed, even when NODE_ENV says otherwise.
-    [{ AUXEL_ENV: "prod", NODE_ENV: "production" }, true],
-    [{ AUXEL_ENV: "Production ", NODE_ENV: "production" }, true],
-    [{ AUXEL_ENV: "live" }, true],
-    [{ AUXEL_ENV: "test", NODE_ENV: "production" }, false],
-    [{ AUXEL_ENV: "  ", NODE_ENV: "production" }, true],
-  ])("%o → %s", (env, expected) => {
-    expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(expected);
+    [{ AUXEL_ENV: "production" }],
+    [{ NODE_ENV: "production" }],
+    [{ AUXEL_ENV: "prod", NODE_ENV: "production" }],
+    [{ AUXEL_ENV: "staging" }],
+    [{ NODE_ENV: "development" }],
+    // Only the exact value 1 (spaces ignored) requires sign-off.
+    [{ AUXEL_ENV: "production", BLM_REQUIRE_SIGNOFF: "true" }],
+    [{ AUXEL_ENV: "production", BLM_REQUIRE_SIGNOFF: "0" }],
+    [{ AUXEL_ENV: "production", BLM_REQUIRE_SIGNOFF: "" }],
+    [{ AUXEL_ENV: "production", BLM_REQUIRE_SIGNOFF: "11" }],
+  ])("%o → not enforced", (env) => {
+    expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(false);
   });
 
-  it("an unsigned pair is not eligible when AUXEL_ENV holds an unknown value", () => {
-    const decision = withSignoff({ eligible: true, applied: true, reason: "ok" } as never, "P→I", {
-      signed: new Set(),
-      enforced: signoffEnforced({ AUXEL_ENV: "prod", NODE_ENV: "production" } as NodeJS.ProcessEnv),
-    });
-    expect(decision).toMatchObject({ eligible: false, applied: false, reason: "unsigned_rule" });
-  });
-});
-
-describe("owner switch BLM_SHOW_UNSIGNED_IN_PRODUCTION (2026-12-08)", () => {
-  it.each([
-    [{ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: " 1 " }, false],
-    // Anything but 1 leaves the gate enforcing: a typo fails closed.
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "true" }, true],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "yes" }, true],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "0" }, true],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "" }, true],
-    [{ AUXEL_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "11" }, true],
-    [{ AUXEL_ENV: "production" }, true],
-    // Outside production nothing changes: unsigned pairs are already labelled there.
-    [{ AUXEL_ENV: "staging", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" }, false],
-  ])("%o → enforced %s", (env, expected) => {
-    expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(expected);
-  });
-
-  it("with the switch on, production shows an unsigned pair labelled unsigned_rule, still eligible", () => {
+  it("production with no signature: an unsigned pair stays eligible, labelled unsigned_rule", () => {
     const out = withSignoff(decision(), "A_B_HIGH_CORRELATION→PREPARE_QUIET_SPACE", {
       signed: new Set(),
-      enforced: signoffEnforced({ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" } as NodeJS.ProcessEnv),
+      enforced: signoffEnforced({ AUXEL_ENV: "production" } as NodeJS.ProcessEnv),
     });
     expect(out).toMatchObject({ eligible: true, reason: "unsigned_rule" });
   });
 
-  it("the switch never turns another refusal into an eligible idea", () => {
+  it("not requiring sign-off never turns another refusal into an eligible idea", () => {
     const out = withSignoff(decision({ eligible: false, reason: "halt_active" }), "A_B_HIGH_CORRELATION→PREPARE_QUIET_SPACE", {
       signed: new Set(),
-      enforced: signoffEnforced({ NODE_ENV: "production", BLM_SHOW_UNSIGNED_IN_PRODUCTION: "1" } as NodeJS.ProcessEnv),
+      enforced: signoffEnforced({ AUXEL_ENV: "production" } as NodeJS.ProcessEnv),
     });
     expect(out).toMatchObject({ eligible: false, reason: "halt_active" });
+  });
+});
+
+describe("BLM_REQUIRE_SIGNOFF=1 turns enforcement back on, in production only", () => {
+  const req = (env: Record<string, string>) => ({ BLM_REQUIRE_SIGNOFF: "1", ...env });
+  it.each([
+    [req({ AUXEL_ENV: "production" }), true],
+    [{ AUXEL_ENV: "production", BLM_REQUIRE_SIGNOFF: " 1 " }, true],
+    [req({ AUXEL_ENV: "staging", NODE_ENV: "production" }), false],
+    [req({ NODE_ENV: "production" }), true],
+    [req({ NODE_ENV: "development" }), false],
+    // E2E-010 / AUDIT-003: with sign-off required, an unknown AUXEL_ENV fails closed.
+    [req({ AUXEL_ENV: "prod", NODE_ENV: "production" }), true],
+    [req({ AUXEL_ENV: "Production ", NODE_ENV: "production" }), true],
+    [req({ AUXEL_ENV: "live" }), true],
+    [req({ AUXEL_ENV: "test", NODE_ENV: "production" }), false],
+    [req({ AUXEL_ENV: "  ", NODE_ENV: "production" }), true],
+  ])("%o → %s", (env, expected) => {
+    expect(signoffEnforced(env as NodeJS.ProcessEnv)).toBe(expected);
+  });
+
+  it("an unsigned pair is not eligible when sign-off is required and AUXEL_ENV holds an unknown value", () => {
+    const out = withSignoff({ eligible: true, applied: true, reason: "ok" } as never, "P→I", {
+      signed: new Set(),
+      enforced: signoffEnforced(req({ AUXEL_ENV: "prod", NODE_ENV: "production" }) as NodeJS.ProcessEnv),
+    });
+    expect(out).toMatchObject({ eligible: false, applied: false, reason: "unsigned_rule" });
   });
 });
 
