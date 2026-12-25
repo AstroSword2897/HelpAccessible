@@ -110,8 +110,8 @@ page, and a failed one left "What to do next" empty.
   - a 500 shows the failed text, and "Try again" calls the endpoint again;
   - three resting ideas marked done are named with their dates;
   - no SOS field or button is present;
-- **Crisis routes:** `POST /api/crisis/sos` answers 404 and stores no alert; the child-signal route is unchanged;
-  a stored `caregiver_sos` alert still lists, with its title.
+- **Crisis routes:** the child-signal route is unchanged; a stored `caregiver_sos` alert still lists, with its title.
+  (No test calls the removed SOS path: the owner asked for the 404 test to go, 2026-12-24.)
   - the crisis banner is still rendered.
 - **ABC Log:** loading, failed, empty and resting text; ideas listed as before.
 - **Mutation checks** on `ideasState.ts`: the contraindication rule, the completion requirement, and the state order.

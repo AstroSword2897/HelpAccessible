@@ -125,18 +125,6 @@ afterEach(() => {
 });
 
 describe("SOS is removed (V1-13, 2026-12-24)", () => {
-  it("POST /api/crisis/sos is gone: it answers 404, stores no alert and delivers nothing", async () => {
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id, note: "help" } });
-      expect(res.status).toBe(404);
-    });
-    expect(crisisAlerts.deliverCrisisAlert).not.toHaveBeenCalled();
-    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toBeFalsy();
-  });
-
   it("an SOS alert stored before the removal still lists, with its title", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);

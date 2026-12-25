@@ -205,13 +205,6 @@ export const therapistExportResponseSchema = z.object({
   }),
 });
 
-export const sosBodySchema = z
-  .object({
-    childId: z.number().int().positive().optional(),
-    note: z.string().trim().max(500).optional(),
-  })
-  .strict();
-
 export const crisisDeliverySummarySchema = z.object({
   inApp: z.enum(["pending", "delivered"]),
   // not_sent: the recipient has an address but no email was queued (a synthetic household); never shown as "sending".
