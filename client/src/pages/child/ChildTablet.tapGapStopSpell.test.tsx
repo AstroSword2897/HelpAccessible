@@ -135,13 +135,14 @@ describe("V1-6 Talk tap gap, Stop choices, spelling", () => {
     it("covered buttons are aria-disabled during the gap and come back after it", async () => {
       const row = await renderTalk();
       fireEvent.click(await screen.findByRole("button", { name: "I'm hungry" }));
+      // V1-16: Help and Stop skip the gap, so No is the support word that shows the paused look.
       await waitFor(() =>
-        expect(within(row).getByRole("button", { name: "Help" }).getAttribute("aria-disabled")).toBe("true"),
+        expect(within(row).getByRole("button", { name: "No" }).getAttribute("aria-disabled")).toBe("true"),
       );
       expect(screen.getByRole("button", { name: "I'm thirsty" }).getAttribute("aria-disabled")).toBe("true");
       await advance(2600);
       await waitFor(() =>
-        expect(within(row).getByRole("button", { name: "Help" }).getAttribute("aria-disabled")).not.toBe("true"),
+        expect(within(row).getByRole("button", { name: "No" }).getAttribute("aria-disabled")).not.toBe("true"),
       );
     });
 
@@ -186,6 +187,80 @@ describe("V1-6 Talk tap gap, Stop choices, spelling", () => {
         await advance(600);
       }
       expect(screen.getByText("cat")).toBeTruthy();
+    });
+  });
+
+  // V1-16 (owner 2026-12-23): Help and Stop skip the shared gap, never repeat when spammed, and still start the gap.
+  describe("V1-16 Help and Stop skip the gap", () => {
+    const helpSaid = () => spoken().filter((p) => p === "Help").length;
+
+    it("Help right after a tile goes through", async () => {
+      const row = await renderTalk();
+      fireEvent.click(await screen.findByRole("button", { name: "I'm hungry" }));
+      await waitFor(() => expect(spoken()).toContain("I'm hungry"));
+      await advance(100);
+      fireEvent.click(within(row).getByRole("button", { name: "Help" }));
+      await waitFor(() => expect(helpSaid()).toBe(1));
+    });
+
+    it("spamming Help says it once; after 2.5 s it works again", async () => {
+      const row = await renderTalk();
+      const help = within(row).getByRole("button", { name: "Help" });
+      for (let i = 0; i < 5; i++) {
+        fireEvent.click(help);
+        await advance(200);
+      }
+      await waitFor(() => expect(helpSaid()).toBe(1));
+      await advance(2500);
+      fireEvent.click(help);
+      await waitFor(() => expect(helpSaid()).toBe(2));
+    });
+
+    it("a tile right after Help is ignored: Help starts the gap like any press", async () => {
+      const row = await renderTalk();
+      fireEvent.click(within(row).getByRole("button", { name: "Help" }));
+      await waitFor(() => expect(helpSaid()).toBe(1));
+      await advance(500);
+      fireEvent.click(screen.getByRole("button", { name: "I'm hungry" }));
+      await advance(50);
+      expect(spoken()).not.toContain("I'm hungry");
+      expect(tapsOf("I'm hungry")).toBe(0);
+    });
+
+    it("the Simple board's own Help tile skips the gap too, and never looks paused", async () => {
+      localStorage.setItem(activeBoardStorageKey(1), "simple");
+      const row = await renderTalk();
+      fireEvent.click(await screen.findByRole("button", { name: "Go" }));
+      await waitFor(() => expect(spoken()).toContain("Go"));
+      const boardHelp = screen.getAllByRole("button", { name: "Help" }).find((b) => !row.contains(b));
+      if (!boardHelp) throw new Error("fixture: the Simple board has a Help tile");
+      await advance(100);
+      expect(boardHelp.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(boardHelp);
+      await waitFor(() => expect(helpSaid()).toBe(1));
+      expect(tapsOf("Help")).toBe(1);
+    });
+
+    it("the header Stop goes through right after another press and never looks paused", async () => {
+      flags.lapEnabled = true;
+      render(<ChildTablet />, { wrapper: createWrapper() });
+      fireEvent.click(await screen.findByTestId("learner-break"));
+      await waitFor(() => expect(spoken()).toContain("Break"));
+      await advance(100);
+      const stop = screen.getByTestId("learner-stop");
+      expect(stop.getAttribute("aria-disabled")).not.toBe("true");
+      fireEvent.click(stop);
+      await waitFor(() => expect(spoken()).toContain("Stop"));
+    });
+
+    it("during the gap Help and Stop never look paused; No does", async () => {
+      const row = await renderTalk();
+      fireEvent.click(await screen.findByRole("button", { name: "I'm hungry" }));
+      await waitFor(() =>
+        expect(within(row).getByRole("button", { name: "No" }).getAttribute("aria-disabled")).toBe("true"),
+      );
+      expect(within(row).getByRole("button", { name: "Help" }).getAttribute("aria-disabled")).not.toBe("true");
+      expect(within(row).getByRole("button", { name: "Stop" }).getAttribute("aria-disabled")).not.toBe("true");
     });
   });
 

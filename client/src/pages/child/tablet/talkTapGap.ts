@@ -7,9 +7,18 @@
 /** Owner decision 2026-12-21: two and a half seconds between covered presses. */
 export const TALK_TAP_GAP_MS = 2500;
 
+/** V1-16 (owner 2026-12-23): Help and Stop are never held back by the shared gap; each has its own repeat guard. */
+const SKIPS_TAP_GAP: ReadonlySet<string> = new Set(["help", "stop"]);
+
+export function skipsTapGap(id: string): boolean {
+  return SKIPS_TAP_GAP.has(id);
+}
+
 export type TalkTapGap = {
   /** True and starts the gap when no gap is running; false (and no change) while it runs. */
   tryPress: () => boolean;
+  /** Starts (or restarts) the gap without the check: a Help or Stop press still makes the other buttons wait. */
+  startNow: () => void;
   /** Milliseconds left in the running gap, or 0. */
   remainingMs: () => number;
 };
@@ -28,5 +37,9 @@ export function createTalkTapGap(now: () => number = Date.now, gapMs: number = T
     return true;
   }
 
-  return { tryPress, remainingMs };
+  function startNow(): void {
+    lastAcceptedMs = now();
+  }
+
+  return { tryPress, startNow, remainingMs };
 }

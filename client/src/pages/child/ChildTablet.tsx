@@ -41,6 +41,7 @@ import { useScreenTimeStatus, useScreenTimeTick } from "@/hooks/use-screen-time"
 import { TalkModePanel } from "./tablet/TalkModePanel";
 import { QuietTimeScreen } from "./tablet/QuietTimeScreen";
 import { useTalkTapGap } from "./tablet/useTalkTapGap";
+import { skipsTapGap } from "./tablet/talkTapGap";
 import { appendSpelledLetter, appendSpelledSpace } from "@/lib/spelledMessage";
 import { isCrisisTile } from "@/components/child/BoardTileGrid";
 import { ProfileLoadNotice } from "./tablet/ProfileLoadNotice";
@@ -126,7 +127,9 @@ export default function ChildTablet() {
   const [supportOverlayOpen, setSupportOverlayOpen] = useState(false);
   const [quietScreenOpen, setQuietScreenOpen] = useState(false);
   // V1-6: one 2.5 s gap across board tiles and support words (never letters or the crisis tile).
-  const { gapActive: tapGapActive, acceptPress: acceptTapGapPress } = useTalkTapGap();
+  const { gapActive: tapGapActive, acceptPress: acceptTapGapPress, acceptExemptPress } = useTalkTapGap();
+  /** V1-6 gap, except Help and Stop (V1-16), which have their own repeat guard instead. */
+  const acceptGatedPress = (id: string) => (skipsTapGap(id) ? acceptExemptPress(id) : acceptTapGapPress());
   const [activeBoardId, setActiveBoardId] = useState(DEFAULT_ENABLED_BOARD_IDS[0] ?? "daily-activities");
   const [boardPageIndex, setBoardPageIndex] = useState(0);
   const [messageBuffer, setMessageBuffer] = useState("");
@@ -582,7 +585,7 @@ export default function ChildTablet() {
     if (nowMs - lastTapMs < BOARD_TAP_COOLDOWN_MS) return;
     // V1-6: letters and the crisis tile are never held back by the shared gap.
     const coveredByTapGap = hotspot.kind !== "letter" && !isCrisisTile(hotspot);
-    if (coveredByTapGap && !acceptTapGapPress()) return;
+    if (coveredByTapGap && !acceptGatedPress(hotspot.tileId)) return;
     lastBoardTapByTileMs.current.set(tapKey, nowMs);
 
     const payload = {
@@ -821,8 +824,8 @@ export default function ChildTablet() {
     // Only the functional_support_events path needs an identified child; mapped
     // actions still flow through onLearnerSupport, which reports its own state.
     if (!item.learnerSupportAction && childId == null) return;
-    // V1-6: header and tray support share the Talk gap, and a support word speaks as it does in the Talk row.
-    if (!acceptTapGapPress()) return;
+    // V1-6: header and tray support share the Talk gap (Help and Stop skip it, V1-16), and speak as in the Talk row.
+    if (!acceptGatedPress(item.id)) return;
     if (item.learnerSupportAction) void speakPhrase(item.label, "talkSupportWord");
     const source = activeMode === "world" ? "play" : "talk";
     // Galaxy has no selected FS context; fingerprint context is "".
@@ -845,7 +848,7 @@ export default function ChildTablet() {
    */
   async function onTalkSupportWord(word: TalkSupportWord) {
     // S5-2 / V1-6: Talk stays enabled during requests; presses are paced by the shared tap gap, as tiles are.
-    if (!acceptTapGapPress()) return;
+    if (!acceptGatedPress(word.id)) return;
     if (word.learnerSupportAction) {
       void speakPhrase(word.label, "talkSupportWord");
       await onLearnerSupport(word.learnerSupportAction, "talk");
@@ -1145,7 +1148,6 @@ export default function ChildTablet() {
                 type="button"
                 data-testid="learner-stop"
                 disabled={isBusy}
-                aria-disabled={tapGapActive ? true : undefined}
                 onClick={() => void onFastSupportById("stop")}
                 className="play-comm-header-support px-4 py-2 rounded-2xl text-sm font-semibold bg-rose-100 text-rose-950 border border-rose-200 hover:bg-rose-200 disabled:opacity-50 aria-disabled:opacity-50"
               >
