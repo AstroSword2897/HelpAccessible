@@ -102,6 +102,7 @@ import * as ruleEffectiveness from "./memory/ruleEffectiveness";
 import * as evidenceFeedbackMem from "./memory/evidenceFeedback";
 import * as outcomeReportsMem from "./memory/outcomeReports";
 import * as therapistReviewsMem from "./memory/therapistReviews";
+import * as tileIconsMem from "./memory/tileIcons";
 import * as outbox from "./memory/outbox";
 import * as instructionalSafety from "./memory/instructionalSafety";
 import * as playComm from "./memory/playComm";
@@ -232,6 +233,8 @@ export class MemoryStorage implements IStorage {
   nextCaregiverOutcomeReportId = 1;
   therapistReviewsList: import("@shared/schema").TherapistReviewRow[] = [];
   nextTherapistReviewId = 1;
+  tileIconsList: import("@shared/schema").ChildTileIconRow[] = [];
+  nextTileIconId = 1;
   therapistInvitesList: TherapistInvite[] = [];
   nextTherapistInviteId = 1;
   therapistChildLinksList: TherapistChildLink[] = [];
@@ -936,6 +939,26 @@ export class MemoryStorage implements IStorage {
 
   async listTherapistReviews(childId: number) {
     return therapistReviewsMem.listTherapistReviews(this, childId);
+  }
+
+  async listTileIcons(childId: number) {
+    return tileIconsMem.listTileIcons(this, childId);
+  }
+
+  async getTileIcon(childId: number, tileId: string) {
+    return tileIconsMem.getTileIcon(this, childId, tileId);
+  }
+
+  async countTileIcons(childId: number) {
+    return tileIconsMem.countTileIcons(this, childId);
+  }
+
+  async upsertTileIcon(write: import("./types").TileIconWrite) {
+    return tileIconsMem.upsertTileIcon(this, write);
+  }
+
+  async deleteTileIcon(childId: number, tileId: string) {
+    return tileIconsMem.deleteTileIcon(this, childId, tileId);
   }
 
   async insertOutcomeSnapshot(childId: number, snapshot: InsertOutcomeSnapshot): Promise<void> {
