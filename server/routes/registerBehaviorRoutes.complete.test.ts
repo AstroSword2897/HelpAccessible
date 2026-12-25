@@ -117,3 +117,68 @@ describe("Done names the right plan item (consolidation package 4)", () => {
     expect(done.map((c) => c.carePlanItemId)).toContain(item.id);
   });
 });
+
+describe("the rest after Done is the rest the engine applies (DONE-2)", () => {
+  type Recs = {
+    recommendations: Array<{ interventionId: string }>;
+    suppressed: Array<{ interventionId: string; reason: string; until?: string }>;
+  };
+  /** Three identical entries, two rated high: only A_B_HIGH_CORRELATION_ESCALATING (12 h) suggests the schedule. */
+  const logSameTransitionThreeTimes = async (childId: number) => {
+    for (const severity of ["high", "high", "medium"] as const) {
+      await storage.createBehaviorEvent({
+        childId,
+        antecedent: "Told it was time to turn off the iPad",
+        behavior: "Screamed and threw the iPad",
+        consequence: "Gave five more minutes",
+        severity,
+        contextTags: [],
+        notes: null,
+        occurredAt: new Date(Date.now() - 2 * HOUR),
+      });
+    }
+  };
+
+  it("tells the caregiver the same date the suggestions then show, 12 hours on", async () => {
+    const { caregiver, childId } = await seedFamily("rest-12h");
+    await logSameTransitionThreeTimes(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const before = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      expect(before.recommendations.map((r) => r.interventionId)).toContain("PRE_TRANSITION_VISUAL_SCHEDULE");
+
+      const done = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      const after = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      const resting = after.suppressed.filter((s) => s.interventionId === "PRE_TRANSITION_VISUAL_SCHEDULE");
+      expect(resting.map((s) => s.reason)).toEqual(["cooldown"]);
+
+      const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+      expect(restHours).toBeGreaterThan(11.9);
+      expect(restHours).toBeLessThanOrEqual(12);
+      expect(Math.abs(Date.parse(done.cooldownExpiresAt!) - Date.parse(resting[0].until!))).toBeLessThan(60_000);
+    });
+  });
+
+  it("a Done after the idea has come back is a new completion", async () => {
+    const { caregiver, childId } = await seedFamily("rest-back");
+    await logSameTransitionThreeTimes(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      const first = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE", new Date(Date.now() - 13 * HOUR).toISOString());
+      expect(first.isDuplicate).toBe(false);
+      const again = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      expect(again.isDuplicate).toBe(false);
+    });
+    expect(await completionsOf(childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).toHaveLength(2);
+  });
+
+  it("an idea no active pattern suggests still rests for its longest cooldown (24 h)", async () => {
+    const { caregiver, childId } = await seedFamily("rest-fallback");
+    await withBehaviorApp(caregiver, async (request) => {
+      const before = (await request("GET", `/api/behavior/recommendations?childId=${childId}`)).json as Recs;
+      expect(before.recommendations.map((r) => r.interventionId)).not.toContain("PRE_TRANSITION_VISUAL_SCHEDULE");
+      const done = await complete(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE");
+      const restHours = (Date.parse(done.cooldownExpiresAt!) - Date.now()) / HOUR;
+      expect(restHours).toBeGreaterThan(23.9);
+      expect(restHours).toBeLessThanOrEqual(24);
+    });
+  });
+});
