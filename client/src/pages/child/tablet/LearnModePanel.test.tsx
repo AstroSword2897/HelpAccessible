@@ -160,3 +160,32 @@ describe("LearnModePanel ladder", () => {
     expect(screen.getByText("Hint")).toBeInTheDocument();
   });
 });
+
+describe("lesson card (PLAY-OFF-1)", () => {
+  it("shows no star image above 'Learning Time!'", () => {
+    const { container } = render(
+      <Router>
+        <LearnModePanel
+          reduceMotion
+          hasAssessment
+          lessonActive={false}
+          activePrompt={undefined}
+          lessonPrompts={[prompt]}
+          lessonIndex={0}
+          lessonFeedback={null}
+          isBusy={false}
+          canStartPrompts
+          instructionalSupport={DEFAULT_INSTRUCTIONAL_SUPPORT}
+          onStartLesson={() => undefined}
+          onSubmitAnswer={() => undefined}
+          onAdvance={() => undefined}
+          onLearnerSupport={() => undefined}
+          onLadderSkip={() => undefined}
+        />
+      </Router>,
+    );
+    const title = screen.getByRole("heading", { name: "Learning Time!" });
+    expect(title.parentElement?.querySelector("svg.lucide-star")).toBeNull();
+    expect(container.querySelector("svg.lucide-star")).toBeNull();
+  });
+});

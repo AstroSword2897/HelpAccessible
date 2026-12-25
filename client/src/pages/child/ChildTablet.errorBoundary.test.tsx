@@ -18,6 +18,10 @@ vi.mock("./tablet/PlayModePanel", () => ({
 import ChildTablet from "./ChildTablet";
 // D-2: the avatar is drawn locally from the child's initial; the name is never sent in a URL.
 import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
+import { withPlaytimeOn } from "../../../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 function createWrapper() {
   const qc = new QueryClient({

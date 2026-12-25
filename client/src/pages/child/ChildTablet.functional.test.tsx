@@ -14,6 +14,10 @@ import { avatarSrcForProfile } from "../../components/child/AvatarPicker";
 import { server } from "../../../../test/setup";
 import { clearFlowLogs, logFlowEvent, writeFlowSummary } from "../../../../test/lib/flowLogger";
 import { activeBoardStorageKey } from "./tablet/constants";
+import { withPlaytimeOn } from "../../../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 const speakCommunicationPhrase = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/lib/voiceTts", async () => {

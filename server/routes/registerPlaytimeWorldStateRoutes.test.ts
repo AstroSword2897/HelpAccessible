@@ -6,6 +6,10 @@ import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettin
 import { __resetLearnAndPlayMemoryForTests } from "./registerLearnAndPlayRoutes";
 import { api } from "@shared/routes";
 import { withApp } from "./playtimeWorldStateTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 async function seedCaregiverChild() {
   const mem = storage as MemoryStorage;

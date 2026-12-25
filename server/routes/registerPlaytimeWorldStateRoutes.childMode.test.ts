@@ -6,6 +6,10 @@ import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettin
 import { registerChildModeRoutes } from "./registerChildModeRoutes";
 import { registerPlaytimeWorldStateRoutes } from "./registerPlaytimeWorldStateRoutes";
 import { withRealSessionApp } from "./childModeTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 async function makeCaregiverWithChild() {
   const user = await storage.createUser({

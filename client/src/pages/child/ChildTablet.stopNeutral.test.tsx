@@ -9,6 +9,10 @@ import { Router } from "wouter";
 import { http, HttpResponse } from "msw";
 import { server } from "../../../../test/setup";
 import ChildTablet from "./ChildTablet";
+import { withPlaytimeOn } from "../../../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 function createWrapper() {
   const qc = new QueryClient({

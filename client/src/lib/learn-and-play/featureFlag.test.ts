@@ -14,9 +14,10 @@ describe("isLearnAndPlayUiEnabled", () => {
     expect(isLearnAndPlayUiEnabled({ PROD: true, VITE_ENABLE_LEARN_AND_PLAY: "true" })).toBe(true);
   });
 
-  it("defaults on outside production", () => {
-    expect(isLearnAndPlayUiEnabled({ PROD: false })).toBe(true);
-    expect(isLearnAndPlayUiEnabled({})).toBe(true);
+  it("defaults off outside production too (PLAY-OFF-1), and 1 turns it on", () => {
+    expect(isLearnAndPlayUiEnabled({ PROD: false })).toBe(false);
+    expect(isLearnAndPlayUiEnabled({})).toBe(false);
+    expect(isLearnAndPlayUiEnabled({ PROD: false, VITE_ENABLE_LEARN_AND_PLAY: "1" })).toBe(true);
   });
 
   it("can be forced off outside production", () => {

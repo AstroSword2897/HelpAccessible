@@ -140,7 +140,6 @@ export function LearnModePanel({
               ? "p-10 max-w-2xl"
               : "p-12 max-w-4xl"
         }`}>
-          <Star className="w-20 h-20 text-accent mx-auto mb-6" />
           <h2 className="text-4xl font-display font-bold text-foreground mb-4">Learning Time!</h2>
           <p className="text-sm text-muted-foreground mb-4">
             Based on the caregiver setup questionnaire: interface complexity and the selected learning focus.

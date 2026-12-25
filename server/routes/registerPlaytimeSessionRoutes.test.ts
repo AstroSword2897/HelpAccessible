@@ -5,6 +5,10 @@ import { storage, resetStorageForTests } from "../storage";
 import { PLAYTIME_HEARTBEAT_TIMEOUT_MS } from "@shared/learn-and-play/playtimeSession";
 import { DEFAULT_PLAYTIME_SETTINGS } from "@shared/learn-and-play/playtimeSettings";
 import { withApp } from "./playtimeSessionTestHarness";
+import { withPlaytimeOn } from "../../test/support/playtimeOn";
+
+// PLAY-OFF-1: these tests exercise Playtime itself, so they turn it on.
+withPlaytimeOn();
 
 async function makeCaregiverWithChild() {
   const user = await storage.createUser({
