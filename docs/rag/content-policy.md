@@ -44,7 +44,7 @@ passages (`evidence_feedback`, plan 5.F) is child-linked and is deleted with the
 - No endorsement: AuXel never states or implies that a source endorses AuXel, its rules, or a suggestion. The
   card heading is "From published sources", and the suggestion itself stays labelled "Suggested by AuXel's
   rules".
-- Approved E1–E3 wording only (RAG-1 §2.3). E3 reads "No published source in AuXel's library covers this yet."
+- Approved E1–E3 wording only (RAG-1 §2.3). E3 shows no sources box (RAG-5).
 
 ## 7. Who approves
 | Decision | Who |

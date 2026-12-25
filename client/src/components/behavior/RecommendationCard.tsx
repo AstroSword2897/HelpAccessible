@@ -245,65 +245,60 @@ function webUrl(url: string | null): string | null {
  * the idea and its reason. Renders nothing when there is no evidence, so with RAG off the card is unchanged.
  */
 export function RecommendationSources({ evidence }: { evidence: EvidenceAnnotation | undefined }) {
-  if (!evidence) return null;
+  // RAG-5 (owner, 2026-12-25): no approved source (E3) shows nothing, not a "nothing yet" sentence.
+  if (!evidence || evidence.rule === "E3") return null;
   return (
     <section aria-label="Sources" className="rounded-xl border border-border/60 bg-muted/20 p-3 text-sm">
       <h4 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
         Published evidence and safety information
       </h4>
-      {evidence.rule === "E3" ? (
-        <p className="mt-1 text-muted-foreground">{EVIDENCE_COPY.noSourceEvidence}</p>
-      ) : (
-        <>
-          {evidence.cautions.length > 0 ? (
-            <div role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
-              {evidence.cautions.map((caution) => (
-                <p key={caution}>{caution}</p>
-              ))}
-            </div>
-          ) : null}
-          <ul className="mt-2 space-y-2">
-            {evidence.records.map((record) => {
-              const href = webUrl(record.sourceUrl);
-              return (
-                <li key={record.evidenceId}>
-                  {(record.claims ?? []).length > 0 ? (
-                    <ul className="space-y-2 text-foreground">
-                      {(record.claims ?? []).map((claim) => (
-                        <li key={claim.claimId}>
-                          <span className="font-medium">{RELATIONSHIP_COPY[claim.relationship]}: </span>
-                          {claim.claimText}
-                          {claim.ageGroups.length > 0 ? <span> Age group: {claim.ageGroups.join(", ")}.</span> : null}
-                          {claim.communicationMethods.length > 0 ? (
-                            <span> Communication methods: {claim.communicationMethods.join(", ")}.</span>
-                          ) : null}
-                          {claim.limitations ? <span> Limitation: {claim.limitations}</span> : null}
-                          {claim.safetyConsiderations.length > 0 ? (
-                            <span> Safety: {claim.safetyConsiderations.join(" ")}</span>
-                          ) : null}
-                        </li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
-                  )}
-                  <p className="mt-1 type-detail">
-                    {href ? (
-                      <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
-                        {record.sourceTitle}
-                      </a>
-                    ) : (
-                      record.sourceTitle
-                    )}
-                    {record.sourceSection ? `, ${record.sourceSection}` : ""}
-                    {record.publicationDate ? ` (${record.publicationDate})` : ""}
-                  </p>
-                </li>
-              );
-            })}
-          </ul>
-        </>
-      )}
+      {evidence.cautions.length > 0 ? (
+        <div role="note" className="mt-2 rounded-lg bg-amber-50 p-2 text-amber-950 dark:bg-amber-950/40 dark:text-amber-50">
+          {evidence.cautions.map((caution) => (
+            <p key={caution}>{caution}</p>
+          ))}
+        </div>
+      ) : null}
+      <ul className="mt-2 space-y-2">
+        {evidence.records.map((record) => {
+          const href = webUrl(record.sourceUrl);
+          return (
+            <li key={record.evidenceId}>
+              {(record.claims ?? []).length > 0 ? (
+                <ul className="space-y-2 text-foreground">
+                  {(record.claims ?? []).map((claim) => (
+                    <li key={claim.claimId}>
+                      <span className="font-medium">{RELATIONSHIP_COPY[claim.relationship]}: </span>
+                      {claim.claimText}
+                      {claim.ageGroups.length > 0 ? <span> Age group: {claim.ageGroups.join(", ")}.</span> : null}
+                      {claim.communicationMethods.length > 0 ? (
+                        <span> Communication methods: {claim.communicationMethods.join(", ")}.</span>
+                      ) : null}
+                      {claim.limitations ? <span> Limitation: {claim.limitations}</span> : null}
+                      {claim.safetyConsiderations.length > 0 ? (
+                        <span> Safety: {claim.safetyConsiderations.join(" ")}</span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              ) : (
+                <blockquote className="border-l-2 border-border pl-2 text-foreground">{excerpt(record.passage)}</blockquote>
+              )}
+              <p className="mt-1 type-detail">
+                {href ? (
+                  <a href={href} target="_blank" rel="noopener noreferrer" className="underline">
+                    {record.sourceTitle}
+                  </a>
+                ) : (
+                  record.sourceTitle
+                )}
+                {record.sourceSection ? `, ${record.sourceSection}` : ""}
+                {record.publicationDate ? ` (${record.publicationDate})` : ""}
+              </p>
+            </li>
+          );
+        })}
+      </ul>
     </section>
   );
 }

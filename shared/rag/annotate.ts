@@ -17,7 +17,7 @@ export type RetrievedPassage = { record: EvidenceRecord; caution: boolean };
 
 export function annotateOne(passages: readonly RetrievedPassage[]): EvidenceAnnotation {
   const kept = passages.slice(0, MAX_RECORDS_PER_INTERVENTION);
-  // E3: the card shows EVIDENCE_COPY.noSourceEvidence; cautions stay empty unless E2 (RAG-1 §2.1).
+  // E3: the card shows no sources box (RAG-5); cautions stay empty unless E2 (RAG-1 §2.1).
   if (kept.length === 0) return { rule: "E3", records: [], cautions: [] };
   const records = kept.map((p) => p.record);
   const cautioned = kept.filter((p) => p.caution);

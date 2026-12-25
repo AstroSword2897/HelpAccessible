@@ -36,7 +36,7 @@ It is now wired, still behind the `ragEvidence` flag, which stays off in V1.0.
   from the idea and its reason:
   - E1: the source title, section, a short excerpt and a link;
   - E2: the same, plus "Review this with a clinician before using it" and the passage's limitations;
-  - E3: "No published source in AuXel's library covers this yet."
+  - E3: no sources box (RAG-5).
 
   With no `evidence` in the response, nothing is shown, so the cards look exactly as before.
 - **Ingesting:** `npm run rag:ingest -- register|ingest|approve-tag|reject-tag|proposed ...` runs the offline tool.
