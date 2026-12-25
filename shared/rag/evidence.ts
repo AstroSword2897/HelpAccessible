@@ -66,7 +66,6 @@ export type EvidenceSet = z.infer<typeof evidenceSetSchema>;
 /** RAG-1 §2.3, approved wording. */
 export const EVIDENCE_COPY = {
   caution: "Review this with a clinician before using it",
-  noSourceEvidence: "No published source in AuXel's library covers this yet.",
 } as const;
 
 /** At most this many records per intervention (RAG-1 §2.2). */

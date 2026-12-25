@@ -181,7 +181,49 @@ describe("AbcLog", () => {
     });
 
     // RAG-1 §2.4 (P5.8): with source evidence on, each idea shows its sources, apart from the idea.
-    it("shows a suggestion's sources when the response carries evidence", async () => {
+    it("an idea with an approved source shows its sources, apart from the idea", async () => {
+      const rec = suggestion({ eligible: true });
+      server.use(
+        http.get("/api/behavior/recommendations*", () =>
+          HttpResponse.json(
+            {
+              ...emptyRecs,
+              patterns: [pattern],
+              recommendations: [rec],
+              evidence: {
+                rulesetVersion: "rag-annotate-1",
+                byIntervention: { PRE_TRANSITION_VISUAL_SCHEDULE: {
+                  rule: "E1",
+                  records: [
+                    {
+                      evidenceId: "syn-ok:a:1",
+                      sourceId: "syn-ok",
+                      sourceTitle: "Synthetic guide",
+                      sourceUrl: "https://example.invalid/guide",
+                      sourceSection: "Transitions",
+                      passage: "A synthetic passage about showing what comes next.",
+                      topic: "PRE_TRANSITION_VISUAL_SCHEDULE",
+                      retrievalScore: 1,
+                      publicationDate: "2024-01-01",
+                      retrievedAt: "2026-10-28T00:00:00.000Z",
+                      limitations: null,
+                    },
+                  ],
+                  cautions: [],
+                } },
+              },
+            },
+            { status: 200 },
+          ),
+        ),
+      );
+      render(<AbcLog />, { wrapper: createWrapper() });
+      const sources = await screen.findByRole("region", { name: "Sources" });
+      expect(sources).toHaveTextContent("A synthetic passage about showing what comes next.");
+      expect(sources).toHaveTextContent("Synthetic guide");
+    });
+
+    it("an idea with no approved source shows no sources box (RAG-5)", async () => {
       const rec = suggestion({ eligible: true });
       server.use(
         http.get("/api/behavior/recommendations*", () =>
@@ -200,8 +242,10 @@ describe("AbcLog", () => {
         ),
       );
       render(<AbcLog />, { wrapper: createWrapper() });
-      const sources = await screen.findByRole("region", { name: "Sources" });
-      expect(sources).toHaveTextContent("No published source in AuXel's library covers this yet.");
+      expect(await screen.findByText("Recommended next steps")).toBeInTheDocument();
+      // RAG-5: an idea with no approved source shows no sources box and no "nothing yet" sentence.
+      expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+      expect(screen.queryByText(/No published source/)).not.toBeInTheDocument();
     });
 
     it("shows no sources area while source evidence is off", async () => {

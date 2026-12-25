@@ -50,15 +50,15 @@ is exactly today's.
 - **E2 Caution.** If any attached passage carries an approved caution tag for this intervention, attach
   the caution "Review this with a clinician before using it" plus the passage's own limitation text.
   E2 includes E1's records.
-- **E3 No source evidence.** If nothing approved matches, say "No published source in AuXel's library
-  covers this yet." This is not a judgement on the recommendation.
+- **E3 No source evidence.** If nothing approved matches, the card shows no sources box (owner,
+  2026-12-25, RAG-5). This is not a judgement on the recommendation.
 
 None of E1-E3 adds, removes, reorders or re-scores a recommendation, or changes the safety-gate result.
 
 ### 2.4 Caregiver UI
 
-Each recommendation card shows a "Sources" area: citations for E1, the caution for E2, the E3 sentence
-otherwise. Helpful / not helpful marks are recorded per evidence record (RAG-3, not this ticket). Copy
+Each recommendation card shows a "Sources" area: citations for E1, the caution for E2, and
+nothing for E3 (RAG-5). Helpful / not helpful marks are recorded per evidence record (RAG-3, not this ticket). Copy
 passes `ci-banned-copy` and implies no endorsement by any source.
 
 ## 3. Governance

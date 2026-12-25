@@ -281,9 +281,11 @@ describe("RecommendationCard sources (RAG-1)", () => {
     expect(note).toHaveTextContent("Synthetic limitation");
   });
 
-  it("E3: says the library has nothing yet", () => {
+  it("E3 (RAG-5): no sources box and no 'nothing yet' sentence", () => {
     withEvidence({ rule: "E3", records: [], cautions: [] });
-    expect(screen.getByRole("region", { name: "Sources" })).toHaveTextContent(EVIDENCE_COPY.noSourceEvidence);
+    expect(screen.getByRole("heading", { level: 3 })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Sources" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/No published source/)).not.toBeInTheDocument();
   });
 
   it("a non-web source address is never a link", () => {
@@ -331,8 +333,9 @@ describe("RecommendationCard sources (RAG-1)", () => {
     expect(screen.getByRole("link", { name: "Reviewed guide" })).toHaveAttribute("href", "https://example.org/guide");
   });
 
-  it("clearly says when the approved library has no source for an idea", () => {
+  it("shows no evidence heading when the approved library has no source for an idea (RAG-5)", () => {
     renderCardWithEvidence({ rule: "E3", records: [], cautions: [] });
-    expect(screen.getByText(/No published source in AuXel's library covers this yet/)).toBeInTheDocument();
+    expect(screen.queryByText("Published evidence and safety information")).not.toBeInTheDocument();
+    expect(screen.queryByText(/No published source/)).not.toBeInTheDocument();
   });
 });
