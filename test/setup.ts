@@ -1,3 +1,5 @@
+// TEST-1: first, before any module reads REDIS_PREFIX.
+import "./redisPrefix";
 import "@testing-library/jest-dom/vitest";
 import { afterAll, afterEach, beforeAll } from "vitest";
 import { setupServer } from "msw/node";

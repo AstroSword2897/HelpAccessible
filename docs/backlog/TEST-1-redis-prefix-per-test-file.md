@@ -23,6 +23,14 @@ The unit-test setup (`test/setup.ts`, run before every test file) gives each fil
 app never load `test/setup.ts`. Tests that set `REDIS_PREFIX` themselves (`server/sessionStore.test.ts`) are
 unaffected.
 
+## Responsibilities
+
+| Unit | Change |
+|---|---|
+| `test/redisPrefixValue.ts` (new) | `isolatedRedisPrefix(env)`: the prefix already set, or a new `auxel-test-<12 hex>` |
+| `test/redisPrefix.ts` (new) | Sets `REDIS_PREFIX` from it, as a side effect |
+| `test/setup.ts` | Imports `./redisPrefix` first, before any module reads `REDIS_PREFIX` |
+
 ## Governance
 
 Test setup only. No change to the app, the session store, rate limits or CI workflows.
@@ -35,3 +43,5 @@ Test setup only. No change to the app, the session store, rate limits or CI work
 - a prefix already set is kept.
 
 Evidence: a full unit run, before and after.
+
+Mutation checks (each caught): `setup.ts` not importing it; a set prefix ignored; the same prefix every time.
