@@ -37,20 +37,30 @@ vi.mock("@/hooks/use-guidance-actions", () => ({
   useGuidanceActions: () => ({ ...done, applyPending: false, applyDisabled: false, doneDisabled: false, planPending: false }),
 }));
 
-const rec = (interventionId: string, title: string) => ({
+const rec = (interventionId: string, title: string, triggeredByPatterns: string[] = []) => ({
   rank: 1,
   interventionId,
   title,
   caregiverAction: `${title} action`,
   href: "/child",
-  triggeredByPatterns: [],
+  triggeredByPatterns,
   eligible: true,
 });
+// GUIDE-1: the engine's own sentences, as the recommendations response carries them.
+const TAG_SENTENCE = 'The "transition" tag appears on 4 high-intensity entries (rated high or tagged as intense).';
+const SEVERITY_SENTENCE = "High-severity rate 67% (4/6) vs prior 0% (0/2).";
+const detected = [
+  { patternId: "HIGH_CONTEXT_TAG_LOAD", severity: "watch", confidence: 0.68, title: "Context signal: transition", summary: TAG_SENTENCE, evidence: { windowDays: 28 } },
+  { patternId: "SEVERITY_RISING", severity: "watch", confidence: 0.6, title: "Rising high-severity rate", summary: SEVERITY_SENTENCE, evidence: { windowDays: 28 } },
+];
 vi.mock("@/hooks/use-behavior-recommendations", () => ({
   useBehaviorRecommendations: () => ({
     data: {
-      recommendations: [rec("PRE_TRANSITION_VISUAL_SCHEDULE", "Idea already in the plan"), rec("ENABLE_REGULATION_MODE", "A new idea")],
-      patterns: [{}],
+      recommendations: [
+        rec("PRE_TRANSITION_VISUAL_SCHEDULE", "Idea already in the plan", ["SEVERITY_RISING"]),
+        rec("ENABLE_REGULATION_MODE", "A new idea", ["HIGH_CONTEXT_TAG_LOAD", "INTERACTION_DATA_GAP"]),
+      ],
+      patterns: detected,
       suppressed: [],
     },
     isLoading: false,
@@ -107,6 +117,33 @@ describe("Overview caregiver guidance (package 4)", () => {
     const item = screen.getByRole("listitem", { name: "Show what's coming before a change" });
     expect(within(item).getByText(/Last done: Mon, Nov 23/)).toBeTruthy();
     expect(within(item).getByText(/Suggested by AuXel's rules/)).toBeTruthy();
+  });
+
+  it("a new idea's 'Why we suggest this' is the engine's sentence, with the plain name only for a pattern not detected (GUIDE-1)", () => {
+    render(<Overview />);
+    const card = screen.getByRole("listitem", { name: "A new idea" });
+    expect(within(card).getByText(new RegExp(TAG_SENTENCE.replace(/[().]/g, "\\$&")))).toBeTruthy();
+    expect(within(card).queryByText(/one of your context tags often comes with high-intensity moments/)).toBeNull();
+    // INTERACTION_DATA_GAP triggered the idea but is not in `patterns`: its plain name is the fallback.
+    expect(card.textContent).toContain("the moments you logged and the tablet use happened at different times");
+    expect(card.textContent).not.toMatch(/INTERACTION_DATA_GAP|HIGH_CONTEXT_TAG_LOAD/);
+  });
+
+  it("a plan item's 'Why we suggest this' is the engine's sentence (GUIDE-1)", () => {
+    render(<Overview />);
+    const item = screen.getByRole("listitem", { name: "Show what's coming before a change" });
+    expect(item.textContent).toContain(SEVERITY_SENTENCE);
+    expect(item.textContent).not.toMatch(/more of the moments you logged were high intensity/);
+  });
+
+  it("'What we've seen' lists each detected pattern's title and the engine's sentence (GUIDE-1)", () => {
+    render(<Overview />);
+    const section = screen.getByRole("region", { name: "This week" });
+    const seen = within(section).getByRole("list", { name: "What the logs show" });
+    expect(within(seen).getByText("Context signal: transition")).toBeTruthy();
+    expect(seen.textContent).toContain(TAG_SENTENCE);
+    expect(within(seen).getByText("Rising high-severity rate")).toBeTruthy();
+    expect(seen.textContent).toContain(SEVERITY_SENTENCE);
   });
 
   it("shows a therapist review in 'Needs review' until the caregiver decides, and records the decision only (package 5)", () => {

@@ -8,6 +8,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { server as mswServer } from "../../test/setup";
 import { storage, resetStorageForTests, type MemoryStorage } from "../storage";
 import { seedFamily, withBehaviorApp, type Request } from "./behaviorTestHarness";
+import { GOAL_TEXT_VERSION } from "@shared/behavior/carePlanPatch";
 
 beforeAll(() => mswServer.close());
 afterAll(() => mswServer.listen({ onUnhandledRequest: "error" }));
@@ -115,5 +116,74 @@ describe("Done names the right plan item (consolidation package 4)", () => {
     });
     const done = await completionsOf(childId, "ENABLE_REGULATION_MODE");
     expect(done.map((c) => c.carePlanItemId)).toContain(item.id);
+  });
+});
+
+describe("Done takes the plan item out of the plan (GUIDE-1)", () => {
+  const doneOn = (request: Request, childId: number, interventionId: string, carePlanItemId?: number) =>
+    request("POST", "/api/behavior/interventions/complete", {
+      childId,
+      interventionId,
+      source: "manual",
+      ...(carePlanItemId !== undefined ? { carePlanItemId } : {}),
+    });
+  const statusOf = async (childId: number, id: number) =>
+    (await storage.listCarePlanItems(childId)).find((i) => i.id === id)?.status;
+
+  it("marks the named item completed, and a second Done keeps one completion and the item completed", async () => {
+    // seedFamily completed ENABLE_REGULATION_MODE a day ago; use a new item for an idea with no completion yet.
+    const { caregiver, childId } = await seedFamily("done-leaves-plan");
+    const [item] = await storage.appendCarePlanItems(childId, [
+      {
+        goalText: "Check the room",
+        interventionId: "REVIEW_SENSORY_ENVIRONMENT",
+        sourcePatternId: "HIGH_CONTEXT_TAG_LOAD",
+        sourceRuleId: "HIGH_CONTEXT_TAG_LOAD→REVIEW_SENSORY_ENVIRONMENT",
+        reviewDate: new Date(Date.now() + 7 * 24 * HOUR),
+        status: "active",
+        source: "rule_engine",
+        goalTextVersion: GOAL_TEXT_VERSION,
+      },
+    ]);
+    await withBehaviorApp(caregiver, async (request) => {
+      expect((await doneOn(request, childId, "REVIEW_SENSORY_ENVIRONMENT", item.id)).status).toBe(200);
+      expect(await statusOf(childId, item.id)).toBe("completed");
+      const again = await doneOn(request, childId, "REVIEW_SENSORY_ENVIRONMENT", item.id);
+      expect(again.status).toBe(200);
+      expect((again.json as Completed).isDuplicate).toBe(true);
+    });
+    expect(await statusOf(childId, item.id)).toBe("completed");
+    const done = await completionsOf(childId, "REVIEW_SENSORY_ENVIRONMENT");
+    expect(done).toHaveLength(1);
+    expect(done[0].carePlanItemId).toBe(item.id);
+  });
+
+  it("a Done refused as a different idea (422) leaves the item active", async () => {
+    const { caregiver, childId } = await seedFamily("done-wrong-stays");
+    const [item] = await storage.listCarePlanItems(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      expect((await doneOn(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE", item.id)).status).toBe(422);
+    });
+    expect(await statusOf(childId, item.id)).toBe("active");
+  });
+
+  it("a Done that names no plan item changes no item", async () => {
+    const { caregiver, childId } = await seedFamily("done-no-item");
+    const before = await storage.listCarePlanItems(childId);
+    await withBehaviorApp(caregiver, async (request) => {
+      expect((await doneOn(request, childId, "PRE_TRANSITION_VISUAL_SCHEDULE")).status).toBe(200);
+    });
+    expect((await storage.listCarePlanItems(childId)).map((i) => i.status)).toEqual(before.map((i) => i.status));
+    expect(before.every((i) => i.status === "active")).toBe(true);
+  });
+
+  it("another family's item is refused (403) and stays active", async () => {
+    const mine = await seedFamily("done-mine");
+    const theirs = await seedFamily("done-theirs");
+    const [theirItem] = await storage.listCarePlanItems(theirs.childId);
+    await withBehaviorApp(mine.caregiver, async (request) => {
+      expect((await doneOn(request, mine.childId, "ENABLE_REGULATION_MODE", theirItem.id)).status).toBe(403);
+    });
+    expect(await statusOf(theirs.childId, theirItem.id)).toBe("active");
   });
 });
