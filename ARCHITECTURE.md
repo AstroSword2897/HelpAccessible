@@ -693,11 +693,11 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 - **Purpose:** The server re-decides every BLM recommendation for the real child before a caregiver sees it or applies it (C-2 F2). The pipeline itself stays pure and cacheable.
 - **Inputs:** The BLM's ranked interventions and their rule ids (`${patternId}→${interventionId}`); the child's context, built from server state only (`instructionalContextForChild`: live operator flags, the child's adaptive choice cap, pilot opt-in); `release/blm-signoffs.json`.
 - **Outputs:** One `InstructionalSafetyDecision` per intervention (`gateDecisionFor`). The refusal reason is one of these:
-  - `unsigned_rule`: the pair has no sign-off, in production;
+  - `unsigned_rule`: the pair has no sign-off, in production with `BLM_REQUIRE_SIGNOFF=1`;
   - `feature_off`: the idea needs a feature this release has off (`START_SHORT_LEARN_LESSON` while Learn & Play is off, A-13);
   - the instructional-safety reasons.
 - **Owns:**
-  - **Sign-off rules:** a sign-off counts only for the rule-set version it names, at strength Strong or Moderate. An unknown field in the file makes the whole file invalid, so nothing counts as signed (D-11). Unsigned pairs are refused in production unless the owner sets `BLM_SHOW_UNSIGNED_IN_PRODUCTION=1`, which shows them labelled. Elsewhere they stay eligible and are labelled drafts.
+  - **Sign-off rules:** a sign-off counts only for the rule-set version it names, at strength Strong or Moderate. An unknown field in the file makes the whole file invalid, so nothing counts as signed (D-11). For now (owner, 2026-12-24) sign-off is not required: unsigned pairs stay eligible everywhere, labelled "Not yet checked by a behavior specialist". With `BLM_REQUIRE_SIGNOFF=1`, production refuses them again.
   - **The order:** the gate runs `evaluate`, then sign-off, then feature availability.
   - **Pipeline limits:** `server/behaviorSafetyFlags.ts`: the window loader mode (`BEHAVIOR_WINDOW_LOADER`: legacy, shadow or active; staging defaults to shadow) and event caps (default 8,000, hard cap 15,000).
 - **Does not own:** What the BLM selects (walled `shared/behavior/**`), who may sign (owner-only files under CODEOWNERS), the walled-path exceptions in `release/blm-wall-exceptions.json` (a walled BLM path may change only when an entry lists it for the current `RULESET_VERSION` in `shared/behavior/rulesetVersion.ts` and the owner has filled `approvedBy`).

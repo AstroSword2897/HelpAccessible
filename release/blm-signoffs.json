@@ -1,5 +1,5 @@
 {
-  "$comment": "BCBA sign-offs of pattern→intervention pairs (A-12; plan 2.1). Owner-only (CODEOWNERS). A sign-off counts only for the rulesetVersion it names and only at strength Strong or Moderate. A person writes each entry; no script does. Empty: nothing is signed yet, so production shows no recommendations.",
+  "$comment": "BCBA sign-offs of pattern→intervention pairs (A-12; plan 2.1). Owner-only (CODEOWNERS). A sign-off counts only for the rulesetVersion it names and only at strength Strong or Moderate. A person writes each entry; no script does. Empty: nothing is signed yet. For now (owner, 2026-12-24) unsigned pairs are shown, labelled; BLM_REQUIRE_SIGNOFF=1 makes production refuse them.",
   "version": 1,
   "signoffs": []
 }

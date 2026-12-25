@@ -1,46 +1,37 @@
-# SIGN-1: families see only suggestions a BCBA has signed (plan 2.1, A-12)
+# SIGN-1: BCBA sign-off of suggestions (plan 2.1, A-12)
 
-**Status:** built and tested. Nothing is signed yet, so production shows no suggestions until a BCBA signs (plan 2.1b),
-unless the owner switch below is on.
+**Status (owner decision, 2026-12-24):** for now, suggestions do **not** need a BCBA signature anywhere, production
+included. An unsigned suggestion is shown and can be added to the care plan, labelled "Not yet checked by a behavior
+specialist". Sign-off is required again only when the owner sets `BLM_REQUIRE_SIGNOFF=1` (see below).
 
 ## The rule
 - **What is signed:** each sign-off covers one rule, meaning one pattern → intervention pair (rule id
   `${patternId}→${interventionId}`). It covers one rule-set version (`RULESET_VERSION`), at strength Strong or
   Moderate. A new rule-set version must be signed again.
-- **In production** (`AUXEL_ENV=production`, or `NODE_ENV=production` when `AUXEL_ENV` is unset):
+- **By default (every environment, production included):** an unsigned pair still shows, labelled "Not yet checked by
+  a behavior specialist". Parents can add it to the care plan and mark it done; the care plan records its rule id.
+- **With `BLM_REQUIRE_SIGNOFF=1`, in production** (`AUXEL_ENV=production`, or `NODE_ENV=production` when `AUXEL_ENV`
+  is unset, or an unknown `AUXEL_ENV` value):
   - an unsigned pair is refused with reason `unsigned_rule`;
   - parents never see it, and "Add to care plan" skips it;
-  - if every suggestion is refused, Overview says: "Suggestions will appear here once our clinical team has reviewed
-    them. You can still log moments and use your care plan."
-- **Everywhere else** (development, test, staging): an unsigned pair still shows, labelled "Not yet checked by a
-  behavior specialist", so the system can be tested.
+  - if every suggestion is refused, Overview says that no reviewed suggestions are available yet.
+
+  Outside production the switch changes nothing: unsigned pairs stay labelled. Only the value `1` turns it on.
 - **What the gate changes:** only which suggestions are shown. The BLM's choice of suggestions, their order and their
   rule ids never change.
 - **A broken sign-off file:** a malformed `release/blm-signoffs.json` is logged (`blm_signoffs_invalid`) and counts
   nothing as signed. It never stops the server, so Talk keeps working.
 
-## Owner switch: show unsigned suggestions in production (2026-12-08)
-**Owner decision, 2026-12-08:** for now, production may show suggestions before a BCBA signs them.
-
-**How:** setting `BLM_SHOW_UNSIGNED_IN_PRODUCTION=1` on the server makes production treat unsigned pairs the way
-staging does.
-- Each one shows with the label "Not yet checked by a behavior specialist".
-- Parents can add it to the care plan and mark it done.
-- The care plan records which rule it came from.
+## History of the switch
+- 2026-12-08: production refused unsigned pairs unless `BLM_SHOW_UNSIGNED_IN_PRODUCTION=1`.
+- 2026-12-24 (owner): sign-off is not needed for now. The default is now "shown, labelled" everywhere;
+  `BLM_SHOW_UNSIGNED_IN_PRODUCTION` is removed, and `BLM_REQUIRE_SIGNOFF=1` turns enforcement back on.
 
 **What stays the same:**
-- Only the value `1` turns it on (surrounding spaces are ignored). Unset, empty, `true`, `yes` or anything else leaves the gate enforcing, so a
-  typo fails closed.
-- Signed pairs and `release/blm-signoffs.json` are unchanged. The switch signs nothing, and
+- Signed pairs and `release/blm-signoffs.json` are unchanged. Nothing is signed by this change, and
   `npm run check:blm-evidence` still reports every unsigned pair.
-- Every other refusal (safety, halt, opt-out, `feature_off`) still applies.
-- Outside production the switch changes nothing: unsigned pairs are already labelled there.
-
-**Seeing that it's on:** the server logs `blm_signoff_override` (warning) the first time it decides with the switch on.
-
-**Turning it off:** unset the variable and restart. Unsigned pairs are refused again at once, for display and for
-"Add to care plan". Items already in a care plan stay there, each with its `sourceRuleId`, so they can be found and
-reviewed.
+- Every other refusal (safety, halt, opt-out, contraindication, `feature_off`) still applies.
+- The label tells parents a suggestion hasn't been checked by a behavior specialist.
 
 ## Who controls it
 - **The record:** `release/blm-signoffs.json` is what the gate enforces. Only the owner may change it (CODEOWNERS), and
@@ -88,7 +79,7 @@ do it. So the gate refuses it with reason `feature_off` while Learn & Play is of
 ## Who does what
 | Unit | Does |
 |---|---|
-| `server/behavior/signedPairs.ts` | Loads and checks the record; `signedRuleIds`, `signoffEnforced` (with the owner switch), `withSignoff` |
+| `server/behavior/signedPairs.ts` | Loads and checks the record; `signedRuleIds`, `signoffEnforced` (only with `BLM_REQUIRE_SIGNOFF=1`, and only in production), `withSignoff` |
 | `server/behavior/featureAvailability.ts` | Refuses an intervention whose feature is off in this release (A-13) |
 | `server/behaviorGate.ts` | Evaluates the rule, then the sign-off, then feature availability; one decision for display, apply and the log |
 | `client/src/lib/recommendationDisclosure.ts` | What a parent may see; whether everything is awaiting review |
