@@ -1,13 +1,13 @@
 /**
- * Plan 2.1 (A-12): only BCBA-signed pattern→intervention pairs are switched on in production.
+ * Plan 2.1 (A-12): BCBA sign-off of pattern→intervention pairs (not required for now; see below).
  *
  * The sign-offs live in release/blm-signoffs.json (owner-only), bundled into the server build. A sign-off counts
  * only for the rule-set version it names and only at strength Strong or Moderate. The pair key is the BLM rule id,
  * `${patternId}→${interventionId}` (interventionRules.ts), the same key the trace and care-plan items carry.
  *
- * Production: an unsigned pair is refused by the gate (reason `unsigned_rule`), so it is neither shown as
- * actionable nor applied, unless the owner sets BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 (then it is labelled, as below). Elsewhere it stays eligible with reason `unsigned_rule`, so development and staging keep
- * working and the card can label it a draft.
+ * Owner decision 2026-12-24: for now no signature is needed. An unsigned pair stays eligible everywhere with reason
+ * `unsigned_rule`, so the card labels it "Not yet checked by a behavior specialist". With BLM_REQUIRE_SIGNOFF=1,
+ * production refuses an unsigned pair again (neither shown as actionable nor applied).
  */
 import { z } from "zod";
 import type { InstructionalSafetyDecision } from "@shared/instructional-safety";
@@ -62,32 +62,21 @@ const NON_PRODUCTION_ENVIRONMENTS = new Set(["development", "test", "staging", "
 let unknownEnvironmentLogged = false;
 
 /**
- * Production enforces sign-off; development, test and staging label instead. Fails closed (E2E-010 / AUDIT-003): an
- * AUXEL_ENV that is neither "production" nor a known non-production name (a typo such as "prod") enforces, because a
- * mistaken value must never show unsigned pairs to real families. Without AUXEL_ENV, NODE_ENV decides.
+ * Sign-off is enforced only when the owner sets BLM_REQUIRE_SIGNOFF=1 (exact value, spaces ignored), and then only in
+ * production. With it set, an AUXEL_ENV that is neither "production" nor a known non-production name (a typo such as
+ * "prod") enforces (E2E-010 / AUDIT-003). Without AUXEL_ENV, NODE_ENV decides.
  */
 export function signoffEnforced(env: NodeJS.ProcessEnv = process.env): boolean {
+  if (env.BLM_REQUIRE_SIGNOFF?.trim() !== "1") return false;
   const enforced = environmentEnforcesSignoff(env);
-  if (!enforced || !showUnsignedSwitchOn(env)) return enforced;
-  if (!overrideLogged) {
-    overrideLogged = true;
-    logger.warn(
-      { event_type: "blm_signoff_override" },
-      "BLM_SHOW_UNSIGNED_IN_PRODUCTION=1: unsigned suggestions are shown in production, labelled as not yet checked",
-    );
+  if (enforced && !requiredLogged) {
+    requiredLogged = true;
+    logger.info({ event_type: "blm_signoff_required" }, "BLM_REQUIRE_SIGNOFF=1: unsigned suggestions are refused in production");
   }
-  return false;
+  return enforced;
 }
 
-/**
- * Owner switch (docs/backlog/SIGN-1-signed-pairs.md, 2026-12-08): production labels unsigned pairs as staging does.
- * Only the value "1" turns it on, so a typo leaves the gate enforcing.
- */
-function showUnsignedSwitchOn(env: NodeJS.ProcessEnv): boolean {
-  return env.BLM_SHOW_UNSIGNED_IN_PRODUCTION?.trim() === "1";
-}
-
-let overrideLogged = false;
+let requiredLogged = false;
 
 function environmentEnforcesSignoff(env: NodeJS.ProcessEnv): boolean {
   const auxel = env.AUXEL_ENV?.trim().toLowerCase();
@@ -117,4 +106,3 @@ export function withSignoff(
   }
   return decision.eligible ? { ...decision, reason: "unsigned_rule" } : decision;
 }
-// Task (PR #312): BLM_SHOW_UNSIGNED_IN_PRODUCTION=1 lets production show unsigned suggestions, labelled.
