@@ -1,5 +1,5 @@
 import React from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { Router } from "wouter";
 
@@ -124,3 +124,27 @@ describe("DashboardLayout Test Inbox", () => {
     expect(screen.getByRole("link", { name: /^Overview$/, ...hidden })).toBeInTheDocument();
   });
 });
+
+describe("DashboardLayout ABC quick log nav (NAV-1)", () => {
+  afterEach(() => window.history.pushState({}, "", "/"));
+
+  function sidebarLinks() {
+    return screen.getAllByRole("link", hidden).filter((a) => a.closest("aside nav"));
+  }
+
+  it("links to the ABC quick log right after Overview, so a new caregiver can log moments", () => {
+    renderLayout();
+    const link = screen.getByRole("link", { name: /^ABC quick log$/, ...hidden });
+    expect(link).toHaveAttribute("href", "/dashboard/abc-log");
+    const names = sidebarLinks().map((a) => a.textContent?.trim());
+    expect(names.slice(0, 2)).toEqual(["Overview", "ABC quick log"]);
+  });
+
+  it("highlights the ABC quick log item on its own page, and only that item", () => {
+    window.history.pushState({}, "", "/dashboard/abc-log");
+    renderLayout();
+    const active = sidebarLinks().filter((a) => a.className.includes("bg-primary/10"));
+    expect(active.map((a) => a.textContent?.trim())).toEqual(["ABC quick log"]);
+  });
+});
+
