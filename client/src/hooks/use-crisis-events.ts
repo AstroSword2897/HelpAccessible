@@ -38,28 +38,6 @@ export function useCrisisEvents(childId?: number | null) {
   });
 }
 
-export function useTriggerSos() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: async (body: { childId?: number; note?: string }) => {
-      const res = await fetch("/api/crisis/sos", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify(body),
-      });
-      if (!res.ok) {
-        const json = (await res.json().catch(() => ({}))) as { error?: { message?: string }; message?: string };
-        throw new Error(json.error?.message ?? json.message ?? "SOS failed");
-      }
-      return res.json();
-    },
-    onSuccess: (_d, vars) => {
-      qc.invalidateQueries({ queryKey: ["crisisEvents", vars.childId ?? null] });
-    },
-  });
-}
-
 export function useCrisisTransition() {
   const qc = useQueryClient();
   return useMutation({

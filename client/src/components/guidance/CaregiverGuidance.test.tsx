@@ -261,8 +261,9 @@ describe("a report from a previous plan (D1)", () => {
         evidenceFor={() => undefined}
         previousPlanFor={(id) => (id === idea.interventionId ? fromOldPlan() : null)}
         ideasDone={null}
-        suppressedCount={0}
-        emptyMessage="none"
+        state={{ kind: "available" }}
+        resting={[]}
+        onRetry={vi.fn()}
         onApply={vi.fn()}
         applyDisabled={false}
         applyPending={false}

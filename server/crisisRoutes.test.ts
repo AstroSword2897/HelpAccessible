@@ -124,174 +124,18 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("POST /api/crisis/sos", () => {
-  it("creates a new SOS event with 201", async () => {
+describe("SOS is removed (V1-13, 2026-12-24)", () => {
+  it("an SOS alert stored before the removal still lists, with its title", async () => {
     const storage = new MemoryStorage();
     const { caregiver, child } = await seedCaregiverChild(storage);
+    const old = await storage.insertCrisisEvent({ childId: child.id, triggerType: "caregiver_sos", severity: "urgent", triggerPayload: { note: null } });
 
     await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
-      expect(res.status).toBe(201);
-      expect(res.json.isDuplicate).toBe(false);
-      expect(res.json.severity).toBe("urgent");
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(
-        expect.objectContaining({ childId: child.id, triggerType: "caregiver_sos" }),
-        storage,
-      );
-    });
-  });
-
-  it("returns deliverySummary with queued email after delivery rows are inserted", async () => {
-    vi.restoreAllMocks();
-    vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
-
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
-      expect(res.status).toBe(201);
-      const summary = res.json.deliverySummary as { inApp: string; email: string };
-      expect(summary.inApp).toBe("pending");
-      // Rows exist after await deliverCrisisAlert (not not_configured); email may be delivered if send mock succeeds.
-      expect(summary.email).not.toBe("not_configured");
-      expect(summary.email).not.toBe("not_sent");
-    });
-  });
-
-  it('a synthetic household\'s alert reports email "not_sent", never "pending" (no email is queued)', async () => {
-    vi.restoreAllMocks();
-    const send = vi.spyOn(crisisEmail, "sendCrisisAlertEmail").mockResolvedValue({ ok: true });
-    const storage = new MemoryStorage();
-    const caregiver = await storage.createUser({
-      email: syntheticEmail("SU-950"),
-      passwordHash: "x",
-      name: "Synthetic",
-      role: "caregiver",
-    } as Parameters<MemoryStorage["createUser"]>[0]);
-    const child = await storage.createChildProfile({
-      userId: caregiver.id,
-      name: "Kid",
-      avatar: "a.png",
-      theme: "calm",
-      complexityLevel: 1,
-      interfaceType: "hybrid",
-    });
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } });
-      expect(res.status).toBe(201);
-      expect(res.json.deliverySummary).toEqual({ inApp: "pending", email: "not_sent" });
-    });
-    const eventId = (await storage.listCrisisEventsForChild(child.id))[0]?.id;
-    const rows = eventId ? await storage.listCrisisAlertDeliveriesForRecipient(eventId, caregiver.id) : [];
-    expect(rows.map((r) => r.channel)).toEqual(["in_app"]);
-    expect(send).not.toHaveBeenCalled();
-  });
-
-  it("returns isDuplicate when an open SOS exists", async () => {
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-    await storage.insertCrisisEvent({
-      childId: child.id,
-      triggerType: "caregiver_sos",
-      severity: "urgent",
-      triggerPayload: {},
-    });
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
+      const res = await request({ method: "GET", path: `/api/crisis/events?childId=${child.id}` });
       expect(res.status).toBe(200);
-      expect(res.json.isDuplicate).toBe(true);
+      const listed = [...res.json.open, ...res.json.recent].find((e: { id: number }) => e.id === old.id);
+      expect(listed).toMatchObject({ triggerType: "caregiver_sos", title: "SOS: help requested" });
     });
-  });
-
-  it("closes an escalated SOS as superseded and sends a new one (2.5: an old alert never swallows a new call)", async () => {
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-    const event = await storage.insertCrisisEvent({
-      childId: child.id,
-      triggerType: "caregiver_sos",
-      severity: "urgent",
-      triggerPayload: {},
-    });
-    await storage.updateCrisisEventStatus(event.id, {
-      status: "escalated",
-      escalatedAt: new Date(),
-      escalatedBy: caregiver.id,
-    });
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
-      expect(res.status).toBe(201);
-      expect(res.json.isDuplicate).toBe(false);
-      expect(res.json.eventId).not.toBe(event.id);
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
-    });
-
-    const old = await storage.getCrisisEvent(event.id);
-    expect(old).toMatchObject({ status: "resolved", resolutionNote: SUPERSEDED_NOTE });
-  });
-
-  it("records and delivers urgent SOS without waiting for the behaviour pipeline (SAF-01)", async () => {
-    vi.spyOn(behaviorPhase3, "loadBehaviorRecommendations").mockImplementation(() => new Promise(() => {}));
-
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await Promise.race([
-        request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } }),
-        new Promise<never>((_, reject) => setTimeout(() => reject(new Error("SOS waited for BLM")), 250)),
-      ]);
-      expect(res.status).toBe(201);
-      expect(res.json.isDuplicate).toBe(false);
-      expect(res.json.severity).toBe("urgent");
-    });
-
-    const open = await storage.getOpenCrisisEvent(child.id, "caregiver_sos");
-    expect(open).toMatchObject({ triggerType: "caregiver_sos", severity: "urgent" });
-    expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
-  });
-
-  it("fires SOS even when a suppression rule exists for caregiver_sos (2.5: a person is never suppressed)", async () => {
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-    await storage.upsertCrisisSuppressionRule({
-      childId: child.id,
-      triggerType: "caregiver_sos",
-      suppressedUntil: new Date(Date.now() + 24 * 60 * 60 * 1000),
-    });
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({
-        method: "POST",
-        path: "/api/crisis/sos",
-        body: { childId: child.id },
-      });
-      expect(res.status).toBe(201);
-      expect(res.json.isSuppressed).toBeUndefined();
-      expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledTimes(1);
-    });
-
-    expect(await storage.getOpenCrisisEvent(child.id, "caregiver_sos")).toMatchObject({ status: "open" });
   });
 });
 
@@ -747,30 +591,5 @@ describe("POST /api/crisis/events/:id/viewed", () => {
 
     const deliveries = await storage.listCrisisAlertDeliveriesForRecipient(event.id, caregiver.id);
     expect(deliveries.find((d) => d.channel === "in_app")?.status).toBe("delivered");
-  });
-});
-
-// D-8 (crisis audit F3): an engine alert raised by the SOS's own follow-up evaluation must be delivered; it used to
-// be inserted with no delivery, and later sweeps skip an alert that is already open.
-describe("POST /api/crisis/sos follow-up evaluation", () => {
-  it("runs the follow-up evaluation with delivery, so any alert it raises reaches the caregiver", async () => {
-    const storage = new MemoryStorage();
-    const { caregiver, child } = await seedCaregiverChild(storage);
-    const evaluate = vi.mocked(crisisEngine.runCrisisEvaluationForChild);
-    evaluate.mockClear();
-    evaluate.mockImplementationOnce(async () => 0);
-
-    await withCrisisApp(storage, { ...caregiver, role: "caregiver" }, async (request) => {
-      const res = await request({ method: "POST", path: "/api/crisis/sos", body: { childId: child.id } });
-      expect(res.status).toBe(201);
-    });
-
-    await vi.waitFor(() => expect(evaluate).toHaveBeenCalledWith(storage, child.id, "manual_sos", expect.any(Function)));
-    // The callback the route passed delivers the engine's alert like any other.
-    const onEvent = evaluate.mock.calls.find((c) => c[2] === "manual_sos")![3] as (e: unknown) => Promise<void>;
-    const engineAlert = await storage.insertCrisisEvent({ childId: child.id, triggerType: "pattern_threshold", severity: "urgent", triggerPayload: {} });
-    vi.mocked(crisisAlerts.deliverCrisisAlert).mockClear();
-    await onEvent(engineAlert);
-    expect(crisisAlerts.deliverCrisisAlert).toHaveBeenCalledWith(expect.objectContaining({ id: engineAlert.id }), storage);
   });
 });

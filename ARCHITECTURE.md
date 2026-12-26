@@ -141,8 +141,8 @@ Layer labels (L1–L7) follow [`docs/auxel-architecture.mmd`](docs/auxel-archite
 #### Component: Overview Page
 - **Purpose:** Dashboard landing — KPI cards, 7-day bar chart, top-requests pie, "From the tablet" (the child's support requests and hard-moment reports from the last 24 hours, newest first), learner-journey next steps, weekly action plan, behavior recommendations (`RecommendationCard`, each with its **Sources** area when evidence is on) with "Add to care plan"/"Done"/"Do this" actions, and an **instructional review-queue** card for human-gated apply rows. The "Getting started" checklist was removed (owner, 2026-10-28, D-43).
 - **Inputs:** Active child; session logs for a 7-day window (`since` + up to 200 rows); SQL daily communication counts (`GET /api/session-logs/daily-counts`); assessment, behavior recommendations, learner journey, outcomes, adaptive state, instructional review queue.
-- **Outputs:** Rendered dashboard; care-plan apply + intervention-complete + SOS mutations; crisis banner; review-queue display.
-- **Owns:** SOS note state, derived chart/pie/action data, `whyText`.
+- **Outputs:** Rendered dashboard; care-plan apply + intervention-complete mutations; crisis banner; review-queue display.
+- **Owns:** derived chart/pie/action data, `whyText`.
 - **Does not own:** Recommendation ranking, crisis detection, instructional `commit`, durable analytics aggregates.
 - **Dependencies:** `use-session-logs` (`useSessionLogs`, `useSessionLogDailyCounts`), `use-child-profile`, `use-adaptive-state`, `use-skill-assessment`, `use-behavior-recommendations`, `use-learner-journey`, `use-behavior-phase3`, `use-crisis-events`, `use-instructional-safety`, `use-tablet-events-list` + `recentSupportRequests` (`client/src/lib/activityLogCopy.ts`), `CrisisBanner`, `RecommendationCard`, Recharts.
 - **Files:** `client/src/pages/dashboard/Overview.tsx`, `client/src/components/behavior/RecommendationCard.tsx`, `client/src/components/guidance/*` (the "This week" section; see Caregiver Guidance, Outcome Reports & Therapist Reviews under L3), `client/src/components/instructional/ReviewQueueCard.tsx`
@@ -853,7 +853,7 @@ This is the domain the seed template ("Behavior Intelligence Engine") describes.
 #### Component: Behavior API Schemas & Crisis Copy
 - **Purpose:** Wire-contract Zod schemas for Phase 3 (apply/complete/outcomes) and Phase 4 (therapist/crisis) endpoints, plus human-readable crisis banner + delivery copy.
 - **Inputs:** API request/response bodies; crisis trigger/severity + delivery summary.
-- **Outputs:** Phase 3/4 schemas + version constants; `crisisEventTitle`/`Description`, `CRISIS_EMERGENCY_LINE` ("AuXel is not an emergency or monitoring service."; never "call 911"), pattern alerts that name each pattern with `patternPlainName` from `patternTaxonomy` (never ids or clinical labels), `crisisDeliveryStatusLine` ("Email: not sent" when no email was queued, never "sending…"), `crisisSosToastCopy`.
+- **Outputs:** Phase 3/4 schemas + version constants; `crisisEventTitle`/`Description`, `CRISIS_EMERGENCY_LINE` ("AuXel is not an emergency or monitoring service."; never "call 911"), pattern alerts that name each pattern with `patternPlainName` from `patternTaxonomy` (never ids or clinical labels), `crisisDeliveryStatusLine` ("Email: not sent" when no email was queued, never "sending…").
 - **Owns:** Behavior/crisis wire shapes and copy strings.
 - **Does not own:** Business logic, delivery, detection.
 - **Dependencies:** `zod`, `shared/schema`, `interventionCatalog`, `patternTaxonomy` (`patternPlainName`).
@@ -1156,7 +1156,7 @@ The answers below are grouped by the same layers as the Component Registry above
 2. **Called by:** `server/routes.ts` (routes) and `server/index.ts` (`runCrisisSweep` cron).
 3. **Calls:** `storage`, `crisisEngine`, `crisisAlerts`, `crisisEmail`, `therapistAuth`, `phase4Middleware`, `behaviorPhase3`, `appUrl`.
 4. **Owns:** Therapist/crisis HTTP surface and the `runCrisisEvaluationForChildWithDelivery`/`runCrisisSweep` orchestration.
-5. **Fails:** SOS awaits delivery before responding with `deliverySummary`; sweep failures per child are caught so one child never blocks the batch.
+5. **Fails:** the child-signal route awaits delivery before responding; sweep failures per child are caught so one child never blocks the batch.
 
 #### Bootstrap & Serving — `server/index.ts`, `server/{static,vite,log,startupDiagnostics}.ts`
 1. **Why:** Build the Express app/server, wire logging + serving, run startup diagnostics, and start crons + outbox relay.
@@ -1213,7 +1213,7 @@ The answers below are grouped by the same layers as the Component Registry above
 
 #### Crisis Engine — `server/crisisEngine.ts`
 1. **Why:** Decide *when* data crosses a safety threshold warranting a caregiver alert, deterministically and with suppression.
-2. **Called by:** `registerPhase4Routes.ts` — SOS route, child-signal route (`POST /api/crisis/child-signal`), `runCrisisEvaluationForChildWithDelivery`, and the sweep.
+2. **Called by:** `registerPhase4Routes.ts` — child-signal route (`POST /api/crisis/child-signal`), `runCrisisEvaluationForChildWithDelivery`, and the sweep.
 3. **Calls:** `storage`, `phase4StorageCore`, `shared/behavior/crisisCopy`, `shared/schema`.
 4. **Owns:** Trigger firing rules (pattern threshold, recommendation neglect, SOS, child safety signal) + post-resolution suppression windows.
 5. **Fails:** Evaluation runs best-effort on ingest (`.catch(() => {})`) so a crisis-eval error never blocks event ingestion; suppression prevents duplicate alerts.
