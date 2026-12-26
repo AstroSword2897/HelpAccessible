@@ -21,6 +21,9 @@ const buttonVariants = cva(
         secondary: "border bg-secondary text-secondary-foreground border border-secondary-border ",
         // Add a transparent border so that when someone toggles a border on later, it doesn't shift layout/size.
         ghost: "border border-transparent",
+        // UI refresh (docs/UI_REFRESH.md): a solid bottom edge the face sinks into; colour-only in Calm.
+        pressable:
+          "ui-pressable bg-primary text-primary-foreground border border-primary-border rounded-[var(--radius-card)] font-semibold",
       },
       // Heights are set as "min" heights, because sometimes Ai will place large amount of content
       // inside buttons. With a min-height they will look appropriate with small amounts of content,
@@ -30,6 +33,8 @@ const buttonVariants = cva(
         sm: "min-h-8 rounded-md px-3 text-xs",
         lg: "min-h-10 rounded-md px-8",
         icon: "h-9 w-9",
+        // Child tablet: at least 64px.
+        tablet: "min-h-16 min-w-16 px-6 text-lg",
       },
     },
     defaultVariants: {

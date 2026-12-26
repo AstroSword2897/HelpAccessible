@@ -130,8 +130,8 @@ export default function Onboarding() {
   }
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] px-4 py-10 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_32%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
-      <div className="mx-auto max-w-lg">
+    <div className="min-h-dvh bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_32%),linear-gradient(180deg,#f8fbff_0%,#eef4fb_100%)] px-4 py-10 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.16),_transparent_32%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+      <div className="w-full">
         <AppLogoLockup
           subtitle={setupMode ? "Welcome" : "Quick setup"}
           className="items-center text-center"

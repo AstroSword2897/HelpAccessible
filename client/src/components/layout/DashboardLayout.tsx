@@ -51,7 +51,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
   ];
 
   return (
-    <div className="min-h-screen flex">
+    <div className="min-h-dvh flex">
       <aside className="hidden md:flex w-64 flex-col bg-card border-r shadow-sm z-10">
         <div className="p-6 border-b">
           <Link href="/" className="flex items-center gap-2 cursor-pointer">
@@ -155,9 +155,9 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
       )}
 
       <main className="flex-1 flex flex-col min-w-0 md:pt-0 pt-16">
-        <div className="flex-1 p-6 md:p-8 max-w-6xl mx-auto w-full">{children}</div>
+        <div className="flex-1 p-6 md:p-8 w-full">{children}</div>
         {/* docs/legal/MEDICAL_NOTICE_AND_DELETION.md §1.1: the notice on every caregiver and therapist page. */}
-        <footer className="border-t border-border/60 px-6 md:px-8 py-5 max-w-6xl mx-auto w-full">
+        <footer className="border-t border-border/60 px-6 md:px-8 py-5 w-full">
           <MedicalNotice />
         </footer>
       </main>

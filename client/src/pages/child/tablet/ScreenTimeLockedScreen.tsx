@@ -3,6 +3,8 @@ import { usePinEntry } from "@/hooks/use-pin-entry";
 import { useVerifyParentalPin } from "@/hooks/use-parental-controls";
 import { useGrantExtraScreenTime } from "@/hooks/use-screen-time";
 import { PinEntryPad } from "./PinEntryPad";
+import { ForgotPinPanel } from "./ForgotPinPanel";
+import { ForgotPinButton } from "./PinExitModal";
 import type { ScreenTimeLockReason } from "@shared/parentalControls";
 
 /**
@@ -37,7 +39,7 @@ export function ScreenTimeLockedScreen({
   /** Called after caregiver PIN was verified — pass that PIN so child-mode exit can clear the lock. */
   onExit: (pin: string) => void;
 }) {
-  const [stage, setStage] = useState<"locked" | "unlocking" | "chooseAction">("locked");
+  const [stage, setStage] = useState<"locked" | "unlocking" | "forgot" | "chooseAction">("locked");
   const [verifiedPin, setVerifiedPin] = useState<string | null>(null);
   const [grantError, setGrantError] = useState<string | null>(null);
 
@@ -105,6 +107,20 @@ export function ScreenTimeLockedScreen({
             onCancel={() => {
               entry.reset();
               setStage("locked");
+            }}
+          />
+          {entry.forgotPinAvailable ? <ForgotPinButton onClick={() => setStage("forgot")} /> : null}
+        </div>
+      )}
+
+      {stage === "forgot" && (
+        <div className="w-full max-w-sm text-left">
+          {/* PIN-1: the new PIN unlocks the same choice as a correctly typed one. */}
+          <ForgotPinPanel
+            onBack={() => setStage("unlocking")}
+            onReset={(newPin) => {
+              setVerifiedPin(newPin);
+              setStage("chooseAction");
             }}
           />
         </div>

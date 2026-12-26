@@ -1,4 +1,5 @@
 import { useCallback, useState } from "react";
+import { isForgotPinAvailable, PARENTAL_PIN_MAX_FAILED_ATTEMPTS } from "@shared/parentalControls";
 
 const MAX_PIN_LENGTH = 6;
 const MIN_PIN_LENGTH = 4;
@@ -27,12 +28,15 @@ export function usePinEntry(
   const [error, setError] = useState<string | null>(null);
   const [lockedUntil, setLockedUntil] = useState<string | null>(null);
   const [isPending, setIsPending] = useState(false);
+  // PIN-1: wrong tries the server has counted, worked out from its `remainingAttempts`.
+  const [failedAttempts, setFailedAttempts] = useState(0);
 
   const reset = useCallback(() => {
     setPin("");
     setError(null);
     setLockedUntil(null);
     setIsPending(false);
+    setFailedAttempts(0);
   }, []);
 
   const addDigit = useCallback(
@@ -60,6 +64,7 @@ export function usePinEntry(
       }
       setPin("");
       if (result.kind === "invalid") {
+        setFailedAttempts(Math.max(0, PARENTAL_PIN_MAX_FAILED_ATTEMPTS - result.remainingAttempts));
         setError(
           `Incorrect PIN. ${result.remainingAttempts} attempt${result.remainingAttempts === 1 ? "" : "s"} left.`,
         );
@@ -76,5 +81,19 @@ export function usePinEntry(
     }
   }, [lockedUntil, pin, isPending, verify, onVerified]);
 
-  return { pin, error, lockedUntil, isPending, addDigit, backspace, submit, reset, maxLength: MAX_PIN_LENGTH };
+  /** PIN-1: show "Forgot your PIN?" — same rule the server enforces on POST /pin/forgot. */
+  const forgotPinAvailable = isForgotPinAvailable(failedAttempts, lockedUntil ? new Date(lockedUntil) : null);
+
+  return {
+    pin,
+    error,
+    lockedUntil,
+    isPending,
+    forgotPinAvailable,
+    addDigit,
+    backspace,
+    submit,
+    reset,
+    maxLength: MAX_PIN_LENGTH,
+  };
 }

@@ -42,7 +42,7 @@ Read-only map of the shipped closed loop (events → patterns → recommendation
 
   GET  /api/behavior/outcomes | /api/behavior/journey
   GET  /api/adaptive/state | history    POST /api/adaptive/event
-  POST /api/crisis/sos | child-signal   GET /api/crisis/events
+  POST /api/crisis/child-signal        GET /api/crisis/events
   POST /api/crisis/events/:id/{acknowledge,escalate,resolve,viewed}
         │
         ├─ Outbox relay ~2s (OUTBOX_RELAY_INTERVAL_MS=2000) → Redis Streams auxel:events
@@ -238,13 +238,12 @@ Envelope: `{ type, eventId (UUID), occurredAt, childId, payload }`. Stream: Redi
 
 ### Crisis
 
-Triggers (`CrisisTriggerType`): `pattern_threshold`, `caregiver_sos`, `recommendation_neglect`, `child_safety_signal`.
+Triggers (`CrisisTriggerType`): `pattern_threshold`, `caregiver_sos`, `recommendation_neglect`, `child_safety_signal`. `caregiver_sos` is no longer raised (SOS removed 2026-12-24, V1-13); it stays so older alerts display.
 
 Suppression cooldowns (hours) in [`crisisEngine.ts`](../server/crisisEngine.ts): pattern_threshold **72**, caregiver_sos **24**, recommendation_neglect **48**, child_safety_signal **12**.
 
 | Route | Role |
 |-------|------|
-| `POST /api/crisis/sos` | Caregiver SOS |
 | `POST /api/crisis/child-signal` | Tablet Mental Health safety tile (kind resolved **server-side** from AAC registry) |
 | `GET /api/crisis/events` | List (CrisisBanner polls ~60s) |
 | `GET /api/crisis/health` | Health |
@@ -349,7 +348,7 @@ Started once via `globalThis.__auxelCronsStarted` in `server/index.ts`.
 | Surface | Path | Role |
 |---------|------|------|
 | AbcLog | `client/src/pages/dashboard/AbcLog.tsx` | `/dashboard/abc-log` — ABC form + patterns + recs |
-| Overview | `client/src/pages/dashboard/Overview.tsx` | `/dashboard` — recs, journey, SOS, CrisisBanner |
+| Overview | `client/src/pages/dashboard/Overview.tsx` | `/dashboard` — recs, journey, CrisisBanner (no SOS button since V1-13, 2026-12-22) |
 | AdaptiveExplainability | `…/AdaptiveExplainability.tsx` | `/dashboard/adaptive` — landscape / policy / history |
 | CrisisBanner | `client/src/components/CrisisBanner.tsx` | Embedded alert chrome |
 | ChildTablet | `client/src/pages/child/ChildTablet.tsx` | `/child` — tablet events + safety signal + adaptive |

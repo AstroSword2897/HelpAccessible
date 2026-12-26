@@ -59,7 +59,7 @@ export default function Home() {
   }
 
   return (
-    <div className="min-h-screen px-4 py-8 md:py-12">
+    <div className="min-h-dvh px-4 py-8 md:py-12">
       <PinExitModal
         open={showDashboardPin}
         title="Caregiver PIN required"
@@ -96,7 +96,7 @@ export default function Home() {
         )}
       </div>
 
-      <div className="mx-auto flex max-w-5xl flex-col gap-16 pt-20 md:pt-24">
+      <div className="flex w-full flex-col gap-16 pt-20 md:pt-24">
         <motion.div
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}

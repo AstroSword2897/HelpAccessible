@@ -31,7 +31,6 @@ vi.mock("@/hooks/use-learner-journey", () => ({
 }));
 vi.mock("@/hooks/use-instructional-safety", () => ({ useInstructionalReviewQueue: () => ({ data: [] }), useDecideInstructionalReview: () => ({ isPending: false, mutate: vi.fn() }) }));
 vi.mock("@/hooks/use-tablet-events-list", () => ({ useTabletEventsList: () => ({ data: [] }) }));
-vi.mock("@/hooks/use-crisis-events", () => ({ useTriggerSos: () => ({ isPending: false, mutate: vi.fn() }) }));
 vi.mock("@/hooks/use-toast", () => ({ useToast: () => ({ toast: vi.fn() }) }));
 vi.mock("@/hooks/use-guidance-actions", () => ({
   useGuidanceActions: () => ({ ...done, applyPending: false, applyDisabled: false, doneDisabled: false, planPending: false }),

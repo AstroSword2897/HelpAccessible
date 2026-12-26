@@ -30,6 +30,9 @@ export const DAILY_ACTIVITIES_PHRASES: GridPhrase[] = [
   { tileId: "close-window", label: "Close the window please", speak: "Close the window please" },
   { tileId: "tv-on", label: "Turn on the TV please", speak: "Turn on the TV please" },
   { tileId: "tv-off", label: "Turn off the TV please", speak: "Turn off the TV please" },
+  // V1-8 (owner, 2026-12-21): iPad tiles next to the TV tiles.
+  { tileId: "ipad-want", label: "I want my iPad", speak: "I want my iPad" },
+  { tileId: "ipad-ask", label: "Can I have the iPad?", speak: "Can I have the iPad?" },
   { tileId: "light-on", label: "Turn on the light please", speak: "Turn on the light please" },
   { tileId: "light-off", label: "Turn off the light please", speak: "Turn off the light please" },
   { tileId: "minute", label: "Just a minute, I have something to say", speak: "Just a minute, I have something to say" },

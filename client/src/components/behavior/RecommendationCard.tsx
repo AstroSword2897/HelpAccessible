@@ -3,6 +3,7 @@
  * look again. When an idea has not been started by its check-in date, it asks gently what is getting in the
  * way instead of repeating itself. Status is always words plus an icon, never colour alone.
  */
+import type { ReactNode } from "react";
 import { CAREGIVER_CARD_STATE_LABELS, cardStateForStatus } from "@shared/behavior/feedbackContract";
 import { format, parseISO } from "date-fns";
 import {
@@ -61,9 +62,11 @@ export type RecommendationCardProps = {
   doneDisabled: boolean;
   /** RAG-1: what published sources say about this idea; absent while source evidence is off. */
   evidence?: EvidenceAnnotation;
+  /** D1: extra context under the card's details, such as a report from a previous plan. */
+  note?: ReactNode;
 };
 
-export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: RecommendationCardProps) {
+export function RecommendationCard({ rec, onDone, doneDisabled, evidence, note }: RecommendationCardProps) {
   const feedback = rec.feedback;
   const status = feedback ? STATUS[feedback.status] : null;
   const onHold = rec.eligible === false;
@@ -105,6 +108,7 @@ export function RecommendationCard({ rec, onDone, doneDisabled, evidence }: Reco
           {/* 2.4 (v1_intel §15.1): say where the idea comes from; source passages, when RAG is on, sit apart from it. */}
           <p className="type-support">Suggested by AuXel's rules from what you've logged.</p>
           <RecommendationSources evidence={evidence} />
+          {note}
         </div>
 
         {!onHold ? (

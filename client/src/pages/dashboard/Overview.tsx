@@ -22,12 +22,19 @@ import { CaregiverGuidance } from "@/components/guidance/CaregiverGuidance";
 import { ObservedPart } from "@/components/guidance/ObservedPart";
 import { PlanPart, ReviewPart } from "@/components/guidance/PlanParts";
 import { NextPart } from "@/components/guidance/NextPart";
-import { complexityMismatch, latestCompletionByIntervention, newIdeas, nextEmptyMessage, placePlanItems } from "@/lib/caregiverGuidance";
+import {
+  complexityMismatch,
+  latestCompletionByIntervention,
+  newIdeas,
+  nextEmptyMessage,
+  placePlanItems,
+  previousPlanSuggestionFor,
+} from "@/lib/caregiverGuidance";
+import { ideasViewState, restingLines } from "@/lib/ideasState";
 import { patternPlainName } from "@shared/behavior/patternTaxonomy";
 import { ideasDoneSentence, isAwaitingClinicalReview, visibleRecommendations } from "@/lib/recommendationDisclosure";
 import { useTabletEventsList } from "@/hooks/use-tablet-events-list";
 import { recentSupportRequests } from "@/lib/activityLogCopy";
-import { useTriggerSos } from "@/hooks/use-crisis-events";
 import { BarChart, Bar, XAxis, YAxis, Tooltip, ResponsiveContainer, Cell, PieChart, Pie } from "recharts";
 import {
   Activity,
@@ -35,11 +42,8 @@ import {
   Target,
   Clock,
   BrainCircuit,
-  LifeBuoy,
 } from "lucide-react";
 import { format, subDays } from "date-fns";
-import { useState } from "react";
-import { crisisSosToastCopy } from "@shared/behavior/crisisDeliveryCopy";
 
 export default function Overview() {
   const { children, activeChildId, setActiveChildId } = useActiveChild();
@@ -58,7 +62,11 @@ export default function Overview() {
   const { data: profile, isLoading: profileLoading } = useChildProfile(activeChildId);
   const { data: adaptiveState, isLoading: adaptiveLoading } = useAdaptiveState(activeChildId);
   const { data: assessment, isLoading: assessmentLoading } = useSkillAssessment(activeChildId);
-  const { data: recommendations, isLoading: recommendationsLoading } = useBehaviorRecommendations(activeChildId);
+  const {
+    data: recommendations,
+    isError: recommendationsFailed,
+    refetch: refetchRecommendations,
+  } = useBehaviorRecommendations(activeChildId);
   // Plan 2.1 (A-12), A-13: refused unsigned and feature-off ideas are not shown to parents (SIGN-2: one rule for every page).
   const allRecommendations = recommendations?.recommendations ?? [];
   const shownRecommendations = visibleRecommendations(allRecommendations);
@@ -76,10 +84,9 @@ export default function Overview() {
   const requestReview = useRequestReview();
   const decideTherapistReview = useDecideReview(activeChildId);
   const { toast } = useToast();
-  const triggerSos = useTriggerSos();
-  const [sosNote, setSosNote] = useState("");
 
-  if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || recommendationsLoading || journeyLoading) {
+  // V1-13: the ideas don't hold up the page; "What to do next" says when they're loading or failed.
+  if (logsLoading || profileLoading || adaptiveLoading || assessmentLoading || journeyLoading) {
     return (
       <DashboardLayout>
         <div className="flex h-[50vh] items-center justify-center">
@@ -195,6 +202,18 @@ export default function Overview() {
   const recByIntervention = new Map(shownRecommendations.map((r) => [r.interventionId, r]));
   const unplannedIdeas = newIdeas(shownRecommendations, carePlanItems);
   const listedIdeas = unplannedIdeas.slice(0, 3);
+  // V1-13: one named state for "What to do next"; resting ideas the caregiver marked done are named, others counted.
+  const resting = restingLines(recommendations?.suppressed ?? [], lastCompletedByIntervention);
+  const ideasState = ideasViewState({
+    query: { hasData: recommendations != null, isError: recommendationsFailed },
+    listedCount: listedIdeas.length,
+    emptyMessage: nextEmptyMessage({
+      awaitingClinicalReview,
+      hasPatterns: (recommendations?.patterns.length ?? 0) > 0,
+      allInPlan: shownRecommendations.length > 0 && unplannedIdeas.length === 0,
+    }),
+    resting,
+  });
   const ideasDone = ideasDoneSentence(
     listedIdeas.map((r) => r.interventionId),
     outcomes?.adherence7d.byIntervention ?? {},
@@ -241,50 +260,6 @@ export default function Overview() {
             </select>
           </label>
         </div>
-        {activeChildId != null && (
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-end gap-2">
-            <label className="flex-1 text-sm">
-              <span className="mb-1 block text-muted-foreground">Optional note for SOS</span>
-              <input
-                type="text"
-                className="w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-                placeholder="What's happening? (sent with SOS)"
-                value={sosNote}
-                onChange={(e) => setSosNote(e.target.value)}
-                maxLength={500}
-                aria-describedby="sos-note-hint"
-              />
-              <span id="sos-note-hint" className="sr-only">
-                Included in the caregiver SOS alert when you press SOS — need help now
-              </span>
-            </label>
-            <button
-              type="button"
-              disabled={triggerSos.isPending}
-              onClick={() => {
-                triggerSos.mutate(
-                  {
-                    childId: activeChildId,
-                    ...(sosNote.trim() ? { note: sosNote.trim() } : {}),
-                  },
-                  {
-                    onSuccess: (data) => {
-                      const copy = crisisSosToastCopy(data as Parameters<typeof crisisSosToastCopy>[0]);
-                      toast(copy);
-                      setSosNote("");
-                    },
-                    onError: (e) =>
-                      toast({ title: "SOS failed", description: e.message, variant: "destructive" }),
-                  },
-                );
-              }}
-              className="inline-flex items-center justify-center gap-2 rounded-xl border border-destructive/50 bg-destructive/10 px-4 py-2 text-sm font-semibold text-destructive shrink-0"
-            >
-              <LifeBuoy className="w-4 h-4" aria-hidden />
-              {triggerSos.isPending ? "Sending…" : "SOS — need help now"}
-            </button>
-          </div>
-        )}
       </div>
 
       {activeChildId != null && <CrisisBanner childId={activeChildId} />}
@@ -341,24 +316,20 @@ export default function Overview() {
             />
           }
           next={
-            recommendations ? (
-              <NextPart
-                ideas={listedIdeas}
-                evidenceFor={(id) => recommendations.evidence?.byIntervention[id]}
-                ideasDone={outcomes ? ideasDone : null}
-                suppressedCount={recommendations.suppressed.length}
-                emptyMessage={nextEmptyMessage({
-                  awaitingClinicalReview,
-                  hasPatterns: recommendations.patterns.length > 0,
-                  allInPlan: shownRecommendations.length > 0 && unplannedIdeas.length === 0,
-                })}
-                onApply={() => actions.applyIdeas(listedIdeas.map((r) => r.interventionId))}
-                applyDisabled={actions.applyDisabled}
-                applyPending={actions.applyPending}
-                onDone={(rec) => actions.completeIdea(rec.interventionId)}
-                doneDisabled={actions.doneDisabled}
-              />
-            ) : null
+            <NextPart
+              ideas={listedIdeas}
+              evidenceFor={(id) => recommendations?.evidence?.byIntervention[id]}
+              previousPlanFor={(id) => previousPlanSuggestionFor(id, outcomeReports?.latest ?? [])}
+              ideasDone={outcomes ? ideasDone : null}
+              state={ideasState}
+              resting={resting}
+              onRetry={() => void refetchRecommendations()}
+              onApply={() => actions.applyIdeas(listedIdeas.map((r) => r.interventionId))}
+              applyDisabled={actions.applyDisabled}
+              applyPending={actions.applyPending}
+              onDone={(rec) => actions.completeIdea(rec.interventionId)}
+              doneDisabled={actions.doneDisabled}
+            />
           }
         />
       )}

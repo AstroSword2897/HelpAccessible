@@ -38,7 +38,7 @@ export function PlayLayout({
 
   return (
     <div
-      className="lap-play-layout min-h-screen bg-slate-950 text-slate-50"
+      className="lap-play-layout min-h-dvh bg-slate-950 text-slate-50"
       style={chrome.quiet.cssVars as CSSProperties | undefined}
       data-quiet={chrome.quiet.active ? "1" : "0"}
       data-talk-access={chrome.presentation.talkAccess ? "1" : "0"}

@@ -46,13 +46,14 @@ export const crisisFiredV1PayloadSchema = z.object({
 });
 
 /** Domain scores on assessment.completed.v1 — no free-text / psychometrics. */
+/** null = area not scored: too few answers in skill check v2 (docs/assessment/SKILL_CHECK_V2.md). */
 export const assessmentCompletedV1DomainScoresSchema = z.object({
-  communication: z.number(),
-  social: z.number(),
-  adaptive: z.number(),
-  play: z.number(),
-  physical: z.number().optional(),
-  advanced: z.number().optional(),
+  communication: z.number().nullable(),
+  social: z.number().nullable(),
+  adaptive: z.number().nullable(),
+  play: z.number().nullable(),
+  physical: z.number().nullable().optional(),
+  advanced: z.number().nullable().optional(),
 });
 
 export const assessmentCompletedV1PayloadSchema = z

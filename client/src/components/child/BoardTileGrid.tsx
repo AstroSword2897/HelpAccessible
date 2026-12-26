@@ -7,6 +7,11 @@ type BoardTileGridProps = {
   board: AacBoard;
   pageIndex: number;
   disabled?: boolean;
+  /**
+   * V1-6: the shared tap gap is running. Symbol tiles look paused (aria-disabled, dimmed); letters and the crisis
+   * tile never do, because they are never held back.
+   */
+  paused?: boolean;
   supportLevel?: number | null;
   onTileTap: (tile: AacHotspot) => void;
   /** V1-9: tile id → this child's picture URL. Only phrase tiles use it; safety, letter and scale tiles never do. */
@@ -71,7 +76,7 @@ function IconOrb({
   );
 }
 
-export function BoardTileGrid({ board, pageIndex, disabled, supportLevel, onTileTap, tilePictures }: BoardTileGridProps) {
+export function BoardTileGrid({ board, pageIndex, disabled, paused, supportLevel, onTileTap }: BoardTileGridProps) {
   const tiles = board.hotspots.filter((tile) => tile.page === pageIndex);
   const adaptiveUi = supportLevelUi(supportLevel);
   if (tiles.length === 0) {
@@ -180,6 +185,11 @@ function AlphabetGrid({
   );
 }
 
+/** The crisis tile is never paused or held back (D3: Crisis Engine unchanged). */
+export function isCrisisTile(tile: AacHotspot): boolean {
+  return tile.kind === "safety" && tile.routeTo === "crisis";
+}
+
 function SymbolTile({
   tile,
   index,
@@ -215,6 +225,7 @@ function SymbolTile({
       type="button"
       disabled={disabled}
       aria-label={tile.label}
+      aria-disabled={paused ? true : undefined}
       onClick={() => onTileTap(tile)}
       style={{
         minHeight: `${minHeightRem}rem`,
@@ -225,7 +236,7 @@ function SymbolTile({
       }}
       className={`flex flex-col items-center justify-center gap-2.5 p-3 rounded-2xl border bg-white text-slate-800 shadow-[0_1px_2px_rgba(15,23,42,0.04),0_8px_20px_-12px_rgba(15,23,42,0.12)] tablet-button-press transition-[transform,box-shadow,border-color] duration-200 hover:border-slate-300 hover:shadow-[0_2px_4px_rgba(15,23,42,0.06),0_12px_28px_-14px_rgba(15,23,42,0.18)] focus:outline-none focus-visible:ring-2 focus-visible:ring-primary focus-visible:ring-offset-2 disabled:opacity-60 disabled:cursor-not-allowed select-none ${
         safety ? "border-red-200" : "border-slate-200/90"
-      }`}
+      } ${paused ? "opacity-60" : ""}`}
     >
       {showPicture ? (
         // Decorative: the button's label already names the tile.
