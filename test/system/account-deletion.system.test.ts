@@ -30,6 +30,8 @@ const OVERRIDES: Record<string, () => Record<string, unknown>> = {
   adaptive_audit_events: () => ({ event_id: randomUUID() }),
   adaptive_events: () => ({ event_id: randomUUID() }),
   adaptive_state_current: () => ({ last_event_id: randomUUID() }),
+  // V1-9: the check wants a real sha256 and at least 4 image bytes.
+  child_tile_icons: () => ({ sha256: randomUUID().replace(/-/g, "").padEnd(64, "0"), image: Buffer.from([0xff, 0xd8, 0xff, 0xd9]) }),
   playtime_world_activity_ledger: () => ({ location_id: "train_station" }),
   password_reset_otps: () => ({ otp_hash: randomUUID().replace(/-/g, "").padEnd(64, "0") }),
   crisis_alert_deliveries: () => ({ status: "pending", channel: "in_app" }),

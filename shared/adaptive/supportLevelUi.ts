@@ -11,6 +11,12 @@ export type AdaptiveSupportRuntime = {
   stabilityIndex: number;
 };
 
+/**
+ * V1-10 (docs/backlog/V1-10-tile-icons-scale.md): a size relative to the Talk tile, as a share of its width (CSS
+ * container units), kept between a minimum and a maximum in rem.
+ */
+export type TileRelativeSize = { shareCqi: number; minRem: number; maxRem: number };
+
 export type SupportLevelUi = {
   baselineLevel: AdaptiveSupportLevel;
   level: AdaptiveSupportLevel;
@@ -22,6 +28,10 @@ export type SupportLevelUi = {
   columnReduction: 0 | 1 | 2;
   tileMinHeightRem: number;
   supportWordMinSizePx: number;
+  /** Icon or caregiver picture inside a Talk tile; more help means bigger. */
+  tileIcon: TileRelativeSize;
+  /** Talk tile label text; more help means bigger. */
+  tileLabel: TileRelativeSize;
   showTalkInstruction: boolean;
   talkInstruction: string | null;
 };
@@ -38,6 +48,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
     columnReduction: 0,
     tileMinHeightRem: 6.5,
     supportWordMinSizePx: 72,
+    tileIcon: { shareCqi: 30, minRem: 2.25, maxRem: 3.5 },
+    tileLabel: { shareCqi: 7, minRem: 0.875, maxRem: 1 },
     showTalkInstruction: false,
     talkInstruction: null,
   },
@@ -50,6 +62,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
     columnReduction: 1,
     tileMinHeightRem: 7.5,
     supportWordMinSizePx: 80,
+    tileIcon: { shareCqi: 34, minRem: 2.5, maxRem: 4.25 },
+    tileLabel: { shareCqi: 7.5, minRem: 0.9375, maxRem: 1.125 },
     showTalkInstruction: true,
     talkInstruction: "Choose what you want to say, then tap it.",
   },
@@ -62,6 +76,8 @@ const SUPPORT_LEVEL_UI: Record<AdaptiveSupportLevel, SupportLevelPresentation> =
     columnReduction: 2,
     tileMinHeightRem: 9,
     supportWordMinSizePx: 88,
+    tileIcon: { shareCqi: 40, minRem: 3, maxRem: 5.5 },
+    tileLabel: { shareCqi: 8, minRem: 1, maxRem: 1.375 },
     showTalkInstruction: true,
     talkInstruction: "First choose a board. Then tap a word or picture to speak.",
   },
