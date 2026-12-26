@@ -68,6 +68,16 @@ export function serializeLogError(value: unknown): { type?: string; message: str
   return { message: typeof value === "string" ? value : JSON.stringify(value) ?? String(value) };
 }
 
+const EMAIL_ADDRESS = /[^\s<>"'@,;:()[\]]+@[^\s<>"'@,;:()[\]]+\.[^\s<>"'@,;:()[\]]+/g;
+
+/**
+ * F-5 / SEC-07: provider error text (SMTP replies, API bodies) can name the recipient. Each address becomes "[email]"
+ * before the text is logged.
+ */
+export function withoutEmailAddresses(text: string): string {
+  return text.replace(EMAIL_ADDRESS, "[email]");
+}
+
 /** The app logger's options on a given destination (stdout by default); tests pass a capturing stream. */
 export function createLogger(destination?: pino.DestinationStream): pino.Logger {
   return destination ? pino(loggerOptions(), destination) : pino(loggerOptions());

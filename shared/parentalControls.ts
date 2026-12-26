@@ -1,3 +1,4 @@
+import { PASSWORD_RESET_OTP_MINUTES, PASSWORD_RESET_OTP_TTL_MS } from "./passwordReset";
 import { DEFAULT_SCREEN_TIME_SETTINGS, type ScreenTimeSettings } from "./schema";
 
 const HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
@@ -140,4 +141,24 @@ export const PIN_PATTERN = /^\d{4,6}$/;
 
 export const PARENTAL_PIN_MAX_FAILED_ATTEMPTS = 5;
 export const PARENTAL_PIN_LOCKOUT_MS = 5 * 60 * 1000;
+
+/**
+ * PIN-1 (docs/backlog/PIN-1-forgot-pin-email-reset.md): "Forgot your PIN?" shows after this many wrong tries, or
+ * while locked out. The server checks it too, so the button is never the only gate.
+ */
+export const PARENTAL_PIN_FORGOT_AFTER_FAILURES = 3;
+/** The emailed reset code lives as long as the password-reset code (owner decision 2026-12-21: 2 minutes). */
+export const PARENTAL_PIN_RESET_CODE_TTL_MS = PASSWORD_RESET_OTP_TTL_MS;
+export const PARENTAL_PIN_RESET_CODE_MINUTES = PASSWORD_RESET_OTP_MINUTES;
+export const PARENTAL_PIN_RESET_CODE_MAX_ATTEMPTS = 5;
+export const PARENTAL_PIN_RESET_CODE_PATTERN = /^\d{6}$/;
+
+export function isForgotPinAvailable(
+  failedAttempts: number,
+  lockedUntil: Date | null,
+  now: Date = new Date(),
+): boolean {
+  if (lockedUntil && lockedUntil.getTime() > now.getTime()) return true;
+  return failedAttempts >= PARENTAL_PIN_FORGOT_AFTER_FAILURES;
+}
 export const SCREEN_TIME_GRANT_MINUTES = 15;

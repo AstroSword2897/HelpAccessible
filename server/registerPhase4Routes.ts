@@ -28,7 +28,6 @@ import {
   resolveBodySchema,
   sendInviteBodySchema,
   sendInviteResponseSchema,
-  sosBodySchema,
   therapistChildrenResponseSchema,
   therapistInviteListItemSchema,
   therapistExportResponseSchema,
@@ -262,7 +261,7 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
       caregiverName: req.sessionUser.name,
       inviteUrl,
       expiresAt,
-    }).catch((e) => console.error("[therapist/invites] email failed", e));
+    }).catch((e) => logger.error({ err: e }, "[therapist/invites] email failed"));
 
     res.status(201).json(
       sendInviteResponseSchema.parse({
@@ -511,94 +510,6 @@ export function registerPhase4Routes(app: Express, storage: IStorage): void {
   });
 
   // ── Crisis ─────────────────────────────────────────────────────────────────
-  app.post("/api/crisis/sos", async (req, res) => {
-    if (!requireAuth(req, res) || !requireCaregiver(req, res)) return;
-    const parsed = sosBodySchema.safeParse(req.body);
-    if (!parsed.success) {
-      return apiErr(res, 400, "VALIDATION_ERROR", parsed.error.issues[0]?.message ?? "Invalid body");
-    }
-
-    const childId =
-      parsed.data.childId ??
-      (req as AuthReq & { defaultChildId?: number }).defaultChildId;
-    if (childId == null) return apiErr(res, 400, "VALIDATION_ERROR", "childId required.");
-
-    const child = await storage.getChildProfile(childId);
-    if (!child) return apiErr(res, 404, "NOT_FOUND", "Child not found.");
-    if (!assertOwnsChild(req.sessionUser.id, child.userId, res)) return;
-    // 1.3c: a synthetic household's SOS is recorded and shown in app so the journey can run; deliverCrisisAlert
-    // sends it no email.
-
-    // 2.5: never suppressed; a repeat press joins only a recent, unacknowledged SOS (crisisHumanSignal.ts).
-    const slot = await claimHumanAlertSlot(storage, childId, "caregiver_sos");
-    if (slot.kind === "duplicate") {
-      const existing = slot.existing;
-      const deliverySummary = await buildDeliverySummary(
-        storage,
-        existing.id,
-        req.sessionUser.id,
-        req.sessionUser.email,
-      );
-      return res.status(200).json({
-        schemaVersion: VERSION_CRISIS,
-        eventId: existing.id,
-        status: existing.status,
-        firedAt: new Date(existing.firedAt as Date).toISOString(),
-        isDuplicate: true,
-        message: "An SOS alert is already open for this child.",
-        deliverySummary,
-      });
-    }
-
-    // SAF-01: persist the human-triggered SOS before starting any BLM work. The
-    // follow-up evaluation below is intentionally asynchronous and cannot delay
-    // or prevent the urgent alert.
-    const event = await storage.insertCrisisEvent({
-      childId,
-      triggerType: "caregiver_sos",
-      severity: "urgent",
-      triggerPayload: {
-        note: parsed.data.note ?? null,
-        triggeredAt: new Date().toISOString(),
-      },
-    });
-
-    try {
-      await deliverCrisisAlert(event, storage);
-    } catch (e) {
-      logger.error(
-        { err: e instanceof Error ? e.message : String(e), crisisEventId: event.id },
-        "[sos] alert delivery failed",
-      );
-    }
-    // D-8 (crisis audit F3): with delivery, so an alert this evaluation raises reaches the caregiver (sweeps skip it
-    // later because it is already open).
-    runCrisisEvaluationForChildWithDelivery(storage, childId, "manual_sos").catch((err: unknown) => {
-      logger.error(
-        { err: err instanceof Error ? err.message : String(err), childId },
-        "[sos] follow-up crisis evaluation failed",
-      );
-    });
-
-    const deliverySummary = await buildDeliverySummary(
-      storage,
-      event.id,
-      req.sessionUser.id,
-      req.sessionUser.email,
-    );
-
-    res.status(201).json({
-      schemaVersion: VERSION_CRISIS,
-      eventId: event.id,
-      severity: event.severity,
-      status: event.status,
-      firedAt: new Date(event.firedAt as Date).toISOString(),
-      isDuplicate: false,
-      message: "SOS alert created. Delivery has been queued for caregivers and linked therapists.",
-      deliverySummary,
-    });
-  });
-
   app.post("/api/crisis/child-signal", async (req, res) => {
     if (!requireAuth(req, res)) return;
     const parsed = childSafetySignalBodySchema.safeParse(req.body);
@@ -1025,7 +936,7 @@ export async function runCrisisEvaluationForChildWithDelivery(
 
 export async function runCrisisSweep(storage: IStorage): Promise<void> {
   const verbose = process.env.CRISIS_SWEEP_VERBOSE === "1";
-  if (verbose) console.log("[crisis-sweep] starting");
+  if (verbose) logger.info("[crisis-sweep] starting");
   try {
     const activeChildIds = await storage.getActiveChildIdsForCrisisSweep(30);
     let fired = 0;
@@ -1033,13 +944,13 @@ export async function runCrisisSweep(storage: IStorage): Promise<void> {
       try {
         fired += await runCrisisEvaluationForChildWithDelivery(storage, childId, "sweep");
       } catch (e) {
-        console.error(`[crisis-sweep] child ${childId} failed`, e);
+        logger.error({ err: e, childId }, "[crisis-sweep] child failed");
       }
     }
     if (fired > 0 || verbose) {
-      console.log(`[crisis-sweep] complete — ${activeChildIds.length} children, ${fired} new event(s)`);
+      logger.info({ children: activeChildIds.length, fired }, "[crisis-sweep] complete");
     }
   } catch (e) {
-    console.error("[crisis-sweep] failed", e);
+    logger.error({ err: e }, "[crisis-sweep] failed");
   }
 }

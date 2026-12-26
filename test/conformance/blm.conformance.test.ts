@@ -147,15 +147,21 @@ describe("feedback is per intervention (C-1 F1 / C-2 §3.1): pattern confidence 
     goalText: "A measurable goal",
   });
 
-  it("F4: a stalled intervention (review date passed, not tried since added) steps back and asks what is in the way", () => {
+  it("F4: a stalled intervention (review date passed, not tried since added) asks what is in the way and keeps its importance", () => {
+    // blm-ruleset-10 (docs/behavior/TOOLKIT_PRIORITY.md): stalling is a tie-break after toolkit priority, urgency and
+    // confidence. It never drops an intervention below a less important one; it steps back only behind equal ones.
     const before = rank({});
     const stalledId = before[0].interventionId;
     const after = rank({ carePlanByIntervention: { [stalledId]: inPlan(40, -10) } });
 
     const stalled = after.find((r) => r.interventionId === stalledId)!;
-    expect(stalled.effectivePriority).toBe(before[0].effectivePriority + 25);
+    expect(stalled.effectivePriority).toBe(before[0].effectivePriority);
+    expect(stalled.feedbackAdjustment).toBe(25);
     expect(stalled.feedback).toMatchObject({ status: "stalled", reviewPrompt: "barriers", suggestedTarget: "A measurable goal" });
-    expect(after.map((r) => r.interventionId).indexOf(stalledId)).toBeGreaterThan(0);
+    const ids = after.map((r) => r.interventionId);
+    for (const r of after.filter((x) => x.effectivePriority > stalled.effectivePriority)) {
+      expect(ids.indexOf(stalledId), r.interventionId).toBeLessThan(ids.indexOf(r.interventionId));
+    }
   });
 
   it("F1: each intervention's feedback comes from its own records only", () => {

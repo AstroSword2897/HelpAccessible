@@ -9,6 +9,8 @@ export const NO_PAIN_TILE_ID = "no-pain";
 type PainScaleComposerProps = {
   board: AacBoard;
   disabled?: boolean;
+  /** V1-6: the shared tap gap is running; the picks look paused (aria-disabled, dimmed). */
+  paused?: boolean;
   onCompose: (
     statement: string,
     parts: { location?: string; quality?: string; severity?: string },
@@ -16,7 +18,7 @@ type PainScaleComposerProps = {
   ) => void;
 };
 
-export function PainScaleComposer({ board, disabled, onCompose }: PainScaleComposerProps) {
+export function PainScaleComposer({ board, disabled, paused, onCompose }: PainScaleComposerProps) {
   const byCategory = useMemo(() => {
     const location = board.hotspots.filter((h) => h.painCategory === "location");
     const quality = board.hotspots.filter((h) => h.painCategory === "quality");
@@ -37,6 +39,7 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
         title="Where"
         options={byCategory.location}
         disabled={disabled}
+        paused={paused}
         toneOffset={0}
         onPick={(label) => speakSelection(label)}
       />
@@ -44,6 +47,7 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
         title="What it feels like"
         options={byCategory.quality}
         disabled={disabled}
+        paused={paused}
         toneOffset={2}
         onPick={(label) => speakSelection(undefined, label)}
       />
@@ -51,6 +55,7 @@ export function PainScaleComposer({ board, disabled, onCompose }: PainScaleCompo
         title="How strong"
         options={byCategory.severity}
         disabled={disabled}
+        paused={paused}
         toneOffset={4}
         onPick={(label) => speakSelection(undefined, undefined, label)}
       />
@@ -62,12 +67,14 @@ function PainCategoryColumn({
   title,
   options,
   disabled,
+  paused,
   toneOffset,
   onPick,
 }: {
   title: string;
   options: AacBoard["hotspots"];
   disabled?: boolean;
+  paused?: boolean;
   toneOffset: number;
   onPick: (label: string) => void;
 }) {
@@ -89,8 +96,9 @@ function PainCategoryColumn({
               type="button"
               disabled={disabled}
               aria-label={opt.label}
+              aria-disabled={paused ? true : undefined}
               onClick={() => onPick(opt.label)}
-              className="flex flex-col items-center justify-center gap-1.5 min-h-[4.5rem] p-2 rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-sm tablet-button-press hover:border-slate-300 disabled:opacity-60"
+              className="flex flex-col items-center justify-center gap-1.5 min-h-[4.5rem] p-2 rounded-2xl border border-slate-200/90 bg-white text-slate-800 shadow-sm tablet-button-press hover:border-slate-300 disabled:opacity-60 aria-disabled:opacity-60"
             >
               <span className="aac-icon-orb h-10 w-10 rounded-xl" style={style}>
                 <span className="aac-icon-orb__face" aria-hidden />

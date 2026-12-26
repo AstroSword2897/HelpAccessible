@@ -290,8 +290,8 @@ export function assessmentFocusSummary(
       ["play", domainScores.play],
       ["physical", domainScores.physical ?? 2],
       ["advanced", domainScores.advanced ?? 2],
-    ] as const
-  ).filter(([, v]) => typeof v === "number");
+    ] as Array<[string, number | null | undefined]>
+  ).filter((entry): entry is [string, number] => typeof entry[1] === "number"); // null = not scored
   if (entries.length === 0) return null;
   const sorted = [...entries].sort((a, b) => a[1] - b[1]);
   const lowest = sorted[0];

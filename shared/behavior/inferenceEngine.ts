@@ -1,7 +1,7 @@
 import type { AnalyticsConfig } from "./analytics/config";
 import type { Inference, Insight } from "./analytics/types";
 import type { PatternDetectionMetrics } from "./patternDetection";
-import type { LearnerProfile } from "./journey/types";
+import type { LearnerProfile, SkillState } from "./journey/types";
 import type { SkillStateMap } from "./journey/skillState";
 
 export type InferenceContext = {
@@ -265,6 +265,10 @@ const ruleR5: InferenceRule = {
   },
 };
 
+/** R6 fires on this many consecutive partial-prompt sessions; R7 needs fewer than this many novel-setting trials. */
+export const R6_MIN_CONSECUTIVE_PARTIAL_SESSIONS = 5;
+export const R7_GENERALIZATION_TRIALS_BELOW = 3;
+
 /** R6 — prompt fading opportunity */
 const ruleR6: InferenceRule = {
   id: "R6",
@@ -272,15 +276,15 @@ const ruleR6: InferenceRule = {
   when: (ctx) => {
     if (ctx.skillState.size === 0) return false;
     for (const state of Array.from(ctx.skillState.values())) {
-      if (state.consecutivePartialSessions >= 5) return true;
+      if (state.consecutivePartialSessions >= R6_MIN_CONSECUTIVE_PARTIAL_SESSIONS) return true;
     }
     return false;
   },
   build: (ctx) => {
-    let target: { label: string; count: number } | null = null;
+    let target: { id: number; label: string; count: number } | null = null;
     for (const state of Array.from(ctx.skillState.values())) {
-      if (state.consecutivePartialSessions >= 5) {
-        target = { label: state.label, count: state.consecutivePartialSessions };
+      if (state.consecutivePartialSessions >= R6_MIN_CONSECUTIVE_PARTIAL_SESSIONS) {
+        target = { id: state.targetId, label: state.label, count: state.consecutivePartialSessions };
         break;
       }
     }
@@ -295,25 +299,28 @@ const ruleR6: InferenceRule = {
       ],
       confirmed: false,
       ruleId: "R6",
+      ...(target ? { skillTargetId: target.id } : {}),
     };
   },
 };
 
 /** R7 — generalization readiness */
+function generalizationReadyTarget(ctx: InferenceContext): SkillState | undefined {
+  for (const state of Array.from(ctx.skillState.values())) {
+    if (state.masteryMet && state.generalizationTrialCount < R7_GENERALIZATION_TRIALS_BELOW && state.allKnownSettings) {
+      return state;
+    }
+  }
+  return undefined;
+}
+
 const ruleR7: InferenceRule = {
   id: "R7",
   enabled: false,
-  when: (ctx) => {
-    if (ctx.learnerProfile == null) return false;
-    for (const state of Array.from(ctx.skillState.values())) {
-      if (state.masteryMet && state.generalizationTrialCount < 3 && state.allKnownSettings) {
-        return true;
-      }
-    }
-    return false;
-  },
+  when: (ctx) => ctx.learnerProfile != null && generalizationReadyTarget(ctx) != null,
   build: (ctx) => {
     const profile = ctx.learnerProfile!;
+    const target = generalizationReadyTarget(ctx);
     const settings = profile.availableSettings.slice(0, 2);
     return {
       priority: 2,
@@ -322,6 +329,7 @@ const ruleR7: InferenceRule = {
       suggestedActions: settings.map((s) => `Plan generalization probe in: ${s}`),
       confirmed: false,
       ruleId: "R7",
+      ...(target ? { skillTargetId: target.targetId } : {}),
     };
   },
 };
@@ -332,6 +340,11 @@ export function enableInferenceRulesPhase4b(rules: InferenceRule[] = INFERENCE_R
   return rules.map((r) =>
     r.id === "R5" || r.id === "R6" || r.id === "R7" ? { ...r, enabled: true } : r,
   );
+}
+
+/** The rule definition for an id, enabled or not (B5 re-evaluates its criterion). */
+export function findInferenceRule(ruleId: string, rules: readonly InferenceRule[] = INFERENCE_RULES): InferenceRule | undefined {
+  return rules.find((r) => r.id === ruleId);
 }
 
 export function generateInferences(ctx: InferenceContext, rules: InferenceRule[] = INFERENCE_RULES): Inference[] {

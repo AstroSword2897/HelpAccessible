@@ -13,6 +13,7 @@ import {
   SCREEN_TIME_GRANT_MINUTES,
 } from "@shared/parentalControls";
 import { requireAuth } from "./httpContext";
+import { registerParentalPinResetRoutes } from "./registerParentalPinResetRoutes";
 
 function serializeControls(row: { pinHash: string | null; pinLockEnabled: boolean } | null) {
   return {
@@ -22,6 +23,8 @@ function serializeControls(row: { pinHash: string | null; pinLockEnabled: boolea
 }
 
 export function registerParentalControlsRoutes(app: Express): void {
+  registerParentalPinResetRoutes(app);
+
   app.get(api.parentalControls.get.path, async (req, res) => {
     if (!requireAuth(req, res)) return;
     const row = await storage.getParentalControls(req.sessionUser.id);

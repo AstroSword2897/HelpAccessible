@@ -42,7 +42,8 @@ export const behaviorRecommendationsSchema = z.object({
   clinicianReviewRequired: z.boolean(),
   measurementQuality: measurementQualitySchema,
   /** Present when requested via ?trace=1 or includeEngineTrace */
-  engineTrace: behaviorEngineTraceSchema.optional(),
+  // B5 results stay internal (P0-7): the response's trace never carries inferenceValidation.
+  engineTrace: behaviorEngineTraceSchema.omit({ inferenceValidation: true }).optional(),
 });
 
 export type BehaviorRecommendations = z.infer<typeof behaviorRecommendationsSchema>;

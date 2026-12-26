@@ -6,10 +6,10 @@ import { http, HttpResponse } from "msw";
 import {
   useCrisisEvents,
   useCrisisTransition,
-  useTriggerSos,
   type CrisisEventsResponse,
 } from "./use-crisis-events";
 import { server } from "../../../test/setup";
+import * as crisisHooks from "./use-crisis-events";
 
 function createWrapper(qc?: QueryClient) {
   const client =
@@ -61,38 +61,9 @@ describe("useCrisisEvents", () => {
   });
 });
 
-describe("useTriggerSos", () => {
-  it("POSTs SOS and invalidates crisis events", async () => {
-    let sosBody: unknown;
-    const qc = new QueryClient({
-      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
-    });
-    const invalidateSpy = vi.spyOn(qc, "invalidateQueries");
-
-    server.use(
-      http.get("/api/crisis/events", () => HttpResponse.json(emptyEvents, { status: 200 })),
-      http.post("/api/crisis/sos", async ({ request }) => {
-        sosBody = await request.json();
-        return HttpResponse.json(
-          {
-            schemaVersion: "1.0.0",
-            eventId: 42,
-            isDuplicate: false,
-            deliverySummary: { inApp: "pending", email: "pending" },
-          },
-          { status: 201 },
-        );
-      }),
-    );
-
-    const { result } = renderHook(() => useTriggerSos(), { wrapper: createWrapper(qc) });
-
-    await act(async () => {
-      await result.current.mutateAsync({ childId: 1, note: "Need backup" });
-    });
-
-    expect(sosBody).toEqual({ childId: 1, note: "Need backup" });
-    expect(invalidateSpy).toHaveBeenCalledWith({ queryKey: ["crisisEvents", 1] });
+describe("SOS is removed (V1-13, 2026-12-24)", () => {
+  it("there is no hook that calls /api/crisis/sos any more", () => {
+    expect("useTriggerSos" in crisisHooks).toBe(false);
   });
 });
 

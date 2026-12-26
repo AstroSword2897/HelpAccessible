@@ -306,8 +306,7 @@ export default function Account() {
             Team — invite therapist
           </h2>
           <p className="mb-4 max-w-prose type-support">
-            A therapist you invite can see one child&apos;s trends, care plan and exports. They can&apos;t change anything
-            or send an SOS for you.
+            A therapist you invite can see one child&apos;s trends, care plan and exports. They can&apos;t change anything.
           </p>
           <form
             className="flex flex-wrap gap-3"
