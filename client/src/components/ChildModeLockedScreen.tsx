@@ -41,7 +41,7 @@ export function ChildModeLockedScreen() {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="min-h-dvh flex items-center justify-center bg-background">
         <div className="animate-spin w-8 h-8 border-2 border-primary rounded-full border-t-transparent" />
       </div>
     );
@@ -49,7 +49,7 @@ export function ChildModeLockedScreen() {
 
   // After load, requirePin can still be true (pin set / error); loading-only spinner already returned.
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center gap-6 bg-background text-foreground px-6 text-center">
+    <div className="min-h-dvh flex flex-col items-center justify-center gap-6 bg-background text-foreground px-6 text-center">
       <p className="text-lg font-semibold">A child is using this tablet</p>
       <p className="text-muted-foreground max-w-sm">
         This area is only available to caregivers. Confirm it's you to continue.

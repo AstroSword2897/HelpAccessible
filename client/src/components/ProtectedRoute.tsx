@@ -38,7 +38,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
 
   if (isLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center">
+      <div className="min-h-dvh flex items-center justify-center">
         <div className="animate-spin w-8 h-8 border-2 border-primary rounded-full border-t-transparent" />
       </div>
     );
@@ -51,7 +51,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     // Child-safe routes (/child, /play) skip this so Talk is never delayed.
     if (childModeQuery.isPending) {
       return (
-        <div className="min-h-screen flex items-center justify-center">
+        <div className="min-h-dvh flex items-center justify-center">
           <div
             role="status"
             aria-label="Checking tablet mode"
@@ -63,7 +63,7 @@ export function ProtectedRoute({ children }: { children: React.ReactNode }) {
     // Fail closed: if Child Mode status can't be confirmed, don't show caregiver content.
     if (childModeQuery.isError) {
       return (
-        <div className="min-h-screen flex flex-col items-center justify-center gap-4 p-6 text-center">
+        <div className="min-h-dvh flex flex-col items-center justify-center gap-4 p-6 text-center">
           <p className="text-lg">We couldn't check whether a child is using this tablet.</p>
           <button
             type="button"

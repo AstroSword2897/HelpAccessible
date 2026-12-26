@@ -1014,7 +1014,7 @@ export default function ChildTablet() {
 
   if (activeChildId == null) {
     return (
-      <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
+      <div className="child-tablet-surface h-dvh w-full flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
         <p className="text-lg font-semibold">No child profile selected</p>
         <p className="text-muted-foreground">
           Open the dashboard, choose a child, then return to the tablet.
@@ -1031,7 +1031,7 @@ export default function ChildTablet() {
 
   if (profileLoading) {
     return (
-      <div className="child-tablet-surface h-screen w-screen flex items-center justify-center bg-background text-foreground">
+      <div className="child-tablet-surface h-dvh w-full flex items-center justify-center bg-background text-foreground">
         <div
           className="animate-spin rounded-full h-12 w-12 border-b-2 border-primary"
           aria-label="Loading child profile"
@@ -1043,7 +1043,7 @@ export default function ChildTablet() {
   // V1-4: a failed load is not a missing profile. Talk opens on the standard board (below).
   if (!profile && !profileLoadFailed) {
     return (
-      <div className="child-tablet-surface h-screen w-screen flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
+      <div className="child-tablet-surface h-dvh w-full flex flex-col items-center justify-center gap-4 bg-background text-foreground px-6 text-center">
         <p className="text-lg font-semibold">Child profile not found</p>
         <p className="text-muted-foreground">
           Create or select a child profile from the dashboard first.
@@ -1060,7 +1060,7 @@ export default function ChildTablet() {
 
   return (
     <div
-      className="child-tablet-surface relative h-screen w-screen overflow-hidden flex flex-col text-foreground"
+      className="child-tablet-surface relative h-dvh w-full overflow-hidden flex flex-col text-foreground"
       data-interaction-state={interactionState}
     >
       <TabletLiveRegion message={liveMessage} />

@@ -159,7 +159,7 @@ export default function SkillAssessment() {
     FIXED_FORM_ITEMS.filter((item) => answers[item.itemCode] === value);
 
   return (
-    <div className="min-h-screen flex flex-col">
+    <div className="min-h-dvh flex flex-col">
       <header className="border-b border-border bg-card/95 backdrop-blur-sm sticky top-0 z-10">
         <div className="max-w-2xl mx-auto px-4 py-4 flex items-center justify-between">
           <Link href="/" className="flex items-center gap-2 text-foreground font-display font-bold">

@@ -48,8 +48,8 @@ export function AuthShell({
   const items = highlights.length ? highlights : fallbackHighlights;
 
   return (
-    <div className="min-h-screen bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 py-8 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
-      <div className="mx-auto flex max-w-6xl flex-col gap-8 lg:grid lg:grid-cols-[1fr_1.05fr] lg:items-center">
+    <div className="min-h-dvh bg-[radial-gradient(circle_at_top,_rgba(14,165,233,0.10),_transparent_30%),linear-gradient(180deg,#f8fbff_0%,#f3f6fb_100%)] px-4 py-8 dark:bg-[radial-gradient(circle_at_top,_rgba(56,189,248,0.15),_transparent_30%),linear-gradient(180deg,#09111c_0%,#0f172a_100%)]">
+      <div className="flex w-full flex-col gap-8 lg:grid lg:grid-cols-[1fr_1.05fr] lg:items-center">
         <section className="rounded-3xl border border-white/60 bg-white/75 p-8 shadow-xl shadow-sky-100/60 backdrop-blur dark:border-white/10 dark:bg-slate-900/70 dark:shadow-sky-950/30">
           <AppLogoLockup subtitle="Caregiver-guided communication support" />
           {eyebrow ? (
